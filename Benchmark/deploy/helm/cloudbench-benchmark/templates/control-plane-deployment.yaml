@@ -23,9 +23,16 @@ spec:
       # nonroot) already runs as a non-root UID; this just makes it an
       # enforced Kubernetes-level property rather than an implicit one, so
       # swapping in a different base image can't silently start running as
-      # root.
+      # root. runAsUser/runAsGroup are pinned to distroless's documented
+      # nonroot UID/GID (65532) -- without an explicit numeric value here,
+      # Kubernetes can't verify runAsNonRoot against the image's named
+      # `USER nonroot:nonroot` directive (it doesn't resolve named users
+      # from the image) and the pod fails to schedule with "cannot verify
+      # user is non-root".
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
       containers:
         - name: control-plane
           image: "{{ .Values.controlPlane.image.repository }}:{{ .Values.controlPlane.image.tag }}"

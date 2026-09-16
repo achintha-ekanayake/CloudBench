@@ -20,9 +20,12 @@ spec:
     spec:
       # See control-plane-deployment.yaml's securityContext comment: this
       # makes non-root an enforced Kubernetes-level property rather than
-      # an implicit one inherited from the base image alone.
+      # an implicit one inherited from the base image alone, and pins the
+      # numeric UID/GID Kubernetes needs to verify it.
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
       containers:
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}"

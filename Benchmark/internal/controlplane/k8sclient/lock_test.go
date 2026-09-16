@@ -17,7 +17,7 @@ import (
 func TestAcquireLock_FirstCallerSucceeds(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	release, err := AcquireLock(context.Background(), client, "holder-a")
+	release, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() error = %v, want nil", err)
 	}
@@ -34,10 +34,68 @@ func TestAcquireLock_FirstCallerSucceeds(t *testing.T) {
 	}
 }
 
+// TestAcquireLock_StoresOperationAnnotation verifies the operation argument
+// lands on the Lease as its own annotation, separate from HolderIdentity
+// (per the spec's lock-operation-detection decision), so status() can later
+// read it back via lockOperation.
+func TestAcquireLock_StoresOperationAnnotation(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	if _, err := AcquireLock(context.Background(), client, "holder-a", OperationDeploy); err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist, got error: %v", LockName, err)
+	}
+	if got := lockOperation(lease); got != OperationDeploy {
+		t.Fatalf("lockOperation() = %q, want %q", got, OperationDeploy)
+	}
+}
+
+// TestAcquireLock_TakeoverUpdatesOperationAnnotation covers the expired-
+// lease takeover path: it must overwrite the previous holder's operation
+// annotation with the new caller's own, not leave the stale one in place.
+func TestAcquireLock_TakeoverUpdatesOperationAnnotation(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	expiredHolder := "crashed-holder"
+	pastRenew := metav1.NewMicroTime(time.Now().Add(-2 * LockLeaseDuration))
+	shortLease := int32(1)
+	existing := &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        LockName,
+			Namespace:   Namespace,
+			Annotations: map[string]string{lockOperationAnnotation: OperationInstall},
+		},
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity:       &expiredHolder,
+			LeaseDurationSeconds: &shortLease,
+			RenewTime:            &pastRenew,
+		},
+	}
+	if _, err := client.CoordinationV1().Leases(Namespace).Create(context.Background(), existing, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("failed to seed expired lease: %v", err)
+	}
+
+	if _, err := AcquireLock(context.Background(), client, "holder-new", OperationTeardown); err != nil {
+		t.Fatalf("AcquireLock() over expired lease error = %v, want nil", err)
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist, got error: %v", LockName, err)
+	}
+	if got := lockOperation(lease); got != OperationTeardown {
+		t.Fatalf("lockOperation() after takeover = %q, want %q (stale operation must not survive takeover)", got, OperationTeardown)
+	}
+}
+
 func TestAcquireLock_SecondCallerIsRejectedWith409(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	release, err := AcquireLock(context.Background(), client, "holder-a")
+	release, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err != nil {
 		t.Fatalf("first AcquireLock() error = %v, want nil", err)
 	}
@@ -45,7 +103,7 @@ func TestAcquireLock_SecondCallerIsRejectedWith409(t *testing.T) {
 		t.Fatal("first AcquireLock() release func = nil, want non-nil")
 	}
 
-	_, err = AcquireLock(context.Background(), client, "holder-b")
+	_, err = AcquireLock(context.Background(), client, "holder-b", "test-op")
 	if err == nil {
 		t.Fatal("second AcquireLock() error = nil, want AD-13's 409 conflict")
 	}
@@ -61,7 +119,7 @@ func TestAcquireLock_SecondCallerIsRejectedWith409(t *testing.T) {
 func TestAcquireLock_ReleaseThenReacquireSucceeds(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	release, err := AcquireLock(context.Background(), client, "holder-a")
+	release, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() error = %v, want nil", err)
 	}
@@ -69,7 +127,7 @@ func TestAcquireLock_ReleaseThenReacquireSucceeds(t *testing.T) {
 		t.Fatalf("release() error = %v, want nil", err)
 	}
 
-	if _, err := AcquireLock(context.Background(), client, "holder-b"); err != nil {
+	if _, err := AcquireLock(context.Background(), client, "holder-b", "test-op"); err != nil {
 		t.Fatalf("AcquireLock() after release error = %v, want nil", err)
 	}
 }
@@ -93,7 +151,7 @@ func TestAcquireLock_TakesOverExpiredLease(t *testing.T) {
 		t.Fatalf("failed to seed expired lease: %v", err)
 	}
 
-	release, err := AcquireLock(context.Background(), client, "holder-new")
+	release, err := AcquireLock(context.Background(), client, "holder-new", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() over expired lease error = %v, want nil", err)
 	}
@@ -116,7 +174,7 @@ func TestAcquireLock_UnreachableClusterReturnsClearError(t *testing.T) {
 		return true, nil, errors.New("dial tcp 127.0.0.1:6443: connect: connection refused")
 	})
 
-	_, err := AcquireLock(context.Background(), client, "holder-a")
+	_, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err == nil {
 		t.Fatal("AcquireLock() error = nil, want non-nil for a broken client")
 	}
@@ -129,7 +187,7 @@ func TestAcquireLock_UnreachableClusterReturnsClearError(t *testing.T) {
 func TestReleaseLock_MissingLeaseIsNoOp(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	release, err := AcquireLock(context.Background(), client, "holder-a")
+	release, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() error = %v, want nil", err)
 	}
@@ -151,7 +209,7 @@ func TestReleaseLock_MissingLeaseIsNoOp(t *testing.T) {
 func TestReleaseLock_DoesNotDeleteLeaseTakenOverByAnotherHolder(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	releaseA, err := AcquireLock(context.Background(), client, "holder-a")
+	releaseA, err := AcquireLock(context.Background(), client, "holder-a", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() error = %v, want nil", err)
 	}
@@ -168,7 +226,7 @@ func TestReleaseLock_DoesNotDeleteLeaseTakenOverByAnotherHolder(t *testing.T) {
 		t.Fatalf("failed to age the lease: %v", err)
 	}
 
-	if _, err := AcquireLock(context.Background(), client, "holder-b"); err != nil {
+	if _, err := AcquireLock(context.Background(), client, "holder-b", "test-op"); err != nil {
 		t.Fatalf("holder-b AcquireLock() over expired lease error = %v, want nil", err)
 	}
 
@@ -229,7 +287,7 @@ func TestAcquireLock_RetriesCreateWhenExpiredLeaseDeletedConcurrently(t *testing
 		return false, nil, nil
 	})
 
-	release, err := AcquireLock(context.Background(), client, "holder-new")
+	release, err := AcquireLock(context.Background(), client, "holder-new", "test-op")
 	if err != nil {
 		t.Fatalf("AcquireLock() error = %v, want nil (should retry via Create)", err)
 	}

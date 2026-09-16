@@ -72,7 +72,7 @@ func TestInstallWith_StopsOnFirstFailure(t *testing.T) {
 func TestInstallWith_LockHeldReturns409AndSkipsInstall(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
-	release, err := k8sclient.AcquireLock(context.Background(), client, "someone-else")
+	release, err := k8sclient.AcquireLock(context.Background(), client, "someone-else", k8sclient.OperationInstall)
 	if err != nil {
 		t.Fatalf("failed to seed a held lock: %v", err)
 	}
@@ -154,6 +154,28 @@ func TestRunLifecycle_UnknownDeploySubcommandArgs(t *testing.T) {
 	err := runLifecycle([]string{"deploy", "unexpected"})
 	if err == nil {
 		t.Fatal(`runLifecycle([]string{"deploy", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+func TestRunLifecycle_UnknownStatusSubcommandArgs(t *testing.T) {
+	err := runLifecycle([]string{"status", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"status", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// TestRunLifecycle_StatusDispatchRejectsUnknownFlag confirms "status" is
+// wired into runLifecycle's dispatch (it reaches runLifecycleStatus's own
+// flag.FlagSet, rather than falling into the "unknown subcommand" default
+// case) without needing a live/configured cluster: an unrecognized flag
+// fails during flag.Parse, before status() would ever be called.
+func TestRunLifecycle_StatusDispatchRejectsUnknownFlag(t *testing.T) {
+	err := runLifecycle([]string{"status", "--bogus-flag"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"status", "--bogus-flag"}) error = nil, want a flag-parsing error`)
+	}
+	if strings.Contains(err.Error(), "usage: control-plane lifecycle") {
+		t.Fatalf("error = %q, want a flag-parsing error from runLifecycleStatus, not the unknown-subcommand usage message", err.Error())
 	}
 }
 

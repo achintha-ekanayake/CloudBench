@@ -18,11 +18,13 @@ type mockReleaser struct {
 	installErr   error
 	upgradeErr   error
 
+	existsCalls  int
 	installCalls int
 	upgradeCalls int
 }
 
 func (m *mockReleaser) exists(ctx context.Context) (bool, error) {
+	m.existsCalls++
 	return m.existsResult, m.existsErr
 }
 
@@ -105,7 +107,7 @@ func TestDeployWith_MissingPrerequisitesSkipsLockAndHelm(t *testing.T) {
 func TestDeployWith_LockHeldReturns409AndSkipsHelm(t *testing.T) {
 	client := fullyInstalledClient()
 
-	release, err := AcquireLock(context.Background(), client, "someone-else")
+	release, err := AcquireLock(context.Background(), client, "someone-else", OperationDeploy)
 	if err != nil {
 		t.Fatalf("failed to seed a held lock: %v", err)
 	}
