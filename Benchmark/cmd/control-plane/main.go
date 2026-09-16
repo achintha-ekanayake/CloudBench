@@ -1,8 +1,9 @@
 // Command control-plane is the CloudBench control-plane binary. It is
-// dual-mode: a local one-shot CLI (`lifecycle install`) for pre-deploy
-// cluster preparation via client-go and the operator's kubeconfig, and
-// (from Story 1.2 on) an in-cluster HTTP server (`serve`) exposing the
-// Standard's five interfaces.
+// dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`)
+// for pre-deploy cluster preparation via client-go/Helm and the operator's
+// kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
+// Standard's five interfaces (only a health endpoint as of Story 1.2 --
+// the rest are each their own later story).
 package main
 
 import (
@@ -10,10 +11,16 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
+	"net"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"k8s.io/client-go/kubernetes"
+
+	"cloudbench/internal/httpserver"
 
 	"cloudbench/internal/controlplane/k8sclient"
 )
@@ -22,6 +29,19 @@ import (
 // before giving up. Without it, a cluster that black-holes traffic (rather
 // than actively refusing the connection) would hang the CLI forever.
 const installTimeout = 30 * time.Second
+
+// cliDeployTimeout bounds deploy()'s outer context, including Helm's own
+// wait for the chart's resources to become ready. It must stay above
+// k8sclient.LockLeaseDuration (5m) with margin, so the CLI's own timeout
+// never fires first and masks a real Helm timeout/lock-expiry error with a
+// generic context-deadline-exceeded; k8sclient's helmWaitTimeout (3m, its
+// own inner Helm wait budget) must in turn stay below LockLeaseDuration.
+// Keep all three in sync if any one changes.
+const cliDeployTimeout = 6 * time.Minute
+
+// serveShutdownTimeout bounds how long `serve` waits for in-flight
+// requests to finish once asked to shut down.
+const serveShutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -32,7 +52,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q)", "lifecycle install", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q)", "lifecycle install", "lifecycle deploy", "serve")
 	}
 
 	switch args[0] {
@@ -46,13 +66,24 @@ func run(args []string) error {
 }
 
 func runLifecycle(args []string) error {
-	if len(args) == 0 || args[0] != "install" {
-		return errors.New(`usage: control-plane lifecycle install [--kubeconfig path]`)
+	if len(args) == 0 {
+		return errors.New(`usage: control-plane lifecycle <install|deploy> [--kubeconfig path]`)
 	}
 
+	switch args[0] {
+	case "install":
+		return runLifecycleInstall(args[1:])
+	case "deploy":
+		return runLifecycleDeploy(args[1:])
+	default:
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy> [--kubeconfig path] (got %q)`, args[0])
+	}
+}
+
+func runLifecycleInstall(args []string) error {
 	fs := flag.NewFlagSet("lifecycle install", flag.ContinueOnError)
 	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
@@ -90,14 +121,45 @@ func install(kubeconfigPath string) error {
 	return nil
 }
 
-// installWith runs the three Ensure* steps against an already-built client,
-// stopping at the first error. Split out from install() as a testable seam:
-// it needs no real kubeconfig/cluster, so tests can drive it with a fake or
-// deliberately broken kubernetes.Interface.
-func installWith(ctx context.Context, client kubernetes.Interface) error {
+// installWith runs the three Ensure* steps against an already-built
+// client, stopping at the first error. The namespace must be created
+// before the lifecycle lock is acquired: AcquireLock creates its Lease
+// inside the cloudbench namespace (k8sclient.AcquireLock), and on a
+// brand-new cluster that namespace doesn't exist yet — install() is the
+// one operation responsible for creating it, so it can't take a lock that
+// lives inside it first. deploy() doesn't have this problem: it only
+// acquires the lock after confirming install()'s prerequisites (including
+// the namespace) already exist (k8sclient.DeployWith). Everything after
+// the namespace is guarded by the same coordination.k8s.io Lease lock
+// deploy() uses (k8sclient.AcquireLock): the frozen spec states the lock
+// covers install()/deploy() "now". Split out from install() as a testable
+// seam (unchanged from Story 1.1): it needs no real kubeconfig/cluster, so
+// tests can drive it with a fake or deliberately broken kubernetes.Interface.
+func installWith(ctx context.Context, client kubernetes.Interface) (err error) {
 	if err := k8sclient.EnsureNamespace(ctx, client); err != nil {
 		return err
 	}
+
+	holder := fmt.Sprintf("control-plane-install-%d-%d", os.Getpid(), time.Now().UnixNano())
+	releaseLock, lockErr := k8sclient.AcquireLock(ctx, client, holder)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer func() {
+		// A fresh, short-timeout context: ctx may already be at or past
+		// its own deadline here, and reusing it would make the release
+		// call fail immediately in exactly that case (mirrors
+		// k8sclient.DeployWith's deferred release).
+		releaseCtx, cancel := context.WithTimeout(context.Background(), k8sclient.LockReleaseTimeout)
+		defer cancel()
+		if relErr := releaseLock(releaseCtx); relErr != nil {
+			log.Printf("control-plane: install: failed to release lifecycle lock: %v", relErr)
+			if err == nil {
+				err = relErr
+			}
+		}
+	}()
+
 	if err := k8sclient.EnsurePlaceholderSecret(ctx, client); err != nil {
 		return err
 	}
@@ -107,8 +169,72 @@ func installWith(ctx context.Context, client kubernetes.Interface) error {
 	return nil
 }
 
-// runServe is a stub. The control-plane's in-cluster HTTP server (exposing
-// the Standard's five interfaces per AD-2) is wired up starting Story 1.2.
-func runServe(_ []string) error {
-	return errors.New("serve: not yet implemented (see Story 1.2+)")
+func runLifecycleDeploy(args []string) error {
+	fs := flag.NewFlagSet("lifecycle deploy", flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	return deploy(*kubeconfig)
+}
+
+// deploy runs Lifecycle's deploy() step: verifies install()'s
+// prerequisites exist, acquires the lifecycle lock, and runs an idempotent
+// Helm install-or-upgrade of the cloudbench-benchmark chart (AD-10). See
+// k8sclient.Deploy for the implementation.
+func deploy(kubeconfigPath string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cliDeployTimeout)
+	defer cancel()
+
+	installed, err := k8sclient.Deploy(ctx, kubeconfigPath)
+	if err != nil {
+		var lifecycleErr *k8sclient.LifecycleError
+		if errors.As(err, &lifecycleErr) && lifecycleErr.Code == "prerequisites_missing" {
+			// The error itself is protocol-neutral; the CLI adds its own
+			// caller-specific hint locally rather than that being baked
+			// into the error's base message.
+			return fmt.Errorf("%w; run `control-plane lifecycle install` first", err)
+		}
+		return err
+	}
+
+	if installed {
+		fmt.Printf("deploy: release %q installed in namespace %q\n", k8sclient.ReleaseName, k8sclient.Namespace)
+	} else {
+		fmt.Printf("deploy: release %q upgraded in namespace %q\n", k8sclient.ReleaseName, k8sclient.Namespace)
+	}
+	return nil
+}
+
+// runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
+// Story 1.2 it exposes only a health endpoint, enough for the control-plane
+// pod's own readiness/liveness probes to pass; the Standard's five
+// interfaces are each added by their own later story.
+func runServe(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return fmt.Errorf("serve: listen on %q: %w", *addr, err)
+	}
+
+	log.Printf("control-plane: serve: listening on %s", ln.Addr())
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	err = httpserver.Serve(ctx, ln, httpserver.NewHealthHandler(), serveShutdownTimeout)
+	log.Printf("control-plane: serve: stopped (err=%v)", err)
+	return err
 }

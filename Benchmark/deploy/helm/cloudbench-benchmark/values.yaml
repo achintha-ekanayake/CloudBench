@@ -1,0 +1,16 @@
+# Default values target a local kind/k3d cluster (AD-11): no registry, the
+# `dev` tag loaded by `make load-images-kind`/`load-images-k3d` (AD-21).
+
+controlPlane:
+  image:
+    repository: cloudbench/control-plane
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8080
+
+frontend:
+  image:
+    repository: cloudbench/frontend
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8080

@@ -1,0 +1,19 @@
+# Keeps the build context small and avoids ever baking local build
+# artifacts, VCS metadata, or IDE state into an image layer.
+
+.git/
+.gitignore
+
+# Local build output (mirrors .gitignore)
+/bin/
+*.exe
+*.test
+*.out
+/control-plane
+/frontend
+
+# Editor/OS cruft
+.idea/
+.vscode/
+*.swp
+.DS_Store

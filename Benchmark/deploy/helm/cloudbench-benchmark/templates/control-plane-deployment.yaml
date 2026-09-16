@@ -1,0 +1,52 @@
+# Literal Service/Deployment name "control-plane" -- Helm's default
+# fullname/release-name prefixing is not used anywhere in this chart, per
+# AD-20, so control-plane code can address these Services by bare name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: control-plane
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: control-plane
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: control-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: control-plane
+    spec:
+      # The Dockerfile's runtime stage (gcr.io/distroless/static-debian12:
+      # nonroot) already runs as a non-root UID; this just makes it an
+      # enforced Kubernetes-level property rather than an implicit one, so
+      # swapping in a different base image can't silently start running as
+      # root.
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: control-plane
+          image: "{{ .Values.controlPlane.image.repository }}:{{ .Values.controlPlane.image.tag }}"
+          imagePullPolicy: {{ .Values.controlPlane.image.pullPolicy }}
+          args: ["serve", "--addr", ":{{ .Values.controlPlane.port }}"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.controlPlane.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10

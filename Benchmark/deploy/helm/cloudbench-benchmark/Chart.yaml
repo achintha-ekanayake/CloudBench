@@ -1,0 +1,11 @@
+apiVersion: v2
+name: cloudbench-benchmark
+description: >-
+  Reference Benchmark deployment: control-plane plus the domain-service
+  topology. Epic 1 deploys only control-plane + frontend; Epic 2 extends
+  this same chart with the remaining domain services and datastores
+  (deploy/checkout/orders, Postgres, Redis, NATS) rather than introducing a
+  second chart.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
