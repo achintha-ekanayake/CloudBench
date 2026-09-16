@@ -61,8 +61,14 @@ func TestInstallWith_StopsOnFirstFailure(t *testing.T) {
 // k8sclient's TestDeployWith_LockHeldReturns409AndSkipsHelm: the frozen
 // spec states the lifecycle lock covers install()/deploy() "now", so a
 // concurrent install() attempt while something else holds the lock must
-// be rejected with AD-13's 409, without touching the namespace/secret/PVC
-// at all.
+// be rejected with AD-13's 409, without creating the Secret/PVC.
+//
+// The namespace is the one exception: it must be created (idempotently)
+// before the lock is even acquired, because AcquireLock's Lease lives
+// inside that namespace — a brand-new cluster has no namespace yet for the
+// Lease to be created in. That ordering is safe unguarded: two concurrent
+// EnsureNamespace calls just race on the API server's own atomic
+// create-or-AlreadyExists handling, never corrupting anything.
 func TestInstallWith_LockHeldReturns409AndSkipsInstall(t *testing.T) {
 	client := fake.NewSimpleClientset()
 
@@ -84,14 +90,22 @@ func TestInstallWith_LockHeldReturns409AndSkipsInstall(t *testing.T) {
 		t.Fatalf("HTTPStatus = %d, want 409", lifecycleErr.HTTPStatus)
 	}
 
-	// Nothing must have been created: the lock check happens before any
-	// Ensure* step runs.
+	// The namespace is created regardless (see doc comment above)...
 	ns, listErr := client.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{})
 	if listErr != nil {
 		t.Fatalf("unexpected error listing namespaces: %v", listErr)
 	}
-	if len(ns.Items) != 0 {
-		t.Fatalf("expected no namespace to be created while the lock is held, got %d", len(ns.Items))
+	if len(ns.Items) != 1 {
+		t.Fatalf("expected the namespace to still be created even while the lock is held, got %d", len(ns.Items))
+	}
+
+	// ...but the lock-gated Secret/PVC steps must not have run.
+	secrets, listErr := client.CoreV1().Secrets("cloudbench").List(context.Background(), metav1.ListOptions{})
+	if listErr != nil {
+		t.Fatalf("unexpected error listing secrets: %v", listErr)
+	}
+	if len(secrets.Items) != 0 {
+		t.Fatalf("expected no secret to be created while the lock is held, got %d", len(secrets.Items))
 	}
 }
 

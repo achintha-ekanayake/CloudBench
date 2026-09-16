@@ -122,14 +122,24 @@ func install(kubeconfigPath string) error {
 }
 
 // installWith runs the three Ensure* steps against an already-built
-// client, stopping at the first error. It is guarded by the same
-// coordination.k8s.io Lease lock deploy() uses (k8sclient.AcquireLock):
-// the frozen spec states the lock covers install()/deploy() "now", and
-// install() is exactly as much a lifecycle-mutating operation as deploy()
-// is. Split out from install() as a testable seam (unchanged from Story
-// 1.1): it needs no real kubeconfig/cluster, so tests can drive it with a
-// fake or deliberately broken kubernetes.Interface.
+// client, stopping at the first error. The namespace must be created
+// before the lifecycle lock is acquired: AcquireLock creates its Lease
+// inside the cloudbench namespace (k8sclient.AcquireLock), and on a
+// brand-new cluster that namespace doesn't exist yet — install() is the
+// one operation responsible for creating it, so it can't take a lock that
+// lives inside it first. deploy() doesn't have this problem: it only
+// acquires the lock after confirming install()'s prerequisites (including
+// the namespace) already exist (k8sclient.DeployWith). Everything after
+// the namespace is guarded by the same coordination.k8s.io Lease lock
+// deploy() uses (k8sclient.AcquireLock): the frozen spec states the lock
+// covers install()/deploy() "now". Split out from install() as a testable
+// seam (unchanged from Story 1.1): it needs no real kubeconfig/cluster, so
+// tests can drive it with a fake or deliberately broken kubernetes.Interface.
 func installWith(ctx context.Context, client kubernetes.Interface) (err error) {
+	if err := k8sclient.EnsureNamespace(ctx, client); err != nil {
+		return err
+	}
+
 	holder := fmt.Sprintf("control-plane-install-%d-%d", os.Getpid(), time.Now().UnixNano())
 	releaseLock, lockErr := k8sclient.AcquireLock(ctx, client, holder)
 	if lockErr != nil {
@@ -150,9 +160,6 @@ func installWith(ctx context.Context, client kubernetes.Interface) (err error) {
 		}
 	}()
 
-	if err := k8sclient.EnsureNamespace(ctx, client); err != nil {
-		return err
-	}
 	if err := k8sclient.EnsurePlaceholderSecret(ctx, client); err != nil {
 		return err
 	}
