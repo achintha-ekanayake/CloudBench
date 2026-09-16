@@ -2,7 +2,7 @@
 ---
 id: SPEC-reference-benchmark
 companions: [../../../docs/01-standard.md, ../../../docs/05-glossary.md, ../../planning-artifacts/architecture/architecture-CloudBench-2026-09-15/ARCHITECTURE-SPINE.md]
-sources: [../../../Benchmark/README.md]
+sources: [../../../Benchmark/README.md, ../../../docs/04-open-decisions.md]
 ---
 > **Canonical contract.** This SPEC and the files in `companions:` are the complete, preservation-validated contract for what to build, test, and validate. Source documents listed in frontmatter are for traceability — consult them only if you need narrative rationale or prose color this contract intentionally omits.
 
@@ -21,7 +21,7 @@ CloudBench's Standard claims that a Kubernetes benchmark application can expose 
 - **CAP-2**
 
   - **intent:** The benchmark exposes Metrics — `list_services()`, `get_metrics(service_id)`, `get_resource_usage(service_id)` — per service.
-  - **success:** `get_metrics` returns latency, error rate, offered rate, and served throughput as four distinct values (offered rate and served throughput are never the same number); `get_resource_usage` returns CPU, memory, and replica count; all three operations answer per service, not only at the system front door.
+  - **success:** `get_metrics` returns latency, error rate, offered rate, and served throughput as four distinct values, each from its own counter — offered rate and served throughput are never forced equal, though they may coincide when the error rate is exactly zero; `get_resource_usage` returns CPU, memory, and replica count; all three operations answer per service, not only at the system front door.
 - **CAP-3**
 
   - **intent:** The benchmark exposes Workload — `start()`, `stop()`, `set_rate(rate)`, `get_status()` — to control the traffic driven at it.
@@ -55,9 +55,15 @@ A Go application is deployed to a Kubernetes cluster and, through manual inspect
 
 ## Open Questions
 
-- Q1 (v3 Open Decision B1) — What transport/wire form do the five interfaces use: HTTP, gRPC, a CLI, or a Go interface a plugin implements? Blocks implementation of CAP-2 through CAP-5.
-- Q2 (v3 Open Decision B2) — Where does the Metadata declaration live (file in repo, served endpoint, cluster resource) and in what schema? Blocks CAP-1.
-- Q3 (v3 Open Decision B3) — What units and measurement windows apply: latency percentiles, error-rate window, offered/served-rate averaging window, CPU units (cores vs millicores), memory units (GB vs GiB)? Blocks CAP-2 comparability.
-- Q4 (v3 Open Decision B4) — What do interface operations return when they cannot be satisfied (unknown `service_id`, unsupported `fault_type`, an unreachable replica count)? Blocks conformance-grade behavior for CAP-2, CAP-4, CAP-5.
-- Q5 (v3 Open Decision B5) — What `fault_type` values must `inject()` support? At least a slow-dependency fault and a hard-failure fault are implied by the Resilience Profile, but none are enumerated yet. Blocks CAP-5.
-- Q6 (v3 Open Decision B12) — How many services does the Reference Benchmark have, and what domain do they model? Only needs to be enough to exercise all five interfaces meaningfully, but shapes the entire implementation.
+Five of these six were open in the locked definition (v3) and the [Open Decisions Register](../../../docs/04-open-decisions.md). All five are now decided at the Reference Benchmark level by the architecture spine listed in `companions:`; none of these decisions extends to the Standard or the future Evaluator unless the register entry says so.
+
+| # | Register item | Status | Resolved by |
+| --- | --- | --- | --- |
+| Q1 | B1 — transport/wire form | Decided (Reference Benchmark only) | AD-2 — HTTP/1.1 + JSON |
+| Q2 | B2 — Metadata format | Partially decided | AD-12 fixes where it lives (static YAML → ConfigMap); the schema is still open |
+| Q3 | B3 — units and measurement windows | Decided | AD-15 |
+| Q4 | B4 — error/failure semantics | Decided (general contract; some specific cases remain open — see register) | AD-13 |
+| Q5 | B5 — fault taxonomy | Decided | AD-14 |
+| Q6 | B12 — Reference Benchmark scope | Decided | AD-6 |
+
+See the register for each decision's date and reasoning.

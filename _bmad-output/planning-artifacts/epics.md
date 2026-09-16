@@ -48,6 +48,8 @@ NFR5: This implementation is an existence proof, not the Standard's definition �
 - **AD-11** Target environment is a local `kind`/`k3d` cluster for now; a larger/cloud cluster is deferred.
 - **AD-12** Metadata is a static YAML file shipped as a ConfigMap, read by the control-plane at startup.
 - **AD-13** Every interface operation reports failure via HTTP status codes plus a `{"error":{"code":...,"message":...}}` JSON envelope.
+- **AD-22** (2026-09-16) Metadata startup validation: required fields per entry, unique names, resolvable dependency references, acyclic sync/async subgraph.
+- **AD-23** (2026-09-16) Workload operation semantics: `start()` has no Lifecycle precondition check; `stop()` is idempotent; `set_rate()` rejects `<=0` with no upper bound.
 
 ### UX Design Requirements
 
@@ -71,12 +73,12 @@ An operator can install, deploy, and tear down a minimal version of the benchmar
 ### Epic 2: Full Four-Service Topology
 An operator can deploy, scale, and tear down the complete benchmark — all four domain services (`frontend`, `catalog`, `checkout`, `orders`), both Postgres instances, Redis, and NATS — as a single Helm release.
 **FRs covered:** FR4 (remainder — scale, full topology)
-**Implementation notes:** Builds on Epic 1's skeleton. Threads through AD-6, AD-7, AD-8, AD-9, AD-10 (scale half), AD-20 (remainder).
+**Implementation notes:** Builds on Epic 1's skeleton. Threads through AD-6, AD-7, AD-8, AD-9, AD-10 (scale half), AD-19, AD-20 (remainder).
 
 ### Epic 3: Declare and Discover Benchmark Metadata
 An operator can retrieve the benchmark's declared service list, dependency topology, SLOs, and resource requirements.
 **FRs covered:** FR1
-**Implementation notes:** Static, no live traffic needed — can build independently of Epics 1–2's runtime, though the ConfigMap ships via the same Helm chart. Threads through AD-12, AD-16.
+**Implementation notes:** Static, no live traffic needed — can build independently of Epics 1–2's runtime, though the ConfigMap ships via the same Helm chart. Threads through AD-12, AD-16, AD-22.
 
 ### Epic 4: Observe Benchmark Metrics
 An operator can retrieve per-service latency, error rate, offered rate, served throughput, and resource usage (CPU/memory/replica count).
@@ -87,7 +89,7 @@ An operator can retrieve per-service latency, error rate, offered rate, served t
 An operator can start, stop, and adjust the rate of traffic driven at the benchmark, and see the effect reflected in Metrics.
 **FRs covered:** FR3
 **Forward dependency:** Requires Epic 4 (Metrics) — this epic's own success criterion is "set_rate's effect observable through Metrics' offered rate," so Epic 5 cannot be demonstrated as done until Epic 4 exists.
-**Implementation notes:** Threads through AD-2, AD-3.
+**Implementation notes:** Threads through AD-2, AD-3, AD-23.
 
 ### Epic 6: Inject and Clear Controlled Faults
 An operator can inject a configurable fault (latency, packet-loss, abort, cpu-stress) into a named service and clear it, restoring normal behavior.
@@ -124,7 +126,9 @@ So that a running minimal benchmark exists on my cluster.
 **When** the operator calls `deploy()`
 **Then** the Helm v4 release installs, and the control-plane and `frontend` pods reach Ready
 **And** both Kubernetes Service objects use their literal names (`control-plane`, `frontend`) with no Helm fullname prefixing (AD-20)
-**And** calling `deploy()` again performs a Helm upgrade rather than erroring
+**And** calling `deploy()` again performs a Helm upgrade rather than erroring, running with Helm's `--atomic` flag so a failed upgrade auto-rolls-back to the last successful release (AD-10)
+**And** calling `deploy()` when `install()`'s prerequisites are missing returns the AD-13 400 envelope naming `install()` as the fix, rather than attempting a partial apply
+**And** calling `scale()`, `deploy()`, or `teardown()` while another lifecycle-mutating call is already in flight returns the AD-13 409 envelope (AD-10)
 
 ### Story 1.3: Check benchmark status
 
@@ -137,7 +141,8 @@ So that I can confirm whether the control-plane and `frontend` are actually runn
 **Given** the benchmark has been deployed
 **When** the operator calls `status()`
 **Then** the response reflects each deployed component's real running state (not a cached assumption)
-**And** calling `status()` before any `deploy()` returns a well-formed "not deployed" state, not an error
+**And** calling `status()` before any `deploy()` (including before `install()` has ever run) returns the same well-formed "not deployed" state, not an error
+**And** calling `status()` while a `deploy()`/`teardown()` operation is in flight returns an explicit transitional value (`"deploying"` / `"tearing-down"`), not the pre- or post-operation state (AD-10)
 
 ### Story 1.4: Tear down the benchmark
 
@@ -150,6 +155,7 @@ So that I can cleanly remove it from my cluster when I'm done.
 **Given** the benchmark is deployed
 **When** the operator calls `teardown()`
 **Then** the Helm release uninstalls and the control-plane/`frontend` pods terminate
+**And** `install()`'s prerequisites (namespace, secrets, PVCs) are also removed, returning the cluster to its exact pre-`install()` state (AD-10)
 **And** calling `teardown()` when nothing is deployed returns the AD-13 error envelope (404), not a crash
 
 ## Epic 2: Full Four-Service Topology
@@ -166,9 +172,10 @@ So that the complete benchmark topology is running and its dependency edges are 
 
 **Given** `install()` has completed and only the Epic 1 skeleton exists
 **When** `deploy()` is called
-**Then** `catalog`, `checkout`, `orders`, both Postgres instances, Redis, and NATS all reach Ready
+**Then** `catalog`, `checkout`, `orders`, both Postgres instances, Redis, and NATS (with JetStream enabled) all reach Ready
 **And** `frontend` can successfully call `catalog` and `checkout` over HTTP
-**And** `checkout` publishes to `cloudbench.checkout.order-placed`, and `orders` (subscribed via the `orders-workers` queue group) consumes and persists it to its own Postgres instance
+**And** `checkout` publishes to `cloudbench.checkout.order-placed`, and `orders` (subscribed via the durable JetStream `orders-workers` queue-group consumer) consumes it, persists it to its own Postgres instance, and acks only after the write succeeds (AD-19)
+**And** redelivering the same message (e.g. after `orders` crashes before acking) does not produce a duplicate row — the insert is idempotent, keyed on order ID (AD-19)
 **And** `catalog` reads through Redis before falling back to its Postgres instance
 
 ### Story 2.2: Scale a domain service
@@ -184,6 +191,8 @@ So that I can change its replica count for capacity experiments.
 **Then** `catalog`'s Deployment spec updates to 3 replicas and the running pod count converges to 3
 **And** calling `scale` on an unknown `service_id` returns the AD-13 404 error envelope
 **And** `scale` only accepts the four domain service names — the control-plane and datastores are not independently scalable through this operation
+**And** `scale(service_id, 0)` is accepted as a valid replica count, not rejected as "unreachable" (AD-13)
+**And** calling `scale` while another lifecycle-mutating call is already in flight returns the AD-13 409 envelope (AD-10)
 
 ### Story 2.3: Tear down the full topology
 
@@ -205,14 +214,14 @@ An operator can retrieve the benchmark's declared service list, dependency topol
 ### Story 3.1: Author and ship the Metadata declaration
 
 As an operator,
-I want the benchmark's Metadata (service list, dependency topology, declared SLOs, resource requirements) authored as a static YAML file and shipped via the Helm chart,
+I want the benchmark's Metadata (service list, dependency topology, declared SLOs, resource requirements) authored as a static YAML file, following AD-12's schema, and shipped via the Helm chart,
 So that it's available as soon as the benchmark is deployed.
 
 **Acceptance Criteria:**
 
 **Given** the Helm chart is installed
 **When** the chart renders
-**Then** a ConfigMap containing the Metadata YAML exists in the cluster
+**Then** a ConfigMap containing the Metadata YAML exists in the cluster, with a flat `services` list (the four domain services, each with `slo` and `resources`; the four datastores, each `kind: datastore`) and a flat `dependencies` list of `{from, to, kind}` edges per AD-12's schema
 **And** its dependency topology references only services present in its own service list
 
 ### Story 3.2: Retrieve Metadata via the control-plane
@@ -231,14 +240,15 @@ So that I can read the declared service list, topology, SLOs, and resource requi
 ### Story 3.3: Reject malformed Metadata at startup
 
 As an operator,
-I want the control-plane to fail fast if the Metadata YAML is malformed or its topology references an undeclared service,
+I want the control-plane to fail fast if the Metadata YAML is malformed, incomplete, or its topology references an undeclared service or contains a cycle,
 So that a broken configuration doesn't silently serve inconsistent data.
 
-**Acceptance Criteria:**
+**Acceptance Criteria (AD-22):**
 
 **Given** a Metadata YAML whose topology references a service not in its service list
 **When** the control-plane starts up
 **Then** it fails to start with a clear error, rather than serving the invalid declaration
+**And** the same fail-fast behavior applies when: a domain service entry is missing its `slo` or `resources` field; two `services` entries share a name; or the `sync`/`async` subgraph of `dependencies` contains a cycle
 
 ## Epic 4: Observe Benchmark Metrics
 
@@ -269,10 +279,10 @@ So that I can see which services exist and read each one's latency, error rate, 
 **When** the operator calls `list_services()`
 **Then** all four domain service names are returned
 **When** the operator calls `get_metrics("catalog")`
-**Then** the response includes p50/p95/p99 latency (ms), error rate, offered rate, and served throughput, each over the same rolling 10-second window
-**And** offered rate and served throughput reflect distinct counter values, never forced equal
+**Then** the response includes p50/p95/p99 latency (ms), error rate, offered rate, and served throughput, each over the same rolling 10-second window (computed over whatever samples exist if the window isn't full yet, zero if none — AD-4)
+**And** offered rate and served throughput reflect distinct counter values, never forced equal (they may coincide only when error rate is exactly zero)
 **And** the response never includes a derived health/state label (AD-16)
-**And** an unknown `service_id` returns the AD-13 404 envelope
+**And** an unknown `service_id`, or a non-domain target (a datastore or the control-plane itself), returns the AD-13 404 envelope
 
 ### Story 4.3: Read resource usage via `get_resource_usage()`
 
@@ -285,8 +295,8 @@ So that I can see a service's current CPU, memory, and replica count.
 **Given** the full topology is deployed
 **When** the operator calls `get_resource_usage("catalog")`
 **Then** CPU is reported in millicores and memory in MiB, sourced from metrics-server
-**And** replica count matches the Deployment spec, sourced via client-go (not Prometheus)
-**And** an unknown `service_id` returns the AD-13 404 envelope
+**And** replica count is reported as two fields — `replicas_desired` (Deployment spec) and `replicas_ready` (status), both sourced via client-go (not Prometheus) — per AD-17
+**And** an unknown `service_id`, or a non-domain target (a datastore or the control-plane itself), returns the AD-13 404 envelope
 
 ## Epic 5: Drive Controlled Workload
 
@@ -302,10 +312,11 @@ So that I can begin and end generated load against the benchmark.
 
 **Given** the full topology is deployed
 **When** the operator calls `start()`
-**Then** the workload generator begins issuing requests to `frontend` and `get_status()` reflects "running"
+**Then** the workload generator begins issuing requests to `frontend` and `get_status()` reflects "running" (`start()` does not verify `frontend` is deployed first — AD-23; if it isn't, requests simply fail and offered rate reads zero)
 **When** the operator calls `stop()`
 **Then** request generation ceases and `get_status()` reflects "stopped"
 **And** calling `start()` while already running is idempotent — no duplicate generator is spun up
+**And** calling `stop()` while already stopped is likewise idempotent — no error (AD-23)
 
 ### Story 5.2: Adjust the offered rate
 
@@ -319,6 +330,8 @@ So that I can change how much load is being driven at the benchmark.
 **When** the operator calls `set_rate(50)`
 **Then** the offered rate observed via `get_metrics("frontend")` converges to approximately 50 req/s
 **And** calling `set_rate` before `start()` returns the AD-13 error envelope (400) rather than silently queuing
+**And** calling `set_rate` with a value `<= 0` returns the AD-13 400 envelope — `stop()` is the correct call for zero (AD-23)
+**And** no upper bound is enforced on `rate` — the API accepts a rate high enough to exceed a service's capacity, since that's the point of a capacity experiment (AD-23)
 
 ### Story 5.3: Traffic redistributes after a scale-up
 
@@ -350,6 +363,9 @@ So that I can study a named service's behavior under a controlled failure condit
 **And** `get_metrics("catalog")`'s p95 latency visibly increases versus its pre-injection baseline
 **And** the fault provably affects only pods currently backing the `catalog` Service — an unrelated service's pods show no injected fault
 **And** calling `inject` with an unsupported `fault_type` returns the AD-13 400 envelope
+**And** calling `inject` on a target that already has an active fault returns the AD-13 409 envelope — `clear()` must be called first (AD-18)
+**And** calling `inject` on a target currently backing zero pods succeeds trivially, recording an empty pod set (AD-18)
+**And** if the DaemonSet fails to apply the fault to some but not all recorded pods, the control-plane reverses whatever it did apply before returning the AD-13 failure response — never a partial success (AD-18)
 
 ### Story 6.2: Clear a fault
 
@@ -363,6 +379,7 @@ So that I can restore a service to its pre-injection condition.
 **When** the operator calls `clear("catalog")`
 **Then** the fault is reversed only on the recorded pod set, and `catalog`'s latency returns to baseline
 **And** if one of the recorded pods no longer exists (e.g. scaled down since injection), clearing it is a silent no-op for that pod rather than an error — the call still succeeds for the remaining pods
+**And** calling `clear` on a target with no active fault is a no-op success, not an error (AD-18)
 
 ### Story 6.3: Check fault status
 

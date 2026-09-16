@@ -7,7 +7,7 @@ paradigm: 'Control-Plane / Data-Plane split (control-plane internally Ports & Ad
 scope: 'Reference Benchmark (Go) — implements SPEC-reference-benchmark''s five Standard interfaces'
 status: final
 created: '2026-09-15'
-updated: '2026-09-15'
+updated: '2026-09-16'
 binds: [CAP-1, CAP-2, CAP-3, CAP-4, CAP-5]
 sources: []
 companions: [../../../specs/spec-reference-benchmark/SPEC.md]
@@ -62,12 +62,15 @@ flowchart LR
 - **Binds:** the Workload adapter's client to `frontend`; every domain-service-to-domain-service HTTP call.
 - **Prevents:** Kubernetes' `ClusterIP` load balancing (per-connection, not per-request) sticking all traffic to pre-scale-up pods, silently corrupting every capacity measurement taken after a scale event. Confirmed this affects gRPC identically (single multiplexed HTTP/2 connection) unless client-side LB is configured, so it is not a transport-specific problem AD-2 could dodge.
 - **Rule:** Every `http.Client` used for inter-service or generated traffic MUST set `MaxIdleConnsPerHost` low (≤2) and `IdleConnTimeout` short (≤5s). No component may use `http.DefaultClient` unmodified.
+- **Scale-down (2026-09-16):** This rule is symmetric by construction — a scaled-down pod's connections age out of the same idle pool within the same ≤5s window as a scale-up. No separate rule needed; an in-flight request to a terminated pod fails and is retried like any other transient error.
 
 ### AD-4 — Metrics instrumentation
 
 - **Binds:** all domain services' HTTP handlers.
 - **Prevents:** inconsistent or missing per-service latency/error-rate/offered-rate/served-throughput reporting; keeps AD-1 intact since this library carries no control logic.
 - **Rule:** Every domain service imports the shared `metricsmw` middleware and exposes a `/metrics` Prometheus scrape endpoint using exactly these metric names (no per-service variation): `cloudbench_requests_offered_total` (Counter; labels `service`, `route`), `cloudbench_requests_served_total` (Counter; same labels; incremented only on 2xx/3xx — not 4xx/5xx, not a client timeout/cancellation), `cloudbench_request_duration_seconds` (**Histogram**, not Summary — required so PromQL `histogram_quantile` can compute AD-15's p50/p95/p99 cluster-wide across a service's replicas; same labels). "Offered" is incremented at that service's own inbound edge (per-boundary, not the global Workload drive rate). The control-plane's Metrics port reads these RED values only from Prometheus, never by calling a domain service directly; `get_resource_usage` is served separately per AD-17.
+- **Histogram buckets (2026-09-16):** `cloudbench_request_duration_seconds` uses the Prometheus client library's default bucket boundaries (5ms–10s range) — sufficient resolution for the millisecond-scale SLOs declared in Metadata (AD-12), no custom tuning needed.
+- **Cold-start reads (2026-09-16):** `get_metrics` computed over less than a full 10s window (service just started or scaled) serves whatever samples exist in the window so far — `histogram_quantile`/`rate` degrade gracefully over a partial window — and reports zero values if literally no samples exist yet. No "insufficient data" error is returned.
 
 ### AD-5 — Fault mechanism
 
@@ -104,6 +107,10 @@ flowchart LR
 - **Binds:** CAP-4 (Lifecycle port and adapter).
 - **Prevents:** a mix of ad hoc `kubectl apply` logic and chart-based packaging coexisting; avoids building new work against Helm v3, which is maintenance-only (bug fixes ended 2026-07, security fixes extended through 2027-02-10).
 - **Rule:** The control-plane embeds `helm.sh/helm/v4`'s `pkg/action` package and installs/upgrades/uninstalls a single Helm chart containing the control-plane, all four domain services, both Postgres instances, Redis, NATS, **Prometheus, and metrics-server** (the observability stack CAP-2 depends on — AD-4, AD-17). `Lifecycle.scale` calls the same Helm-managed release's underlying Deployment object via client-go, not a separate untracked patch path. `install()` and `deploy()` are distinct, not aliases: `install()` idempotently prepares the cluster via client-go directly (namespace, secrets, PVCs, any prerequisite the chart's templates assume) and starts no workload; `deploy()` then runs the Helm release install/upgrade itself.
+- **Ordering (2026-09-16):** `deploy()` checks that `install()`'s prerequisites exist before proceeding; if they don't, it returns AD-13's 400 envelope naming `install()` as the fix, rather than attempting a partial apply.
+- **Concurrency (2026-09-16):** The control-plane holds an in-process lock per release. A second lifecycle-mutating call (`deploy`/`scale`/`teardown`) that arrives while one is already in flight is rejected with AD-13's 409 envelope rather than racing.
+- **Upgrade failure (2026-09-16):** Helm's install/upgrade action runs with `--atomic`, so a repeat `deploy()` that fails partway automatically rolls back to the release's last successful state. `status()` then reports that pre-upgrade state, and `deploy()` can simply be retried.
+- **Status states (2026-09-16):** `status()` before any `install()` has run reports the same well-formed "not deployed" state as before `deploy()` (no separate pre-install state). While a `deploy()`/`teardown()` operation is in flight, `status()` reports an explicit transitional value (`"deploying"` / `"tearing-down"`) distinct from running/not-deployed. `teardown()` removes both the Helm release's workload *and* `install()`'s namespace/secrets/PVCs, returning the cluster to its exact pre-`install()` state.
 
 ### AD-11 — Target environment
 
@@ -116,12 +123,48 @@ flowchart LR
 - **Binds:** CAP-1 (Metadata port and adapter).
 - **Prevents:** a live CRD/watch-loop the existence-proof scope doesn't need.
 - **Rule:** Metadata (service list, dependency topology, declared SLO per service, declared resource requirements) is authored as a static YAML file in-repo, shipped as a ConfigMap by the Helm chart, and read once by the control-plane at startup.
+- **Schema (2026-09-16):** One flat `services` list holds every node — the four domain services (each declaring `slo` and `resources`) and the datastores (`postgres-catalog`, `postgres-orders`, `redis`, `nats`; marked `kind: datastore`, no `slo`/`resources`). One flat `dependencies` list holds every edge, each `{from, to, kind}` with `kind` one of `sync`, `async`, `db`, `cache`. This makes CAP-1's success criterion ("topology references only services that exist in the service list") a literal, single-pass check: every `to` value resolves against `services`.
+
+  ```yaml
+  services:
+    - name: frontend
+      slo: {latency_p99_ms: 200, error_rate_max: 0.01}
+      resources: {cpu_millicores: 250, memory_mib: 128}
+    - name: catalog
+      slo: {latency_p99_ms: 150, error_rate_max: 0.01}
+      resources: {cpu_millicores: 250, memory_mib: 256}
+    - name: checkout
+      slo: {latency_p99_ms: 200, error_rate_max: 0.01}
+      resources: {cpu_millicores: 250, memory_mib: 128}
+    - name: orders
+      slo: {latency_p99_ms: 300, error_rate_max: 0.01}
+      resources: {cpu_millicores: 250, memory_mib: 256}
+    - name: postgres-catalog
+      kind: datastore
+    - name: postgres-orders
+      kind: datastore
+    - name: redis
+      kind: datastore
+    - name: nats
+      kind: datastore
+  dependencies:
+    - {from: frontend, to: catalog, kind: sync}
+    - {from: frontend, to: checkout, kind: sync}
+    - {from: checkout, to: orders, kind: async}
+    - {from: catalog, to: redis, kind: cache}
+    - {from: catalog, to: postgres-catalog, kind: db}
+    - {from: orders, to: postgres-orders, kind: db}
+  ```
+
+  Units for `slo` fields match AD-15 (latency in ms, error rate as a 0–1 fraction) and for `resources` fields match AD-15/AD-17 (CPU in millicores, memory in MiB), so declared and measured values are directly comparable.
 
 ### AD-13 — Error semantics
 
 - **Binds:** CAP-1, CAP-2, CAP-3, CAP-4, CAP-5 (every interface operation's failure path).
 - **Prevents:** inconsistent per-endpoint error shapes that a future Evaluator would need special-casing to parse.
 - **Rule:** Failures return the matching HTTP status code — 404 for an unknown `service_id`/`target`, 400 for an invalid/unsupported `fault_type` or an unreachable replica count — with a JSON body `{"error":{"code":"...","message":"..."}}`. No endpoint returns HTTP 200 on failure.
+- **`scale()` to 0 (2026-09-16):** 0 is a valid replica count, not "unreachable" — it lets an operator simulate a hard-down dependency for resilience experiments without needing the Fault interface for that scenario. Only negative values and cluster-scheduling failures are 400/"unreachable".
+- **Non-domain targets (2026-09-16):** `get_metrics`, `get_resource_usage`, `inject`, `clear`, and `status` all recognize only the four domain service names (`frontend`, `catalog`, `checkout`, `orders`) as valid `service_id`/`target` values. Any other name — a datastore (`postgres-catalog`, `postgres-orders`, `redis`, `nats`) or the control-plane itself — returns 404 on all five operations. This matches AD-6's fixed domain scope: nothing outside the four domain services emits RED metrics (AD-4), and ruling out the control-plane as a fault target removes a self-harm risk entirely.
 
 ### AD-14 — Fault taxonomy
 
@@ -146,18 +189,24 @@ flowchart LR
 - **Binds:** CAP-2, specifically `get_resource_usage` (the rest of Metrics stays on AD-4's Prometheus path).
 - **Prevents:** assuming Prometheus carries CPU/memory/replica-count data it never will unless `kube-state-metrics` is separately added.
 - **Rule:** `get_resource_usage` is served by the control-plane's `k8sclient` adapter directly via client-go — CPU and memory from the Kubernetes metrics-server API (`metrics.k8s.io`), replica count from the Deployment/ReplicaSet spec. metrics-server is a chart prerequisite (AD-10).
+- **Replica count (2026-09-16):** Reported as two distinct fields — `replicas_desired` (`.spec.replicas`) and `replicas_ready` (`.status.readyReplicas`) — rather than one number. A crash-looping or not-yet-scheduled pod set is now visible instead of masked behind the desired count alone.
 
 ### AD-18 — Fault target resolution and clear-safety under scaling
 
 - **Binds:** CAP-5 (Fault port and adapter).
 - **Prevents:** `inject` applying to an arbitrarily-chosen single pod vs. all replicas depending on who built it, and `clear` silently failing to fully reverse a fault after a scale event changed the pod set.
 - **Rule:** `target` is always a Service name, never an individual pod. `inject()` fans out to every pod currently backing that Service at the moment of injection, and the control-plane records that exact pod set. `clear()` reverses the fault only on the recorded set — a recorded pod that no longer exists is a silent no-op, not an error. `status(target)` reports faults still active on any currently-existing pod from the recorded set.
+- **Stacking (2026-09-16):** `inject()` on a target with an already-active fault is rejected with AD-13's 409 — the operator must `clear()` first. The model is one active fault per target at a time, matching `status(target)` reporting a single `fault_type`.
+- **Zero-pod target (2026-09-16):** `inject()` on a target currently backing zero pods succeeds trivially, recording an empty pod set — consistent with the "snapshot at injection time" model. A pod that scales up after injection is not retroactively faulted.
+- **Partial injection failure (2026-09-16):** If the fault DaemonSet applies successfully to some but not all of a target's recorded pods, the control-plane reverses whatever it did manage to apply before returning AD-13's failure response — all-or-nothing from the caller's perspective, with no partial-application state to track.
+- **`clear()` on a fault-free target (2026-09-16):** No-op success, matching `status()`'s existing explicit empty-result case rather than being left undefined.
+- **Pod restart in place — out of scope (2026-09-16):** If a recorded pod survives a fault but its container restarts in place (resetting its tc/netem/iptables state without the pod being evicted), the control-plane does not detect or re-apply the fault. Explicitly deferred — see Deferred section.
 
 ### AD-19 — NATS contract
 
 - **Binds:** the `checkout` → `orders` link (AD-9).
-- **Prevents:** mismatched subject/payload names silently dropping every message, and N-fold duplicate order writes when `orders` has more than one replica.
-- **Rule:** `checkout` publishes to subject `cloudbench.checkout.order-placed`. `orders` subscribes via a durable queue group named `orders-workers` (never a plain fan-out subscription), so scaling `orders` (AD-6) shares the queue instead of duplicate-processing every message into its Postgres instance (AD-8). Payload schema lives in Structural Seed.
+- **Prevents:** mismatched subject/payload names silently dropping every message, N-fold duplicate order writes when `orders` has more than one replica, and order events being silently lost while `orders` is unavailable during a scale event (Epic 2) or fault injection (Epic 6) — exactly the conditions this benchmark is built to exercise.
+- **Rule:** `checkout` publishes to subject `cloudbench.checkout.order-placed`. NATS runs with **JetStream enabled**, at-least-once delivery: a stream is bound to the subject, and `orders` subscribes via a **durable JetStream consumer** in queue-group mode named `orders-workers` (never a plain fan-out or core-NATS subscription), so scaling `orders` (AD-6) shares the queue instead of duplicate-processing every message into its Postgres instance (AD-8). `orders` acks a message only after its Postgres write succeeds; an unacked message is redelivered. `orders`' insert is therefore idempotent — `ON CONFLICT DO NOTHING` keyed on order ID — so a redelivery after a crash-before-ack never produces a duplicate row. Payload schema lives in Structural Seed. (Decided 2026-09-16 — resolves the ambiguity between core NATS's at-most-once delivery and this AD's own "durable" wording; JetStream is what makes "durable" true in the persistence sense.)
 
 ### AD-20 — Chart naming
 
@@ -170,6 +219,18 @@ flowchart LR
 - **Binds:** the build/deploy pipeline's image handling.
 - **Prevents:** container image build/registry/tagging strategy being left fully undecided — a real cross-story divergence point.
 - **Rule:** Each of the 5 Go binaries builds to an image tagged `cloudbench/<service>:dev` and loads into the target cluster via `kind load docker-image` / `k3d image import`. No registry is used while AD-11 targets a local cluster.
+
+### AD-22 — Metadata validation (2026-09-16)
+
+- **Binds:** CAP-1 (Metadata port and adapter) — the control-plane's startup validation of the YAML declared in AD-12.
+- **Prevents:** the control-plane starting up and silently serving an incomplete or self-contradictory Metadata declaration.
+- **Rule:** At startup, the control-plane fails fast with a clear error (does not start serving) if any of: a `services` entry is missing a required field for its kind (`slo`+`resources` for a domain service; nothing extra required for `kind: datastore`); two `services` entries share a name; a `dependencies` entry's `from`/`to` does not resolve to a declared `services` name; or the subgraph of `sync`/`async` edges (not `db`/`cache`, which are terminal and cannot participate in a call-graph cycle) contains a cycle.
+
+### AD-23 — Workload operation semantics (2026-09-16)
+
+- **Binds:** CAP-3 (Workload port and adapter).
+- **Prevents:** `start()`/`stop()`/`set_rate()` behaving inconsistently at their boundaries (already-running, already-stopped, invalid rate) or gaining an implicit dependency on Lifecycle state that AD-1's port/adapter split doesn't otherwise have.
+- **Rule:** `start()` performs no precondition check against Lifecycle state — it does not verify `frontend` is deployed. If `frontend` doesn't exist, the generator's requests simply fail or time out, and since `metricsmw` (AD-4) runs inside `frontend`, the offered rate it would report is zero; `get_status()` still correctly reports `"running"` (the generator process is running, independent of whether its target exists). `start()` while already running is idempotent — no duplicate generator. `stop()` while already stopped is likewise idempotent. `set_rate(rate)` rejects `rate <= 0` with AD-13's 400 (use `stop()` for zero); no upper bound is imposed by the API itself — capping it would work against the benchmark's purpose of testing services past their capacity.
 
 ## Consistency Conventions
 
@@ -192,7 +253,7 @@ flowchart LR
 | github.com/jackc/pgx/v5 | v5.11.0 (requires Go 1.25+, PostgreSQL 14+) |
 | PostgreSQL | 18.6 |
 | Redis | 8.10-compatible |
-| NATS server | 2.14.6 |
+| NATS server | 2.14.6 (JetStream enabled — AD-19) |
 | github.com/nats-io/nats.go | v1.53.1 |
 | kubernetes-sigs/metrics-server | v0.9.0 |
 | Prometheus | v3.14.0 |
@@ -261,9 +322,9 @@ Benchmark/
 
 | Capability / Area | Lives in | Governed by |
 | --- | --- | --- |
-| CAP-1 Metadata | `internal/controlplane/api` (metadata handler) + `deploy/helm/metadata.yaml` | AD-1, AD-12, AD-13, AD-16, AD-20 |
+| CAP-1 Metadata | `internal/controlplane/api` (metadata handler) + `deploy/helm/metadata.yaml` | AD-1, AD-12, AD-13, AD-16, AD-20, AD-22 |
 | CAP-2 Metrics | `internal/controlplane/api` (metrics handler) + `internal/controlplane/metricsquery` + `internal/metricsmw` + `internal/controlplane/k8sclient` | AD-1, AD-4, AD-13, AD-15, AD-16, AD-17 |
-| CAP-3 Workload | `internal/controlplane/api` (workload handler) + `internal/controlplane/workloadgen` | AD-1, AD-2, AD-3, AD-13 |
+| CAP-3 Workload | `internal/controlplane/api` (workload handler) + `internal/controlplane/workloadgen` | AD-1, AD-2, AD-3, AD-13, AD-23 |
 | CAP-4 Lifecycle | `internal/controlplane/api` (lifecycle handler) + `internal/controlplane/k8sclient` | AD-1, AD-10, AD-11, AD-13, AD-20, AD-21 |
 | CAP-5 Fault | `internal/controlplane/api` (fault handler) + `internal/controlplane/faultinject` | AD-1, AD-5, AD-13, AD-14, AD-18, AD-20 |
 
@@ -272,6 +333,7 @@ Benchmark/
 - **Realistic multi-node capacity numbers / cloud or bare-metal target cluster** — AD-11 targets local kind/k3d for now; revisit once the Reference Benchmark is feature-complete and real capacity experiments begin.
 - **Live/CRD-based Metadata updates** — AD-12 chose a static file; revisit only if a use case needs Metadata to change without a redeploy.
 - **Wider fault taxonomy** (DNS faults, disk faults, etc.) — AD-14's four types are sufficient for the existence-proof; extend only if a specific Resilience Profile need arises.
+- **Fault-state reconciliation after an in-place pod restart** — AD-18's fault mechanism does not detect or re-apply a fault when a recorded pod survives but its container restarts in place, resetting its tc/netem/iptables state. Adding detection (e.g. comparing restart counts) means an active reconciliation loop the rest of the architecture doesn't otherwise need; disproportionate to the existence-proof scope. Revisit only if a specific Resilience Profile need arises.
 - **Multiple concurrent benchmark runs on one cluster / multi-tenancy** — out of scope; the chart assumes a single release per cluster.
 - **The Evaluator and its classification method** (Normal Operating Envelope, DEGRADED/FAILED signal, termination condition) — explicitly out of scope per SPEC.md non-goals; not this spine's concern.
 - **gRPC or any alternative transport** — decided against in AD-2; not revisited unless HTTP+JSON proves insufficient.
