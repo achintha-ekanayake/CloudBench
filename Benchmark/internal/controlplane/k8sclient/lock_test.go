@@ -1,0 +1,247 @@
+package k8sclient
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	coordinationv1 "k8s.io/api/coordination/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+)
+
+func TestAcquireLock_FirstCallerSucceeds(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	release, err := AcquireLock(context.Background(), client, "holder-a")
+	if err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+	if release == nil {
+		t.Fatal("AcquireLock() release func = nil, want non-nil")
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist, got error: %v", LockName, err)
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity != "holder-a" {
+		t.Fatalf("lease holder = %v, want %q", lease.Spec.HolderIdentity, "holder-a")
+	}
+}
+
+func TestAcquireLock_SecondCallerIsRejectedWith409(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	release, err := AcquireLock(context.Background(), client, "holder-a")
+	if err != nil {
+		t.Fatalf("first AcquireLock() error = %v, want nil", err)
+	}
+	if release == nil {
+		t.Fatal("first AcquireLock() release func = nil, want non-nil")
+	}
+
+	_, err = AcquireLock(context.Background(), client, "holder-b")
+	if err == nil {
+		t.Fatal("second AcquireLock() error = nil, want AD-13's 409 conflict")
+	}
+	var lifecycleErr *LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("second AcquireLock() error = %v, want a *LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 409 {
+		t.Fatalf("HTTPStatus = %d, want 409", lifecycleErr.HTTPStatus)
+	}
+}
+
+func TestAcquireLock_ReleaseThenReacquireSucceeds(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	release, err := AcquireLock(context.Background(), client, "holder-a")
+	if err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+	if err := release(context.Background()); err != nil {
+		t.Fatalf("release() error = %v, want nil", err)
+	}
+
+	if _, err := AcquireLock(context.Background(), client, "holder-b"); err != nil {
+		t.Fatalf("AcquireLock() after release error = %v, want nil", err)
+	}
+}
+
+func TestAcquireLock_TakesOverExpiredLease(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	expiredHolder := "crashed-holder"
+	pastRenew := metav1.NewMicroTime(time.Now().Add(-2 * LockLeaseDuration))
+	shortLease := int32(1) // seconds; long expired relative to pastRenew above
+
+	existing := &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Name: LockName, Namespace: Namespace},
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity:       &expiredHolder,
+			LeaseDurationSeconds: &shortLease,
+			RenewTime:            &pastRenew,
+		},
+	}
+	if _, err := client.CoordinationV1().Leases(Namespace).Create(context.Background(), existing, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("failed to seed expired lease: %v", err)
+	}
+
+	release, err := AcquireLock(context.Background(), client, "holder-new")
+	if err != nil {
+		t.Fatalf("AcquireLock() over expired lease error = %v, want nil", err)
+	}
+	if release == nil {
+		t.Fatal("AcquireLock() release func = nil, want non-nil")
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist, got error: %v", LockName, err)
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity != "holder-new" {
+		t.Fatalf("lease holder = %v, want %q", lease.Spec.HolderIdentity, "holder-new")
+	}
+}
+
+func TestAcquireLock_UnreachableClusterReturnsClearError(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("create", "leases", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("dial tcp 127.0.0.1:6443: connect: connection refused")
+	})
+
+	_, err := AcquireLock(context.Background(), client, "holder-a")
+	if err == nil {
+		t.Fatal("AcquireLock() error = nil, want non-nil for a broken client")
+	}
+	var lifecycleErr *LifecycleError
+	if errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a plain connectivity error, not a LifecycleError", err)
+	}
+}
+
+func TestReleaseLock_MissingLeaseIsNoOp(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	release, err := AcquireLock(context.Background(), client, "holder-a")
+	if err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+
+	// Simulate the lease already having been removed out-of-band.
+	if err := client.CoordinationV1().Leases(Namespace).Delete(context.Background(), LockName, metav1.DeleteOptions{}); err != nil {
+		t.Fatalf("failed to pre-delete lease: %v", err)
+	}
+
+	if err := release(context.Background()); err != nil {
+		t.Fatalf("release() on an already-deleted lease error = %v, want nil (no-op)", err)
+	}
+}
+
+// TestReleaseLock_DoesNotDeleteLeaseTakenOverByAnotherHolder guards against
+// a stale release() call (from a holder whose lease already expired and
+// was reclaimed by someone else) deleting that other holder's now-active
+// lock instead of safely no-op'ing.
+func TestReleaseLock_DoesNotDeleteLeaseTakenOverByAnotherHolder(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	releaseA, err := AcquireLock(context.Background(), client, "holder-a")
+	if err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+
+	// Age holder-a's lease past LockLeaseDuration without a real sleep,
+	// then let holder-b take over through AcquireLock's normal path.
+	existing, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("failed to fetch seeded lease: %v", err)
+	}
+	pastRenew := metav1.NewMicroTime(time.Now().Add(-2 * LockLeaseDuration))
+	existing.Spec.RenewTime = &pastRenew
+	if _, err := client.CoordinationV1().Leases(Namespace).Update(context.Background(), existing, metav1.UpdateOptions{}); err != nil {
+		t.Fatalf("failed to age the lease: %v", err)
+	}
+
+	if _, err := AcquireLock(context.Background(), client, "holder-b"); err != nil {
+		t.Fatalf("holder-b AcquireLock() over expired lease error = %v, want nil", err)
+	}
+
+	// holder-a's stale release must not delete holder-b's active lock.
+	if err := releaseA(context.Background()); err != nil {
+		t.Fatalf("releaseA() error = %v, want nil (should be a safe no-op)", err)
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to still exist (held by holder-b), got error: %v", LockName, err)
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity != "holder-b" {
+		t.Fatalf("lease holder after stale release = %v, want %q", lease.Spec.HolderIdentity, "holder-b")
+	}
+}
+
+// TestAcquireLock_RetriesCreateWhenExpiredLeaseDeletedConcurrently covers
+// the takeover path's Update racing a concurrent delete of the same
+// expired lease: Update must fail NotFound (not some other error), and
+// AcquireLock must retry via Create rather than surfacing a spurious
+// error for a lock nobody actually holds any more.
+func TestAcquireLock_RetriesCreateWhenExpiredLeaseDeletedConcurrently(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	expiredHolder := "crashed-holder"
+	pastRenew := metav1.NewMicroTime(time.Now().Add(-2 * LockLeaseDuration))
+	shortLease := int32(1)
+	existing := &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Name: LockName, Namespace: Namespace},
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity:       &expiredHolder,
+			LeaseDurationSeconds: &shortLease,
+			RenewTime:            &pastRenew,
+		},
+	}
+	if _, err := client.CoordinationV1().Leases(Namespace).Create(context.Background(), existing, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("failed to seed expired lease: %v", err)
+	}
+
+	// Simulate another process deleting the expired lease between this
+	// call's Get and its Update: fail the first Update attempt with
+	// NotFound (after actually removing the object, so the retried Create
+	// sees a genuinely empty tracker state, matching what a real API
+	// server would do). The removal goes through client.Tracker()
+	// directly rather than another client.CoordinationV1() call: the fake
+	// Clientset's reactor chain runs under a non-reentrant lock, so
+	// issuing a second top-level client call from inside this reactor
+	// would deadlock against itself.
+	updateAttempts := 0
+	client.PrependReactor("update", "leases", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		updateAttempts++
+		if updateAttempts == 1 {
+			gvr := coordinationv1.SchemeGroupVersion.WithResource("leases")
+			_ = client.Tracker().Delete(gvr, Namespace, LockName)
+			return true, nil, apierrors.NewNotFound(coordinationv1.Resource("leases"), LockName)
+		}
+		return false, nil, nil
+	})
+
+	release, err := AcquireLock(context.Background(), client, "holder-new")
+	if err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil (should retry via Create)", err)
+	}
+	if release == nil {
+		t.Fatal("AcquireLock() release func = nil, want non-nil")
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist after retry, got error: %v", LockName, err)
+	}
+	if lease.Spec.HolderIdentity == nil || *lease.Spec.HolderIdentity != "holder-new" {
+		t.Fatalf("lease holder = %v, want %q", lease.Spec.HolderIdentity, "holder-new")
+	}
+}

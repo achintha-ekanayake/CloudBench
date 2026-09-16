@@ -10,6 +10,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"cloudbench/internal/controlplane/k8sclient"
 )
 
 // breakClient makes every "create" call against the given resource on a
@@ -55,6 +57,44 @@ func TestInstallWith_StopsOnFirstFailure(t *testing.T) {
 	}
 }
 
+// TestInstallWith_LockHeldReturns409AndSkipsInstall mirrors
+// k8sclient's TestDeployWith_LockHeldReturns409AndSkipsHelm: the frozen
+// spec states the lifecycle lock covers install()/deploy() "now", so a
+// concurrent install() attempt while something else holds the lock must
+// be rejected with AD-13's 409, without touching the namespace/secret/PVC
+// at all.
+func TestInstallWith_LockHeldReturns409AndSkipsInstall(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	release, err := k8sclient.AcquireLock(context.Background(), client, "someone-else")
+	if err != nil {
+		t.Fatalf("failed to seed a held lock: %v", err)
+	}
+	defer func() { _ = release(context.Background()) }()
+
+	err = installWith(context.Background(), client)
+	if err == nil {
+		t.Fatal("installWith() error = nil, want AD-13's 409 conflict")
+	}
+	var lifecycleErr *k8sclient.LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a *k8sclient.LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 409 {
+		t.Fatalf("HTTPStatus = %d, want 409", lifecycleErr.HTTPStatus)
+	}
+
+	// Nothing must have been created: the lock check happens before any
+	// Ensure* step runs.
+	ns, listErr := client.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{})
+	if listErr != nil {
+		t.Fatalf("unexpected error listing namespaces: %v", listErr)
+	}
+	if len(ns.Items) != 0 {
+		t.Fatalf("expected no namespace to be created while the lock is held, got %d", len(ns.Items))
+	}
+}
+
 func TestRun_NoArgs(t *testing.T) {
 	err := run(nil)
 	if err == nil {
@@ -89,19 +129,37 @@ func TestRun_LifecycleUnknownSubcommand(t *testing.T) {
 	}
 }
 
-func TestRun_Serve(t *testing.T) {
-	err := run([]string{"serve"})
-	if err == nil {
-		t.Fatal(`run([]string{"serve"}) error = nil, want "not yet implemented"`)
-	}
-	if !strings.Contains(err.Error(), "not yet implemented") {
-		t.Fatalf("error = %q, want it to say not yet implemented", err.Error())
-	}
-}
-
 func TestRunLifecycle_RejectsTrailingArgs(t *testing.T) {
 	err := runLifecycle([]string{"install", "unexpected"})
 	if err == nil {
 		t.Fatal(`runLifecycle([]string{"install", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+func TestRunLifecycle_UnknownDeploySubcommandArgs(t *testing.T) {
+	err := runLifecycle([]string{"deploy", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"deploy", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// The serve loop's own graceful-shutdown and fail-fast behavior is tested
+// once, at its source, in internal/httpserver -- see
+// TestServe_ShutsDownGracefullyOnContextCancel and
+// TestServe_ReturnsPromptlyWhenServerFailsBeforeContextCancelled there.
+// runServe's own responsibility (flag parsing, binding the listener) is
+// covered by the two tests below.
+
+func TestRunServe_RejectsTrailingArgs(t *testing.T) {
+	err := runServe([]string{"--addr", ":0", "unexpected"})
+	if err == nil {
+		t.Fatal(`runServe(["--addr", ":0", "unexpected"]) error = nil, want an error for the trailing argument`)
+	}
+}
+
+func TestRunServe_InvalidAddr(t *testing.T) {
+	err := runServe([]string{"--addr", "not-a-valid-addr"})
+	if err == nil {
+		t.Fatal(`runServe(["--addr", "not-a-valid-addr"]) error = nil, want a listen error`)
 	}
 }
