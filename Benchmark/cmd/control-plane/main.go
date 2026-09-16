@@ -1,9 +1,10 @@
 // Command control-plane is the CloudBench control-plane binary. It is
-// dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`)
-// for pre-deploy cluster preparation via client-go/Helm and the operator's
-// kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
-// Standard's five interfaces (only a health endpoint as of Story 1.2 --
-// the rest are each their own later story).
+// dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`,
+// `lifecycle status`) for pre-deploy cluster preparation and read-only
+// status queries via client-go/Helm and the operator's kubeconfig, and an
+// in-cluster HTTP server (`serve`) exposing the Standard's five interfaces
+// (a health endpoint plus, as of Story 1.3, Lifecycle's status() --
+// GET /api/lifecycle/status; the rest are each their own later story).
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -20,6 +22,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"cloudbench/internal/controlplane/api"
 	"cloudbench/internal/httpserver"
 
 	"cloudbench/internal/controlplane/k8sclient"
@@ -29,6 +32,17 @@ import (
 // before giving up. Without it, a cluster that black-holes traffic (rather
 // than actively refusing the connection) would hang the CLI forever.
 const installTimeout = 30 * time.Second
+
+// statusTimeout bounds how long status() waits on the Kubernetes API/Helm
+// release store before giving up. It is a read-only query (no Helm wait,
+// no lock acquisition), so it needs far less budget than installTimeout or
+// cliDeployTimeout. It must also stay comfortably below serveShutdownTimeout
+// (10s, below): an in-flight status request nearing the full budget just as
+// SIGTERM triggers `serve`'s graceful shutdown could otherwise have its
+// response cut short by Shutdown's own deadline instead. Keep this in sync
+// with the HTTP path's own statusTimeout (internal/controlplane/api/
+// status.go) if either changes.
+const statusTimeout = 5 * time.Second
 
 // cliDeployTimeout bounds deploy()'s outer context, including Helm's own
 // wait for the chart's resources to become ready. It must stay above
@@ -52,7 +66,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q)", "lifecycle install", "lifecycle deploy", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "serve")
 	}
 
 	switch args[0] {
@@ -67,7 +81,7 @@ func run(args []string) error {
 
 func runLifecycle(args []string) error {
 	if len(args) == 0 {
-		return errors.New(`usage: control-plane lifecycle <install|deploy> [--kubeconfig path]`)
+		return errors.New(`usage: control-plane lifecycle <install|deploy|status> [--kubeconfig path]`)
 	}
 
 	switch args[0] {
@@ -75,8 +89,10 @@ func runLifecycle(args []string) error {
 		return runLifecycleInstall(args[1:])
 	case "deploy":
 		return runLifecycleDeploy(args[1:])
+	case "status":
+		return runLifecycleStatus(args[1:])
 	default:
-		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy> [--kubeconfig path] (got %q)`, args[0])
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status> [--kubeconfig path] (got %q)`, args[0])
 	}
 }
 
@@ -141,7 +157,7 @@ func installWith(ctx context.Context, client kubernetes.Interface) (err error) {
 	}
 
 	holder := fmt.Sprintf("control-plane-install-%d-%d", os.Getpid(), time.Now().UnixNano())
-	releaseLock, lockErr := k8sclient.AcquireLock(ctx, client, holder)
+	releaseLock, lockErr := k8sclient.AcquireLock(ctx, client, holder, k8sclient.OperationInstall)
 	if lockErr != nil {
 		return lockErr
 	}
@@ -210,10 +226,53 @@ func deploy(kubeconfigPath string) error {
 	return nil
 }
 
+func runLifecycleStatus(args []string) error {
+	fs := flag.NewFlagSet("lifecycle status", flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	return status(*kubeconfig)
+}
+
+// status runs Lifecycle's status() step: a read-only query over cluster
+// state (Helm release existence, lifecycle lock state + held operation, and
+// each component's real Kubernetes Deployment readiness), printed as a
+// plain-text summary. It works even when nothing has ever been deployed --
+// there being no running `serve` to ask in that state is the same
+// bootstrapping constraint install() faced (Story 1.1). See
+// k8sclient.Status for the implementation, which `serve`'s HTTP handler
+// (internal/controlplane/api) also calls.
+func status(kubeconfigPath string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
+	defer cancel()
+
+	result, err := k8sclient.Status(ctx, kubeconfigPath)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("status: %s\n", result.State)
+	if result.LockHeld {
+		fmt.Printf("  lock: held (operation: %s)\n", result.LockOperation)
+	} else {
+		fmt.Printf("  lock: free\n")
+	}
+	for _, c := range result.Components {
+		fmt.Printf("  component %s: ready=%t (%d/%d)\n", c.Name, c.Ready, c.ReadyReplicas, c.DesiredReplicas)
+	}
+	return nil
+}
+
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 1.2 it exposes only a health endpoint, enough for the control-plane
-// pod's own readiness/liveness probes to pass; the Standard's five
-// interfaces are each added by their own later story.
+// Story 1.3 it exposes a health endpoint plus Lifecycle's status()
+// (GET /api/lifecycle/status, api.NewLifecycleStatusHandler) -- the
+// Standard's other four interfaces are each added by their own later
+// story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
@@ -234,7 +293,14 @@ func runServe(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, httpserver.NewHealthHandler(), serveShutdownTimeout)
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", httpserver.NewHealthHandler())
+	// kubeconfigPath is empty here: in-cluster, client-go's/Helm's own
+	// loading rules fall back to the pod's in-cluster config/service
+	// account instead of a kubeconfig file (k8sclient.LoadConfig).
+	mux.Handle("/api/lifecycle/status", api.NewLifecycleStatusHandler(""))
+
+	err = httpserver.Serve(ctx, ln, mux, serveShutdownTimeout)
 	log.Printf("control-plane: serve: stopped (err=%v)", err)
 	return err
 }

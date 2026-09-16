@@ -101,7 +101,7 @@ func DeployWith(ctx context.Context, client kubernetes.Interface, rel releaser, 
 		return false, err
 	}
 
-	releaseLock, lockErr := AcquireLock(ctx, client, holderIdentity)
+	releaseLock, lockErr := AcquireLock(ctx, client, holderIdentity, OperationDeploy)
 	if lockErr != nil {
 		return false, lockErr
 	}

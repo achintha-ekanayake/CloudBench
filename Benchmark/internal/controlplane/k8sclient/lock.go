@@ -20,6 +20,25 @@ import (
 // process memory.
 const LockName = "cloudbench-lifecycle-lock"
 
+// lockOperationAnnotation stores which lifecycle-mutating operation
+// currently holds the lock (one of the Operation* constants below), as its
+// own Lease annotation, separate from Spec.HolderIdentity. It is kept
+// separate because HolderIdentity's own doc comment already states it is
+// diagnostic-only and not meant to be relied on for lock semantics --
+// repurposing it to also carry the operation name would contradict that.
+// status() reads this annotation directly to report "deploying"/
+// "tearing-down".
+const lockOperationAnnotation = "cloudbench.dev/lifecycle-operation"
+
+// Operation identifiers passed to AcquireLock, recorded on the Lease via
+// lockOperationAnnotation so status() can later report which
+// lifecycle-mutating operation currently holds the lock.
+const (
+	OperationInstall  = "install"
+	OperationDeploy   = "deploy"
+	OperationTeardown = "teardown"
+)
+
 // LockLeaseDuration bounds how long a held lock is honored without being
 // renewed. There is no background renewal: a lifecycle-mutating operation
 // acquires the lock once and holds it for its single run, so this value
@@ -50,12 +69,14 @@ type ReleaseLockFunc func(ctx context.Context) error
 // expired (its holder crashed without releasing it). holderIdentity should
 // uniquely identify this invocation for diagnostic purposes; lock ownership
 // itself is enforced by the Lease's presence/expiry, not by identity
-// matching.
+// matching. operation identifies which lifecycle-mutating operation is
+// acquiring the lock (one of the Operation* constants above) and is stored
+// as its own Lease annotation so status() can later report it.
 //
 // Returns a *LifecycleError carrying AD-13's 409 envelope if the lock is
 // currently held by an unexpired holder.
-func AcquireLock(ctx context.Context, client kubernetes.Interface, holderIdentity string) (ReleaseLockFunc, error) {
-	lease := newLeaseObject(holderIdentity)
+func AcquireLock(ctx context.Context, client kubernetes.Interface, holderIdentity, operation string) (ReleaseLockFunc, error) {
+	lease := newLeaseObject(holderIdentity, operation)
 
 	created, err := client.CoordinationV1().Leases(Namespace).Create(ctx, lease, metav1.CreateOptions{})
 	if err == nil {
@@ -85,6 +106,10 @@ func AcquireLock(ctx context.Context, client kubernetes.Interface, holderIdentit
 	existing.Spec.LeaseDurationSeconds = lease.Spec.LeaseDurationSeconds
 	existing.Spec.AcquireTime = lease.Spec.AcquireTime
 	existing.Spec.RenewTime = lease.Spec.RenewTime
+	if existing.Annotations == nil {
+		existing.Annotations = map[string]string{}
+	}
+	existing.Annotations[lockOperationAnnotation] = operation
 
 	updated, updateErr := client.CoordinationV1().Leases(Namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	if updateErr != nil {
@@ -121,14 +146,15 @@ func retryAcquireViaCreate(ctx context.Context, client kubernetes.Interface, lea
 	return releaseLockFunc(client, created.Name, holderIdentity), nil
 }
 
-func newLeaseObject(holderIdentity string) *coordinationv1.Lease {
+func newLeaseObject(holderIdentity, operation string) *coordinationv1.Lease {
 	now := metav1.NewMicroTime(time.Now())
 	durSeconds := int32(LockLeaseDuration.Seconds())
 
 	return &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      LockName,
-			Namespace: Namespace,
+			Name:        LockName,
+			Namespace:   Namespace,
+			Annotations: map[string]string{lockOperationAnnotation: operation},
 		},
 		Spec: coordinationv1.LeaseSpec{
 			HolderIdentity:       &holderIdentity,
@@ -190,4 +216,14 @@ func holderOf(l *coordinationv1.Lease) string {
 		return "unknown"
 	}
 	return *l.Spec.HolderIdentity
+}
+
+// lockOperation reads back the operation identifier AcquireLock stored on
+// l via lockOperationAnnotation. Returns "" for a Lease with no such
+// annotation (e.g. one created by something other than AcquireLock).
+func lockOperation(l *coordinationv1.Lease) string {
+	if l.Annotations == nil {
+		return ""
+	}
+	return l.Annotations[lockOperationAnnotation]
 }
