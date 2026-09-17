@@ -84,6 +84,10 @@ const cliTeardownTimeout = 12 * time.Minute
 // k8sclient.ScaleWith's doc comment) -- so it needs far less budget than
 // cliDeployTimeout/cliTeardownTimeout. Matches installTimeout's own budget
 // for the same reason (a single quick API call, no wait loop).
+// k8sclient.AcquireLock has no internal retry/backoff loop of its own (a
+// single Create, and on conflict a single Get+Update) -- its latency is
+// ordinary API-server round-trip time, not a wait budget -- so 30s carries
+// comfortable margin over LoadConfig+NewClient+AcquireLock+the Patch call.
 const cliScaleTimeout = 30 * time.Second
 
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
@@ -351,7 +355,7 @@ func runLifecycleScale(args []string) error {
 	}
 
 	if *service == "" {
-		return errors.New("--service is required")
+		return errors.New("--service is required (one of frontend, catalog, checkout, orders)")
 	}
 	// fs.Visit (rather than checking *replicas against a sentinel) is what
 	// distinguishes "--replicas was never passed" from "--replicas -1 was
@@ -371,7 +375,11 @@ func runLifecycleScale(args []string) error {
 	// int32(*replicas) below narrows fs.Int's platform-width int; without
 	// this bounds check, a --replicas value outside int32's range would
 	// silently wrap (e.g. via overflow) into some other in-range number
-	// instead of producing a clear error.
+	// instead of producing a clear error. This guard is only reachable on
+	// platforms where int is wider than int32 (every realistic 64-bit
+	// build target); on a 32-bit build int and int32 are the same width,
+	// so an out-of-range value fails inside fs.Parse itself instead, with
+	// flag's own error text rather than this one.
 	if *replicas < math.MinInt32 || *replicas > math.MaxInt32 {
 		return fmt.Errorf("--replicas %d is out of range (must fit in a 32-bit signed integer)", *replicas)
 	}
@@ -384,8 +392,10 @@ func runLifecycleScale(args []string) error {
 // same cluster-wide lifecycle lock install()/deploy()/teardown() already
 // use. Fire-and-forget: it returns once the patch is accepted by the API
 // server, without waiting for pods to converge -- convergence is
-// observable afterward via `control-plane lifecycle status` or `kubectl`.
-// See k8sclient.Scale for the implementation.
+// observable afterward via `kubectl` (and, for frontend only -- status()'s
+// componentDeployments doesn't yet cover catalog/checkout/orders, a
+// pre-existing Story 2.1 gap -- via `control-plane lifecycle status` too).
+// See k8sclient.ScaleWith for the implementation.
 func scale(kubeconfigPath, service string, replicas int32) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cliScaleTimeout)
 	defer cancel()
@@ -395,7 +405,7 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 	}
 
 	fmt.Printf(
-		"scale: %q patched to %d replicas in namespace %q; convergence not awaited -- check with `control-plane lifecycle status` or kubectl\n",
+		"scale: %q patched to %d replicas in namespace %q; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)\n",
 		service, replicas, k8sclient.Namespace,
 	)
 	return nil

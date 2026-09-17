@@ -269,3 +269,24 @@ func TestScaleWith_ReleasesLockOnPatchFailure(t *testing.T) {
 		t.Fatalf("unexpected error checking lock release: %v", lockErr)
 	}
 }
+
+// -- list-drift guard --
+
+// TestScalableServices_CoversComponentDeploymentsDomainServices is a cheap
+// tripwire against scalableServices (this file) and componentDeployments
+// (status.go) -- two independently maintained lists of domain-service names
+// (per the spec's Design Notes, no canonical shared list exists yet)
+// silently drifting further apart. It doesn't unify them, only catches the
+// case that would actually bite: componentDeployments naming a domain
+// service scale() doesn't recognize, which would make status() claim to
+// track a service scale() can never touch.
+func TestScalableServices_CoversComponentDeploymentsDomainServices(t *testing.T) {
+	for _, name := range componentDeployments {
+		if name == "control-plane" {
+			continue // not a domain service; scale() deliberately excludes it
+		}
+		if !scalableServices[name] {
+			t.Errorf("componentDeployments contains %q, but scalableServices does not recognize it as scalable -- the two domain-service lists have drifted", name)
+		}
+	}
+}

@@ -271,14 +271,19 @@ func TestRunLifecycleScale_NegativeReplicasReachesScale(t *testing.T) {
 // TestRunLifecycleScale_OutOfRangeReplicasIsRejected confirms a --replicas
 // value outside int32's range is rejected with a clear CLI error, rather
 // than silently narrowing/wrapping via the int32(*replicas) conversion
-// runLifecycleScale performs before calling scale().
+// runLifecycleScale performs before calling scale(). On a 64-bit build this
+// value survives fs.Parse (int is 64-bit) and is caught by the explicit
+// int32 bounds check; on a 32-bit build (int and int32 the same width)
+// fs.Parse itself rejects it first, with flag's own "-replicas" (single
+// dash) wording rather than ours -- the assertion checks for "replicas"
+// alone so it holds either way, without asserting which layer caught it.
 func TestRunLifecycleScale_OutOfRangeReplicasIsRejected(t *testing.T) {
 	err := runLifecycleScale([]string{"--service", "catalog", "--replicas", "99999999999"})
 	if err == nil {
 		t.Fatal("runLifecycleScale() error = nil, want an error for a --replicas value outside int32's range")
 	}
-	if !strings.Contains(err.Error(), "--replicas") {
-		t.Fatalf("error = %q, want it to name the out-of-range --replicas flag", err.Error())
+	if !strings.Contains(err.Error(), "replicas") {
+		t.Fatalf("error = %q, want it to name the out-of-range replicas flag", err.Error())
 	}
 }
 
