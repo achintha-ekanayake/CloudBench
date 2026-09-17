@@ -7,12 +7,12 @@ import (
 
 // LifecycleError is AD-13's error envelope for a lifecycle-mutating
 // operation's failure path: an HTTP status code plus a JSON body shaped
-// {"error":{"code":"...","message":"..."}}. deploy() (this story) and the
-// future scale()/teardown() handlers (Story 1.4, Epic 2) all return one of
-// these for a precondition failure rather than a bare error, so a future
-// HTTP handler can render the envelope directly (via MarshalJSON below)
-// without re-deriving the status/code mapping, and the CLI path (this
-// story) can print a clear message in the meantime.
+// {"error":{"code":"...","message":"..."}}. deploy(), teardown() (Story
+// 1.4), and scale() (Story 2.2) all return one of these for a precondition
+// failure rather than a bare error, so a future HTTP handler can render the
+// envelope directly (via MarshalJSON below) without re-deriving the
+// status/code mapping, and the CLI path can print a clear message in the
+// meantime.
 //
 // Message is protocol-neutral: it describes the failure itself, not how
 // any particular caller should react to it (e.g. it does not assume a CLI
@@ -67,15 +67,43 @@ func NewLockHeldError(holder string) *LifecycleError {
 	}
 }
 
-// NewNotDeployedError builds AD-13's 404 envelope for teardown() (Story 1.4)
-// being called while the Helm release doesn't exist -- there is nothing
-// deployed for it to remove. Per the spec's not-deployed-semantics decision,
-// this is returned regardless of whether install()'s own prerequisites
-// still exist; teardown() only undoes the deployed workload, not install().
-func NewNotDeployedError(detail string) *LifecycleError {
+// NewNotDeployedError builds AD-13's 404 envelope for a lifecycle-mutating
+// operation being called against something that doesn't exist for it to act
+// on: teardown() (Story 1.4) while the Helm release doesn't exist, or
+// scale() (Story 2.2) while its target Deployment doesn't exist. operation
+// names the caller (e.g. "teardown", "scale") so the message stays specific
+// to which operation failed; it was previously hardcoded to "teardown"
+// before scale() needed to reuse this same envelope. Per the spec's
+// not-deployed-semantics decision (Story 1.4), teardown()'s own check is
+// returned regardless of whether install()'s prerequisites still exist --
+// teardown() only undoes the deployed workload, not install().
+func NewNotDeployedError(operation, detail string) *LifecycleError {
 	return &LifecycleError{
 		HTTPStatus: 404,
 		Code:       "not_deployed",
-		Message:    fmt.Sprintf("teardown: nothing is deployed (%s)", detail),
+		Message:    fmt.Sprintf("%s: nothing is deployed (%s)", operation, detail),
+	}
+}
+
+// NewUnknownServiceError builds AD-13's 404 envelope for scale() (Story 2.2)
+// called with a service_id that isn't one of the four domain services it
+// recognizes (frontend, catalog, checkout, orders).
+func NewUnknownServiceError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 404,
+		Code:       "unknown_service",
+		Message:    fmt.Sprintf("scale: unknown service (%s)", detail),
+	}
+}
+
+// NewInvalidReplicasError builds AD-13's 400 envelope for scale() (Story
+// 2.2) called with a negative replica count. Zero is a valid replica count
+// (AD-13) and must never reach this constructor -- only a negative value is
+// "unreachable".
+func NewInvalidReplicasError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 400,
+		Code:       "invalid_replicas",
+		Message:    fmt.Sprintf("scale: invalid replica count (%s)", detail),
 	}
 }

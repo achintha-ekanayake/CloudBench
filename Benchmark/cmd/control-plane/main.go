@@ -1,16 +1,20 @@
 // Command control-plane is the CloudBench control-plane binary. It is
 // dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`,
-// `lifecycle status`, `lifecycle teardown`) for pre-deploy cluster
-// preparation, read-only status queries, and teardown via client-go/Helm
-// and the operator's kubeconfig, and an in-cluster HTTP server (`serve`)
-// exposing the Standard's other interfaces as they're built (a health
-// endpoint plus, as of Story 1.3, Lifecycle's status() --
-// GET /api/lifecycle/status; the remaining ones are each their own later
-// story). `install()`/`deploy()`/`teardown()` are a permanent exception to
+// `lifecycle status`, `lifecycle teardown`, `lifecycle scale`) for
+// pre-deploy cluster preparation, read-only status queries, teardown, and
+// per-service replica scaling via client-go/Helm and the operator's
+// kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
+// Standard's other interfaces as they're built (a health endpoint plus, as
+// of Story 1.3, Lifecycle's status() -- GET /api/lifecycle/status; the
+// remaining ones are each their own later story).
+// `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
 // CLI-only for good -- see spec-1-4's frozen Decision on invocation mode
-// for why, specifically for `teardown()`.
+// for why, specifically for `teardown()`; `scale()` (Story 2.2) is the
+// second such carve-out against AD-2's still-unreconciled "no CLI-only
+// operations" rule, same pre-existing debt, not new scope creep (see
+// spec-2-2's Design Notes).
 package main
 
 import (
@@ -19,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -73,6 +78,18 @@ const cliDeployTimeout = 12 * time.Minute
 // any one changes.
 const cliTeardownTimeout = 12 * time.Minute
 
+// cliScaleTimeout bounds scale()'s outer context. Unlike deploy()/
+// teardown(), scale() never waits on Helm or on pod convergence -- it holds
+// the lifecycle lock only for a single Deployment patch call (see
+// k8sclient.ScaleWith's doc comment) -- so it needs far less budget than
+// cliDeployTimeout/cliTeardownTimeout. Matches installTimeout's own budget
+// for the same reason (a single quick API call, no wait loop).
+// k8sclient.AcquireLock has no internal retry/backoff loop of its own (a
+// single Create, and on conflict a single Get+Update) -- its latency is
+// ordinary API-server round-trip time, not a wait budget -- so 30s carries
+// comfortable margin over LoadConfig+NewClient+AcquireLock+the Patch call.
+const cliScaleTimeout = 30 * time.Second
+
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
@@ -86,7 +103,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "lifecycle scale", "serve")
 	}
 
 	switch args[0] {
@@ -101,7 +118,7 @@ func run(args []string) error {
 
 func runLifecycle(args []string) error {
 	if len(args) == 0 {
-		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown> [--kubeconfig path]`)
+		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown|scale> [--kubeconfig path]`)
 	}
 
 	switch args[0] {
@@ -113,8 +130,10 @@ func runLifecycle(args []string) error {
 		return runLifecycleStatus(args[1:])
 	case "teardown":
 		return runLifecycleTeardown(args[1:])
+	case "scale":
+		return runLifecycleScale(args[1:])
 	default:
-		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown> [--kubeconfig path] (got %q)`, args[0])
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown|scale> [--kubeconfig path] (got %q)`, args[0])
 	}
 }
 
@@ -320,6 +339,75 @@ func teardown(kubeconfigPath string) error {
 	}
 
 	fmt.Printf("teardown: release %q uninstalled, deletion of namespace %q requested\n", k8sclient.ReleaseName, k8sclient.Namespace)
+	return nil
+}
+
+func runLifecycleScale(args []string) error {
+	fs := flag.NewFlagSet("lifecycle scale", flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	service := fs.String("service", "", "domain service to scale (frontend, catalog, checkout, orders)")
+	replicas := fs.Int("replicas", 0, "desired replica count (>= 0; required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	if *service == "" {
+		return errors.New("--service is required (one of frontend, catalog, checkout, orders)")
+	}
+	// fs.Visit (rather than checking *replicas against a sentinel) is what
+	// distinguishes "--replicas was never passed" from "--replicas -1 was
+	// passed" -- the latter must reach scale() itself, since AD-13's 400
+	// for a negative replica count is k8sclient.ScaleWith's own validation
+	// to report, not something the CLI should shadow with a different
+	// error here.
+	var replicasSet bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "replicas" {
+			replicasSet = true
+		}
+	})
+	if !replicasSet {
+		return errors.New("--replicas is required")
+	}
+	// int32(*replicas) below narrows fs.Int's platform-width int; without
+	// this bounds check, a --replicas value outside int32's range would
+	// silently wrap (e.g. via overflow) into some other in-range number
+	// instead of producing a clear error. This guard is only reachable on
+	// platforms where int is wider than int32 (every realistic 64-bit
+	// build target); on a 32-bit build int and int32 are the same width,
+	// so an out-of-range value fails inside fs.Parse itself instead, with
+	// flag's own error text rather than this one.
+	if *replicas < math.MinInt32 || *replicas > math.MaxInt32 {
+		return fmt.Errorf("--replicas %d is out of range (must fit in a 32-bit signed integer)", *replicas)
+	}
+
+	return scale(*kubeconfig, *service, int32(*replicas))
+}
+
+// scale runs Lifecycle's scale() step: patches the given domain service's
+// Deployment replica count directly via client-go (AD-10), guarded by the
+// same cluster-wide lifecycle lock install()/deploy()/teardown() already
+// use. Fire-and-forget: it returns once the patch is accepted by the API
+// server, without waiting for pods to converge -- convergence is
+// observable afterward via `kubectl` (and, for frontend only -- status()'s
+// componentDeployments doesn't yet cover catalog/checkout/orders, a
+// pre-existing Story 2.1 gap -- via `control-plane lifecycle status` too).
+// See k8sclient.ScaleWith for the implementation.
+func scale(kubeconfigPath, service string, replicas int32) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cliScaleTimeout)
+	defer cancel()
+
+	if err := k8sclient.Scale(ctx, kubeconfigPath, service, replicas); err != nil {
+		return err
+	}
+
+	fmt.Printf(
+		"scale: %q patched to %d replicas in namespace %q; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)\n",
+		service, replicas, k8sclient.Namespace,
+	)
 	return nil
 }
 

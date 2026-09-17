@@ -33,6 +33,11 @@ const (
 	// StateTearingDown is reported while the lifecycle lock is held for a
 	// teardown() operation (Story 1.4).
 	StateTearingDown LifecycleState = "tearing-down"
+	// StateScaling is reported while the lifecycle lock is held for a
+	// scale() operation (Story 2.2), mirroring StateDeploying/
+	// StateTearingDown -- closes the gap StatusWith's own comment below
+	// used to flag before scale() existed.
+	StateScaling LifecycleState = "scaling"
 )
 
 // componentDeployments lists the Kubernetes Deployment names status()
@@ -50,9 +55,10 @@ var componentDeployments = []string{"control-plane", "frontend"}
 // Exists is carried separately from the ready/desired counts because a
 // Deployment intentionally scaled to 0 replicas (0/0, Ready=true: nothing
 // to wait for) is otherwise numerically indistinguishable from one that
-// doesn't exist yet (0/0, Ready=false) -- not reachable in Epic 1 (the
-// chart hardcodes replicas: 1), but Epic 2's scale() accepts 0 as valid, so
-// callers need Exists to tell the two apart once it does.
+// doesn't exist yet (0/0, Ready=false). This was not reachable in Epic 1
+// (the chart hardcoded replicas: 1); it is reachable as of Story 2.2, whose
+// scale() accepts 0 as a valid replica count and whose chart fix removed
+// that hardcoded value, so callers need Exists to tell the two apart.
 type ComponentStatus struct {
 	Name            string `json:"name"`
 	Exists          bool   `json:"exists"`
@@ -130,16 +136,18 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 	// report not-deployed, since the release can't exist yet) already
 	// gives the right answer.
 	//
-	// A future lifecycle-mutating operation (e.g. Epic 2's scale()) needs
-	// its own case added here too, or a lock held for it will silently
-	// fall through to the generic exists()-based derivation below instead
-	// of reporting its own transitional state -- the same trap install()'s
-	// deliberate fallthrough above is already commented against.
+	// Any later lifecycle-mutating operation needs its own case added here
+	// too, or a lock held for it will silently fall through to the generic
+	// exists()-based derivation below instead of reporting its own
+	// transitional state -- the same trap install()'s deliberate fallthrough
+	// above is already commented against.
 	switch {
 	case held && operation == OperationDeploy:
 		return StatusResult{State: StateDeploying, LockHeld: held, LockOperation: operation}, nil
 	case held && operation == OperationTeardown:
 		return StatusResult{State: StateTearingDown, LockHeld: held, LockOperation: operation}, nil
+	case held && operation == OperationScale:
+		return StatusResult{State: StateScaling, LockHeld: held, LockOperation: operation}, nil
 	}
 
 	exists, existsErr := rel.exists(ctx)

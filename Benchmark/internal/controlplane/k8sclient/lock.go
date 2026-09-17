@@ -12,12 +12,11 @@ import (
 )
 
 // LockName is the coordination.k8s.io Lease used to serialize
-// lifecycle-mutating operations (install() and deploy() now; scale()/
-// teardown() reuse it once they exist) across separate control-plane
-// invocations. Per the spec's concurrency-lock decision, cluster-side
-// state is required here rather than an in-process lock, because
-// install()/deploy() are separate one-shot CLI invocations that share no
-// process memory.
+// lifecycle-mutating operations (install(), deploy(), teardown(), and
+// scale()) across separate control-plane invocations. Per the spec's
+// concurrency-lock decision, cluster-side state is required here rather
+// than an in-process lock, because install()/deploy()/teardown()/scale()
+// are separate one-shot CLI invocations that share no process memory.
 const LockName = "cloudbench-lifecycle-lock"
 
 // lockOperationAnnotation stores which lifecycle-mutating operation
@@ -37,6 +36,10 @@ const (
 	OperationInstall  = "install"
 	OperationDeploy   = "deploy"
 	OperationTeardown = "teardown"
+	// OperationScale identifies scale() (Story 2.2), held only for the
+	// duration of its single Deployment patch call -- not for convergence
+	// (see k8sclient.ScaleWith's doc comment).
+	OperationScale = "scale"
 )
 
 // LockLeaseDuration bounds how long a held lock is honored without being
@@ -50,7 +53,11 @@ const (
 // budget, 6m); cmd/control-plane's own cliDeployTimeout (its outer context
 // budget, 12m) must in turn stay above this value, so the CLI's own
 // timeout never fires first and masks a real Helm timeout/lock-expiry
-// error. Keep these three in sync if any one changes.
+// error. Keep these three in sync if any one changes. scale()'s own
+// cliScaleTimeout (cmd/control-plane, 30s) also holds this lock but is
+// comfortably under this 10m lease with wide margin -- a single Deployment
+// patch call, not a Helm wait loop -- so it doesn't need the same sync
+// discipline as the three above.
 const LockLeaseDuration = 10 * time.Minute
 
 // LockReleaseTimeout bounds a lock-release call's own context. It is

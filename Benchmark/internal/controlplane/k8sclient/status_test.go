@@ -109,6 +109,41 @@ func TestStatusWith_TearingDownWhileLockHeldForTeardown(t *testing.T) {
 	}
 }
 
+// -- scaling --
+
+// TestStatusWith_ScalingWhileLockHeldForScale covers Story 2.2's addition:
+// a scale() currently holding the lifecycle lock must be reported as
+// "scaling", mirroring TestStatusWith_DeployingWhileLockHeldForDeploy/
+// TestStatusWith_TearingDownWhileLockHeldForTeardown above -- closing the
+// gap status.go's own comment used to flag before scale() existed.
+func TestStatusWith_ScalingWhileLockHeldForScale(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	release, err := AcquireLock(context.Background(), client, "scaler-a", OperationScale)
+	if err != nil {
+		t.Fatalf("failed to seed a held scale lock: %v", err)
+	}
+	defer func() { _ = release(context.Background()) }()
+
+	rel := &mockReleaser{existsErr: errors.New("rel.exists() must not be called while scaling")}
+
+	got, err := StatusWith(context.Background(), client, rel)
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if got.State != StateScaling {
+		t.Fatalf("State = %q, want %q", got.State, StateScaling)
+	}
+	if !got.LockHeld {
+		t.Fatal("LockHeld = false, want true")
+	}
+	if got.LockOperation != OperationScale {
+		t.Fatalf("LockOperation = %q, want %q", got.LockOperation, OperationScale)
+	}
+	if rel.existsCalls != 0 {
+		t.Fatalf("rel.exists() called %d times, want 0", rel.existsCalls)
+	}
+}
+
 // TestStatusWith_InstallInProgressFallsThroughToReleaseState covers the
 // spec's install()-lock nuance: install() never touches the Helm release,
 // so a lock held for "install" must NOT be mapped to a transitional
