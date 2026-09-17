@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -336,6 +337,10 @@ func TestRunServeWith_MetadataLoadFailurePreventsServe(t *testing.T) {
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("error = %v, want it to wrap %v", err, wantErr)
 	}
+
+	if _, dialErr := net.Dial("tcp", ln.Addr().String()); dialErr == nil {
+		t.Fatal("dial to listener succeeded after runServeWith() returned an error, want the listener closed")
+	}
 }
 
 // TestRunServeWith_ValidateFailurePreventsServe covers Story 3.3's
@@ -407,14 +412,32 @@ func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runServeWith(ln, loadMetadata) }()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/api/metadata")
-	if err != nil {
-		t.Fatalf("GET /api/metadata: %v", err)
+	// Epic 3 retro Finding A's fix means Serve starts accepting connections
+	// concurrently with the (here, instantaneous) fake load/validate/store,
+	// not after -- so a request arriving in the first moment can legitimately
+	// see 503 (api.NewMetadataHandler's not-ready response) before the store
+	// lands. Poll rather than asserting the very first response is 200: that
+	// race is real and expected, not a bug to paper over with a sleep.
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get("http://" + ln.Addr().String() + "/api/metadata")
+		if getErr != nil {
+			t.Fatalf("GET /api/metadata: %v", getErr)
+		}
+		if resp.StatusCode == http.StatusOK {
+			break
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/metadata status = %d, want %d (not ready) or %d (ready)", resp.StatusCode, http.StatusServiceUnavailable, http.StatusOK)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("GET /api/metadata never reached 200 within 5s of polling")
+		}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/metadata status = %d, want %d", resp.StatusCode, http.StatusOK)
-	}
 
 	var got k8sclient.Metadata
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
