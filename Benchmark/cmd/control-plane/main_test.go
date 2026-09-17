@@ -164,6 +164,28 @@ func TestRunLifecycle_UnknownStatusSubcommandArgs(t *testing.T) {
 	}
 }
 
+func TestRunLifecycle_UnknownTeardownSubcommandArgs(t *testing.T) {
+	err := runLifecycle([]string{"teardown", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"teardown", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// TestRunLifecycle_TeardownDispatchRejectsUnknownFlag confirms "teardown" is
+// wired into runLifecycle's dispatch (it reaches runLifecycleTeardown's own
+// flag.FlagSet, rather than falling into the "unknown subcommand" default
+// case) without needing a live/configured cluster: an unrecognized flag
+// fails during flag.Parse, before teardown() would ever be called.
+func TestRunLifecycle_TeardownDispatchRejectsUnknownFlag(t *testing.T) {
+	err := runLifecycle([]string{"teardown", "--bogus-flag"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"teardown", "--bogus-flag"}) error = nil, want a flag-parsing error`)
+	}
+	if strings.Contains(err.Error(), "usage: control-plane lifecycle") {
+		t.Fatalf("error = %q, want a flag-parsing error from runLifecycleTeardown, not the unknown-subcommand usage message", err.Error())
+	}
+}
+
 // TestRunLifecycle_StatusDispatchRejectsUnknownFlag confirms "status" is
 // wired into runLifecycle's dispatch (it reaches runLifecycleStatus's own
 // flag.FlagSet, rather than falling into the "unknown subcommand" default

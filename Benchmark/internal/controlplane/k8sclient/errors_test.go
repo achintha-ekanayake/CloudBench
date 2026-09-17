@@ -55,3 +55,14 @@ func TestNewPrerequisitesMissingError_MessageIsProtocolNeutral(t *testing.T) {
 		t.Errorf("Error() = %q, want no CLI-specific hint baked in", got)
 	}
 }
+
+func TestNewNotDeployedError_Is404(t *testing.T) {
+	err := NewNotDeployedError(`release "cloudbench-benchmark" not found`)
+
+	if err.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
+	}
+	if err.Code != "not_deployed" {
+		t.Errorf("Code = %q, want %q", err.Code, "not_deployed")
+	}
+}

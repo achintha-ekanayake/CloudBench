@@ -66,3 +66,16 @@ func NewLockHeldError(holder string) *LifecycleError {
 		Message:    fmt.Sprintf("a lifecycle-mutating operation is already in progress (holder: %s)", holder),
 	}
 }
+
+// NewNotDeployedError builds AD-13's 404 envelope for teardown() (Story 1.4)
+// being called while the Helm release doesn't exist -- there is nothing
+// deployed for it to remove. Per the spec's not-deployed-semantics decision,
+// this is returned regardless of whether install()'s own prerequisites
+// still exist; teardown() only undoes the deployed workload, not install().
+func NewNotDeployedError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 404,
+		Code:       "not_deployed",
+		Message:    fmt.Sprintf("teardown: nothing is deployed (%s)", detail),
+	}
+}

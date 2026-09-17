@@ -1,10 +1,16 @@
 // Command control-plane is the CloudBench control-plane binary. It is
 // dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`,
-// `lifecycle status`) for pre-deploy cluster preparation and read-only
-// status queries via client-go/Helm and the operator's kubeconfig, and an
-// in-cluster HTTP server (`serve`) exposing the Standard's five interfaces
-// (a health endpoint plus, as of Story 1.3, Lifecycle's status() --
-// GET /api/lifecycle/status; the rest are each their own later story).
+// `lifecycle status`, `lifecycle teardown`) for pre-deploy cluster
+// preparation, read-only status queries, and teardown via client-go/Helm
+// and the operator's kubeconfig, and an in-cluster HTTP server (`serve`)
+// exposing the Standard's other interfaces as they're built (a health
+// endpoint plus, as of Story 1.3, Lifecycle's status() --
+// GET /api/lifecycle/status; the remaining ones are each their own later
+// story). `install()`/`deploy()`/`teardown()` are a permanent exception to
+// that HTTP exposure, not a later story pending it: each mutates the
+// cluster the control-plane's own `serve` Deployment runs in, so they stay
+// CLI-only for good -- see spec-1-4's frozen Decision on invocation mode
+// for why, specifically for `teardown()`.
 package main
 
 import (
@@ -53,6 +59,16 @@ const statusTimeout = 5 * time.Second
 // Keep all three in sync if any one changes.
 const cliDeployTimeout = 6 * time.Minute
 
+// cliTeardownTimeout bounds teardown()'s outer context: Helm's own uninstall
+// wait plus the (fire-and-forget, non-blocking) namespace delete request.
+// It shares cliDeployTimeout's reasoning above -- it must stay above
+// k8sclient.LockLeaseDuration (5m) with margin so the CLI's own timeout
+// never fires first and masks a real Helm timeout/lock-expiry error, and
+// k8sclient's helmWaitTimeout (3m, reused as the Uninstall action's own
+// budget) must in turn stay below LockLeaseDuration. Keep all three in sync
+// if any one changes.
+const cliTeardownTimeout = 6 * time.Minute
+
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
@@ -66,7 +82,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "serve")
 	}
 
 	switch args[0] {
@@ -81,7 +97,7 @@ func run(args []string) error {
 
 func runLifecycle(args []string) error {
 	if len(args) == 0 {
-		return errors.New(`usage: control-plane lifecycle <install|deploy|status> [--kubeconfig path]`)
+		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown> [--kubeconfig path]`)
 	}
 
 	switch args[0] {
@@ -91,8 +107,10 @@ func runLifecycle(args []string) error {
 		return runLifecycleDeploy(args[1:])
 	case "status":
 		return runLifecycleStatus(args[1:])
+	case "teardown":
+		return runLifecycleTeardown(args[1:])
 	default:
-		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status> [--kubeconfig path] (got %q)`, args[0])
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown> [--kubeconfig path] (got %q)`, args[0])
 	}
 }
 
@@ -265,6 +283,39 @@ func status(kubeconfigPath string) error {
 	for _, c := range result.Components {
 		fmt.Printf("  component %s: ready=%t (%d/%d)\n", c.Name, c.Ready, c.ReadyReplicas, c.DesiredReplicas)
 	}
+	return nil
+}
+
+func runLifecycleTeardown(args []string) error {
+	fs := flag.NewFlagSet("lifecycle teardown", flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	return teardown(*kubeconfig)
+}
+
+// teardown runs Lifecycle's teardown() step: uninstalls the Helm release
+// (control-plane + frontend terminate) and then deletes the cloudbench
+// namespace entirely, which cascades to remove install()'s placeholder
+// Secret/PVC, Helm's own release-tracking Secrets, and the lifecycle lock
+// Lease in one step -- returning the cluster to its exact pre-install()
+// state. Deliberately CLI-only, never `serve`-exposed: see spec-1-4's
+// frozen Decision on invocation mode. See k8sclient.Teardown for the
+// implementation.
+func teardown(kubeconfigPath string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cliTeardownTimeout)
+	defer cancel()
+
+	if err := k8sclient.Teardown(ctx, kubeconfigPath); err != nil {
+		return err
+	}
+
+	fmt.Printf("teardown: release %q uninstalled, deletion of namespace %q requested\n", k8sclient.ReleaseName, k8sclient.Namespace)
 	return nil
 }
 

@@ -101,6 +101,18 @@ func TestHelmRelease_InstallExistsUpgrade(t *testing.T) {
 			t.Errorf("release %q revision %d namespace = %q, want %q", rv.Name, rv.Version, rv.Namespace, Namespace)
 		}
 	}
+
+	if err := rel.uninstall(context.Background()); err != nil {
+		t.Fatalf("uninstall() error = %v, want nil", err)
+	}
+
+	exists, err = rel.exists(context.Background())
+	if err != nil {
+		t.Fatalf("exists() after uninstall error = %v, want nil", err)
+	}
+	if exists {
+		t.Fatal("exists() after uninstall = true, want false")
+	}
 }
 
 // -- newInstallAction / newUpgradeAction field assertions --
@@ -148,5 +160,22 @@ func TestNewUpgradeAction_SetsExpectedFields(t *testing.T) {
 	}
 	if up.Timeout != helmWaitTimeout {
 		t.Errorf("Timeout = %v, want %v", up.Timeout, helmWaitTimeout)
+	}
+}
+
+// TestNewUninstallAction_SetsExpectedFields guards against the review
+// finding this exact gap: Uninstall.Run's first step calls
+// GetWaiterWithOptions(u.WaitStrategy, ...), and the zero-value strategy
+// ("") makes Helm's kube.Client return "wait strategy not set" immediately
+// -- WaitStrategy must be set, just like newInstallAction/newUpgradeAction
+// already do.
+func TestNewUninstallAction_SetsExpectedFields(t *testing.T) {
+	un := newUninstallAction(action.NewConfiguration())
+
+	if un.WaitStrategy != kube.StatusWatcherStrategy {
+		t.Errorf("WaitStrategy = %q, want %q (required or Uninstall.Run fails immediately with \"wait strategy not set\")", un.WaitStrategy, kube.StatusWatcherStrategy)
+	}
+	if un.Timeout != helmWaitTimeout {
+		t.Errorf("Timeout = %v, want %v", un.Timeout, helmWaitTimeout)
 	}
 }

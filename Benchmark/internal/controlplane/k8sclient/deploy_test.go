@@ -9,18 +9,21 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// mockReleaser is a releaser test double: it records which of
-// install()/upgrade() was called (and how many times) so DeployWith's
-// install-vs-upgrade branching can be asserted without invoking Helm's SDK.
+// mockReleaser is a releaser (and uninstaller, teardown.go) test double: it
+// records which of install()/upgrade()/uninstall() was called (and how many
+// times) so DeployWith's/TeardownWith's decision logic can be asserted
+// without invoking Helm's SDK.
 type mockReleaser struct {
 	existsResult bool
 	existsErr    error
 	installErr   error
 	upgradeErr   error
+	uninstallErr error
 
-	existsCalls  int
-	installCalls int
-	upgradeCalls int
+	existsCalls    int
+	installCalls   int
+	upgradeCalls   int
+	uninstallCalls int
 }
 
 func (m *mockReleaser) exists(ctx context.Context) (bool, error) {
@@ -36,6 +39,11 @@ func (m *mockReleaser) install(ctx context.Context) error {
 func (m *mockReleaser) upgrade(ctx context.Context) error {
 	m.upgradeCalls++
 	return m.upgradeErr
+}
+
+func (m *mockReleaser) uninstall(ctx context.Context) error {
+	m.uninstallCalls++
+	return m.uninstallErr
 }
 
 func fullyInstalledClient() *fake.Clientset {
