@@ -1,0 +1,28 @@
+# Metadata (AD-12): the benchmark's static, authored ground truth --
+# service list, dependency topology, declared SLOs, declared resource
+# requirements -- as opposed to Epic 4's Metrics, which is what's actually
+# measured at runtime. Shipped as a ConfigMap so it's present as soon as
+# the chart installs, with no live cluster or running topology required.
+#
+# The ConfigMap's data is the literal content of files/metadata.yaml via
+# .Files.Get, never re-derived through values.yaml templating -- AD-12
+# calls this a "static YAML file in-repo", and .Files.Get is what keeps it
+# genuinely static: the file on disk is exactly what ships, byte for byte.
+# Story 3.2 (retrieve) reads this ConfigMap via the Kubernetes API at
+# runtime; Story 3.3 (reject malformed Metadata) validates its content at
+# control-plane startup.
+#
+# Labels: app.kubernetes.io/name only, no part-of -- matches every other
+# non-workload chart resource (both Postgres Secrets, every Service), which
+# also carry name alone; part-of is reserved for the Deployment/StatefulSet
+# workload resources.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudbench-metadata
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: cloudbench-metadata
+data:
+  metadata.yaml: |
+{{ required "files/metadata.yaml not found" (.Files.Get "files/metadata.yaml") | indent 4 }}

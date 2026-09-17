@@ -98,6 +98,8 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"redis-service.yaml",
 		"nats-statefulset.yaml",
 		"nats-service.yaml",
+		// Story 3.1: Metadata's static declaration.
+		"metadata-configmap.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -537,6 +539,7 @@ var namespacedResourceKinds = map[string]bool{
 	"StatefulSet": true,
 	"Service":     true,
 	"Secret":      true,
+	"ConfigMap":   true, // Story 3.1: Metadata's static declaration
 }
 
 // TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped is Story 2.3's
@@ -575,6 +578,186 @@ func TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped(t *testing.T) {
 		if res.Metadata.Namespace != "" && res.Metadata.Namespace != Namespace {
 			t.Errorf("%s: metadata.namespace = %q, want empty (inherits the release namespace) or %q -- a different namespace would escape teardown()'s cascade", name, res.Metadata.Namespace, Namespace)
 		}
+	}
+}
+
+// metadataConfigMapShape is the minimal shape needed to pull a rendered
+// ConfigMap's literal name and its embedded metadata.yaml content out of a
+// rendered manifest.
+type metadataConfigMapShape struct {
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Data map[string]string `json:"data"`
+}
+
+// metadataDoc is AD-12's schema: a flat services list (every node -- the
+// four domain services, each carrying slo/resources, and the four
+// datastores, each kind: datastore with neither) plus a flat dependencies
+// list of {from, to, kind} edges.
+type metadataDoc struct {
+	Services []struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+		SLO  *struct {
+			LatencyP99Ms float64 `json:"latency_p99_ms"`
+			ErrorRateMax float64 `json:"error_rate_max"`
+		} `json:"slo"`
+		Resources *struct {
+			CPUMillicores int `json:"cpu_millicores"`
+			MemoryMiB     int `json:"memory_mib"`
+		} `json:"resources"`
+	} `json:"services"`
+	Dependencies []struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		Kind string `json:"kind"`
+	} `json:"dependencies"`
+}
+
+// Deliberately not checked here (Story 3.1's scope is epics.md's literal
+// AC -- referential integrity -- not semantic validation): whether a
+// dependency's kind matches its endpoints' node types (e.g. a db/cache
+// edge terminating at a domain service rather than a datastore), and
+// whether an explicit `kind: ""` on a service should count as malformed.
+// Both are Story 3.3's job ("reject malformed Metadata at startup").
+
+// TestLoadEmbeddedChart_MetadataConfigMap is Story 3.1's chart-render test:
+// the rendered "cloudbench-metadata" ConfigMap must carry AD-12's schema
+// verbatim (via .Files.Get, never re-derived through values.yaml), and
+// epics.md's own acceptance criterion -- "its dependency topology
+// references only services present in its own service list" -- is a
+// literal, single-pass check this test performs directly, mechanically,
+// rather than trusting hand-authored YAML to stay correct as it's edited.
+func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "metadata-configmap.yaml")
+
+	var cm metadataConfigMapShape
+	if err := yaml.Unmarshal([]byte(content), &cm); err != nil {
+		t.Fatalf("unmarshal metadata-configmap.yaml: %v", err)
+	}
+	if cm.Metadata.Name != "cloudbench-metadata" {
+		t.Errorf("ConfigMap name = %q, want %q (AD-12: shipped as a ConfigMap by the Helm chart)", cm.Metadata.Name, "cloudbench-metadata")
+	}
+	if len(cm.Data) != 1 {
+		t.Errorf("ConfigMap data has %d keys, want exactly 1 (metadata.yaml) -- got %v", len(cm.Data), keysOf(cm.Data))
+	}
+
+	raw, ok := cm.Data["metadata.yaml"]
+	if !ok {
+		t.Fatal(`ConfigMap data has no "metadata.yaml" key`)
+	}
+
+	var doc metadataDoc
+	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatalf("unmarshal embedded metadata.yaml: %v", err)
+	}
+
+	// wantDomainServices carries AD-12's worked-example values verbatim, so
+	// this test catches a later edit that silently changes or swaps two
+	// services' numbers -- not just a structural check that slo/resources
+	// exist.
+	type wantSLOResources struct {
+		latencyP99Ms  float64
+		errorRateMax  float64
+		cpuMillicores int
+		memoryMiB     int
+	}
+	wantDomainServices := map[string]wantSLOResources{
+		"frontend": {latencyP99Ms: 200, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 128},
+		"catalog":  {latencyP99Ms: 150, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 256},
+		"checkout": {latencyP99Ms: 200, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 128},
+		"orders":   {latencyP99Ms: 300, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 256},
+	}
+	wantDatastores := map[string]bool{"postgres-catalog": true, "postgres-orders": true, "redis": true, "nats": true}
+	seen := map[string]bool{}
+
+	for _, svc := range doc.Services {
+		if seen[svc.Name] {
+			t.Errorf("services: %q declared more than once", svc.Name)
+		}
+		seen[svc.Name] = true
+
+		switch want, isDomainService := wantDomainServices[svc.Name]; {
+		case isDomainService:
+			if svc.SLO == nil {
+				t.Errorf("%s: slo missing, want it declared (a domain service)", svc.Name)
+			} else if svc.SLO.LatencyP99Ms != want.latencyP99Ms || svc.SLO.ErrorRateMax != want.errorRateMax {
+				t.Errorf("%s: slo = %+v, want {LatencyP99Ms:%v ErrorRateMax:%v} (AD-12's worked example)", svc.Name, svc.SLO, want.latencyP99Ms, want.errorRateMax)
+			}
+			if svc.Resources == nil {
+				t.Errorf("%s: resources missing, want it declared (a domain service)", svc.Name)
+			} else if svc.Resources.CPUMillicores != want.cpuMillicores || svc.Resources.MemoryMiB != want.memoryMiB {
+				t.Errorf("%s: resources = %+v, want {CPUMillicores:%v MemoryMiB:%v} (AD-12's worked example)", svc.Name, svc.Resources, want.cpuMillicores, want.memoryMiB)
+			}
+			if svc.Kind != "" {
+				t.Errorf("%s: kind = %q, want empty (domain services have no kind)", svc.Name, svc.Kind)
+			}
+		case wantDatastores[svc.Name]:
+			if svc.Kind != "datastore" {
+				t.Errorf("%s: kind = %q, want %q", svc.Name, svc.Kind, "datastore")
+			}
+			if svc.SLO != nil {
+				t.Errorf("%s: slo declared, want absent (a datastore)", svc.Name)
+			}
+			if svc.Resources != nil {
+				t.Errorf("%s: resources declared, want absent (a datastore)", svc.Name)
+			}
+		default:
+			t.Errorf("services: unexpected entry %q, not one of the four domain services or four datastores", svc.Name)
+		}
+	}
+	for name := range wantDomainServices {
+		if !seen[name] {
+			t.Errorf("services: missing domain service %q", name)
+		}
+	}
+	for name := range wantDatastores {
+		if !seen[name] {
+			t.Errorf("services: missing datastore %q", name)
+		}
+	}
+
+	// epics.md's own AC: "its dependency topology references only
+	// services present in its own service list" -- checked directly,
+	// not assumed from careful hand-authoring.
+	if len(doc.Dependencies) == 0 {
+		t.Fatal("dependencies: empty, want at least the topology's real edges")
+	}
+	for _, dep := range doc.Dependencies {
+		if !seen[dep.From] {
+			t.Errorf("dependencies: {from: %q, to: %q} -- %q is not a declared service", dep.From, dep.To, dep.From)
+		}
+		if !seen[dep.To] {
+			t.Errorf("dependencies: {from: %q, to: %q} -- %q is not a declared service", dep.From, dep.To, dep.To)
+		}
+		switch dep.Kind {
+		case "sync", "async", "db", "cache":
+		default:
+			t.Errorf("dependencies: {from: %q, to: %q} kind = %q, want one of sync/async/db/cache", dep.From, dep.To, dep.Kind)
+		}
+	}
+
+	// wantDependencies pins AD-12's worked-example edges exactly, the same
+	// rigor applied to wantDomainServices above: a dropped edge, a flipped
+	// kind, or a duplicate would otherwise still pass every check above
+	// (each edge individually still resolves and has a valid kind).
+	type edge struct{ from, to, kind string }
+	wantDependencies := []edge{
+		{"frontend", "catalog", "sync"},
+		{"frontend", "checkout", "sync"},
+		{"checkout", "orders", "async"},
+		{"catalog", "redis", "cache"},
+		{"catalog", "postgres-catalog", "db"},
+		{"orders", "postgres-orders", "db"},
+	}
+	gotDependencies := make([]edge, len(doc.Dependencies))
+	for i, dep := range doc.Dependencies {
+		gotDependencies[i] = edge{dep.From, dep.To, dep.Kind}
+	}
+	if !reflect.DeepEqual(gotDependencies, wantDependencies) {
+		t.Errorf("dependencies = %+v, want %+v (AD-12's worked example, exact order)", gotDependencies, wantDependencies)
 	}
 }
 
