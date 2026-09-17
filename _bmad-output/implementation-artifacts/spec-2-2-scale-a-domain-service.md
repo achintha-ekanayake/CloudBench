@@ -2,7 +2,7 @@
 title: 'Scale a domain service'
 type: 'feature'
 created: '09-17-2026'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
