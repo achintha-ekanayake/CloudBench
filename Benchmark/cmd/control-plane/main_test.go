@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -306,4 +309,82 @@ func TestRunServe_InvalidAddr(t *testing.T) {
 	if err == nil {
 		t.Fatal(`runServe(["--addr", "not-a-valid-addr"]) error = nil, want a listen error`)
 	}
+}
+
+// TestRunServeWith_MetadataLoadFailurePreventsServe covers Story 3.2's
+// fail-fast startup requirement: a loadMetadata failure (the Metadata
+// ConfigMap missing or unparsable, per k8sclient.LoadMetadata) must make
+// runServeWith return an error immediately, without ever reaching
+// httpserver.Serve -- if it had, this test would hang waiting on
+// signal.NotifyContext instead of returning. loadMetadata is a fake here
+// (rather than the real k8sclient.LoadConfig/LoadMetadata composition
+// loadServeMetadata wires up) so this needs no live/configured cluster.
+func TestRunServeWith_MetadataLoadFailurePreventsServe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	wantErr := errors.New("configmap %q not found")
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return k8sclient.Metadata{}, wantErr
+	}
+
+	err = runServeWith(ln, loadMetadata)
+	if err == nil {
+		t.Fatal("runServeWith() error = nil, want an error when loadMetadata fails")
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("error = %v, want it to wrap %v", err, wantErr)
+	}
+}
+
+// TestRunServeWith_ServesLoadedMetadata covers the success path
+// TestRunServeWith_MetadataLoadFailurePreventsServe can't reach: that a
+// loadMetadata success actually wires the *loaded* value into
+// /api/metadata, not a zero value or some other variable -- caught by
+// issuing a real GET against the bound listener, mirroring
+// TestServe_ShutsDownGracefullyOnContextCancel's pattern
+// (internal/httpserver/httpserver_test.go) of creating the listener in the
+// test so its address is known before calling in.
+func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- runServeWith(ln, loadMetadata) }()
+
+	resp, err := http.Get("http://" + ln.Addr().String() + "/api/metadata")
+	if err != nil {
+		t.Fatalf("GET /api/metadata: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/metadata status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	var got k8sclient.Metadata
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(got.Services) != 1 || got.Services[0].Name != "frontend" {
+		t.Fatalf("served metadata = %+v, want the value loadMetadata returned (%+v)", got, want)
+	}
+	if got.Services[0].SLO == nil || got.Services[0].SLO.LatencyP99Ms != 200 {
+		t.Fatalf("served metadata SLO = %+v, want LatencyP99Ms=200 (from the loaded value, not a zero value)", got.Services[0].SLO)
+	}
+
+	_ = ln.Close()
+	<-done
 }
