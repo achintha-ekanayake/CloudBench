@@ -338,6 +338,48 @@ func TestRunServeWith_MetadataLoadFailurePreventsServe(t *testing.T) {
 	}
 }
 
+// TestRunServeWith_ValidateFailurePreventsServe covers Story 3.3's
+// fail-fast requirement: a loaded Metadata that fails Metadata.Validate()
+// (AD-22) must make runServeWith return an error immediately, without ever
+// reaching httpserver.Serve -- mirroring
+// TestRunServeWith_MetadataLoadFailurePreventsServe's own shape, just with
+// the failure moved one step later (a successful load of an invalid
+// declaration, rather than a load failure itself).
+func TestRunServeWith_ValidateFailurePreventsServe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	// Two services sharing a name -- AD-22 rule 1 -- is enough on its own
+	// to fail Validate(); which specific rule fails doesn't matter here,
+	// only that a Validate failure reaches runServeWith and stops it before
+	// Serve.
+	invalid := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return invalid, nil
+	}
+
+	err = runServeWith(ln, loadMetadata)
+	if err == nil {
+		t.Fatal("runServeWith() error = nil, want an error when the loaded metadata fails Validate()")
+	}
+	if !strings.Contains(err.Error(), "frontend") {
+		t.Fatalf("error = %q, want it to surface Validate()'s own error naming %q", err.Error(), "frontend")
+	}
+
+	// The listener must have been closed on the Validate failure path (same
+	// as the loadMetadata failure path): a further Accept/Dial against it
+	// should fail, not hang waiting on a still-running Serve loop.
+	if _, dialErr := net.Dial("tcp", ln.Addr().String()); dialErr == nil {
+		t.Fatal("dial to listener succeeded after runServeWith() returned an error, want the listener closed")
+	}
+}
+
 // TestRunServeWith_ServesLoadedMetadata covers the success path
 // TestRunServeWith_MetadataLoadFailurePreventsServe can't reach: that a
 // loadMetadata success actually wires the *loaded* value into

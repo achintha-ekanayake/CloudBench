@@ -467,9 +467,14 @@ func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 // parse) fails `serve`'s startup immediately, before httpserver.Serve is
 // ever called and before the listener is ever handed to it -- matching
 // catalog/checkout/orders' own pattern of failing hard on an unmet startup
-// dependency, rather than serving a broken/partial endpoint. Only on
-// success is the mux constructed (with /api/metadata registered against
-// the now-loaded value) and the serve loop entered. Split out from
+// dependency, rather than serving a broken/partial endpoint. A successfully
+// loaded Metadata is then run through Metadata.Validate() (AD-22, Story
+// 3.3), which fails startup the exact same way: a structurally invalid
+// declaration (duplicate service name, a domain service missing slo/
+// resources, a dangling dependency reference, or a sync/async dependency
+// cycle) never reaches the mux either. Only once both checks pass is the
+// mux constructed (with /api/metadata registered against the now-loaded
+// value) and the serve loop entered. Split out from
 // runServe as a testable seam (mirrors status.go's statusFunc pattern):
 // loadMetadata is injectable and the listener is caller-supplied (so a
 // test can discover its bound address before calling in, the same way
@@ -498,6 +503,21 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 			return nil
 		}
 		return fmt.Errorf("serve: load metadata: %w", err)
+	}
+
+	// A Validate failure (AD-22: a dangling dependency reference, a domain
+	// service missing slo/resources, a duplicate service name, or a
+	// sync/async dependency cycle) fails startup the same way the
+	// loadMetadata error branch above does -- never serving an invalid
+	// declaration (Story 3.3). Deliberately not symmetric with that branch's
+	// ctx.Err() check, though: Validate takes no context and its failure is
+	// never caused by an interrupt racing it, only by the content itself
+	// being invalid, so treating a coincidental ctx.Err() here as "just a
+	// shutdown" would wrongly swallow a genuine validation error instead of
+	// reporting it.
+	if err := metadata.Validate(); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("serve: validate metadata: %w", err)
 	}
 
 	mux := http.NewServeMux()
