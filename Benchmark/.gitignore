@@ -5,3 +5,6 @@
 *.out
 /control-plane
 /frontend
+/catalog
+/checkout
+/orders

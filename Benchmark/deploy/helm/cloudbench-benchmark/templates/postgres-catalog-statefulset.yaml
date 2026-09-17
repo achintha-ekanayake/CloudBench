@@ -1,0 +1,83 @@
+# Literal Service/StatefulSet name "postgres-catalog" (AD-20). AD-8: one
+# Postgres instance per owning service (catalog) -- no external Helm chart
+# dependency, per the spec's datastore-templates decision; the PVC is
+# provisioned via volumeClaimTemplates below rather than a separate PVC
+# manifest, which is StatefulSet's own native mechanism for giving each
+# replica its own persistent volume.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-catalog
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres-catalog
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  serviceName: postgres-catalog
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-catalog
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-catalog
+    spec:
+      # The official postgres image's entrypoint runs as the image's own
+      # "postgres" user (uid/gid 999) -- pinned explicitly, and fsGroup set
+      # to match, so the mounted PVC is group-writable by that same uid
+      # regardless of which node schedules the pod (see
+      # control-plane-deployment.yaml's securityContext comment for why
+      # runAsNonRoot needs a numeric uid to verify against).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: "{{ .Values.postgresCatalog.image.repository }}:{{ .Values.postgresCatalog.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresCatalog.image.pullPolicy }}
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-catalog-credentials
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-catalog-credentials
+                  key: password
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresCatalog.database | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: postgres
+              containerPort: {{ .Values.postgresCatalog.port }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.postgresCatalog.user | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.postgresCatalog.user | quote }}]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.postgresCatalog.storage }}

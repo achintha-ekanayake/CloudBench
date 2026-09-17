@@ -1,0 +1,67 @@
+# Literal Service/StatefulSet name "nats" (AD-20): the checkout -> orders
+# async transport (AD-9). Minimal custom StatefulSet + PVC written
+# ourselves, per the spec's datastore-templates decision -- no external
+# Helm chart dependency. --jetstream enables JetStream (AD-19) with a
+# file-backed store (--store_dir) on the PVC provisioned via
+# volumeClaimTemplates below, so published messages survive a pod restart
+# until orders' durable consumer acknowledges them.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  serviceName: nats
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nats
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nats
+    spec:
+      # The official nats image's entrypoint runs as the image's own
+      # "nats" user (uid/gid 1000) -- see postgres-catalog-statefulset.yaml's
+      # comment for why runAsNonRoot needs this pinned explicitly.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: nats
+          image: "{{ .Values.nats.image.repository }}:{{ .Values.nats.image.tag }}"
+          imagePullPolicy: {{ .Values.nats.image.pullPolicy }}
+          args: ["--jetstream", "--store_dir", "/data"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: client
+              containerPort: {{ .Values.nats.port }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 10
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.nats.storage }}

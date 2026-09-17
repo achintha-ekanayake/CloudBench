@@ -51,23 +51,27 @@ const installTimeout = 30 * time.Second
 const statusTimeout = 5 * time.Second
 
 // cliDeployTimeout bounds deploy()'s outer context, including Helm's own
-// wait for the chart's resources to become ready. It must stay above
-// k8sclient.LockLeaseDuration (5m) with margin, so the CLI's own timeout
+// wait for the chart's resources to become ready. As of Story 2.1's full
+// four-service topology, retuned from 6m to 12m alongside
+// k8sclient.LockLeaseDuration/helmWaitTimeout. It must stay above
+// k8sclient.LockLeaseDuration (10m) with margin, so the CLI's own timeout
 // never fires first and masks a real Helm timeout/lock-expiry error with a
-// generic context-deadline-exceeded; k8sclient's helmWaitTimeout (3m, its
+// generic context-deadline-exceeded; k8sclient's helmWaitTimeout (6m, its
 // own inner Helm wait budget) must in turn stay below LockLeaseDuration.
 // Keep all three in sync if any one changes.
-const cliDeployTimeout = 6 * time.Minute
+const cliDeployTimeout = 12 * time.Minute
 
 // cliTeardownTimeout bounds teardown()'s outer context: Helm's own uninstall
 // wait plus the (fire-and-forget, non-blocking) namespace delete request.
 // It shares cliDeployTimeout's reasoning above -- it must stay above
-// k8sclient.LockLeaseDuration (5m) with margin so the CLI's own timeout
+// k8sclient.LockLeaseDuration (10m) with margin so the CLI's own timeout
 // never fires first and masks a real Helm timeout/lock-expiry error, and
-// k8sclient's helmWaitTimeout (3m, reused as the Uninstall action's own
-// budget) must in turn stay below LockLeaseDuration. Keep all three in sync
-// if any one changes.
-const cliTeardownTimeout = 6 * time.Minute
+// k8sclient's helmWaitTimeout (6m, reused as the Uninstall action's own
+// budget) must in turn stay below LockLeaseDuration. Retuned from 6m to
+// 12m (matching cliDeployTimeout) alongside LockLeaseDuration/
+// helmWaitTimeout so this invariant holds again. Keep all three in sync if
+// any one changes.
+const cliTeardownTimeout = 12 * time.Minute
 
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.

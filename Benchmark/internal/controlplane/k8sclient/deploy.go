@@ -34,13 +34,17 @@ const ReleaseName = "cloudbench-benchmark"
 const helmDriver = "secret"
 
 // helmWaitTimeout bounds how long Helm's install/upgrade action waits for
-// the chart's resources (control-plane + frontend pods) to become ready.
-// It must stay below LockLeaseDuration (lock.go, 5m) with margin, so a
+// the chart's resources to become ready. As of Story 2.1's full four-
+// service topology (control-plane, frontend, catalog, checkout, orders,
+// both Postgres instances, Redis, NATS -- 6 more components than Epic 1's
+// control-plane+frontend skeleton needing to schedule/pull images/bind
+// PVCs), this is retuned from 3m to 6m. It must stay below
+// LockLeaseDuration (lock.go, 10m) with margin, so a
 // legitimately-slow-but-still-running deploy() is never mistaken for a
 // crashed holder and taken over mid-operation; cmd/control-plane's own
 // cliDeployTimeout (its outer context budget) must in turn stay above
 // LockLeaseDuration. Keep these three in sync if any one changes.
-const helmWaitTimeout = 3 * time.Minute
+const helmWaitTimeout = 6 * time.Minute
 
 // releaser abstracts the Helm operations DeployWith needs. Splitting it out
 // lets DeployWith's install()-prerequisites check, lock handling, and

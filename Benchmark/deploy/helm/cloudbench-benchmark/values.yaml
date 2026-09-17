@@ -14,3 +14,77 @@ frontend:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
+
+catalog:
+  image:
+    repository: cloudbench/catalog
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8080
+
+checkout:
+  image:
+    repository: cloudbench/checkout
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8080
+
+orders:
+  image:
+    repository: cloudbench/orders
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8080
+
+# postgresCatalog/postgresOrders: one Postgres instance per owning service
+# (AD-8) -- catalog and orders each own their own database, no cross-
+# service DB access. Image version pinned to ARCHITECTURE-SPINE.md's Stack
+# table (postgres:18.6). user/password here are templated into a Kubernetes
+# Secret (postgres-{catalog,orders}-secret.yaml), not directly into any
+# Deployment/StatefulSet's env value or container arg -- see that
+# template's comment. Storing the source value in this chart's own
+# values.yaml is inherent to a values-driven chart with no external secret
+# manager (AD-11 targets a local kind/k3d cluster); change these before
+# using the chart anywhere credentials need to be more than a placeholder.
+postgresCatalog:
+  image:
+    repository: postgres
+    tag: "18.6"
+    pullPolicy: IfNotPresent
+  port: 5432
+  database: catalog
+  user: cloudbench
+  password: cloudbench
+  storage: 1Gi
+
+postgresOrders:
+  image:
+    repository: postgres
+    tag: "18.6"
+    pullPolicy: IfNotPresent
+  port: 5432
+  database: orders
+  user: cloudbench
+  password: cloudbench
+  storage: 1Gi
+
+# redis: catalog's cache dependency (AD-7). Image version pinned to the
+# Stack table (redis:8.10).
+redis:
+  image:
+    repository: redis
+    tag: "8.10"
+    pullPolicy: IfNotPresent
+  port: 6379
+  storage: 1Gi
+
+# nats: the checkout -> orders async transport (AD-9), run with JetStream
+# enabled and a file-backed store on its own PVC (AD-19). Image version
+# pinned to the Stack table (nats:2.14.6).
+nats:
+  image:
+    repository: nats
+    tag: "2.14.6"
+    pullPolicy: IfNotPresent
+  port: 4222
+  storage: 1Gi

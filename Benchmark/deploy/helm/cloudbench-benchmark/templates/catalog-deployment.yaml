@@ -1,0 +1,83 @@
+# Literal Service/Deployment name "catalog" (AD-20) -- see
+# control-plane-deployment.yaml for why no fullname prefixing is used.
+# --redis-addr/--postgres-* point at this chart's own "redis"/
+# "postgres-catalog" Services (AD-7, AD-8) by their literal names.
+# POSTGRES_PASSWORD is injected via postgres-catalog-secret.yaml's Secret,
+# never as a container arg, so it never appears in this pod's rendered
+# spec/argv (kubectl get pod -o yaml, ps) -- cmd/catalog/main.go builds its
+# Postgres DSN from --postgres-user/--postgres-db plus that env var.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: catalog
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog
+    spec:
+      # See control-plane-deployment.yaml's securityContext comment: this
+      # makes non-root an enforced Kubernetes-level property rather than
+      # an implicit one inherited from the base image alone, and pins the
+      # numeric UID/GID Kubernetes needs to verify it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: catalog
+          image: "{{ .Values.catalog.image.repository }}:{{ .Values.catalog.image.tag }}"
+          imagePullPolicy: {{ .Values.catalog.image.pullPolicy }}
+          args:
+            - "--addr"
+            - ":{{ .Values.catalog.port }}"
+            - "--redis-addr"
+            - "redis:{{ .Values.redis.port }}"
+            - "--postgres-host"
+            - "postgres-catalog"
+            - "--postgres-port"
+            - "{{ .Values.postgresCatalog.port }}"
+            - "--postgres-user"
+            - "{{ .Values.postgresCatalog.user }}"
+            - "--postgres-db"
+            - "{{ .Values.postgresCatalog.database }}"
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-catalog-credentials
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.catalog.port }}
+          # readinessProbe checks /readyz, not /healthz: catalog is only
+          # ready to serve traffic once its actual dependencies (Redis,
+          # its own Postgres instance) are reachable, not merely once the
+          # process is up. livenessProbe stays on the simple static
+          # /healthz check -- a dependency outage should pull this pod out
+          # of the Service's endpoints (readiness), not restart a process
+          # that isn't itself broken (liveness).
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
