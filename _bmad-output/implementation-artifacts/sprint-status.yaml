@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-17-2026 19:45
+last_updated: 09-17-2026 20:30
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -43,11 +43,11 @@ development_status:
   1-4-tear-down-the-benchmark: done
   epic-1-retrospective: optional
 
-  epic-2: in-progress
+  epic-2: done
   2-1-deploy-the-full-four-service-topology: done
-  2-2-scale-a-domain-service: review
-  2-3-tear-down-the-full-topology: review
-  epic-2-retrospective: optional
+  2-2-scale-a-domain-service: done
+  2-3-tear-down-the-full-topology: done
+  epic-2-retrospective: done
 
   epic-3: backlog
   3-1-author-and-ship-the-metadata-declaration: backlog
@@ -72,3 +72,55 @@ development_status:
   6-2-clear-a-fault: backlog
   6-3-check-fault-status: backlog
   epic-6-retrospective: optional
+action_items:
+  - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
+    epic: 2
+    action: "Fix liveness-probe-before-ready race in catalog/checkout/orders (Finding
+      A): startup.Retry can be killed mid-chain by kubelet before it ever gets to
+      succeed"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-2-apply-ignorealreadyexists-guard-to-order"
+    epic: 2
+    action: "Apply ignoreAlreadyExists guard to orders ensureSchema, matching catalog
+      (Finding B) — the fix was explicitly addressed to Story 2.2 in a code comment
+      and never applied"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-3-reconcile-ad-2-epic-2-context-md-with-sc"
+    epic: 2
+    action: "Reconcile AD-2 / epic-2-context.md with scale()s actual CLI-only shipped
+      state (Finding C) — amend AD-2 or prioritize the deferred HTTP-exposure work"
+    owner: "human/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-4-consider-a-scale-specific-lock-staleness"
+    epic: 2
+    action: "Consider a scale()-specific lock-staleness window instead of reusing
+      the 10m LockLeaseDuration built for deploy/teardown (Finding D)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-5-map-acquirelocks-namespace-terminating-e"
+    epic: 2
+    action: "Map AcquireLocks namespace-terminating error onto an AD-13 envelope instead
+      of a raw error (Finding E)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-6-process-lesson-grep-the-whole-codebase-f"
+    epic: 2
+    action: "Process lesson: grep the whole codebase for whoever implements Story
+      X markers before closing a story, not just the files that story touches"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
+  - id: "epic-2-retro-item-7-process-lesson-read-architecture-docs-di"
+    epic: 2
+    action: "Process lesson: read architecture docs directly before citing their current
+      state in a spec — do not rely on recollection from a prior story"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
