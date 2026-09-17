@@ -4,9 +4,10 @@
 // pre-deploy cluster preparation, read-only status queries, teardown, and
 // per-service replica scaling via client-go/Helm and the operator's
 // kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
-// Standard's other interfaces as they're built (a health endpoint plus, as
-// of Story 1.3, Lifecycle's status() -- GET /api/lifecycle/status; the
-// remaining ones are each their own later story).
+// Standard's other interfaces as they're built (a health endpoint plus
+// Lifecycle's status() -- GET /api/lifecycle/status, Story 1.3 -- and, as
+// of Story 3.2, Metadata's declaration -- GET /api/metadata; the remaining
+// ones are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -93,6 +94,14 @@ const cliScaleTimeout = 30 * time.Second
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
+
+// metadataLoadTimeout bounds how long `serve`'s startup sequence waits on
+// the Kubernetes API to read the Metadata ConfigMap (k8sclient.LoadMetadata,
+// Story 3.2) before giving up. Per AD-12/the spec's Design Notes, this is a
+// single Get call with no retry loop and no Helm wait -- matching
+// installTimeout's/cliScaleTimeout's own budget for the same reason (a
+// single quick API call).
+const metadataLoadTimeout = 30 * time.Second
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -412,10 +421,10 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 1.3 it exposes a health endpoint plus Lifecycle's status()
-// (GET /api/lifecycle/status, api.NewLifecycleStatusHandler) -- the
-// Standard's other four interfaces are each added by their own later
-// story.
+// Story 3.2 it exposes a health endpoint, Lifecycle's status()
+// (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), and
+// Metadata's declaration (GET /api/metadata, api.NewMetadataHandler) -- the
+// Standard's remaining interfaces are each added by their own later story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
@@ -430,11 +439,66 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: listen on %q: %w", *addr, err)
 	}
+	return runServeWith(ln, loadServeMetadata)
+}
 
+// loadServeMetadata builds a real Kubernetes client and loads Metadata
+// exactly once via k8sclient.LoadMetadata (AD-12). kubeconfigPath is empty:
+// in-cluster, client-go's own loading rules fall back to the pod's
+// in-cluster config/service account instead of a kubeconfig file (mirrors
+// api.NewLifecycleStatusHandler("")'s own comment).
+func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
+	cfg, err := k8sclient.LoadConfig("")
+	if err != nil {
+		return k8sclient.Metadata{}, err
+	}
+	client, err := k8sclient.NewClient(cfg)
+	if err != nil {
+		return k8sclient.Metadata{}, err
+	}
+	return k8sclient.LoadMetadata(ctx, client, k8sclient.Namespace)
+}
+
+// runServeWith implements runServe's real startup sequence against an
+// already-bound listener (mirrors httpserver.Serve's own signature: the
+// caller binds, this function only uses): load Metadata exactly once via
+// loadMetadata (AD-12) -- never per-request and never on a timer/watch. A
+// loadMetadata failure (the ConfigMap is missing, or its YAML doesn't
+// parse) fails `serve`'s startup immediately, before httpserver.Serve is
+// ever called and before the listener is ever handed to it -- matching
+// catalog/checkout/orders' own pattern of failing hard on an unmet startup
+// dependency, rather than serving a broken/partial endpoint. Only on
+// success is the mux constructed (with /api/metadata registered against
+// the now-loaded value) and the serve loop entered. Split out from
+// runServe as a testable seam (mirrors status.go's statusFunc pattern):
+// loadMetadata is injectable and the listener is caller-supplied (so a
+// test can discover its bound address before calling in, the same way
+// TestServe_ShutsDownGracefullyOnContextCancel does for httpserver.Serve
+// itself), so both the fail-fast and success paths can be exercised in
+// tests without a live/configured cluster.
+func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error)) error {
 	log.Printf("control-plane: serve: listening on %s", ln.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	metadataCtx, cancel := context.WithTimeout(ctx, metadataLoadTimeout)
+	metadata, err := loadMetadata(metadataCtx)
+	cancel()
+	if err != nil {
+		_ = ln.Close()
+		if ctx.Err() != nil {
+			// ctx (not just metadataCtx's own timeout) is already done: an
+			// interrupt/SIGTERM arrived while the metadata load was still in
+			// flight. That's a clean shutdown mid-startup, not a metadata
+			// failure -- report it the same way a SIGTERM during Serve
+			// itself is reported (nil, per httpserver.Serve's own
+			// ctx-cancellation contract), not as a startup error.
+			log.Printf("control-plane: serve: interrupted during startup")
+			return nil
+		}
+		return fmt.Errorf("serve: load metadata: %w", err)
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpserver.NewHealthHandler())
@@ -442,6 +506,7 @@ func runServe(args []string) error {
 	// loading rules fall back to the pod's in-cluster config/service
 	// account instead of a kubeconfig file (k8sclient.LoadConfig).
 	mux.Handle("/api/lifecycle/status", api.NewLifecycleStatusHandler(""))
+	mux.Handle("/api/metadata", api.NewMetadataHandler(metadata))
 
 	err = httpserver.Serve(ctx, ln, mux, serveShutdownTimeout)
 	log.Printf("control-plane: serve: stopped (err=%v)", err)
