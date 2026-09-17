@@ -350,6 +350,125 @@ func TestValidate_FirstViolationWins(t *testing.T) {
 	}
 }
 
+// TestLoadMetadata_AgainstRenderedChart is Epic 3 retro Finding C: every
+// other LoadMetadata test feeds it a hand-built corev1.ConfigMap fixture,
+// and TestValidate_HappyPath_RealShippedMetadata below reads
+// files/metadata.yaml directly -- neither proves LoadMetadata's actual
+// Get/key-lookup path (metadataConfigMapName/metadataConfigMapKey) agrees
+// with what the Helm chart in deploy/helm/cloudbench-benchmark actually
+// renders as the "cloudbench-metadata" ConfigMap. This test renders the
+// real chart (the same renderChart/findRenderedFile helpers
+// TestLoadEmbeddedChart_MetadataConfigMap in chart_test.go uses), builds a
+// fake ConfigMap from that literal rendered output, and drives it through
+// LoadMetadata for real -- so a rename of the ConfigMap's name or data key
+// on either side (chart template vs. LoadMetadata's constants) would fail
+// here even though every other test in this file would still pass.
+func TestLoadMetadata_AgainstRenderedChart(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "metadata-configmap.yaml")
+
+	var cm corev1.ConfigMap
+	if err := yaml.Unmarshal([]byte(content), &cm); err != nil {
+		t.Fatalf("unmarshal rendered metadata-configmap.yaml: %v", err)
+	}
+	if cm.Name != metadataConfigMapName {
+		t.Fatalf("rendered ConfigMap name = %q, want %q (LoadMetadata's own constant)", cm.Name, metadataConfigMapName)
+	}
+	if _, ok := cm.Data[metadataConfigMapKey]; !ok {
+		t.Fatalf("rendered ConfigMap data has no %q key (LoadMetadata's own constant); keys = %v", metadataConfigMapKey, keysOf(cm.Data))
+	}
+
+	// The rendered manifest's metadata.namespace is empty (it inherits the
+	// release namespace at install time, per TestLoadEmbeddedChart_
+	// AllResourcesAreNamespaceScoped) -- set it explicitly so the fake
+	// clientset's namespaced Get (LoadMetadata's own client.CoreV1().
+	// ConfigMaps(namespace).Get) can find it, matching how a real install
+	// places it in Namespace.
+	cm.Namespace = Namespace
+
+	client := fake.NewSimpleClientset(&cm)
+
+	got, err := LoadMetadata(context.Background(), client, Namespace)
+	if err != nil {
+		t.Fatalf("LoadMetadata() against the rendered chart's ConfigMap error = %v, want nil", err)
+	}
+	if len(got.Services) == 0 {
+		t.Fatal("LoadMetadata() against the rendered chart's ConfigMap returned no services, want AD-12's worked example")
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Validate() on Metadata loaded from the rendered chart error = %v, want nil", err)
+	}
+}
+
+// TestDomainServiceListsStayConsistent is Epic 3 retro Finding D: scale.go's
+// scalableServices and status.go's componentDeployments are two
+// independently-maintained lists of service/Deployment names (logged as a
+// known, deliberate drift risk in deferred-work.md -- the spec's own
+// Design Notes chose not to factor them into one canonical list). Rather
+// than the larger architectural unification (explicitly deferred to a
+// human/architect call, mirroring Epic 2 retro item 6's same choice), this
+// is the lighter guard: it doesn't force the two lists to be identical
+// (componentDeployments deliberately also monitors "control-plane", which
+// is never a scale() target, and deliberately omits "catalog"/"checkout"/
+// "orders", which aren't monitored for lifecycle status), but it does pin
+// the two invariants that must hold for the lists to still make sense
+// together, so a future rename/addition to either list -- or to the real
+// shipped metadata.yaml -- can't silently drift without a test failing:
+//  1. scalableServices' four names are exactly the real shipped
+//     files/metadata.yaml's non-datastore (domain) service names.
+//  2. every componentDeployments entry is either "control-plane" or a
+//     member of scalableServices -- i.e. it never names a Deployment that
+//     doesn't exist under either list's own reasoning.
+func TestDomainServiceListsStayConsistent(t *testing.T) {
+	raw, err := helmchart.ChartFS.ReadFile(helmchart.ChartDir + "/files/metadata.yaml")
+	if err != nil {
+		t.Fatalf("read embedded files/metadata.yaml: %v", err)
+	}
+	var m Metadata
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("unmarshal embedded files/metadata.yaml: %v", err)
+	}
+
+	wantDomainServices := map[string]bool{}
+	for _, svc := range m.Services {
+		if svc.Kind == "datastore" {
+			continue
+		}
+		wantDomainServices[svc.Name] = true
+	}
+
+	if len(scalableServices) != len(wantDomainServices) {
+		t.Errorf("scalableServices has %d entries, want %d (metadata.yaml's domain services: %v)", len(scalableServices), len(wantDomainServices), keysOfBoolMap(wantDomainServices))
+	}
+	for name := range wantDomainServices {
+		if !scalableServices[name] {
+			t.Errorf("scalableServices is missing %q, which metadata.yaml declares as a domain service", name)
+		}
+	}
+	for name := range scalableServices {
+		if !wantDomainServices[name] {
+			t.Errorf("scalableServices has %q, which metadata.yaml does not declare as a domain service", name)
+		}
+	}
+
+	for _, name := range componentDeployments {
+		if name == "control-plane" {
+			continue
+		}
+		if !scalableServices[name] {
+			t.Errorf("componentDeployments has %q, which is neither %q nor a member of scalableServices", name, "control-plane")
+		}
+	}
+}
+
+func keysOfBoolMap(m map[string]bool) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
 // TestValidate_HappyPath_RealShippedMetadata is a self-consistency check
 // that Story 3.1's own shipped files/metadata.yaml (AD-12's example,
 // embedded into the control-plane binary via helmchart.ChartFS) is itself

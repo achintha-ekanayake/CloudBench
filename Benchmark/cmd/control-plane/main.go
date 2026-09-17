@@ -6,8 +6,11 @@
 // kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
 // Standard's other interfaces as they're built (a health endpoint plus
 // Lifecycle's status() -- GET /api/lifecycle/status, Story 1.3 -- and, as
-// of Story 3.2, Metadata's declaration -- GET /api/metadata; the remaining
-// ones are each their own later story).
+// of Story 3.2, Metadata's declaration -- GET /api/metadata, gated on a
+// startup load that Story 3.3 also fails fast on if the declaration is
+// structurally invalid (AD-22) -- see runServeWith's own doc comment for
+// how that startup dependency is kept from blocking /healthz itself; the
+// remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -29,6 +32,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -95,9 +99,12 @@ const cliScaleTimeout = 30 * time.Second
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
 
-// metadataLoadTimeout bounds how long `serve`'s startup sequence waits on
-// the Kubernetes API to read the Metadata ConfigMap (k8sclient.LoadMetadata,
-// Story 3.2) before giving up. Per AD-12/the spec's Design Notes, this is a
+// metadataLoadTimeout bounds the k8sclient.LoadMetadata call specifically
+// (its ConfigMap Get against the Kubernetes API) -- the only step in
+// loadServeMetadata's composition with real network-hang risk; LoadConfig
+// and NewClient are local, non-network operations in-cluster and can't
+// hang the way a live API call can, so this timeout doesn't (and doesn't
+// need to) bound those two. Per AD-12/the spec's Design Notes, this is a
 // single Get call with no retry loop and no Helm wait -- matching
 // installTimeout's/cliScaleTimeout's own budget for the same reason (a
 // single quick API call).
@@ -447,6 +454,15 @@ func runServe(args []string) error {
 // in-cluster, client-go's own loading rules fall back to the pod's
 // in-cluster config/service account instead of a kubeconfig file (mirrors
 // api.NewLifecycleStatusHandler("")'s own comment).
+//
+// This builds its own client once, up front, rather than sharing one with
+// NewLifecycleStatusHandler (which builds a fresh client per request): the
+// two have different lifecycles by design, not by oversight. Metadata is
+// loaded exactly once at startup (AD-12), so a client that only needs to
+// live for that one call is the natural fit; status() is a live,
+// per-request query by definition, so it needs its own client on each
+// call regardless. Sharing one client instance across both wouldn't remove
+// either need, just add a second reason to keep it alive.
 func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 	cfg, err := k8sclient.LoadConfig("")
 	if err != nil {
@@ -461,37 +477,66 @@ func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 
 // runServeWith implements runServe's real startup sequence against an
 // already-bound listener (mirrors httpserver.Serve's own signature: the
-// caller binds, this function only uses): load Metadata exactly once via
-// loadMetadata (AD-12) -- never per-request and never on a timer/watch. A
-// loadMetadata failure (the ConfigMap is missing, or its YAML doesn't
-// parse) fails `serve`'s startup immediately, before httpserver.Serve is
-// ever called and before the listener is ever handed to it -- matching
-// catalog/checkout/orders' own pattern of failing hard on an unmet startup
-// dependency, rather than serving a broken/partial endpoint. A successfully
-// loaded Metadata is then run through Metadata.Validate() (AD-22, Story
-// 3.3), which fails startup the exact same way: a structurally invalid
-// declaration (duplicate service name, a domain service missing slo/
-// resources, a dangling dependency reference, or a sync/async dependency
-// cycle) never reaches the mux either. Only once both checks pass is the
-// mux constructed (with /api/metadata registered against the now-loaded
-// value) and the serve loop entered. Split out from
+// caller binds, this function only uses). Epic 3 retro Finding A:
+// `/healthz` (and `/api/lifecycle/status`) start answering as soon as
+// Serve's accept loop is running -- never gated behind Metadata -- because
+// gating the whole mux behind a startup dependency reproduces Epic 2
+// retro Finding A's crash-loop risk (catalog/checkout/orders' liveness
+// probe firing before their own startup dependency resolves) in the one
+// process every other capability depends on. Metadata is instead loaded
+// exactly once via loadMetadata (AD-12) -- never per-request and never on
+// a timer/watch -- concurrently with Serve already running, then run
+// through Metadata.Validate() (AD-22, Story 3.3); only once both succeed
+// does /api/metadata start actually serving it (via the atomic
+// metadataHolder api.NewMetadataHandler reads from). Either failure
+// triggers the same graceful shutdown a SIGTERM would (stopServe, then
+// waiting for Serve to actually finish), so `serve` still exits instead of
+// running forever with a permanently-503 /api/metadata. Split out from
 // runServe as a testable seam (mirrors status.go's statusFunc pattern):
 // loadMetadata is injectable and the listener is caller-supplied (so a
 // test can discover its bound address before calling in, the same way
 // TestServe_ShutsDownGracefullyOnContextCancel does for httpserver.Serve
-// itself), so both the fail-fast and success paths can be exercised in
-// tests without a live/configured cluster.
+// itself), so the fail-fast, success, and not-ready-yet paths can all be
+// exercised in tests without a live/configured cluster.
 func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error)) error {
 	log.Printf("control-plane: serve: listening on %s", ln.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var metadataHolder atomic.Pointer[k8sclient.Metadata]
+	getMetadata := func() (k8sclient.Metadata, bool) {
+		if m := metadataHolder.Load(); m != nil {
+			return *m, true
+		}
+		return k8sclient.Metadata{}, false
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", httpserver.NewHealthHandler())
+	// kubeconfigPath is empty here: in-cluster, client-go's/Helm's own
+	// loading rules fall back to the pod's in-cluster config/service
+	// account instead of a kubeconfig file (k8sclient.LoadConfig).
+	mux.Handle("/api/lifecycle/status", api.NewLifecycleStatusHandler(""))
+	mux.Handle("/api/metadata", api.NewMetadataHandler(getMetadata))
+
+	// serveCtx is independently cancelable (via stopServe) so a metadata
+	// failure below can trigger Serve's own graceful shutdown without
+	// waiting for something else to cancel ctx first; it still inherits
+	// ctx's own cancellation (a real SIGTERM) since it's derived from ctx.
+	serveCtx, stopServe := context.WithCancel(ctx)
+	defer stopServe()
+	serveErrCh := make(chan error, 1)
+	go func() {
+		serveErrCh <- httpserver.Serve(serveCtx, ln, mux, serveShutdownTimeout)
+	}()
+
 	metadataCtx, cancel := context.WithTimeout(ctx, metadataLoadTimeout)
 	metadata, err := loadMetadata(metadataCtx)
 	cancel()
 	if err != nil {
-		_ = ln.Close()
+		stopServe()
+		<-serveErrCh
 		if ctx.Err() != nil {
 			// ctx (not just metadataCtx's own timeout) is already done: an
 			// interrupt/SIGTERM arrived while the metadata load was still in
@@ -507,28 +552,24 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 
 	// A Validate failure (AD-22: a dangling dependency reference, a domain
 	// service missing slo/resources, a duplicate service name, or a
-	// sync/async dependency cycle) fails startup the same way the
-	// loadMetadata error branch above does -- never serving an invalid
-	// declaration (Story 3.3). Deliberately not symmetric with that branch's
-	// ctx.Err() check, though: Validate takes no context and its failure is
-	// never caused by an interrupt racing it, only by the content itself
-	// being invalid, so treating a coincidental ctx.Err() here as "just a
-	// shutdown" would wrongly swallow a genuine validation error instead of
-	// reporting it.
+	// sync/async dependency cycle) triggers the same graceful shutdown as
+	// above, then fails startup the same way the loadMetadata branch does
+	// -- /api/metadata was already serving 503 (never the invalid
+	// declaration; Story 3.3) and now stops entirely. Deliberately not
+	// symmetric with the loadMetadata branch's ctx.Err() check, though:
+	// Validate takes no context and its failure is never caused by an
+	// interrupt racing it, only by the content itself being invalid, so
+	// treating a coincidental ctx.Err() here as "just a shutdown" would
+	// wrongly swallow a genuine validation error instead of reporting it.
 	if err := metadata.Validate(); err != nil {
-		_ = ln.Close()
+		stopServe()
+		<-serveErrCh
 		return fmt.Errorf("serve: validate metadata: %w", err)
 	}
 
-	mux := http.NewServeMux()
-	mux.Handle("/healthz", httpserver.NewHealthHandler())
-	// kubeconfigPath is empty here: in-cluster, client-go's/Helm's own
-	// loading rules fall back to the pod's in-cluster config/service
-	// account instead of a kubeconfig file (k8sclient.LoadConfig).
-	mux.Handle("/api/lifecycle/status", api.NewLifecycleStatusHandler(""))
-	mux.Handle("/api/metadata", api.NewMetadataHandler(metadata))
+	metadataHolder.Store(&metadata)
 
-	err = httpserver.Serve(ctx, ln, mux, serveShutdownTimeout)
+	err = <-serveErrCh
 	log.Printf("control-plane: serve: stopped (err=%v)", err)
 	return err
 }

@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-17-2026 23:30
+last_updated: 09-18-2026 00:08
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -130,7 +130,7 @@ action_items:
       priority): serve /healthz before the Metadata load/validate startup gate, or
       retune the probe timing past metadataLoadTimeouts worst case"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-9-reconcile-epic-3-context-md-and-chart_te"
     epic: 3
@@ -138,14 +138,14 @@ action_items:
       kind/node-type cross-validation was deliberately descoped (Finding B), not left
       undone; add the missing deferred-work.md entry"
     owner: "dev/process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-10-add-a-loadmetadata-against-the-real-rend"
     epic: 3
     action: "Add a LoadMetadata-against-the-real-rendered-chart test proving the production
       Get/key-lookup path matches what Helm actually ships (Finding C)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-11-factor-scalableservices-componentdeploym"
     epic: 3
@@ -153,21 +153,21 @@ action_items:
       list into one canonical domain-service list, or add a consistency guard test
       (Finding D, carries forward Epic 2 item 6-ish)"
     owner: "dev/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-12-migrate-testloadembeddedchart_metadataco"
     epic: 3
     action: "Migrate TestLoadEmbeddedChart_MetadataConfigMap to unmarshal into k8sclient.Metadata
       directly instead of the redundant test-only metadataDoc type (Finding E)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-13-add-the-listener-closed-assertion-to-tes"
     epic: 3
     action: "Add the listener-closed assertion to TestRunServeWith_MetadataLoadFailurePreventsServe
       that its sibling test already has (Finding F)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-14-either-envelope-every-handlers-405-respo"
     epic: 3
@@ -175,28 +175,28 @@ action_items:
       or correct epic-3-context.mds overclaimed blanket error-contract requirement
       (Finding G)"
     owner: "dev/human"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-15-update-main-go-package-doc-comment-to-me"
     epic: 3
     action: "Update main.go package doc comment to mention Story 3.3s fail-fast validation
       gate"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-16-add-a-comment-in-runservewith-explaining"
     epic: 3
     action: "Add a comment in runServeWith explaining why Metadata client construction
       and the status handlers per-request construction deliberately differ"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-17-narrow-metadataloadtimeouts-doc-comment"
     epic: 3
     action: "Narrow metadataLoadTimeouts doc comment to what it actually bounds (the
       ConfigMap Get call only)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-18-process-lesson-when-a-directing-artifact"
     epic: 3

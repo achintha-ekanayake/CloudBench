@@ -28,7 +28,7 @@ func TestNewMetadataHandler_RendersJSONOnGet(t *testing.T) {
 			{From: "frontend", To: "postgres-catalog", Kind: "db"},
 		},
 	}
-	handler := NewMetadataHandler(want)
+	handler := NewMetadataHandler(func() (k8sclient.Metadata, bool) { return want, true })
 
 	req := httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
 	rec := httptest.NewRecorder()
@@ -61,7 +61,7 @@ func TestNewMetadataHandler_RendersJSONOnGet(t *testing.T) {
 // method" row: any non-GET is rejected with 405 + Allow: GET, mirroring
 // status.go's handler.
 func TestNewMetadataHandler_RejectsNonGet(t *testing.T) {
-	handler := NewMetadataHandler(k8sclient.Metadata{})
+	handler := NewMetadataHandler(func() (k8sclient.Metadata, bool) { return k8sclient.Metadata{}, true })
 
 	req := httptest.NewRequest(http.MethodPost, "/api/metadata", nil)
 	rec := httptest.NewRecorder()
@@ -72,5 +72,21 @@ func TestNewMetadataHandler_RejectsNonGet(t *testing.T) {
 	}
 	if allow := rec.Header().Get("Allow"); allow != http.MethodGet {
 		t.Fatalf("Allow header = %q, want %q", allow, http.MethodGet)
+	}
+}
+
+// TestNewMetadataHandler_NotReadyYetReturns503 covers Epic 3 retro Finding
+// A's fix: a GET arriving before Metadata has finished loading (get's bool
+// is false) must not be treated as "the declaration is empty" -- it gets
+// 503, distinct from a genuine empty-but-loaded value.
+func TestNewMetadataHandler_NotReadyYetReturns503(t *testing.T) {
+	handler := NewMetadataHandler(func() (k8sclient.Metadata, bool) { return k8sclient.Metadata{}, false })
+
+	req := httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /api/metadata (not ready) status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 }

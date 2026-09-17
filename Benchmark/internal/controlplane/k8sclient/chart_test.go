@@ -591,36 +591,15 @@ type metadataConfigMapShape struct {
 	Data map[string]string `json:"data"`
 }
 
-// metadataDoc is AD-12's schema: a flat services list (every node -- the
-// four domain services, each carrying slo/resources, and the four
-// datastores, each kind: datastore with neither) plus a flat dependencies
-// list of {from, to, kind} edges.
-type metadataDoc struct {
-	Services []struct {
-		Name string `json:"name"`
-		Kind string `json:"kind"`
-		SLO  *struct {
-			LatencyP99Ms float64 `json:"latency_p99_ms"`
-			ErrorRateMax float64 `json:"error_rate_max"`
-		} `json:"slo"`
-		Resources *struct {
-			CPUMillicores int `json:"cpu_millicores"`
-			MemoryMiB     int `json:"memory_mib"`
-		} `json:"resources"`
-	} `json:"services"`
-	Dependencies []struct {
-		From string `json:"from"`
-		To   string `json:"to"`
-		Kind string `json:"kind"`
-	} `json:"dependencies"`
-}
-
 // Deliberately not checked here (Story 3.1's scope is epics.md's literal
 // AC -- referential integrity -- not semantic validation): whether a
 // dependency's kind matches its endpoints' node types (e.g. a db/cache
 // edge terminating at a domain service rather than a datastore), and
 // whether an explicit `kind: ""` on a service should count as malformed.
-// Both are Story 3.3's job ("reject malformed Metadata at startup").
+// Epic 3 retro Finding B: this was expected to become Story 3.3's job, but
+// Metadata.Validate (metadata.go) shipped without it -- a deliberate
+// descope, not an oversight left undone. See deferred-work.md and
+// epic-3-context.md's Cross-Story Dependencies section.
 
 // TestLoadEmbeddedChart_MetadataConfigMap is Story 3.1's chart-render test:
 // the rendered "cloudbench-metadata" ConfigMap must carry AD-12's schema
@@ -649,7 +628,7 @@ func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
 		t.Fatal(`ConfigMap data has no "metadata.yaml" key`)
 	}
 
-	var doc metadataDoc
+	var doc Metadata
 	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
 		t.Fatalf("unmarshal embedded metadata.yaml: %v", err)
 	}
