@@ -44,13 +44,14 @@ const (
 // acquires the lock once and holds it for its single run, so this value
 // must itself exceed that operation's own wait budget with margin, or a
 // still-legitimately-running operation would be mistaken for a crashed one
-// and taken over mid-flight. It currently must stay above
-// helmWaitTimeout (deploy.go's Helm wait budget, 3m); cmd/control-plane's
-// own cliDeployTimeout (its outer context budget, 6m) must in turn stay
-// above this value, so the CLI's own timeout never fires first and masks
-// a real Helm timeout/lock-expiry error. Keep these three in sync if any
-// one changes.
-const LockLeaseDuration = 5 * time.Minute
+// and taken over mid-flight. As of Story 2.1's full four-service topology,
+// retuned from 5m to 10m alongside helmWaitTimeout/cliDeployTimeout below.
+// It currently must stay above helmWaitTimeout (deploy.go's Helm wait
+// budget, 6m); cmd/control-plane's own cliDeployTimeout (its outer context
+// budget, 12m) must in turn stay above this value, so the CLI's own
+// timeout never fires first and masks a real Helm timeout/lock-expiry
+// error. Keep these three in sync if any one changes.
+const LockLeaseDuration = 10 * time.Minute
 
 // LockReleaseTimeout bounds a lock-release call's own context. It is
 // deliberately a fresh timeout rather than reusing the (possibly

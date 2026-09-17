@@ -3,7 +3,7 @@
 # the target cluster.
 
 IMAGE_TAG ?= dev
-SERVICES  := control-plane frontend
+SERVICES  := control-plane frontend catalog checkout orders
 
 .PHONY: build-images
 build-images:

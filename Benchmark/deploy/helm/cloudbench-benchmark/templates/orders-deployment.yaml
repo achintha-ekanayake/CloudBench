@@ -1,0 +1,79 @@
+# Literal Service/Deployment name "orders" (AD-20) -- see
+# control-plane-deployment.yaml for why no fullname prefixing is used.
+# --nats-url/--postgres-* point at this chart's own "nats"/
+# "postgres-orders" Services (AD-9, AD-8) by their literal names. orders
+# has no callers over HTTP -- its Service/health probes exist only so its
+# readiness is observable the same way every other domain service's is
+# (Epic 1's pattern), while its real work is consuming NATS in the
+# background (cmd/orders/main.go). POSTGRES_PASSWORD is injected via
+# postgres-orders-secret.yaml's Secret, never as a container arg -- see
+# catalog-deployment.yaml's comment for the same reasoning.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: orders
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: orders
+          image: "{{ .Values.orders.image.repository }}:{{ .Values.orders.image.tag }}"
+          imagePullPolicy: {{ .Values.orders.image.pullPolicy }}
+          args:
+            - "--addr"
+            - ":{{ .Values.orders.port }}"
+            - "--nats-url"
+            - "nats://nats:{{ .Values.nats.port }}"
+            - "--postgres-host"
+            - "postgres-orders"
+            - "--postgres-port"
+            - "{{ .Values.postgresOrders.port }}"
+            - "--postgres-user"
+            - "{{ .Values.postgresOrders.user }}"
+            - "--postgres-db"
+            - "{{ .Values.postgresOrders.database }}"
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-orders-credentials
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.orders.port }}
+          # readinessProbe checks /readyz, not /healthz: orders is only
+          # ready once its own Postgres instance and its NATS connection
+          # are actually up, not merely once the process is up.
+          # livenessProbe stays on the simple static /healthz check -- see
+          # catalog-deployment.yaml's comment for the same reasoning.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10

@@ -1,0 +1,75 @@
+# Literal Service/StatefulSet name "postgres-orders" (AD-20). AD-8: one
+# Postgres instance per owning service (orders) -- see
+# postgres-catalog-statefulset.yaml's comment for the shared reasoning
+# (no external Helm chart dependency, own PVC via volumeClaimTemplates).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-orders
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres-orders
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  serviceName: postgres-orders
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-orders
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-orders
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: "{{ .Values.postgresOrders.image.repository }}:{{ .Values.postgresOrders.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresOrders.image.pullPolicy }}
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-orders-credentials
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-orders-credentials
+                  key: password
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresOrders.database | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: postgres
+              containerPort: {{ .Values.postgresOrders.port }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.postgresOrders.user | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.postgresOrders.user | quote }}]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.postgresOrders.storage }}

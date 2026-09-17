@@ -72,10 +72,32 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 	rendered := renderChart(t)
 
 	wantFiles := []string{
-		"control-plane-deployment.yaml",
-		"control-plane-service.yaml",
-		"frontend-deployment.yaml",
-		"frontend-service.yaml",
+		"/control-plane-deployment.yaml",
+		"/control-plane-service.yaml",
+		"/frontend-deployment.yaml",
+		"/frontend-service.yaml",
+		// Story 2.1's full four-service topology: the three new domain
+		// services plus their datastores (AD-6, AD-8, AD-19). Leading "/"
+		// on catalog/orders' own filenames disambiguates them from
+		// postgres-catalog-*/postgres-orders-* below, which otherwise
+		// share the same filename suffix (findRenderedFile matches on
+		// suffix).
+		"/catalog-deployment.yaml",
+		"/catalog-service.yaml",
+		"/checkout-deployment.yaml",
+		"/checkout-service.yaml",
+		"/orders-deployment.yaml",
+		"/orders-service.yaml",
+		"postgres-catalog-statefulset.yaml",
+		"postgres-catalog-service.yaml",
+		"postgres-catalog-secret.yaml",
+		"postgres-orders-statefulset.yaml",
+		"postgres-orders-service.yaml",
+		"postgres-orders-secret.yaml",
+		"redis-statefulset.yaml",
+		"redis-service.yaml",
+		"nats-statefulset.yaml",
+		"nats-service.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -85,11 +107,22 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 	}
 
 	// AD-20: literal Service names, no fullname/release-name prefixing.
-	if content := findRenderedFile(t, rendered, "control-plane-service.yaml"); !strings.Contains(content, "name: control-plane\n") {
-		t.Errorf("control-plane Service manifest does not pin the literal name %q:\n%s", "control-plane", content)
+	wantLiteralNames := map[string]string{
+		"/control-plane-service.yaml":   "control-plane",
+		"/frontend-service.yaml":        "frontend",
+		"/catalog-service.yaml":         "catalog",
+		"/checkout-service.yaml":        "checkout",
+		"/orders-service.yaml":          "orders",
+		"postgres-catalog-service.yaml": "postgres-catalog",
+		"postgres-orders-service.yaml":  "postgres-orders",
+		"redis-service.yaml":            "redis",
+		"nats-service.yaml":             "nats",
 	}
-	if content := findRenderedFile(t, rendered, "frontend-service.yaml"); !strings.Contains(content, "name: frontend\n") {
-		t.Errorf("frontend Service manifest does not pin the literal name %q:\n%s", "frontend", content)
+	for file, name := range wantLiteralNames {
+		content := findRenderedFile(t, rendered, file)
+		if !strings.Contains(content, "name: "+name+"\n") {
+			t.Errorf("%s does not pin the literal Service name %q:\n%s", file, name, content)
+		}
 	}
 }
 
@@ -125,6 +158,26 @@ func TestLoadEmbeddedChart_DeploymentArgs(t *testing.T) {
 	}{
 		{"control-plane-deployment.yaml", []string{"serve", "--addr", ":8080"}},
 		{"frontend-deployment.yaml", []string{"--addr", ":8080"}},
+		{"catalog-deployment.yaml", []string{
+			"--addr", ":8080",
+			"--redis-addr", "redis:6379",
+			"--postgres-host", "postgres-catalog",
+			"--postgres-port", "5432",
+			"--postgres-user", "cloudbench",
+			"--postgres-db", "catalog",
+		}},
+		{"checkout-deployment.yaml", []string{
+			"--addr", ":8080",
+			"--nats-url", "nats://nats:4222",
+		}},
+		{"orders-deployment.yaml", []string{
+			"--addr", ":8080",
+			"--nats-url", "nats://nats:4222",
+			"--postgres-host", "postgres-orders",
+			"--postgres-port", "5432",
+			"--postgres-user", "cloudbench",
+			"--postgres-db", "orders",
+		}},
 	}
 
 	for _, tc := range cases {
@@ -141,6 +194,281 @@ func TestLoadEmbeddedChart_DeploymentArgs(t *testing.T) {
 		gotArgs := dep.Spec.Template.Spec.Containers[0].Args
 		if !reflect.DeepEqual(gotArgs, tc.wantArgs) {
 			t.Errorf("%s: container args = %v, want %v", tc.fileSuffix, gotArgs, tc.wantArgs)
+		}
+	}
+}
+
+// statefulSetShape is the minimal shape needed to pull the container image
+// and the presence of volumeClaimTemplates out of a rendered StatefulSet
+// manifest.
+type statefulSetShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Image string   `json:"image"`
+					Args  []string `json:"args"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+		VolumeClaimTemplates []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"volumeClaimTemplates"`
+	} `json:"spec"`
+}
+
+// TestLoadEmbeddedChart_DatastoreImagesAndPVCs guards two of Story 2.1's
+// frozen decisions at once: each datastore's image is pinned to
+// ARCHITECTURE-SPINE.md's Stack table (not left floating on a "latest"-
+// style tag), and each gets its own PVC via volumeClaimTemplates (AD-8's
+// "own Postgres instance", and the same "PVC templates we write ourselves"
+// decision extended to Redis/NATS) rather than sharing storage or using no
+// persistent volume at all.
+func TestLoadEmbeddedChart_DatastoreImagesAndPVCs(t *testing.T) {
+	rendered := renderChart(t)
+
+	cases := []struct {
+		fileSuffix string
+		wantImage  string
+	}{
+		{"postgres-catalog-statefulset.yaml", "postgres:18.6"},
+		{"postgres-orders-statefulset.yaml", "postgres:18.6"},
+		{"redis-statefulset.yaml", "redis:8.10"},
+		{"nats-statefulset.yaml", "nats:2.14.6"},
+	}
+
+	for _, tc := range cases {
+		content := findRenderedFile(t, rendered, tc.fileSuffix)
+
+		var sts statefulSetShape
+		if err := yaml.Unmarshal([]byte(content), &sts); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.fileSuffix, err)
+		}
+		if len(sts.Spec.Template.Spec.Containers) != 1 {
+			t.Fatalf("%s: containers = %d, want 1", tc.fileSuffix, len(sts.Spec.Template.Spec.Containers))
+		}
+		if got := sts.Spec.Template.Spec.Containers[0].Image; got != tc.wantImage {
+			t.Errorf("%s: image = %q, want %q", tc.fileSuffix, got, tc.wantImage)
+		}
+		if len(sts.Spec.VolumeClaimTemplates) != 1 {
+			t.Errorf("%s: volumeClaimTemplates = %d, want 1 (own PVC)", tc.fileSuffix, len(sts.Spec.VolumeClaimTemplates))
+		}
+	}
+
+	// AD-19: NATS must run with JetStream enabled and a file-backed store.
+	natsContent := findRenderedFile(t, rendered, "nats-statefulset.yaml")
+	var natsSts statefulSetShape
+	if err := yaml.Unmarshal([]byte(natsContent), &natsSts); err != nil {
+		t.Fatalf("unmarshal nats-statefulset.yaml: %v", err)
+	}
+	if len(natsSts.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("nats-statefulset.yaml: containers = %d, want 1", len(natsSts.Spec.Template.Spec.Containers))
+	}
+	natsArgs := natsSts.Spec.Template.Spec.Containers[0].Args
+	if !reflect.DeepEqual(natsArgs, []string{"--jetstream", "--store_dir", "/data"}) {
+		t.Errorf("nats args = %v, want [--jetstream --store_dir /data] (AD-19)", natsArgs)
+	}
+}
+
+// secretEnvVarShape is the minimal shape needed to check whether a
+// Deployment/StatefulSet's container sources a named env var from a
+// Secret (valueFrom.secretKeyRef) rather than a literal value.
+type secretEnvVarShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Env []struct {
+						Name      string `json:"name"`
+						Value     string `json:"value"`
+						ValueFrom *struct {
+							SecretKeyRef *struct {
+								Name string `json:"name"`
+								Key  string `json:"key"`
+							} `json:"secretKeyRef"`
+						} `json:"valueFrom"`
+					} `json:"env"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// TestLoadEmbeddedChart_PostgresPasswordFromSecret guards the credentials
+// fix: POSTGRES_PASSWORD must never be a plaintext env value or container
+// arg (visible via `kubectl get pod -o yaml`/`ps`) anywhere it's
+// consumed -- both Postgres's own StatefulSet and catalog's/orders'
+// Deployments must source it via secretKeyRef instead.
+func TestLoadEmbeddedChart_PostgresPasswordFromSecret(t *testing.T) {
+	rendered := renderChart(t)
+
+	cases := []struct {
+		fileSuffix string
+		secretName string
+	}{
+		{"postgres-catalog-statefulset.yaml", "postgres-catalog-credentials"},
+		{"postgres-orders-statefulset.yaml", "postgres-orders-credentials"},
+		{"/catalog-deployment.yaml", "postgres-catalog-credentials"},
+		{"/orders-deployment.yaml", "postgres-orders-credentials"},
+	}
+
+	for _, tc := range cases {
+		content := findRenderedFile(t, rendered, tc.fileSuffix)
+
+		// The default password (values.yaml's postgresCatalog/
+		// postgresOrders.password: "cloudbench") must never appear as a
+		// bare arg/value token in this manifest -- it must only reach the
+		// container via the Secret's own (separately rendered and
+		// asserted) stringData.
+		if strings.Contains(content, "--postgres-dsn") || strings.Contains(content, "cloudbench:cloudbench@") {
+			t.Errorf("%s: appears to still embed a plaintext DSN/password:\n%s", tc.fileSuffix, content)
+		}
+
+		var shape secretEnvVarShape
+		if err := yaml.Unmarshal([]byte(content), &shape); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.fileSuffix, err)
+		}
+		if len(shape.Spec.Template.Spec.Containers) != 1 {
+			t.Fatalf("%s: containers = %d, want 1", tc.fileSuffix, len(shape.Spec.Template.Spec.Containers))
+		}
+
+		var found bool
+		for _, env := range shape.Spec.Template.Spec.Containers[0].Env {
+			if env.Name != "POSTGRES_PASSWORD" {
+				continue
+			}
+			found = true
+			if env.Value != "" {
+				t.Errorf("%s: POSTGRES_PASSWORD has a literal value %q, want it sourced from a Secret", tc.fileSuffix, env.Value)
+			}
+			if env.ValueFrom == nil || env.ValueFrom.SecretKeyRef == nil {
+				t.Fatalf("%s: POSTGRES_PASSWORD has no valueFrom.secretKeyRef", tc.fileSuffix)
+			}
+			if env.ValueFrom.SecretKeyRef.Name != tc.secretName {
+				t.Errorf("%s: POSTGRES_PASSWORD secretKeyRef.name = %q, want %q", tc.fileSuffix, env.ValueFrom.SecretKeyRef.Name, tc.secretName)
+			}
+			if env.ValueFrom.SecretKeyRef.Key != "password" {
+				t.Errorf("%s: POSTGRES_PASSWORD secretKeyRef.key = %q, want %q", tc.fileSuffix, env.ValueFrom.SecretKeyRef.Key, "password")
+			}
+		}
+		if !found {
+			t.Errorf("%s: no POSTGRES_PASSWORD env var found", tc.fileSuffix)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_SecretsCarryCredentials verifies both Postgres
+// credential Secrets render with the expected username/password keys, so
+// the secretKeyRef's referenced by TestLoadEmbeddedChart_
+// PostgresPasswordFromSecret actually resolve to something at apply time.
+func TestLoadEmbeddedChart_SecretsCarryCredentials(t *testing.T) {
+	rendered := renderChart(t)
+
+	type secretShape struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		StringData struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		} `json:"stringData"`
+	}
+
+	cases := []struct {
+		fileSuffix string
+		wantName   string
+	}{
+		{"postgres-catalog-secret.yaml", "postgres-catalog-credentials"},
+		{"postgres-orders-secret.yaml", "postgres-orders-credentials"},
+	}
+	for _, tc := range cases {
+		content := findRenderedFile(t, rendered, tc.fileSuffix)
+
+		var secret secretShape
+		if err := yaml.Unmarshal([]byte(content), &secret); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.fileSuffix, err)
+		}
+		if secret.Metadata.Name != tc.wantName {
+			t.Errorf("%s: metadata.name = %q, want %q", tc.fileSuffix, secret.Metadata.Name, tc.wantName)
+		}
+		if secret.StringData.Username == "" || secret.StringData.Password == "" {
+			t.Errorf("%s: stringData username/password = %q/%q, want both non-empty", tc.fileSuffix, secret.StringData.Username, secret.StringData.Password)
+		}
+	}
+}
+
+// probesShape is the minimal shape needed to pull each probe's HTTP path
+// out of a rendered Deployment manifest.
+type probesShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					ReadinessProbe struct {
+						HTTPGet struct {
+							Path string `json:"path"`
+						} `json:"httpGet"`
+					} `json:"readinessProbe"`
+					LivenessProbe struct {
+						HTTPGet struct {
+							Path string `json:"path"`
+						} `json:"httpGet"`
+					} `json:"livenessProbe"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// TestLoadEmbeddedChart_ReadinessChecksRealDependencies guards the
+// highest-severity finding from review: catalog/checkout/orders must be
+// pulled out of their Service's endpoints when their actual dependency
+// (Redis/Postgres/NATS) is unreachable, not just when the process is up.
+// Their readinessProbe must hit /readyz (a real dependency check,
+// cmd/<service>/main.go's newReadinessHandler) while livenessProbe stays
+// on the simple static /healthz -- restarting a process whose dependency
+// is merely unreachable wouldn't fix anything. control-plane/frontend have
+// no such per-request dependency to check and are untouched by this fix,
+// so they're asserted separately, still on /healthz for both probes.
+func TestLoadEmbeddedChart_ReadinessChecksRealDependencies(t *testing.T) {
+	rendered := renderChart(t)
+
+	readyzCases := []string{"/catalog-deployment.yaml", "/checkout-deployment.yaml", "/orders-deployment.yaml"}
+	for _, fileSuffix := range readyzCases {
+		content := findRenderedFile(t, rendered, fileSuffix)
+
+		var dep probesShape
+		if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
+			t.Fatalf("unmarshal %s: %v", fileSuffix, err)
+		}
+		if len(dep.Spec.Template.Spec.Containers) != 1 {
+			t.Fatalf("%s: containers = %d, want 1", fileSuffix, len(dep.Spec.Template.Spec.Containers))
+		}
+		c := dep.Spec.Template.Spec.Containers[0]
+		if c.ReadinessProbe.HTTPGet.Path != "/readyz" {
+			t.Errorf("%s: readinessProbe path = %q, want %q", fileSuffix, c.ReadinessProbe.HTTPGet.Path, "/readyz")
+		}
+		if c.LivenessProbe.HTTPGet.Path != "/healthz" {
+			t.Errorf("%s: livenessProbe path = %q, want %q", fileSuffix, c.LivenessProbe.HTTPGet.Path, "/healthz")
+		}
+	}
+
+	healthzOnlyCases := []string{"/control-plane-deployment.yaml", "/frontend-deployment.yaml"}
+	for _, fileSuffix := range healthzOnlyCases {
+		content := findRenderedFile(t, rendered, fileSuffix)
+
+		var dep probesShape
+		if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
+			t.Fatalf("unmarshal %s: %v", fileSuffix, err)
+		}
+		c := dep.Spec.Template.Spec.Containers[0]
+		if c.ReadinessProbe.HTTPGet.Path != "/healthz" {
+			t.Errorf("%s: readinessProbe path = %q, want %q (unchanged by this fix)", fileSuffix, c.ReadinessProbe.HTTPGet.Path, "/healthz")
+		}
+		if c.LivenessProbe.HTTPGet.Path != "/healthz" {
+			t.Errorf("%s: livenessProbe path = %q, want %q", fileSuffix, c.LivenessProbe.HTTPGet.Path, "/healthz")
 		}
 	}
 }

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-catalog
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres-catalog
+spec:
+  selector:
+    app.kubernetes.io/name: postgres-catalog
+  ports:
+    - name: postgres
+      port: {{ .Values.postgresCatalog.port }}
+      targetPort: postgres

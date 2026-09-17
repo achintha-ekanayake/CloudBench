@@ -1,0 +1,59 @@
+# Literal Service/Deployment name "checkout" (AD-20) -- see
+# control-plane-deployment.yaml for why no fullname prefixing is used.
+# --nats-url points at this chart's own "nats" Service (AD-9) by its
+# literal name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: checkout
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: checkout
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: checkout
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: checkout
+          image: "{{ .Values.checkout.image.repository }}:{{ .Values.checkout.image.tag }}"
+          imagePullPolicy: {{ .Values.checkout.image.pullPolicy }}
+          args:
+            - "--addr"
+            - ":{{ .Values.checkout.port }}"
+            - "--nats-url"
+            - "nats://nats:{{ .Values.nats.port }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.checkout.port }}
+          # readinessProbe checks /readyz, not /healthz: checkout is only
+          # ready once its NATS connection is actually up, not merely once
+          # the process is up. livenessProbe stays on the simple static
+          # /healthz check -- see catalog-deployment.yaml's comment for the
+          # same reasoning.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10

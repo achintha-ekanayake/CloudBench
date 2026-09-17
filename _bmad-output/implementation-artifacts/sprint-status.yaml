@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-17-2026 10:45
+last_updated: 09-17-2026 14:10
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -43,8 +43,8 @@ development_status:
   1-4-tear-down-the-benchmark: review
   epic-1-retrospective: optional
 
-  epic-2: backlog
-  2-1-deploy-the-full-four-service-topology: backlog
+  epic-2: in-progress
+  2-1-deploy-the-full-four-service-topology: review
   2-2-scale-a-domain-service: backlog
   2-3-tear-down-the-full-topology: backlog
   epic-2-retrospective: optional

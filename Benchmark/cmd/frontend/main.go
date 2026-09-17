@@ -1,8 +1,10 @@
-// Command frontend is the `frontend` domain service. As of Story 1.2 it is
-// a minimal net/http service with a health endpoint only -- it carries no
-// calls to `catalog`/`checkout` (they don't exist until Epic 2) and no
-// metricsmw instrumentation (Epic 4's job). Its only job here is to prove
-// its pod runs and its Service resolves.
+// Command frontend is the `frontend` domain service. Per Story 1.2's
+// service-structure decision (kept for frontend even after Story 2.1 gives
+// it real logic, unlike the three new services which split business logic
+// into internal/domain/*), frontend's logic stays inline in this file: a
+// health endpoint plus, as of Story 2.1, one endpoint that calls `catalog`
+// (GET) then `checkout` (POST) in sequence, exercising both of the
+// topology's synchronous dependency edges (AD-6).
 //
 // It is deliberately self-contained rather than importing anything from
 // cloudbench/internal/controlplane/*: the control-plane / data-plane split
@@ -14,22 +16,43 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"cloudbench/internal/domain/catalog"
 	"cloudbench/internal/httpserver"
 )
 
-// shutdownTimeout bounds how long frontend waits for in-flight requests to
-// finish once asked to shut down.
-const shutdownTimeout = 10 * time.Second
+const (
+	// shutdownTimeout bounds how long frontend waits for in-flight
+	// requests to finish once asked to shut down.
+	shutdownTimeout = 10 * time.Second
+	// requestTimeout bounds each outbound call frontend makes to catalog/
+	// checkout, so a hung dependency can't hang frontend's own handler
+	// forever.
+	requestTimeout = 5 * time.Second
+	// defaultProductID is the one product this thinnest-possible
+	// topology's catalog seeds and serves, used when the caller doesn't
+	// specify one. Sourced from catalog.DefaultProductID (rather than an
+	// independent literal here) so the two can't silently drift apart.
+	defaultProductID = catalog.DefaultProductID
+	// maxDownstreamResponseBytes caps how much of catalog's/checkout's
+	// response bodies frontend reads, so a misbehaving downstream (or one
+	// compromised/faulted, AD-5) can't force an unbounded read into memory.
+	maxDownstreamResponseBytes = 64 << 10 // 64 KiB
+)
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -41,6 +64,8 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("frontend", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the frontend HTTP server to listen on")
+	catalogAddr := fs.String("catalog-addr", "http://catalog:8080", "base URL for the catalog service")
+	checkoutAddr := fs.String("checkout-addr", "http://checkout:8080", "base URL for the checkout service")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -58,7 +83,123 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, httpserver.NewHealthHandler(), shutdownTimeout)
+	client := newDownstreamClient()
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", httpserver.NewHealthHandler())
+	mux.HandleFunc("POST /orders", handlePlaceOrder(client, *catalogAddr, *checkoutAddr))
+
+	err = httpserver.Serve(ctx, ln, mux, shutdownTimeout)
 	log.Printf("frontend: stopped (err=%v)", err)
 	return err
+}
+
+// newDownstreamClient builds the http.Client frontend uses for every call
+// to catalog/checkout, with AD-3's connection-recycling settings: a low
+// MaxIdleConnsPerHost and short IdleConnTimeout so Kubernetes' per-
+// connection ClusterIP load balancing picks up pods added or removed by a
+// scale() call within a few seconds, instead of every request sticking to
+// whichever pods happened to be up when the connection was first opened.
+// No component may use http.DefaultClient unmodified (AD-3) -- this is
+// frontend's own dedicated client, never the default.
+func newDownstreamClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = 2
+	transport.IdleConnTimeout = 5 * time.Second
+	return &http.Client{Transport: transport, Timeout: requestTimeout}
+}
+
+// placeOrderResponse wraps catalog's and checkout's own JSON responses
+// as-is, rather than re-modeling their shapes here -- frontend's job is
+// only to prove the two calls chain together (the spec's minimal-
+// business-semantics decision), not to own a combined schema.
+type placeOrderResponse struct {
+	Product json.RawMessage `json:"product"`
+	Order   json.RawMessage `json:"order"`
+}
+
+// handlePlaceOrder is frontend's one endpoint exercising both sync edges of
+// the topology (AD-6): it calls catalog (GET) then checkout (POST) in
+// sequence, per the spec's minimal-business-semantics decision.
+func handlePlaceOrder(client *http.Client, catalogAddr, checkoutAddr string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		productID := r.URL.Query().Get("product_id")
+		if productID == "" {
+			productID = defaultProductID
+		}
+
+		product, err := getProduct(r.Context(), client, catalogAddr, productID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, fmt.Sprintf("catalog call failed: %v", err))
+			return
+		}
+
+		order, err := placeCheckout(r.Context(), client, checkoutAddr, productID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, fmt.Sprintf("checkout call failed: %v", err))
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(placeOrderResponse{Product: product, Order: order})
+	}
+}
+
+func getProduct(ctx context.Context, client *http.Client, catalogAddr, productID string) (json.RawMessage, error) {
+	// productID comes from an untrusted query parameter (handlePlaceOrder)
+	// and is appended directly into a URL path segment -- url.PathEscape
+	// keeps a value containing "/", "?", or other reserved characters from
+	// being interpreted as a path/query separator rather than a literal id.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogAddr+"/catalog/"+url.PathEscape(productID), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDownstreamResponseBytes))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("catalog returned %d: %s", resp.StatusCode, body)
+	}
+	return json.RawMessage(body), nil
+}
+
+func placeCheckout(ctx context.Context, client *http.Client, checkoutAddr, productID string) (json.RawMessage, error) {
+	payload, err := json.Marshal(map[string]string{"product_id": productID})
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, checkoutAddr+"/checkout", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDownstreamResponseBytes))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("checkout returned %d: %s", resp.StatusCode, body)
+	}
+	return json.RawMessage(body), nil
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
