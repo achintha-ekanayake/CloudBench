@@ -11,6 +11,11 @@
 # Story 3.2 (retrieve) reads this ConfigMap via the Kubernetes API at
 # runtime; Story 3.3 (reject malformed Metadata) validates its content at
 # control-plane startup.
+#
+# Labels: app.kubernetes.io/name only, no part-of -- matches every other
+# non-workload chart resource (both Postgres Secrets, every Service), which
+# also carry name alone; part-of is reserved for the Deployment/StatefulSet
+# workload resources.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -20,4 +25,4 @@ metadata:
     app.kubernetes.io/name: cloudbench-metadata
 data:
   metadata.yaml: |
-{{ .Files.Get "files/metadata.yaml" | indent 4 }}
+{{ required "files/metadata.yaml not found" (.Files.Get "files/metadata.yaml") | indent 4 }}

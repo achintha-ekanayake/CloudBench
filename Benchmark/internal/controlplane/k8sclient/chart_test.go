@@ -615,6 +615,13 @@ type metadataDoc struct {
 	} `json:"dependencies"`
 }
 
+// Deliberately not checked here (Story 3.1's scope is epics.md's literal
+// AC -- referential integrity -- not semantic validation): whether a
+// dependency's kind matches its endpoints' node types (e.g. a db/cache
+// edge terminating at a domain service rather than a datastore), and
+// whether an explicit `kind: ""` on a service should count as malformed.
+// Both are Story 3.3's job ("reject malformed Metadata at startup").
+
 // TestLoadEmbeddedChart_MetadataConfigMap is Story 3.1's chart-render test:
 // the rendered "cloudbench-metadata" ConfigMap must carry AD-12's schema
 // verbatim (via .Files.Get, never re-derived through values.yaml), and
@@ -631,7 +638,10 @@ func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
 		t.Fatalf("unmarshal metadata-configmap.yaml: %v", err)
 	}
 	if cm.Metadata.Name != "cloudbench-metadata" {
-		t.Errorf("ConfigMap name = %q, want %q (AD-20: literal, unprefixed)", cm.Metadata.Name, "cloudbench-metadata")
+		t.Errorf("ConfigMap name = %q, want %q (AD-12: shipped as a ConfigMap by the Helm chart)", cm.Metadata.Name, "cloudbench-metadata")
+	}
+	if len(cm.Data) != 1 {
+		t.Errorf("ConfigMap data has %d keys, want exactly 1 (metadata.yaml) -- got %v", len(cm.Data), keysOf(cm.Data))
 	}
 
 	raw, ok := cm.Data["metadata.yaml"]
@@ -727,6 +737,27 @@ func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
 		default:
 			t.Errorf("dependencies: {from: %q, to: %q} kind = %q, want one of sync/async/db/cache", dep.From, dep.To, dep.Kind)
 		}
+	}
+
+	// wantDependencies pins AD-12's worked-example edges exactly, the same
+	// rigor applied to wantDomainServices above: a dropped edge, a flipped
+	// kind, or a duplicate would otherwise still pass every check above
+	// (each edge individually still resolves and has a valid kind).
+	type edge struct{ from, to, kind string }
+	wantDependencies := []edge{
+		{"frontend", "catalog", "sync"},
+		{"frontend", "checkout", "sync"},
+		{"checkout", "orders", "async"},
+		{"catalog", "redis", "cache"},
+		{"catalog", "postgres-catalog", "db"},
+		{"orders", "postgres-orders", "db"},
+	}
+	gotDependencies := make([]edge, len(doc.Dependencies))
+	for i, dep := range doc.Dependencies {
+		gotDependencies[i] = edge{dep.From, dep.To, dep.Kind}
+	}
+	if !reflect.DeepEqual(gotDependencies, wantDependencies) {
+		t.Errorf("dependencies = %+v, want %+v (AD-12's worked example, exact order)", gotDependencies, wantDependencies)
 	}
 }
 

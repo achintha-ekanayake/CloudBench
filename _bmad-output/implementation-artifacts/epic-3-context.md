@@ -32,3 +32,5 @@ An operator can retrieve the benchmark's declared service list, dependency topol
 
 - Story 3.2 (retrieval) and Story 3.3 (startup validation) both depend on Story 3.1's YAML schema and ConfigMap existing first.
 - The ConfigMap is packaged via the same Helm chart used by Epic 1/2, so it shares chart structure with those epics, but this epic's functionality does not require Epics 1–2's runtime services to be deployed or receiving traffic.
+- Story 3.1's shipped `metadata.yaml` carries a leading `#`-comment header (naming AD-12) that ships verbatim into the ConfigMap's value. Story 3.2/3.3's YAML parser must tolerate (or strip) leading comments when reading this ConfigMap's content at runtime — a strict/comment-intolerant parser would fail on this exact file.
+- Story 3.3's fail-fast validation should also cover what Story 3.1's chart-render test deliberately left unchecked: whether a dependency edge's `kind` (sync/async/db/cache) is consistent with its endpoints' node types (e.g. a `db`/`cache` edge should terminate at a datastore, not a domain service), and whether an explicit `kind: ""` on a service entry counts as malformed input.
