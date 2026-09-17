@@ -29,22 +29,22 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-17-2026 14:10
+last_updated: 09-17-2026 12:23
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
 story_location: 
   /home/achintha-ekanayake/github_projects/CloudBench/_bmad-output/implementation-artifacts
 development_status:
-  epic-1: in-progress
-  1-1-install-cluster-prerequisites: review
-  1-2-deploy-the-minimal-benchmark: review
-  1-3-check-benchmark-status: review
-  1-4-tear-down-the-benchmark: review
+  epic-1: done
+  1-1-install-cluster-prerequisites: done
+  1-2-deploy-the-minimal-benchmark: done
+  1-3-check-benchmark-status: done
+  1-4-tear-down-the-benchmark: done
   epic-1-retrospective: optional
 
   epic-2: in-progress
-  2-1-deploy-the-full-four-service-topology: review
+  2-1-deploy-the-full-four-service-topology: done
   2-2-scale-a-domain-service: backlog
   2-3-tear-down-the-full-topology: backlog
   epic-2-retrospective: optional
