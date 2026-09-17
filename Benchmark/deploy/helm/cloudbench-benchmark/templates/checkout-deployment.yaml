@@ -11,7 +11,8 @@ metadata:
     app.kubernetes.io/name: checkout
     app.kubernetes.io/part-of: cloudbench-benchmark
 spec:
-  replicas: 1
+  # replicas intentionally omitted -- see catalog-deployment.yaml's comment
+  # (Story 2.2: scale() owns this field outside Helm's three-way merge).
   selector:
     matchLabels:
       app.kubernetes.io/name: checkout

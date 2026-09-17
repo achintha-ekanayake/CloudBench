@@ -80,7 +80,7 @@ func TeardownWith(ctx context.Context, client kubernetes.Interface, rel uninstal
 		return fmt.Errorf("teardown: check namespace %q: %w", Namespace, nsErr)
 	}
 	if !nsExists {
-		return NewNotDeployedError(fmt.Sprintf("namespace %q not found", Namespace))
+		return NewNotDeployedError("teardown", fmt.Sprintf("namespace %q not found", Namespace))
 	}
 
 	releaseLock, lockErr := AcquireLock(ctx, client, holderIdentity, OperationTeardown)

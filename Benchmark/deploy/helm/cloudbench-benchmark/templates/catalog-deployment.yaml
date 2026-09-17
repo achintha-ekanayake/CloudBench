@@ -15,7 +15,12 @@ metadata:
     app.kubernetes.io/name: catalog
     app.kubernetes.io/part-of: cloudbench-benchmark
 spec:
-  replicas: 1
+  # replicas intentionally omitted (Story 2.2): scale() owns this field via a
+  # direct client-go patch, outside Helm. Kubernetes defaults a new Deployment
+  # to 1 replica on first create; because the field is absent from every
+  # rendered revision, Helm's three-way merge never diffs it on a later
+  # `deploy()`, so it never reverts a scale() change. Do not hardcode a value
+  # here again -- that reintroduces the revert bug.
   selector:
     matchLabels:
       app.kubernetes.io/name: catalog

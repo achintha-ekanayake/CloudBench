@@ -57,12 +57,58 @@ func TestNewPrerequisitesMissingError_MessageIsProtocolNeutral(t *testing.T) {
 }
 
 func TestNewNotDeployedError_Is404(t *testing.T) {
-	err := NewNotDeployedError(`release "cloudbench-benchmark" not found`)
+	err := NewNotDeployedError("teardown", `release "cloudbench-benchmark" not found`)
 
 	if err.HTTPStatus != 404 {
 		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
 	}
 	if err.Code != "not_deployed" {
 		t.Errorf("Code = %q, want %q", err.Code, "not_deployed")
+	}
+	if !strings.Contains(err.Error(), "teardown") {
+		t.Errorf("Error() = %q, want it to name the operation %q", err.Error(), "teardown")
+	}
+}
+
+// TestNewNotDeployedError_OperationIsGeneralized covers the generalization
+// this story (2.2) made to what was previously a hardcoded "teardown:"
+// prefix: scale() reuses the same 404 envelope for its own not-yet-deployed
+// case, with its own operation name in the message instead of teardown()'s.
+func TestNewNotDeployedError_OperationIsGeneralized(t *testing.T) {
+	err := NewNotDeployedError("scale", `deployment "catalog" not found`)
+
+	if err.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
+	}
+	if err.Code != "not_deployed" {
+		t.Errorf("Code = %q, want %q", err.Code, "not_deployed")
+	}
+	if strings.Contains(err.Error(), "teardown") {
+		t.Errorf("Error() = %q, want no hardcoded teardown-specific text", err.Error())
+	}
+	if !strings.Contains(err.Error(), "scale") {
+		t.Errorf("Error() = %q, want it to name the operation %q", err.Error(), "scale")
+	}
+}
+
+func TestNewUnknownServiceError_Is404(t *testing.T) {
+	err := NewUnknownServiceError(`service "bogus" is not a domain service`)
+
+	if err.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
+	}
+	if err.Code != "unknown_service" {
+		t.Errorf("Code = %q, want %q", err.Code, "unknown_service")
+	}
+}
+
+func TestNewInvalidReplicasError_Is400(t *testing.T) {
+	err := NewInvalidReplicasError("replicas -1 is negative")
+
+	if err.HTTPStatus != 400 {
+		t.Errorf("HTTPStatus = %d, want 400", err.HTTPStatus)
+	}
+	if err.Code != "invalid_replicas" {
+		t.Errorf("Code = %q, want %q", err.Code, "invalid_replicas")
 	}
 }

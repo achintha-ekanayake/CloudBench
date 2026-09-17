@@ -473,6 +473,44 @@ func TestLoadEmbeddedChart_ReadinessChecksRealDependencies(t *testing.T) {
 	}
 }
 
+// TestLoadEmbeddedChart_DomainServiceDeploymentsOmitReplicas is Story 2.2's
+// chart-render regression test: the four domain-service Deployment
+// templates (catalog, checkout, orders, frontend) must never hardcode
+// .spec.replicas again. If they did, Helm's three-way merge would revert a
+// live scale() change back to the hardcoded value on the next deploy() --
+// exactly the bug this story's chart fix (Code Map) exists to prevent.
+// control-plane-deployment.yaml is deliberately excluded: it is never a
+// scale() target and is left hardcoded on purpose.
+func TestLoadEmbeddedChart_DomainServiceDeploymentsOmitReplicas(t *testing.T) {
+	rendered := renderChart(t)
+
+	type replicasShape struct {
+		Spec struct {
+			Replicas *int32 `json:"replicas"`
+		} `json:"spec"`
+	}
+
+	for _, fileSuffix := range []string{
+		"/catalog-deployment.yaml",
+		"/checkout-deployment.yaml",
+		"/orders-deployment.yaml",
+		"/frontend-deployment.yaml",
+	} {
+		content := findRenderedFile(t, rendered, fileSuffix)
+
+		var dep replicasShape
+		if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
+			t.Fatalf("unmarshal %s: %v", fileSuffix, err)
+		}
+		if dep.Spec.Replicas != nil {
+			t.Errorf("%s: spec.replicas = %d, want absent (scale() owns this field via a direct client-go patch, outside Helm)", fileSuffix, *dep.Spec.Replicas)
+		}
+		if strings.Contains(content, "replicas:") {
+			t.Errorf("%s: rendered manifest unexpectedly contains a literal \"replicas:\" key:\n%s", fileSuffix, content)
+		}
+	}
+}
+
 func keysOf(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

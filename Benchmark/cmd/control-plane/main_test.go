@@ -201,6 +201,87 @@ func TestRunLifecycle_StatusDispatchRejectsUnknownFlag(t *testing.T) {
 	}
 }
 
+func TestRunLifecycle_UnknownScaleSubcommandArgs(t *testing.T) {
+	err := runLifecycle([]string{"scale", "--service", "catalog", "--replicas", "3", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"scale", ...trailing arg}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// TestRunLifecycle_ScaleDispatchRejectsUnknownFlag confirms "scale" is wired
+// into runLifecycle's dispatch (it reaches runLifecycleScale's own
+// flag.FlagSet, rather than falling into the "unknown subcommand" default
+// case) without needing a live/configured cluster: an unrecognized flag
+// fails during flag.Parse, before scale() would ever be called. Mirrors
+// TestRunLifecycle_TeardownDispatchRejectsUnknownFlag/
+// TestRunLifecycle_StatusDispatchRejectsUnknownFlag above.
+func TestRunLifecycle_ScaleDispatchRejectsUnknownFlag(t *testing.T) {
+	err := runLifecycle([]string{"scale", "--bogus-flag"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"scale", "--bogus-flag"}) error = nil, want a flag-parsing error`)
+	}
+	if strings.Contains(err.Error(), "usage: control-plane lifecycle") {
+		t.Fatalf("error = %q, want a flag-parsing error from runLifecycleScale, not the unknown-subcommand usage message", err.Error())
+	}
+}
+
+// TestRunLifecycleScale_RequiresService confirms --service is required: a
+// scale() call with no target service_id must be rejected by CLI-level flag
+// validation, before scale() (and its own cluster call) is ever attempted.
+func TestRunLifecycleScale_RequiresService(t *testing.T) {
+	err := runLifecycleScale([]string{"--replicas", "3"})
+	if err == nil {
+		t.Fatal("runLifecycleScale() error = nil, want an error when --service is missing")
+	}
+	if !strings.Contains(err.Error(), "--service") {
+		t.Fatalf("error = %q, want it to name the missing --service flag", err.Error())
+	}
+}
+
+// TestRunLifecycleScale_RequiresReplicas confirms --replicas is required.
+// This must be a "flag not passed" check (via fs.Visit), not a bare
+// *replicas == 0 check: 0 is itself a valid replica count (AD-13) that must
+// reach scale() unrejected by the CLI.
+func TestRunLifecycleScale_RequiresReplicas(t *testing.T) {
+	err := runLifecycleScale([]string{"--service", "catalog"})
+	if err == nil {
+		t.Fatal("runLifecycleScale() error = nil, want an error when --replicas is missing")
+	}
+	if !strings.Contains(err.Error(), "--replicas") {
+		t.Fatalf("error = %q, want it to name the missing --replicas flag", err.Error())
+	}
+}
+
+// TestRunLifecycleScale_NegativeReplicasReachesScale confirms the CLI layer
+// does NOT itself reject a negative --replicas value -- that 400 belongs to
+// k8sclient.ScaleWith (per the spec's Always constraint), so a negative
+// value passed here must reach scale() (and fail on the cluster call, since
+// there's no real cluster in this test), not be intercepted by CLI-level
+// validation with a different error shape.
+func TestRunLifecycleScale_NegativeReplicasReachesScale(t *testing.T) {
+	err := runLifecycleScale([]string{"--service", "catalog", "--replicas", "-1", "--kubeconfig", "/nonexistent/kubeconfig"})
+	if err == nil {
+		t.Fatal("runLifecycleScale() error = nil, want an error (no real cluster configured)")
+	}
+	if strings.Contains(err.Error(), "--replicas") {
+		t.Fatalf("error = %q, want the CLI to pass -1 through to scale() rather than rejecting it itself", err.Error())
+	}
+}
+
+// TestRunLifecycleScale_OutOfRangeReplicasIsRejected confirms a --replicas
+// value outside int32's range is rejected with a clear CLI error, rather
+// than silently narrowing/wrapping via the int32(*replicas) conversion
+// runLifecycleScale performs before calling scale().
+func TestRunLifecycleScale_OutOfRangeReplicasIsRejected(t *testing.T) {
+	err := runLifecycleScale([]string{"--service", "catalog", "--replicas", "99999999999"})
+	if err == nil {
+		t.Fatal("runLifecycleScale() error = nil, want an error for a --replicas value outside int32's range")
+	}
+	if !strings.Contains(err.Error(), "--replicas") {
+		t.Fatalf("error = %q, want it to name the out-of-range --replicas flag", err.Error())
+	}
+}
+
 // The serve loop's own graceful-shutdown and fail-fast behavior is tested
 // once, at its source, in internal/httpserver -- see
 // TestServe_ShutsDownGracefullyOnContextCancel and
