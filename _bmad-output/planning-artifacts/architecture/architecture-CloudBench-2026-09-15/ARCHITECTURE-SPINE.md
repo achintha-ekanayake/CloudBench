@@ -323,7 +323,7 @@ Benchmark/
 
 | Capability / Area | Lives in | Governed by |
 | --- | --- | --- |
-| CAP-1 Metadata | `internal/controlplane/api` (metadata handler) + `deploy/helm/metadata.yaml` | AD-1, AD-12, AD-13, AD-16, AD-20, AD-22 |
+| CAP-1 Metadata | `internal/controlplane/api` (metadata handler) + `deploy/helm/cloudbench-benchmark/files/metadata.yaml` (content) + `.../templates/metadata-configmap.yaml` (ConfigMap wrapper, Story 3.1) | AD-1, AD-12, AD-13, AD-16, AD-20, AD-22 |
 | CAP-2 Metrics | `internal/controlplane/api` (metrics handler) + `internal/controlplane/metricsquery` + `internal/metricsmw` + `internal/controlplane/k8sclient` | AD-1, AD-4, AD-13, AD-15, AD-16, AD-17 |
 | CAP-3 Workload | `internal/controlplane/api` (workload handler) + `internal/controlplane/workloadgen` | AD-1, AD-2, AD-3, AD-13, AD-23 |
 | CAP-4 Lifecycle | `internal/controlplane/api` (lifecycle handler) + `internal/controlplane/k8sclient` | AD-1, AD-10, AD-11, AD-13, AD-20, AD-21 |
