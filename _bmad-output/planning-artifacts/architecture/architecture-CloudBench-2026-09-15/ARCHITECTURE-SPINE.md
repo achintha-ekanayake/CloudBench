@@ -56,6 +56,7 @@ flowchart LR
 - **Binds:** CAP-1, CAP-2, CAP-3, CAP-4, CAP-5
 - **Prevents:** per-endpoint protocol drift; keeps the surface scriptable for research use and for a future Evaluator implementing against any conforming benchmark.
 - **Rule:** All five interfaces are exposed as HTTP/1.1 JSON endpoints on the control-plane. No gRPC, no CLI-only operations.
+- **Bootstrap exception (2026-09-17, reconciling Stories 1.1/1.2/1.4):** `install()`, `deploy()`, and `teardown()` are CLI-only, never `serve`-exposed — each must run before or in a way that can't rely on a running, HTTP-reachable control-plane (bootstrapping the cluster, or deleting the very Deployment the handler would run in). This Rule's "no CLI-only operations" applies once the control-plane is deployed and reachable; `status()`/`scale()` (read-only or safely re-invocable while already running) remain HTTP-exposed via `serve` as originally stated.
 
 ### AD-3 — Connection lifecycle
 
