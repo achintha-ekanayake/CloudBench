@@ -31,6 +31,7 @@ import (
 	"cloudbench/internal/domain/checkout"
 	"cloudbench/internal/domain/orders"
 	"cloudbench/internal/httpserver"
+	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/startup"
 )
 
@@ -230,6 +231,7 @@ func withProbes(pg pgPinger, nc natsPinger) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpserver.NewHealthHandler())
 	mux.Handle("/readyz", newReadinessHandler(pg, nc))
+	mux.Handle("/metrics", metricsmw.Handler())
 	return mux
 }
 

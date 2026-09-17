@@ -1,0 +1,71 @@
+# Literal Deployment/Service name "prometheus" (AD-20) -- see
+# control-plane-deployment.yaml for why no fullname prefixing is used.
+# Minimal static-scrape Prometheus (AD-4, AD-11): a plain Deployment, no
+# prometheus-operator/ServiceMonitor CRDs -- this chart has no operator
+# pattern anywhere else. Its config is mounted from prometheus-config.yaml's
+# ConfigMap; no persistent storage is provisioned for its TSDB (AD-11
+# minimalism -- this story only needs Prometheus actually scraping the four
+# domain services' `/metrics` endpoints end-to-end, not durable retention
+# across pod restarts). Deployment and Service are separate files, matching
+# every other component in this chart (see e.g. catalog-deployment.yaml/
+# catalog-service.yaml) -- combining them in one file would also put a
+# second YAML document past what TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped's
+# single-document yaml.Unmarshal per rendered file actually checks.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prometheus
+    spec:
+      # The official prom/prometheus image already runs as its own "nobody"
+      # user (uid/gid 65534) -- see catalog-deployment.yaml's comment for
+      # why runAsNonRoot needs this pinned explicitly (Kubernetes can't
+      # verify a named image USER on its own).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: prometheus
+          image: "{{ .Values.prometheus.image.repository }}:{{ .Values.prometheus.image.tag }}"
+          imagePullPolicy: {{ .Values.prometheus.image.pullPolicy }}
+          args:
+            - "--config.file=/etc/prometheus/prometheus.yml"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.prometheus.port }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config

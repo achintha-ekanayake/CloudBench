@@ -23,6 +23,7 @@ import (
 
 	"cloudbench/internal/domain/checkout"
 	"cloudbench/internal/httpserver"
+	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/startup"
 )
 
@@ -92,7 +93,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, withProbes(handler, nc), shutdownTimeout)
+	err = httpserver.Serve(ctx, ln, withProbes(metricsmw.New("checkout")(handler), nc), shutdownTimeout)
 	log.Printf("checkout: stopped (err=%v)", err)
 	return err
 }
@@ -109,6 +110,7 @@ func withProbes(handler http.Handler, nc natsPinger) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpserver.NewHealthHandler())
 	mux.Handle("/readyz", newReadinessHandler(nc))
+	mux.Handle("/metrics", metricsmw.Handler())
 	mux.Handle("/", handler)
 	return mux
 }

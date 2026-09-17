@@ -88,3 +88,15 @@ nats:
     pullPolicy: IfNotPresent
   port: 4222
   storage: 1Gi
+
+# prometheus: minimal static-scrape Prometheus (AD-4, AD-11) that scrapes
+# the four domain services' `/metrics` endpoints, per prometheus.yaml/
+# prometheus-config.yaml. No metrics-server here (Story 4.1 only) and no
+# persistent storage (AD-11 minimalism). Image version pinned to the Stack
+# table (prometheus:v3.14.0).
+prometheus:
+  image:
+    repository: prom/prometheus
+    tag: "v3.14.0"
+    pullPolicy: IfNotPresent
+  port: 9090

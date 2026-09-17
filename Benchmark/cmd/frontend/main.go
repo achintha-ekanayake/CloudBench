@@ -33,6 +33,7 @@ import (
 
 	"cloudbench/internal/domain/catalog"
 	"cloudbench/internal/httpserver"
+	"cloudbench/internal/metricsmw"
 )
 
 const (
@@ -86,9 +87,10 @@ func run(args []string) error {
 	client := newDownstreamClient()
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpserver.NewHealthHandler())
+	mux.Handle("/metrics", metricsmw.Handler())
 	mux.HandleFunc("POST /orders", handlePlaceOrder(client, *catalogAddr, *checkoutAddr))
 
-	err = httpserver.Serve(ctx, ln, mux, shutdownTimeout)
+	err = httpserver.Serve(ctx, ln, metricsmw.New("frontend")(mux), shutdownTimeout)
 	log.Printf("frontend: stopped (err=%v)", err)
 	return err
 }
