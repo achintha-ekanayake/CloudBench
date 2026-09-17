@@ -473,6 +473,73 @@ func TestLoadEmbeddedChart_ReadinessChecksRealDependencies(t *testing.T) {
 	}
 }
 
+// resourceScope is the minimal shape needed to check a rendered manifest's
+// kind and namespace scoping.
+type resourceScope struct {
+	Kind     string `json:"kind"`
+	Metadata struct {
+		Namespace string `json:"namespace"`
+	} `json:"metadata"`
+}
+
+// namespacedResourceKinds allowlists the kinds this chart is currently
+// known to render (confirmed via `grep -h '^kind:' templates/*.yaml`):
+// Deployment (control-plane + the four domain services), StatefulSet (both
+// Postgres instances, Redis, NATS), Service (one per component), and Secret
+// (Postgres credentials). Deliberately an allowlist, not a denylist of
+// known cluster-scoped kinds (ClusterRole, StorageClass, ...): a denylist
+// only catches kinds someone thought to list, so a future addition of any
+// OTHER cluster-scoped kind (PriorityClass, CustomResourceDefinition,
+// ValidatingWebhookConfiguration, ...) would silently escape it. An
+// allowlist fails loudly on anything unexpected, cluster-scoped or not --
+// which is what a regression guard for teardown()'s namespace-delete
+// cascade (k8sclient/teardown.go, Story 2.3) should do.
+var namespacedResourceKinds = map[string]bool{
+	"Deployment":  true,
+	"StatefulSet": true,
+	"Service":     true,
+	"Secret":      true,
+}
+
+// TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped is Story 2.3's
+// regression guard: teardown() (k8sclient/teardown.go, unchanged since
+// Story 1.4) removes the full topology by deleting the cloudbench namespace
+// itself, which cascades to remove every namespaced object inside it --
+// covering Story 2.1's additions (both Postgres StatefulSets and their
+// PVCs, Redis, NATS) "for free," without teardown() ever enumerating
+// resource types. That guarantee only holds as long as the chart never (a)
+// renders a resource into a different/hardcoded namespace, which would
+// silently escape the cascade, or (b) introduces a cluster-scoped resource
+// kind, which namespace deletion cannot touch at all. Neither is true
+// today (confirmed during Story 2.3's investigation, before this test
+// existed); this test makes that a checked invariant rather than a
+// point-in-time investigation note the chart could silently invalidate
+// later.
+func TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped(t *testing.T) {
+	rendered := renderChart(t)
+	if len(rendered) == 0 {
+		t.Fatal("renderChart() returned no files")
+	}
+
+	for name, content := range rendered {
+		if strings.TrimSpace(content) == "" {
+			continue // e.g. NOTES.txt or a conditionally-empty template
+		}
+
+		var res resourceScope
+		if err := yaml.Unmarshal([]byte(content), &res); err != nil {
+			t.Fatalf("unmarshal %s: %v", name, err)
+		}
+
+		if !namespacedResourceKinds[res.Kind] {
+			t.Errorf("%s: kind %q is not in namespacedResourceKinds -- if it's cluster-scoped, teardown()'s namespace-delete cascade cannot remove it, breaking Story 2.3's AC; if it's a new namespaced kind, add it to the allowlist", name, res.Kind)
+		}
+		if res.Metadata.Namespace != "" && res.Metadata.Namespace != Namespace {
+			t.Errorf("%s: metadata.namespace = %q, want empty (inherits the release namespace) or %q -- a different namespace would escape teardown()'s cascade", name, res.Metadata.Namespace, Namespace)
+		}
+	}
+}
+
 func keysOf(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

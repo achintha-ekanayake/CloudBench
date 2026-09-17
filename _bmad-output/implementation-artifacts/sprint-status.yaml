@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-17-2026 12:23
+last_updated: 09-17-2026 19:30
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -45,8 +45,12 @@ development_status:
 
   epic-2: in-progress
   2-1-deploy-the-full-four-service-topology: done
+  # 2-2 shows backlog on THIS branch only: it's actually done (build +
+  # review) on the not-yet-merged `scale-domain-service` branch, pushed to
+  # origin. 2-3 started ahead of it deliberately (unrelated code paths,
+  # teardown.go needed no changes) -- reconcile this key on merge.
   2-2-scale-a-domain-service: backlog
-  2-3-tear-down-the-full-topology: backlog
+  2-3-tear-down-the-full-topology: review
   epic-2-retrospective: optional
 
   epic-3: backlog
