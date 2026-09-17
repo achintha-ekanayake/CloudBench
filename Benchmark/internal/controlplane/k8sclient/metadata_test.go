@@ -8,6 +8,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/yaml"
+
+	helmchart "cloudbench/deploy/helm"
 )
 
 func metadataConfigMapFixture(rawYAML string) *corev1.ConfigMap {
@@ -110,5 +113,259 @@ func TestLoadMetadata_MalformedYAML(t *testing.T) {
 	_, err := LoadMetadata(context.Background(), client, Namespace)
 	if err == nil {
 		t.Fatal("LoadMetadata() error = nil, want an error for malformed YAML")
+	}
+}
+
+// validSLO/validResources are shared fixtures for Validate tests below that
+// need a domain service entry to be otherwise well-formed, so each test
+// isolates exactly the one AD-22 rule it's exercising.
+var (
+	validSLO       = &SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}
+	validResources = &Resources{CPUMillicores: 250, MemoryMiB: 128}
+)
+
+// TestValidate_DuplicateServiceName covers AD-22 rule 1: two services[]
+// entries sharing a name.
+func TestValidate_DuplicateServiceName(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "frontend", SLO: validSLO, Resources: validResources},
+			{Name: "frontend", SLO: validSLO, Resources: validResources},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a duplicate service name")
+	}
+	if !strings.Contains(err.Error(), "frontend") {
+		t.Fatalf("error = %q, want it to name the duplicated service %q", err.Error(), "frontend")
+	}
+}
+
+// TestValidate_DomainServiceMissingSLO covers AD-22 rule 2's slo half: a
+// non-datastore entry with no slo.
+func TestValidate_DomainServiceMissingSLO(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "checkout", Resources: validResources},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a domain service missing slo")
+	}
+	if !strings.Contains(err.Error(), "checkout") {
+		t.Fatalf("error = %q, want it to name the offending service %q", err.Error(), "checkout")
+	}
+}
+
+// TestValidate_DomainServiceMissingResources covers AD-22 rule 2's
+// resources half: a non-datastore entry with no resources.
+func TestValidate_DomainServiceMissingResources(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "checkout", SLO: validSLO},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a domain service missing resources")
+	}
+	if !strings.Contains(err.Error(), "checkout") {
+		t.Fatalf("error = %q, want it to name the offending service %q", err.Error(), "checkout")
+	}
+}
+
+// TestValidate_DatastoreWithoutSLOOrResourcesIsFine covers the flip side of
+// rule 2: a kind:datastore entry is exempt from needing slo/resources
+// (AD-22 only requires them for domain services).
+func TestValidate_DatastoreWithoutSLOOrResourcesIsFine(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "postgres-catalog", Kind: "datastore"},
+		},
+	}
+
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v, want nil for a datastore entry with no slo/resources", err)
+	}
+}
+
+// TestValidate_DanglingDependencyFrom covers AD-22 rule 3: a
+// dependencies[].from that doesn't match any declared services[].name.
+func TestValidate_DanglingDependencyFrom(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "postgres-catalog", Kind: "datastore"},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "ghost", To: "postgres-catalog", Kind: "db"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a dangling dependency .from")
+	}
+	if !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("error = %q, want it to name the unresolved endpoint %q", err.Error(), "ghost")
+	}
+}
+
+// TestValidate_DanglingDependencyTo covers AD-22 rule 3's .to half.
+func TestValidate_DanglingDependencyTo(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "catalog", To: "ghost", Kind: "sync"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a dangling dependency .to")
+	}
+	if !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("error = %q, want it to name the unresolved endpoint %q", err.Error(), "ghost")
+	}
+}
+
+// TestValidate_SyncAsyncCycle covers AD-22 rule 4: a cycle in the
+// sync/async dependency subgraph, using the spec's own example
+// (checkout -> orders async, orders -> checkout sync).
+func TestValidate_SyncAsyncCycle(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "checkout", SLO: validSLO, Resources: validResources},
+			{Name: "orders", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "checkout", To: "orders", Kind: "async"},
+			{From: "orders", To: "checkout", Kind: "sync"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
+	}
+}
+
+// TestValidate_DbEdgeNeverClosesACycle covers the I/O matrix's
+// "cycle-looking but not" row: a db/cache edge and a sync/async edge
+// together look like a two-node loop (catalog -> postgres-catalog db,
+// postgres-catalog -> catalog sync), but db edges are excluded from the
+// cycle graph entirely (AD-22: terminal, no outgoing edges of their own),
+// so what's left is a single sync edge -- not a cycle by itself. This is a
+// behavior check on rule 4's exclusion, not a new rule.
+func TestValidate_DbEdgeNeverClosesACycle(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+			{Name: "postgres-catalog", Kind: "datastore"},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "catalog", To: "postgres-catalog", Kind: "db"},
+			{From: "postgres-catalog", To: "catalog", Kind: "sync"},
+		},
+	}
+
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v, want nil -- the db edge must not count toward the cycle graph", err)
+	}
+}
+
+// TestValidate_UnrecognizedDependencyKind covers a dependency edge whose
+// kind is none of sync/async/db/cache (e.g. a typo like "snyc") -- without
+// this check, rule 4's cycle graph would silently treat it as terminal
+// (the same bucket as db/cache) and never flag it, since only literal
+// "sync"/"async" values are added to the adjacency.
+func TestValidate_UnrecognizedDependencyKind(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+			{Name: "checkout", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "catalog", To: "checkout", Kind: "snyc"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for an unrecognized dependency kind")
+	}
+	if !strings.Contains(err.Error(), "snyc") {
+		t.Fatalf("error = %q, want it to name the offending kind %q", err.Error(), "snyc")
+	}
+}
+
+// TestValidate_SelfLoopIsACycle covers a dependency edge whose from/to are
+// the same service (e.g. a copy-paste mistake) with a sync/async kind --
+// trivially a cycle, and the three-color DFS must catch it the same way it
+// catches any other cycle (revisiting a still-gray node).
+func TestValidate_SelfLoopIsACycle(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "catalog", To: "catalog", Kind: "sync"},
+		},
+	}
+
+	if err := m.Validate(); err == nil {
+		t.Fatal("Validate() error = nil, want an error for a self-loop sync/async dependency")
+	}
+}
+
+// TestValidate_FirstViolationWins covers the documented "return on first
+// violation, in rule order" behavior with a Metadata that violates two
+// rules at once (a duplicate service name, rule 1, and a dangling
+// dependency reference, rule 3): the error must be rule 1's, confirming
+// the implementation honors the documented precedence rather than an
+// arbitrary or reordered check.
+func TestValidate_FirstViolationWins(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "catalog", To: "ghost", Kind: "sync"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error")
+	}
+	if !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("error = %q, want rule 1's duplicate-name error to win over rule 3's dangling-reference error", err.Error())
+	}
+}
+
+// TestValidate_HappyPath_RealShippedMetadata is a self-consistency check
+// that Story 3.1's own shipped files/metadata.yaml (AD-12's example,
+// embedded into the control-plane binary via helmchart.ChartFS) is itself
+// valid per AD-22.
+func TestValidate_HappyPath_RealShippedMetadata(t *testing.T) {
+	raw, err := helmchart.ChartFS.ReadFile(helmchart.ChartDir + "/files/metadata.yaml")
+	if err != nil {
+		t.Fatalf("read embedded files/metadata.yaml: %v", err)
+	}
+
+	var m Metadata
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("unmarshal embedded files/metadata.yaml: %v", err)
+	}
+
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v, want nil for the real shipped metadata.yaml", err)
 	}
 }

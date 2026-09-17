@@ -109,3 +109,134 @@ func LoadMetadata(ctx context.Context, client kubernetes.Interface, namespace st
 
 	return metadata, nil
 }
+
+// Validate implements AD-22's four structural-consistency rules over an
+// already-loaded Metadata value, checked in this order because each later
+// check builds on the ones before it holding (spec Design Notes):
+//
+//  1. no two services[] entries share a name;
+//  2. every non-"datastore" entry (a domain service) has both slo and
+//     resources;
+//  3. every dependencies[].from/.to resolves to a declared services[].name;
+//  4. the subgraph formed by sync/async dependency edges alone contains no
+//     cycle -- db/cache edges are terminal per AD-22 and never participate.
+//
+// It returns on the first violation found, not an accumulated report (spec
+// Design Notes/epics.md AC), with an error naming the specific offending
+// entry or edge. A nil return means the declaration is internally
+// consistent; it says nothing about whether the values themselves are
+// sensible beyond that (e.g. SLO/resource ranges are out of scope, per the
+// spec's Never section).
+func (m Metadata) Validate() error {
+	// Rule 1: no duplicate services[].name. Also builds the name set rule
+	// 2/3 need -- an unambiguous name-to-entry mapping is only possible
+	// once duplicates are ruled out.
+	known := make(map[string]bool, len(m.Services))
+	for _, svc := range m.Services {
+		if known[svc.Name] {
+			return fmt.Errorf("validate metadata: duplicate service name %q", svc.Name)
+		}
+		known[svc.Name] = true
+	}
+
+	// Rule 2: every domain service (i.e. every entry that isn't
+	// kind:datastore) declares both slo and resources.
+	for _, svc := range m.Services {
+		if svc.Kind == "datastore" {
+			continue
+		}
+		if svc.SLO == nil {
+			return fmt.Errorf("validate metadata: service %q is missing slo", svc.Name)
+		}
+		if svc.Resources == nil {
+			return fmt.Errorf("validate metadata: service %q is missing resources", svc.Name)
+		}
+	}
+
+	// Rule 3: every dependency edge's endpoints resolve to a declared
+	// service name, and its kind is one of the four AD-12 recognizes. The
+	// kind check isn't one of AD-22's four enumerated rules by name, but
+	// belongs here regardless: rule 4 below silently treats anything that
+	// isn't literally "sync" or "async" as terminal (the same bucket as
+	// db/cache), so a typo'd kind (e.g. "snyc") would otherwise pass
+	// unflagged instead of participating in cycle detection as intended --
+	// a malformed edge kind is exactly the kind of "malformed Metadata"
+	// this story exists to catch.
+	for _, dep := range m.Dependencies {
+		if !known[dep.From] {
+			return fmt.Errorf("validate metadata: dependency %s->%s (kind %q): %q does not match any declared service", dep.From, dep.To, dep.Kind, dep.From)
+		}
+		if !known[dep.To] {
+			return fmt.Errorf("validate metadata: dependency %s->%s (kind %q): %q does not match any declared service", dep.From, dep.To, dep.Kind, dep.To)
+		}
+		switch dep.Kind {
+		case "sync", "async", "db", "cache":
+		default:
+			return fmt.Errorf("validate metadata: dependency %s->%s: kind %q is not one of sync/async/db/cache", dep.From, dep.To, dep.Kind)
+		}
+	}
+
+	// Rule 4: no cycle in the sync/async subgraph. db/cache edges are
+	// AD-22's "terminal" edges (a datastore has no outgoing edges of its
+	// own in this schema) and are deliberately excluded from the
+	// adjacency below -- they can't participate in a call-graph cycle.
+	adjacency := make(map[string][]string, len(m.Services))
+	for _, dep := range m.Dependencies {
+		if dep.Kind != "sync" && dep.Kind != "async" {
+			continue
+		}
+		adjacency[dep.From] = append(adjacency[dep.From], dep.To)
+	}
+
+	order := make([]string, len(m.Services))
+	for i, svc := range m.Services {
+		order[i] = svc.Name
+	}
+
+	if cycleMember := findCycle(order, adjacency); cycleMember != "" {
+		return fmt.Errorf("validate metadata: dependency cycle detected (involves service %q)", cycleMember)
+	}
+
+	return nil
+}
+
+// findCycle runs a three-color DFS cycle check over adjacency, visiting
+// roots in order (Metadata's own services declaration order, so which
+// cycle member is reported is deterministic rather than depending on Go's
+// randomized map iteration). Returns the name of a service found on a
+// cycle, or "" if the graph (restricted to sync/async edges by the caller)
+// is acyclic.
+func findCycle(order []string, adjacency map[string][]string) string {
+	const (
+		white = iota // not yet visited
+		gray         // on the current DFS path
+		black        // fully explored, no cycle found through it
+	)
+	color := make(map[string]int, len(order))
+
+	var visit func(node string) string
+	visit = func(node string) string {
+		color[node] = gray
+		for _, next := range adjacency[node] {
+			switch color[next] {
+			case gray:
+				return next
+			case white:
+				if found := visit(next); found != "" {
+					return found
+				}
+			}
+		}
+		color[node] = black
+		return ""
+	}
+
+	for _, node := range order {
+		if color[node] == white {
+			if found := visit(node); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
