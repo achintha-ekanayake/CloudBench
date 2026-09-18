@@ -1,0 +1,28 @@
+# Story 6.1's own RBAC extension: control-plane needs `get`/`list` on pods
+# (to resolve a target domain service's currently-running pod set, and each
+# pod's own node/container-id from its already-available status --
+# internal/controlplane/faultinject's listTargetPods/podContainerID, plus
+# the fault-daemon-pod-per-node lookup, findFaultDaemonPodIP) and the
+# pods/ephemeralcontainers subresource (to add the cpu-stress fault type's
+# ephemeral container directly, addCPUStressContainer -- AD-5's own
+# separate mechanism, no fault-daemon involvement). Namespace-scoped
+# (Role, not ClusterRole): every pod control-plane ever touches for Fault
+# lives in this chart's own release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: control-plane-fault
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: control-plane
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/ephemeralcontainers"]
+    # "patch" deliberately omitted: addCPUStressContainer
+    # (internal/controlplane/faultinject/faultinject.go) only ever calls
+    # Get/UpdateEphemeralContainers -- never a Patch -- so granting it would
+    # be excess, unused permission.
+    verbs: ["get", "update"]

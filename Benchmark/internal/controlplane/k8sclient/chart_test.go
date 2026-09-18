@@ -120,6 +120,15 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"metrics-server-deployment.yaml",
 		"metrics-server-service.yaml",
 		"metrics-server-apiservice.yaml",
+		// Story 6.1: fault-daemon's own identity/workload, plus
+		// control-plane's RBAC extension for the pods it needs to touch,
+		// plus the shared-secret bearer token authenticating calls between
+		// the two (review finding: fault-daemon had no authentication).
+		"fault-daemon-serviceaccount.yaml",
+		"fault-daemon-daemonset.yaml",
+		"control-plane-fault-role.yaml",
+		"control-plane-fault-rolebinding.yaml",
+		"fault-daemon-token-secret.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -569,6 +578,19 @@ var namespacedResourceKinds = map[string]bool{
 	// kube-system rather than the release namespace, which the separate
 	// crossNamespaceFiles carve-out below handles.
 	"RoleBinding": true,
+	// Story 6.1: control-plane-fault-role.yaml's own namespace-scoped Role
+	// (pods get/list, pods/ephemeralcontainers) -- unlike metrics-server's
+	// ClusterRole/ClusterRoleBinding (Story 4.3), a plain Role is itself
+	// namespaced and is fully removed by teardown()'s namespace-delete
+	// cascade, so it belongs in this allowlist, not
+	// clusterScopedResourceKinds below.
+	"Role": true,
+	// Story 6.1: fault-daemon-daemonset.yaml's DaemonSet -- a namespaced
+	// kind (like Deployment/StatefulSet above), despite scheduling one pod
+	// per *node*: the DaemonSet object itself still lives in, and is
+	// removed by teardown()'s namespace-delete cascade along with, the
+	// release namespace.
+	"DaemonSet": true,
 }
 
 // clusterScopedResourceKinds is Story 4.3's own deliberate, narrow carve-out
@@ -1063,6 +1085,283 @@ func TestLoadEmbeddedChart_APIServiceTargetsMetricsServerService(t *testing.T) {
 	if !apiSvc.Spec.InsecureSkipTLSVerify {
 		t.Error("insecureSkipTLSVerify = false, want true (AD-11: kind/k3d's cert trust chain isn't set up for a real CA here)")
 	}
+}
+
+// faultDaemonDaemonSetShape is the minimal shape needed to pull
+// fault-daemon's own hostPID/privileged flags, container args, volume
+// mount, and ServiceAccount wiring out of its rendered DaemonSet manifest.
+type faultDaemonDaemonSetShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				ServiceAccountName string `json:"serviceAccountName"`
+				HostPID            bool   `json:"hostPID"`
+				Containers         []struct {
+					Args            []string `json:"args"`
+					SecurityContext struct {
+						Privileged bool `json:"privileged"`
+					} `json:"securityContext"`
+					VolumeMounts []struct {
+						Name      string `json:"name"`
+						MountPath string `json:"mountPath"`
+						ReadOnly  bool   `json:"readOnly"`
+					} `json:"volumeMounts"`
+				} `json:"containers"`
+				Volumes []struct {
+					Name     string `json:"name"`
+					HostPath struct {
+						Path string `json:"path"`
+					} `json:"hostPath"`
+				} `json:"volumes"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// TestLoadEmbeddedChart_FaultDaemonSecurityPosture pins this chart's first
+// privileged/hostPID workload (spec-6-1's Design Notes: "Security posture,
+// named explicitly") -- a regression here (privileged silently dropped, or
+// hostPID left unset) would leave nsenter unable to reach
+// /proc/<pid>/ns/net for a PID resolved from the *host's* own PID
+// namespace, breaking every network-namespace fault type without an
+// obvious error pointing at the cause (mirrors
+// TestLoadEmbeddedChart_MetricsServerFlags' own rationale for pinning
+// easy-to-silently-drop flags). It also confirms the containerd socket is
+// mounted read-only, and that fault-daemon runs under its own dedicated
+// ServiceAccount rather than "default" (retrospective Finding D's
+// established convention).
+func TestLoadEmbeddedChart_FaultDaemonSecurityPosture(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "fault-daemon-daemonset.yaml")
+
+	var ds faultDaemonDaemonSetShape
+	if err := yaml.Unmarshal([]byte(content), &ds); err != nil {
+		t.Fatalf("unmarshal fault-daemon-daemonset.yaml: %v", err)
+	}
+
+	if ds.Spec.Template.Spec.ServiceAccountName != "fault-daemon" {
+		t.Errorf("serviceAccountName = %q, want %q", ds.Spec.Template.Spec.ServiceAccountName, "fault-daemon")
+	}
+	if !ds.Spec.Template.Spec.HostPID {
+		t.Error("hostPID = false, want true (AD-5: nsenter needs the host's own PID namespace to resolve /proc/<pid>)")
+	}
+	if len(ds.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("containers = %d, want 1", len(ds.Spec.Template.Spec.Containers))
+	}
+	c := ds.Spec.Template.Spec.Containers[0]
+	if !c.SecurityContext.Privileged {
+		t.Error("securityContext.privileged = false, want true (required for nsenter/tc/iptables to reconfigure another process's network namespace)")
+	}
+
+	wantArgs := []string{"--addr", ":8090", "--cri-socket", "unix:///run/containerd/containerd.sock"}
+	if !reflect.DeepEqual(c.Args, wantArgs) {
+		t.Errorf("args = %v, want %v", c.Args, wantArgs)
+	}
+
+	if len(c.VolumeMounts) != 1 || c.VolumeMounts[0].MountPath != "/run/containerd/containerd.sock" || !c.VolumeMounts[0].ReadOnly {
+		t.Errorf("volumeMounts = %+v, want exactly one read-only mount at /run/containerd/containerd.sock", c.VolumeMounts)
+	}
+	if len(ds.Spec.Template.Spec.Volumes) != 1 || ds.Spec.Template.Spec.Volumes[0].HostPath.Path != "/run/containerd/containerd.sock" {
+		t.Errorf("volumes = %+v, want exactly one hostPath volume at /run/containerd/containerd.sock", ds.Spec.Template.Spec.Volumes)
+	}
+}
+
+// TestLoadEmbeddedChart_OnlyFaultDaemonIsPrivileged guards against
+// privileged/hostPID becoming a silently-copied precedent instead of the
+// deliberate, narrow, one-component exception spec-6-1 intends: every
+// other Deployment/StatefulSet/DaemonSet in this chart must stay
+// unprivileged and outside the host's PID namespace.
+func TestLoadEmbeddedChart_OnlyFaultDaemonIsPrivileged(t *testing.T) {
+	rendered := renderChart(t)
+
+	type podSpecShape struct {
+		Kind     string `json:"kind"`
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		Spec struct {
+			Template struct {
+				Spec struct {
+					HostPID    bool `json:"hostPID"`
+					Containers []struct {
+						SecurityContext struct {
+							Privileged bool `json:"privileged"`
+						} `json:"securityContext"`
+					} `json:"containers"`
+				} `json:"spec"`
+			} `json:"template"`
+		} `json:"spec"`
+	}
+
+	for name, content := range rendered {
+		if strings.TrimSpace(content) == "" {
+			continue
+		}
+		if strings.HasSuffix(name, "fault-daemon-daemonset.yaml") {
+			continue // the one deliberate exception, asserted above
+		}
+
+		var shape podSpecShape
+		if err := yaml.Unmarshal([]byte(content), &shape); err != nil {
+			t.Fatalf("unmarshal %s: %v", name, err)
+		}
+		if shape.Kind != "Deployment" && shape.Kind != "StatefulSet" && shape.Kind != "DaemonSet" {
+			continue
+		}
+		if shape.Spec.Template.Spec.HostPID {
+			t.Errorf("%s: hostPID = true, want false -- only fault-daemon-daemonset.yaml may set this", name)
+		}
+		for _, c := range shape.Spec.Template.Spec.Containers {
+			if c.SecurityContext.Privileged {
+				t.Errorf("%s: a container has securityContext.privileged = true, want false -- only fault-daemon-daemonset.yaml may set this", name)
+			}
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring mirrors
+// TestLoadEmbeddedChart_MetricsServerRBACWiring's own rationale for
+// Story 6.1's RBAC extension: a syntactically valid but mis-wired binding
+// would still pass every other chart test, yet silently leave
+// control-plane unable to resolve a target's pod set or add a cpu-stress
+// ephemeral container against a live RBAC-enforced cluster.
+func TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "control-plane-fault-rolebinding.yaml")
+
+	var binding rbacSubjectShape
+	if err := yaml.Unmarshal([]byte(content), &binding); err != nil {
+		t.Fatalf("unmarshal control-plane-fault-rolebinding.yaml: %v", err)
+	}
+	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != "control-plane-fault" {
+		t.Errorf("roleRef = %+v, want {Kind:Role Name:control-plane-fault}", binding.RoleRef)
+	}
+	if len(binding.Subjects) != 1 {
+		t.Fatalf("subjects = %d, want exactly 1", len(binding.Subjects))
+	}
+	if binding.Subjects[0].Kind != "ServiceAccount" || binding.Subjects[0].Name != "control-plane" || binding.Subjects[0].Namespace != Namespace {
+		t.Errorf("subjects[0] = %+v, want {Kind:ServiceAccount Name:control-plane Namespace:%s}", binding.Subjects[0], Namespace)
+	}
+
+	roleContent := findRenderedFile(t, rendered, "control-plane-fault-role.yaml")
+	type roleRule struct {
+		APIGroups []string `json:"apiGroups"`
+		Resources []string `json:"resources"`
+		Verbs     []string `json:"verbs"`
+	}
+	type roleShape struct {
+		Rules []roleRule `json:"rules"`
+	}
+	var role roleShape
+	if err := yaml.Unmarshal([]byte(roleContent), &role); err != nil {
+		t.Fatalf("unmarshal control-plane-fault-role.yaml: %v", err)
+	}
+
+	var grantsPods, grantsEphemeralContainers bool
+	for _, rule := range role.Rules {
+		for _, res := range rule.Resources {
+			switch res {
+			case "pods":
+				if containsAll(rule.Verbs, "get", "list") {
+					grantsPods = true
+				}
+			case "pods/ephemeralcontainers":
+				if containsAll(rule.Verbs, "get", "update") {
+					grantsEphemeralContainers = true
+				}
+			}
+		}
+	}
+	if !grantsPods {
+		t.Errorf("role rules = %+v, want a rule granting get/list on pods", role.Rules)
+	}
+	if !grantsEphemeralContainers {
+		t.Errorf("role rules = %+v, want a rule granting get/update on pods/ephemeralcontainers", role.Rules)
+	}
+}
+
+// TestLoadEmbeddedChart_FaultDaemonTokenWiring guards the bearer-token
+// authentication fix: both control-plane (the sender,
+// internal/controlplane/faultinject.callFaultDaemon) and fault-daemon (the
+// receiver, cmd/fault-daemon/handlers.go's authorized()) must source the
+// identical FAULT_DAEMON_TOKEN env var from the same fault-daemon-token
+// Secret's "token" key -- a mismatch here would silently leave every
+// /apply and /revert call rejected with 401 against a live cluster, even
+// though every other chart test would still pass (none of them decode env
+// vars on these two manifests).
+func TestLoadEmbeddedChart_FaultDaemonTokenWiring(t *testing.T) {
+	rendered := renderChart(t)
+
+	cases := []struct {
+		fileSuffix string
+	}{
+		{"control-plane-deployment.yaml"},
+		{"fault-daemon-daemonset.yaml"},
+	}
+	for _, tc := range cases {
+		content := findRenderedFile(t, rendered, tc.fileSuffix)
+
+		var shape secretEnvVarShape
+		if err := yaml.Unmarshal([]byte(content), &shape); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.fileSuffix, err)
+		}
+		if len(shape.Spec.Template.Spec.Containers) != 1 {
+			t.Fatalf("%s: containers = %d, want 1", tc.fileSuffix, len(shape.Spec.Template.Spec.Containers))
+		}
+
+		var found bool
+		for _, env := range shape.Spec.Template.Spec.Containers[0].Env {
+			if env.Name != "FAULT_DAEMON_TOKEN" {
+				continue
+			}
+			found = true
+			if env.Value != "" {
+				t.Errorf("%s: FAULT_DAEMON_TOKEN has a literal value %q, want it sourced from a Secret", tc.fileSuffix, env.Value)
+			}
+			if env.ValueFrom == nil || env.ValueFrom.SecretKeyRef == nil {
+				t.Fatalf("%s: FAULT_DAEMON_TOKEN has no valueFrom.secretKeyRef", tc.fileSuffix)
+			}
+			if env.ValueFrom.SecretKeyRef.Name != "fault-daemon-token" {
+				t.Errorf("%s: FAULT_DAEMON_TOKEN secretKeyRef.name = %q, want %q", tc.fileSuffix, env.ValueFrom.SecretKeyRef.Name, "fault-daemon-token")
+			}
+			if env.ValueFrom.SecretKeyRef.Key != "token" {
+				t.Errorf("%s: FAULT_DAEMON_TOKEN secretKeyRef.key = %q, want %q", tc.fileSuffix, env.ValueFrom.SecretKeyRef.Key, "token")
+			}
+		}
+		if !found {
+			t.Errorf("%s: no FAULT_DAEMON_TOKEN env var found", tc.fileSuffix)
+		}
+	}
+
+	secretContent := findRenderedFile(t, rendered, "fault-daemon-token-secret.yaml")
+	var secret struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		Data map[string]string `json:"data"`
+	}
+	if err := yaml.Unmarshal([]byte(secretContent), &secret); err != nil {
+		t.Fatalf("unmarshal fault-daemon-token-secret.yaml: %v", err)
+	}
+	if secret.Metadata.Name != "fault-daemon-token" {
+		t.Errorf("Secret name = %q, want %q", secret.Metadata.Name, "fault-daemon-token")
+	}
+	if secret.Data["token"] == "" {
+		t.Error("Secret data[token] is empty, want a generated value")
+	}
+}
+
+func containsAll(haystack []string, wants ...string) bool {
+	set := map[string]bool{}
+	for _, v := range haystack {
+		set[v] = true
+	}
+	for _, w := range wants {
+		if !set[w] {
+			return false
+		}
+	}
+	return true
 }
 
 func keysOf(m map[string]string) []string {

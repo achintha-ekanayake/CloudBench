@@ -1,0 +1,54 @@
+# Narrow, separate multi-stage build for fault-daemon (Story 6.1, AD-5) --
+# the one deliberate exception to the shared Dockerfile's distroless
+# convention (AD-21's Never section: "no shared Dockerfile reuse for
+# fault-daemon"). Every other binary in this repo is a plain Go network
+# service with no OS-level dependencies, so the shared Dockerfile's
+# gcr.io/distroless/static-debian12:nonroot final stage is correct for all
+# of them; fault-daemon genuinely needs real host tools (nsenter, tc,
+# iptables, crictl) a static Go binary and a shell-less, package-manager-
+# less distroless base can't provide.
+#
+# Build with: docker build -t cloudbench/fault-daemon:dev -f Dockerfile.fault-daemon .
+
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/fault-daemon ./cmd/fault-daemon
+
+# crictl is fetched as a single pinned static binary release, not an apt
+# package (Debian's own repos don't reliably carry a current cri-tools
+# build). Pinned to v1.37.0 -- cri-tools follows the Kubernetes release
+# cycle 1:1 for its own minor version, and this project targets Kubernetes
+# 1.37.x, so a mismatched minor could silently drop/break CRI fields this
+# daemon's own resolvePID (cmd/fault-daemon/faultexec.go) depends on.
+FROM debian:13-slim AS crictl
+ARG CRICTL_VERSION=v1.37.0
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && curl -fsSL "https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRICTL_VERSION}/crictl-${CRICTL_VERSION}-linux-amd64.tar.gz" \
+       -o /tmp/crictl.tar.gz \
+    && tar -C /usr/local/bin -xzf /tmp/crictl.tar.gz \
+    && rm /tmp/crictl.tar.gz \
+    && rm -rf /var/lib/apt/lists/*
+
+# Final stage: a minimal Debian base (not distroless -- it needs a real
+# package manager/shell to install the host tools above), running as root
+# (no USER directive): the DaemonSet's own securityContext.privileged:
+# true (fault-daemon-daemonset.yaml) requires root regardless, since
+# nsenter/tc/iptables all need real kernel privileges this image's own
+# user identity can't substitute for.
+FROM debian:13-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        iproute2 iptables util-linux ca-certificates \
+        # stress-ng is included here per spec-6-1's own Code Map, even
+        # though fault-daemon's own /apply and /revert handlers never
+        # invoke it -- cpu-stress is applied directly by the control-plane
+        # via a Kubernetes ephemeral container (AD-5's own separate
+        # mechanism, see internal/controlplane/faultinject.applyCPUStress),
+        # never routed through this daemon at all.
+        stress-ng \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=crictl /usr/local/bin/crictl /usr/local/bin/crictl
+COPY --from=build /out/fault-daemon /fault-daemon
+ENTRYPOINT ["/fault-daemon"]

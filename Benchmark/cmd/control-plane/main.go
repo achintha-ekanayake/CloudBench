@@ -21,7 +21,12 @@
 // /api/workload/status, backed by a rate-limited HTTP load generator
 // targeting frontend's POST /orders (internal/controlplane/workloadgen);
 // and, as of Story 5.2, Workload's set_rate() -- POST /api/workload/rate,
-// re-targeting that same generator's tick interval while it runs
+// re-targeting that same generator's tick interval while it runs; and, as
+// of Story 6.1, Fault's inject() -- POST /api/fault/inject, backed by
+// internal/controlplane/faultinject, which fans a fault out to every pod
+// currently backing a domain service via the fault-daemon DaemonSet
+// (latency/packet-loss/abort) or a native Kubernetes ephemeral container
+// (cpu-stress)
 // -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
@@ -53,6 +58,7 @@ import (
 	"cloudbench/internal/controlplane/api"
 	"cloudbench/internal/httpserver"
 
+	"cloudbench/internal/controlplane/faultinject"
 	"cloudbench/internal/controlplane/k8sclient"
 	"cloudbench/internal/controlplane/metricsquery"
 	"cloudbench/internal/controlplane/workloadgen"
@@ -485,6 +491,17 @@ func (f resourceUsageQuerierFunc) GetResourceUsage(ctx context.Context, service 
 	return f(ctx, service)
 }
 
+// faultInjectorFunc adapts a plain function to api's faultInjector
+// interface (unexported in that package, matched structurally), mirroring
+// resourceUsageQuerierFunc immediately above -- so the fault route doesn't
+// need its own named struct type just to close over getMetadata.
+type faultInjectorFunc func(ctx context.Context, target, faultType string) error
+
+// Inject satisfies api's faultInjector interface.
+func (f faultInjectorFunc) Inject(ctx context.Context, target, faultType string) error {
+	return f(ctx, target, faultType)
+}
+
 // loadServeMetadata builds a real Kubernetes client and loads Metadata
 // exactly once via k8sclient.LoadMetadata (AD-12). kubeconfigPath is empty:
 // in-cluster, client-go's own loading rules fall back to the pod's
@@ -634,6 +651,19 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	// start/stop/status above -- it mutates the one running generator's
 	// tick interval in place, never a fresh Generator per request.
 	mux.Handle("/api/workload/rate", api.NewSetRateHandler(workloadGen))
+	// Fault's inject() (Story 6.1): kubeconfigPath is empty for the same
+	// reason as api.NewLifecycleStatusHandler("")/the resource-usage route
+	// above -- in-cluster, client-go's own loading rules fall back to the
+	// pod's service account. This deliberately builds a fresh Kubernetes
+	// client per request via faultinject.Inject (mirroring
+	// resourceUsageQuerierFunc's own per-request k8sclient.GetResourceUsage
+	// call, for the identical reason: no new eager, at-startup kubeconfig
+	// dependency) rather than sharing one client built once here -- the
+	// in-memory active-fault map InjectWith itself owns is package-level
+	// state, so a fresh client per call still shares that one map.
+	mux.Handle("/api/fault/inject", api.NewInjectFaultHandler(getMetadata, faultInjectorFunc(func(ctx context.Context, target, faultType string) error {
+		return faultinject.Inject(ctx, "", getMetadata, target, faultType)
+	})))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
 	// failure below can trigger Serve's own graceful shutdown without

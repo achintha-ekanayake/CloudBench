@@ -1,0 +1,20 @@
+# Binds control-plane-fault-role.yaml's Role to control-plane's own
+# dedicated ServiceAccount (control-plane-serviceaccount.yaml, wired into
+# control-plane-deployment.yaml's serviceAccountName) -- not "default",
+# mirroring metrics-server-controlplane-clusterrolebinding.yaml's own
+# established identity (retrospective Finding D, epic-4-retro-2026-09-18.md).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: control-plane-fault
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: control-plane
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: control-plane-fault
+subjects:
+  - kind: ServiceAccount
+    name: control-plane
+    namespace: {{ .Release.Namespace }}
