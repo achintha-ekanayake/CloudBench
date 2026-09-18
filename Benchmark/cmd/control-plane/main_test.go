@@ -330,7 +330,7 @@ func TestRunServeWith_MetadataLoadFailurePreventsServe(t *testing.T) {
 		return k8sclient.Metadata{}, wantErr
 	}
 
-	err = runServeWith(ln, loadMetadata)
+	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090")
 	if err == nil {
 		t.Fatal("runServeWith() error = nil, want an error when loadMetadata fails")
 	}
@@ -369,7 +369,7 @@ func TestRunServeWith_ValidateFailurePreventsServe(t *testing.T) {
 		return invalid, nil
 	}
 
-	err = runServeWith(ln, loadMetadata)
+	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090")
 	if err == nil {
 		t.Fatal("runServeWith() error = nil, want an error when the loaded metadata fails Validate()")
 	}
@@ -410,7 +410,7 @@ func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- runServeWith(ln, loadMetadata) }()
+	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
 
 	// Epic 3 retro Finding A's fix means Serve starts accepting connections
 	// concurrently with the (here, instantaneous) fake load/validate/store,
@@ -448,6 +448,105 @@ func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
 	}
 	if got.Services[0].SLO == nil || got.Services[0].SLO.LatencyP99Ms != 200 {
 		t.Fatalf("served metadata SLO = %+v, want LatencyP99Ms=200 (from the loaded value, not a zero value)", got.Services[0].SLO)
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_InvalidPrometheusAddrPreventsServe covers runServeWith's
+// doc comment claim that a malformed prometheusAddr (metricsquery.NewClient/
+// url.Parse failing) is reported as a startup configuration error -- the
+// listener closed and an error returned before Serve is ever started --
+// mirroring TestRunServeWith_MetadataLoadFailurePreventsServe's own shape,
+// just with the failure moved to metricsquery.NewClient instead of
+// loadMetadata. loadMetadata here would hang on signal.NotifyContext if
+// runServeWith incorrectly reached it, so this also proves the check
+// happens first.
+func TestRunServeWith_InvalidPrometheusAddrPreventsServe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		t.Fatal("loadMetadata called despite an invalid --prometheus-addr, want runServeWith to fail before it")
+		return k8sclient.Metadata{}, nil
+	}
+
+	// A control character in the host is rejected by net/url.Parse itself
+	// (net/url: invalid control character in URL), which is what
+	// metricsquery.NewClient (api.NewClient) calls internally.
+	err = runServeWith(ln, loadMetadata, "http://\x7f:9090")
+	if err == nil {
+		t.Fatal("runServeWith() error = nil, want an error for a malformed --prometheus-addr")
+	}
+
+	if _, dialErr := net.Dial("tcp", ln.Addr().String()); dialErr == nil {
+		t.Fatal("dial to listener succeeded after runServeWith() returned an error, want the listener closed")
+	}
+}
+
+// TestRunServeWith_MetricsServicesRouteWinsOverWildcard covers the routing
+// precedence runServeWith's own comment above the mux.Handle calls
+// describes: that the literal "/api/metrics/services" pattern really does
+// win over the wildcard "/api/metrics/{service}" pattern at the real
+// net/http.ServeMux runServeWith builds -- not just in the two handlers'
+// own isolated unit tests (internal/controlplane/api/metrics_test.go),
+// which never exercise the mux itself. Mirrors
+// TestRunServeWith_ServesLoadedMetadata's pattern of issuing a real HTTP
+// request against the bound listener.
+func TestRunServeWith_MetricsServicesRouteWinsOverWildcard(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+
+	// Poll the same way TestRunServeWith_ServesLoadedMetadata does: Serve
+	// starts accepting concurrently with the (here, instantaneous) fake
+	// load/validate/store, so an early request can legitimately see 503
+	// before the metadata store lands.
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get("http://" + ln.Addr().String() + "/api/metrics/services")
+		if getErr != nil {
+			t.Fatalf("GET /api/metrics/services: %v", getErr)
+		}
+		if resp.StatusCode == http.StatusOK {
+			break
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/metrics/services status = %d, want %d (not ready) or %d (ready)", resp.StatusCode, http.StatusServiceUnavailable, http.StatusOK)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("GET /api/metrics/services never reached 200 within 5s of polling")
+		}
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		Services []string `json:"services"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v (want the services list, not get_metrics(\"services\")'s shape or a 404)", err)
+	}
+	if len(body.Services) != 1 || body.Services[0] != "frontend" {
+		t.Fatalf("services = %v, want [\"frontend\"] -- proves the literal /api/metrics/services pattern won over the /api/metrics/{service} wildcard at the real mux", body.Services)
 	}
 
 	_ = ln.Close()

@@ -112,3 +112,28 @@ func TestNewInvalidReplicasError_Is400(t *testing.T) {
 		t.Errorf("Code = %q, want %q", err.Code, "invalid_replicas")
 	}
 }
+
+func TestNewUnknownMetricsTargetError_Is404(t *testing.T) {
+	err := NewUnknownMetricsTargetError("bogus")
+
+	if err.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
+	}
+	if err.Code != "unknown_metrics_target" {
+		t.Errorf("Code = %q, want %q", err.Code, "unknown_metrics_target")
+	}
+	if !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("Error() = %q, want it to name the offending service_id %q", err.Error(), "bogus")
+	}
+}
+
+func TestNewMetricsQueryError_Is502(t *testing.T) {
+	err := NewMetricsQueryError("dial tcp: connection refused")
+
+	if err.HTTPStatus != 502 {
+		t.Errorf("HTTPStatus = %d, want 502", err.HTTPStatus)
+	}
+	if err.Code != "metrics_query_failed" {
+		t.Errorf("Code = %q, want %q", err.Code, "metrics_query_failed")
+	}
+}
