@@ -63,7 +63,7 @@ development_status:
 
   epic-5: in-progress
   5-1-start-and-stop-traffic: done
-  5-2-adjust-the-offered-rate: backlog
+  5-2-adjust-the-offered-rate: done
   5-3-traffic-redistributes-after-a-scale-up: backlog
   epic-5-retrospective: optional
 
