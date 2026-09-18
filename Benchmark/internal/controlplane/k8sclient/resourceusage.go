@@ -112,6 +112,14 @@ func GetResourceUsageWith(ctx context.Context, client kubernetes.Interface, metr
 		return ResourceUsage{}, NewResourceUsageQueryError(fmt.Sprintf("list pod metrics for %q: %v", service, err))
 	}
 
+	// An empty podMetrics.Items (metrics-server hasn't scraped yet, the
+	// well-known ~15-60s startup gap) leaves cpuMillicores/memoryBytes at
+	// their zero value below -- the identical 0 a real, idle service with
+	// real samples would also report. This is the same "genuinely zero"
+	// vs. "no samples yet" design call metricsquery.Client.scalarQuery
+	// makes independently for RED metrics; retrospective finding
+	// (epic-4-retro-2026-09-18.md, minor grouped) notes neither story
+	// cross-referenced the other's rationale.
 	var cpuMillicores int64
 	var memoryBytes int64
 	for _, pm := range podMetrics.Items {

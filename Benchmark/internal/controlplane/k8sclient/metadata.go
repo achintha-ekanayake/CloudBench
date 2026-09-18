@@ -33,6 +33,14 @@ type ServiceEntry struct {
 	Resources *Resources `json:"resources,omitempty"`
 }
 
+// IsDomainService reports whether svc is a domain service (Kind == "") as
+// opposed to a datastore (Kind == "datastore") -- the one predicate every
+// caller that needs to distinguish the two should share, rather than each
+// hardcoding its own (possibly inverted) literal check.
+func (svc ServiceEntry) IsDomainService() bool {
+	return svc.Kind == ""
+}
+
 // SLO is a domain service's declared latency/error-rate target.
 type SLO struct {
 	LatencyP99Ms float64 `json:"latency_p99_ms"`
@@ -142,7 +150,7 @@ func (m Metadata) Validate() error {
 	// Rule 2: every domain service (i.e. every entry that isn't
 	// kind:datastore) declares both slo and resources.
 	for _, svc := range m.Services {
-		if svc.Kind == "datastore" {
+		if !svc.IsDomainService() {
 			continue
 		}
 		if svc.SLO == nil {

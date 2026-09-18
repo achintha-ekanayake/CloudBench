@@ -519,6 +519,92 @@ func TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService(t *testing.T
 	<-done
 }
 
+// TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers
+// covers retrospective Finding C (epic-4-retro-2026-09-18.md):
+// TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService is the
+// only test exercising GET /api/metrics/{service}/resources through the
+// real mux, but it uses an *unknown* service_id -- both
+// api.NewGetMetricsHandler and api.NewGetResourceUsageHandler render the
+// byte-identical 404 for that case, so it would pass identically even if
+// the two mux.Handle registrations in runServeWith were swapped. This test
+// uses a *recognized* service_id for both routes and forces each
+// registered handler's own distinct query failure (no live Prometheus, no
+// live cluster/kubeconfig, in this test environment) to assert a
+// response only the intended handler could produce: "metrics_query_failed"
+// for /api/metrics/{service}, "resource_usage_query_failed" for
+// /api/metrics/{service}/resources. A swap of the two registrations would
+// fail this test.
+func TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+
+	waitReady := func(url string) *http.Response {
+		var resp *http.Response
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			var getErr error
+			resp, getErr = http.Get(url)
+			if getErr != nil {
+				t.Fatalf("GET %s: %v", url, getErr)
+			}
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				return resp
+			}
+			resp.Body.Close()
+			if time.Now().After(deadline) {
+				t.Fatalf("GET %s never left 503 within 15s of polling", url)
+			}
+		}
+	}
+
+	errorCode := func(resp *http.Response) string {
+		defer resp.Body.Close()
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		return body.Error.Code
+	}
+
+	metricsResp := waitReady("http://" + ln.Addr().String() + "/api/metrics/frontend")
+	if metricsResp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("GET /api/metrics/frontend status = %d, want %d (unreachable Prometheus)", metricsResp.StatusCode, http.StatusBadGateway)
+	}
+	if code := errorCode(metricsResp); code != "metrics_query_failed" {
+		t.Fatalf("GET /api/metrics/frontend Error.Code = %q, want %q -- got a resource-usage-shaped error, which would mean the two routes' handlers are swapped", code, "metrics_query_failed")
+	}
+
+	resourcesResp := waitReady("http://" + ln.Addr().String() + "/api/metrics/frontend/resources")
+	if resourcesResp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("GET /api/metrics/frontend/resources status = %d, want %d (no live cluster/kubeconfig)", resourcesResp.StatusCode, http.StatusBadGateway)
+	}
+	if code := errorCode(resourcesResp); code != "resource_usage_query_failed" {
+		t.Fatalf("GET /api/metrics/frontend/resources Error.Code = %q, want %q -- got a metrics-shaped error, which would mean the two routes' handlers are swapped", code, "resource_usage_query_failed")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
 // TestRunServeWith_InvalidPrometheusAddrPreventsServe covers runServeWith's
 // doc comment claim that a malformed prometheusAddr (metricsquery.NewClient/
 // url.Parse failing) is reported as a startup configuration error -- the

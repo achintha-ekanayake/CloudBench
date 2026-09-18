@@ -19,6 +19,11 @@ spec:
       labels:
         app.kubernetes.io/name: control-plane
     spec:
+      # Its own dedicated identity (control-plane-serviceaccount.yaml),
+      # not this namespace's shared "default" -- see that file's comment
+      # (retrospective Finding D, epic-4-retro-2026-09-18.md) for why
+      # running as "default" was a real RBAC-scope leak.
+      serviceAccountName: control-plane
       # The Dockerfile's runtime stage (gcr.io/distroless/static-debian12:
       # nonroot) already runs as a non-root UID; this just makes it an
       # enforced Kubernetes-level property rather than an implicit one, so

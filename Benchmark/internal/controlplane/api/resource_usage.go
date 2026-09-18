@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 
@@ -34,26 +35,29 @@ type resourceUsageQuerier interface {
 // never conflated with the 404 "not a domain service" case.
 func NewGetResourceUsageHandler(getMetadata func() (k8sclient.Metadata, bool), usage resourceUsageQuerier) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		metadata, ready := getMetadata()
-		if !ready {
-			http.Error(w, "metadata not yet loaded", http.StatusServiceUnavailable)
-			return
-		}
-
-		serviceID := r.PathValue("service")
-		if !isDomainService(metadata, serviceID) {
-			writeLifecycleError(w, k8sclient.NewUnknownMetricsTargetError(serviceID))
+		serviceID, ok := resolveDomainService(w, r, getMetadata)
+		if !ok {
 			return
 		}
 
 		usageResult, err := usage.GetResourceUsage(r.Context(), serviceID)
 		if err != nil {
+			// The production querier (k8sclient.GetResourceUsage) already
+			// returns a *k8sclient.LifecycleError on every internal
+			// failure path, so a well-behaved implementation passes
+			// through unchanged here. But nothing at this interface's
+			// type level enforces that -- writeLifecycleError falls back
+			// to a bare 500 "internal_error" for anything else, silently
+			// breaking the documented 502 "resource_usage_query_failed"
+			// contract for a future querier (or test fake) that forgets
+			// to pre-wrap. Guarantee the 502 here instead of trusting the
+			// caller, mirroring metrics.go's own querier seam, without
+			// double-wrapping a *LifecycleError that already arrived
+			// correct.
+			var lifecycleErr *k8sclient.LifecycleError
+			if !errors.As(err, &lifecycleErr) {
+				err = k8sclient.NewResourceUsageQueryError(err.Error())
+			}
 			writeLifecycleError(w, err)
 			return
 		}

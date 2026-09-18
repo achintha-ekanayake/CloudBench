@@ -1,18 +1,25 @@
 # Story 4.3's own addition, beyond metrics-server's stock official
 # manifests: binds "system:aggregated-metrics-reader"
-# (metrics-server-aggregated-clusterrole.yaml) directly to control-plane's
-# own ServiceAccount. control-plane-deployment.yaml sets no
-# serviceAccountName, so it runs as this namespace's automatic "default"
-# ServiceAccount -- which otherwise holds zero RBAC grants (grep confirms
-# no other Role/ClusterRole in this chart binds to it). Without this
+# (metrics-server-aggregated-clusterrole.yaml) to control-plane's own
+# ServiceAccount (control-plane-serviceaccount.yaml, wired into
+# control-plane-deployment.yaml's serviceAccountName). Without this
 # binding, get_resource_usage()'s own metricsClient.MetricsV1beta1().
 # PodMetricses(...).List() call (k8sclient/resourceusage.go) -- issued
-# using control-plane's own in-cluster identity, not metrics-server's --
-# would 403 against any real RBAC-enforced cluster (kind/k3d both enable
-# RBAC by default) even once metrics-server itself is registered and
-# healthy: aggregation alone doesn't help here, since "default" holds no
-# view/edit/admin ClusterRole for system:aggregated-metrics-reader's own
-# aggregate-to-* labels to attach to.
+# using control-plane's own in-cluster identity -- would 403 against any
+# real RBAC-enforced cluster (kind/k3d both enable RBAC by default) even
+# once metrics-server itself is registered and healthy: aggregation alone
+# doesn't help here, since a ServiceAccount holds no view/edit/admin
+# ClusterRole for system:aggregated-metrics-reader's own aggregate-to-*
+# labels to attach to on its own.
+#
+# Retrospective Finding D (epic-4-retro-2026-09-18.md): this binding
+# originally targeted ServiceAccount "default" on the assumption that was
+# "control-plane's own" identity -- it wasn't. Every pod in this namespace
+# ran as "default" (none of them set serviceAccountName), so the grant
+# actually reached frontend/catalog/checkout/orders and the datastore
+# StatefulSets too, not just control-plane. Targeting control-plane's own
+# dedicated ServiceAccount scopes the grant back down to the one pod that
+# actually needs it.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -25,5 +32,5 @@ roleRef:
   name: system:aggregated-metrics-reader
 subjects:
   - kind: ServiceAccount
-    name: default
+    name: control-plane
     namespace: {{ .Release.Namespace }}

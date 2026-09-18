@@ -63,23 +63,19 @@ func NewListServicesHandler(getMetadata func() (k8sclient.Metadata, bool)) http.
 // metricsClient.Metrics call. A Prometheus query failure is rendered as a
 // distinct 502 envelope (code "metrics_query_failed"), never conflated with
 // the 404 "not a domain service" case.
+//
+// Known limitation (retrospective Finding A, epic-4-retro-2026-09-18.md):
+// "orders" is a valid domain service_id here, but it has no domain HTTP
+// handler (internal/metricsmw is never wired into cmd/orders/main.go,
+// since it only consumes NATS) -- so its RED series never exist, and
+// get_metrics("orders") always returns all six fields 0, forever. That is
+// the identical wire shape used for "no traffic yet" on the other three
+// services; nothing here distinguishes the two. See epic-4-context.md's
+// Requirements & Constraints for the accepted rationale.
 func NewGetMetricsHandler(getMetadata func() (k8sclient.Metadata, bool), metricsClient metricsQuerier) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		metadata, ready := getMetadata()
-		if !ready {
-			http.Error(w, "metadata not yet loaded", http.StatusServiceUnavailable)
-			return
-		}
-
-		serviceID := r.PathValue("service")
-		if !isDomainService(metadata, serviceID) {
-			writeLifecycleError(w, k8sclient.NewUnknownMetricsTargetError(serviceID))
+		serviceID, ok := resolveDomainService(w, r, getMetadata)
+		if !ok {
 			return
 		}
 
@@ -97,14 +93,14 @@ func NewGetMetricsHandler(getMetadata func() (k8sclient.Metadata, bool), metrics
 	})
 }
 
-// domainServiceNames returns metadata's declared domain service names
-// (Kind == "", i.e. not kind:datastore), in declaration order -- never nil,
-// so list_services() always renders as a JSON array ("[]", not "null")
-// even for a topology with no domain services declared.
+// domainServiceNames returns metadata's declared domain service names, in
+// declaration order -- never nil, so list_services() always renders as a
+// JSON array ("[]", not "null") even for a topology with no domain
+// services declared.
 func domainServiceNames(metadata k8sclient.Metadata) []string {
 	names := make([]string, 0, len(metadata.Services))
 	for _, svc := range metadata.Services {
-		if svc.Kind == "" {
+		if svc.IsDomainService() {
 			names = append(names, svc.Name)
 		}
 	}
@@ -112,16 +108,44 @@ func domainServiceNames(metadata k8sclient.Metadata) []string {
 }
 
 // isDomainService reports whether serviceID names a declared domain
-// service (Kind == ""). It's the one check NewGetMetricsHandler uses to
-// 404 an unknown id, a kind:datastore id, and the control-plane (which
-// never appears in Services[] at all) alike -- an id that doesn't match any
-// entry falls through the loop to false, exactly like one that matches a
-// non-domain entry.
+// service. It's the one check NewGetMetricsHandler/NewGetResourceUsageHandler
+// use to 404 an unknown id, a kind:datastore id, and the control-plane
+// (which never appears in Services[] at all) alike -- an id that doesn't
+// match any entry falls through the loop to false, exactly like one that
+// matches a non-domain entry.
 func isDomainService(metadata k8sclient.Metadata, serviceID string) bool {
 	for _, svc := range metadata.Services {
 		if svc.Name == serviceID {
-			return svc.Kind == ""
+			return svc.IsDomainService()
 		}
 	}
 	return false
+}
+
+// resolveDomainService runs the method/ready/isDomainService preamble
+// every /api/metrics/{service}* handler shares (GET-only, metadata-gated,
+// domain-service-scoped), writing the appropriate response itself on any
+// failure. Callers proceed with serviceID only when ok is true -- shared so
+// NewGetMetricsHandler and NewGetResourceUsageHandler can't drift on this
+// ordering as more handlers join this family.
+func resolveDomainService(w http.ResponseWriter, r *http.Request, getMetadata func() (k8sclient.Metadata, bool)) (serviceID string, ok bool) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return "", false
+	}
+
+	metadata, ready := getMetadata()
+	if !ready {
+		http.Error(w, "metadata not yet loaded", http.StatusServiceUnavailable)
+		return "", false
+	}
+
+	serviceID = r.PathValue("service")
+	if !isDomainService(metadata, serviceID) {
+		writeLifecycleError(w, k8sclient.NewUnknownMetricsTargetError(serviceID))
+		return "", false
+	}
+
+	return serviceID, true
 }

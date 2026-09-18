@@ -74,6 +74,10 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 	wantFiles := []string{
 		"/control-plane-deployment.yaml",
 		"/control-plane-service.yaml",
+		// Retrospective Finding D (epic-4-retro-2026-09-18.md): control-plane's
+		// own dedicated ServiceAccount, so metrics-server-controlplane-
+		// clusterrolebinding.yaml's grant doesn't leak to "default".
+		"control-plane-serviceaccount.yaml",
 		"/frontend-deployment.yaml",
 		"/frontend-service.yaml",
 		// Story 2.1's full four-service topology: the three new domain
@@ -973,7 +977,7 @@ func TestLoadEmbeddedChart_MetricsServerRBACWiring(t *testing.T) {
 	}{
 		{"metrics-server-clusterrolebinding.yaml", "ClusterRole", "system:metrics-server", "metrics-server", Namespace},
 		{"metrics-server-auth-delegator-clusterrolebinding.yaml", "ClusterRole", "system:auth-delegator", "metrics-server", Namespace},
-		{"metrics-server-controlplane-clusterrolebinding.yaml", "ClusterRole", "system:aggregated-metrics-reader", "default", Namespace},
+		{"metrics-server-controlplane-clusterrolebinding.yaml", "ClusterRole", "system:aggregated-metrics-reader", "control-plane", Namespace},
 		{"metrics-server-rolebinding.yaml", "Role", "extension-apiserver-authentication-reader", "metrics-server", Namespace},
 	}
 	for _, tc := range cases {
@@ -995,17 +999,21 @@ func TestLoadEmbeddedChart_MetricsServerRBACWiring(t *testing.T) {
 	}
 }
 
-// TestLoadEmbeddedChart_ControlPlaneRunsAsDefaultServiceAccount ties
-// metrics-server-controlplane-clusterrolebinding.yaml's "default" subject
-// (asserted above) to control-plane's actual runtime identity, not just an
-// assumption in a comment: control-plane-deployment.yaml must still set no
-// serviceAccountName of its own, so it really does run as this namespace's
-// "default" ServiceAccount. Without this, a future edit adding an explicit
-// serviceAccountName to control-plane-deployment.yaml -- without updating
-// the binding -- would silently leave get_resource_usage() unable to read
-// metrics.k8s.io against a real RBAC-enforced cluster, with every other
-// chart test (including MetricsServerRBACWiring above) still green.
-func TestLoadEmbeddedChart_ControlPlaneRunsAsDefaultServiceAccount(t *testing.T) {
+// TestLoadEmbeddedChart_ControlPlaneRunsAsDedicatedServiceAccount ties
+// metrics-server-controlplane-clusterrolebinding.yaml's "control-plane"
+// subject (asserted above) to control-plane's actual runtime identity, not
+// just an assumption in a comment: control-plane-deployment.yaml must set
+// serviceAccountName to "control-plane" (control-plane-serviceaccount.yaml),
+// not this namespace's shared "default" -- which every other pod in this
+// chart also runs as, per retrospective Finding D (epic-4-retro-2026-09-18.md):
+// binding the grant to "default" would leak "system:aggregated-metrics-reader"
+// to frontend/catalog/checkout/orders and the datastore StatefulSets too.
+// Without this test, a future edit reverting to no serviceAccountName (or
+// to some other name) -- without updating the binding -- would silently
+// either break get_resource_usage() against a real RBAC-enforced cluster
+// or reopen the scope leak, with every other chart test (including
+// MetricsServerRBACWiring above) still green.
+func TestLoadEmbeddedChart_ControlPlaneRunsAsDedicatedServiceAccount(t *testing.T) {
 	rendered := renderChart(t)
 	content := findRenderedFile(t, rendered, "control-plane-deployment.yaml")
 
@@ -1013,8 +1021,8 @@ func TestLoadEmbeddedChart_ControlPlaneRunsAsDefaultServiceAccount(t *testing.T)
 	if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
 		t.Fatalf("unmarshal control-plane-deployment.yaml: %v", err)
 	}
-	if dep.Spec.Template.Spec.ServiceAccountName != "" {
-		t.Errorf("serviceAccountName = %q, want empty (runs as \"default\" -- metrics-server-controlplane-clusterrolebinding.yaml's subject assumes this)", dep.Spec.Template.Spec.ServiceAccountName)
+	if dep.Spec.Template.Spec.ServiceAccountName != "control-plane" {
+		t.Errorf("serviceAccountName = %q, want %q (metrics-server-controlplane-clusterrolebinding.yaml's subject assumes this)", dep.Spec.Template.Spec.ServiceAccountName, "control-plane")
 	}
 }
 

@@ -175,6 +175,14 @@ func errorRateQuery(service string) string {
 // sample) is treated as "no data" and maps to 0, the same as an explicit
 // NaN (histogram_quantile/the error-rate ratio's own result on an empty
 // window).
+//
+// This maps "genuinely zero" and "no samples collected yet" to the
+// identical 0 -- Metrics carries no field distinguishing the two.
+// k8sclient.GetResourceUsageWith makes the same design call independently
+// for CPU/memory (an empty PodMetricsList also maps to 0); retrospective
+// finding (epic-4-retro-2026-09-18.md, minor grouped) notes both stories
+// made this call without cross-referencing each other -- recorded here so
+// a future third instance isn't a third independent decision.
 func (c *Client) scalarQuery(ctx context.Context, promql string) (float64, error) {
 	value, _, err := c.api.Query(ctx, promql, time.Now())
 	if err != nil {

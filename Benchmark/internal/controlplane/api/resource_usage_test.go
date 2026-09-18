@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -169,6 +170,43 @@ func TestNewGetResourceUsageHandler_QueryFailureReturns502(t *testing.T) {
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+	}
+
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "resource_usage_query_failed" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "resource_usage_query_failed")
+	}
+}
+
+// TestNewGetResourceUsageHandler_UnwrappedQuerierErrorStillReturns502 pins
+// the fallback behavior for a resourceUsageQuerier that forgets to
+// pre-wrap its failure in a *k8sclient.LifecycleError (retrospective
+// Finding B, epic-4-retro-2026-09-18.md): the handler must still render
+// the documented 502 "resource_usage_query_failed" envelope, not silently
+// fall through to writeLifecycleError's generic 500 "internal_error".
+func TestNewGetResourceUsageHandler_UnwrappedQuerierErrorStillReturns502(t *testing.T) {
+	fake := &fakeResourceUsageQuerier{
+		usageFunc: func(ctx context.Context, service string) (k8sclient.ResourceUsage, error) {
+			return k8sclient.ResourceUsage{}, errors.New("dial tcp: connection refused")
+		},
+	}
+	handler := NewGetResourceUsageHandler(func() (k8sclient.Metadata, bool) { return testTopology(), true }, fake)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/metrics/catalog/resources", nil)
+	req.SetPathValue("service", "catalog")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d (a plain, unwrapped querier error must still render as 502)", rec.Code, http.StatusBadGateway)
 	}
 
 	var body struct {
