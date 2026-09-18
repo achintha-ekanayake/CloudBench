@@ -1,0 +1,31 @@
+# The one deliberate exception to this chart's one-namespace convention
+# (Design Notes, spec-4-3): binds the cluster's own built-in
+# "extension-apiserver-authentication-reader" Role -- which lives in
+# kube-system, not this chart's namespace, and is not defined by this
+# chart -- to metrics-server's ServiceAccount, so metrics-server can read
+# the "extension-apiserver-authentication" ConfigMap kube-apiserver itself
+# publishes there. That ConfigMap is how metrics-server authenticates
+# proxied aggregation requests; every distribution's official metrics-server
+# manifest requires this exact cross-namespace binding for the same reason.
+# Everything else metrics-server needs (ServiceAccount, ClusterRole,
+# ClusterRoleBinding, Deployment, Service) stays in
+# {{ .Release.Namespace }} as usual -- only this one binding reaches into
+# kube-system, which is also why chart_test.go's
+# TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped explicitly carves
+# this one file out of its "every resource lives in the release namespace"
+# guard.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: metrics-server-auth-reader
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: metrics-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: extension-apiserver-authentication-reader
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Release.Namespace }}

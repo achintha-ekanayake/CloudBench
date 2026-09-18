@@ -1,0 +1,39 @@
+# The standard "system:aggregated-metrics-reader" ClusterRole, unchanged
+# from metrics-server's own official manifests: grants read access to the
+# aggregated metrics.k8s.io API (PodMetrics/NodeMetrics) to whichever
+# identity holds it, and aggregates automatically onto this cluster's
+# built-in view/edit/admin ClusterRoles via the
+# rbac.authorization.k8s.io/aggregate-to-* labels below -- the same
+# mechanism the upstream manifests use, so any operator already holding
+# view/edit/admin picks up metrics.k8s.io read access for free.
+#
+# It is a separate file from metrics-server-clusterrole.yaml (rather than
+# combined, as a literal reading of this story's Code Map might suggest)
+# because Helm renders one YAML document per template file: this chart's
+# generic per-file test (chart_test.go's
+# TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped) unmarshals each
+# rendered file as a single resource, and a "---"-joined multi-document
+# file would silently make it (and sigs.k8s.io/yaml.Unmarshal generally)
+# only see the first document -- exactly the trap prometheus-deployment.yaml's
+# own comment already flags for Deployment+Service. One Kubernetes object
+# per file, matching every other template in this chart, avoids it here
+# too.
+#
+# metrics-server-controlplane-clusterrolebinding.yaml binds this role
+# directly to control-plane's own ServiceAccount -- control-plane has no
+# view/edit/admin ClusterRole of its own for this to aggregate onto, so
+# relying on aggregation alone would leave get_resource_usage() unable to
+# read metrics.k8s.io against a real (RBAC-enforced) cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: system:aggregated-metrics-reader
+  labels:
+    app.kubernetes.io/name: metrics-server
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list", "watch"]

@@ -100,3 +100,16 @@ prometheus:
     tag: "v3.14.0"
     pullPolicy: IfNotPresent
   port: 9090
+
+# metricsServer: the chart's own metrics-server install (Story 4.3, AD-1/
+# AD-17), backing get_resource_usage()'s CPU/memory/replica reads via
+# client-go -- never Prometheus (AD-4 stays a separate path). Image
+# repository/tag are metrics-server's own current stable release (see
+# metrics-server-deployment.yaml for the two kind/k3d-specific flags this
+# needs to actually report Ready under AD-11).
+metricsServer:
+  image:
+    repository: registry.k8s.io/metrics-server/metrics-server
+    tag: "v0.9.0"
+    pullPolicy: IfNotPresent
+  port: 4443

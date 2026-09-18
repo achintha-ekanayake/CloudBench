@@ -1,0 +1,23 @@
+# Binds the cluster's own built-in "system:auth-delegator" ClusterRole
+# (not defined by this chart -- every Kubernetes cluster ships it) to
+# metrics-server's ServiceAccount: this is what lets metrics-server, as an
+# aggregated API server, delegate authentication/authorization decisions
+# for incoming requests back to the main kube-apiserver, rather than
+# implementing its own -- required for the aggregation layer
+# (v1beta1.metrics.k8s.io) to work at all. Unchanged from metrics-server's
+# own official manifests except the ServiceAccount's namespace (see
+# metrics-server-clusterrolebinding.yaml's comment).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: metrics-server:system:auth-delegator
+  labels:
+    app.kubernetes.io/name: metrics-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Release.Namespace }}

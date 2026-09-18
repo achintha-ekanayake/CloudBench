@@ -12,8 +12,11 @@
 // how that startup dependency is kept from blocking /healthz itself; and,
 // as of Story 4.2, Metrics' list_services()/get_metrics() -- GET
 // /api/metrics/services, GET /api/metrics/{service}, backed by a
-// Prometheus query adapter (internal/controlplane/metricsquery) -- the
-// remaining interfaces are each their own later story).
+// Prometheus query adapter (internal/controlplane/metricsquery); and, as
+// of Story 4.3, Metrics' get_resource_usage() -- GET
+// /api/metrics/{service}/resources, backed directly by client-go and a
+// metrics-server clientset (internal/controlplane/k8sclient) rather than
+// Prometheus -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -432,12 +435,13 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 4.2 it exposes a health endpoint, Lifecycle's status()
+// Story 4.3 it exposes a health endpoint, Lifecycle's status()
 // (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), Metadata's
 // declaration (GET /api/metadata, api.NewMetadataHandler), and Metrics'
-// list_services()/get_metrics() (GET /api/metrics/services,
-// GET /api/metrics/{service}) -- the Standard's remaining interfaces are
-// each added by their own later story.
+// list_services()/get_metrics()/get_resource_usage() (GET
+// /api/metrics/services, GET /api/metrics/{service}, GET
+// /api/metrics/{service}/resources) -- the Standard's remaining interfaces
+// are each added by their own later story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
@@ -454,6 +458,19 @@ func runServe(args []string) error {
 		return fmt.Errorf("serve: listen on %q: %w", *addr, err)
 	}
 	return runServeWith(ln, loadServeMetadata, *prometheusAddr)
+}
+
+// resourceUsageQuerierFunc adapts a plain function to api's
+// resourceUsageQuerier interface (unexported in that package, matched
+// structurally -- Go interfaces need no shared import to satisfy). It
+// mirrors getMetadata's own function-as-seam pattern in runServeWith
+// below, so the resource-usage route doesn't need its own named struct
+// type just to close over resourceUsageK8sClient/resourceUsageMetricsClient.
+type resourceUsageQuerierFunc func(ctx context.Context, service string) (k8sclient.ResourceUsage, error)
+
+// GetResourceUsage satisfies api's resourceUsageQuerier interface.
+func (f resourceUsageQuerierFunc) GetResourceUsage(ctx context.Context, service string) (k8sclient.ResourceUsage, error) {
+	return f(ctx, service)
 }
 
 // loadServeMetadata builds a real Kubernetes client and loads Metadata
@@ -553,6 +570,29 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	// external input), not a case worth complicating this routing for.
 	mux.Handle("/api/metrics/services", api.NewListServicesHandler(getMetadata))
 	mux.Handle("/api/metrics/{service}", api.NewGetMetricsHandler(getMetadata, metricsClient))
+	// "/api/metrics/{service}/resources" is a distinct, 3-segment pattern
+	// from "/api/metrics/{service}" above (net/http.ServeMux dispatches on
+	// segment count/literal-vs-wildcard shape, not just prefix overlap),
+	// so this never collides with get_metrics's own route -- GET
+	// /api/metrics/catalog/resources always reaches get_resource_usage,
+	// never get_metrics("catalog/resources").
+	// kubeconfigPath is empty here for the same reason as
+	// api.NewLifecycleStatusHandler("") above: in-cluster, client-go's own
+	// loading rules fall back to the pod's service account. Unlike
+	// metricsClient (Prometheus) above, this deliberately builds a fresh
+	// Kubernetes/metrics-server client pair per request (via
+	// k8sclient.GetResourceUsage) rather than once here at startup --
+	// mirroring NewLifecycleStatusHandler's own per-request client.go
+	// LoadConfig/NewClient call. This keeps get_resource_usage from adding
+	// a new eager, at-startup kubeconfig dependency that would make
+	// `serve` fail to even start answering /healthz in an environment
+	// where the kubeconfig/service-account isn't available yet -- a
+	// startup-ordering risk none of Story 1.3/4.2's other handlers take on
+	// (Metadata's own async load, by contrast, is explicitly designed
+	// around exactly this risk -- see this function's own doc comment).
+	mux.Handle("/api/metrics/{service}/resources", api.NewGetResourceUsageHandler(getMetadata, resourceUsageQuerierFunc(func(ctx context.Context, service string) (k8sclient.ResourceUsage, error) {
+		return k8sclient.GetResourceUsage(ctx, "", service)
+	})))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
 	// failure below can trigger Serve's own graceful shutdown without

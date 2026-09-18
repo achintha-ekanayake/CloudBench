@@ -454,6 +454,71 @@ func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
 	<-done
 }
 
+// TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService covers
+// Story 4.3's route registration end-to-end at the real mux: GET
+// /api/metrics/{service}/resources is wired up and reachable (a 3-segment
+// pattern that must not collide with GET /api/metrics/{service}'s own
+// 2-segment wildcard, per runServeWith's own routing comment), rendering
+// AD-13's 404 (unknown_metrics_target) for a service_id that isn't a
+// domain service -- exercised without a live/configured cluster, since
+// that 404 check short-circuits before k8sclient.GetResourceUsage is ever
+// called.
+func TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get("http://" + ln.Addr().String() + "/api/metrics/postgres-catalog/resources")
+		if getErr != nil {
+			t.Fatalf("GET /api/metrics/postgres-catalog/resources: %v", getErr)
+		}
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		resp.Body.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("GET /api/metrics/postgres-catalog/resources never left 503 within 5s of polling")
+		}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "unknown_metrics_target" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "unknown_metrics_target")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
 // TestRunServeWith_InvalidPrometheusAddrPreventsServe covers runServeWith's
 // doc comment claim that a malformed prometheusAddr (metricsquery.NewClient/
 // url.Parse failing) is reported as a startup configuration error -- the
