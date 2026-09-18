@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -330,7 +332,7 @@ func TestRunServeWith_MetadataLoadFailurePreventsServe(t *testing.T) {
 		return k8sclient.Metadata{}, wantErr
 	}
 
-	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090")
+	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
 	if err == nil {
 		t.Fatal("runServeWith() error = nil, want an error when loadMetadata fails")
 	}
@@ -369,7 +371,7 @@ func TestRunServeWith_ValidateFailurePreventsServe(t *testing.T) {
 		return invalid, nil
 	}
 
-	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090")
+	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
 	if err == nil {
 		t.Fatal("runServeWith() error = nil, want an error when the loaded metadata fails Validate()")
 	}
@@ -410,7 +412,9 @@ func TestRunServeWith_ServesLoadedMetadata(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
 
 	// Epic 3 retro Finding A's fix means Serve starts accepting connections
 	// concurrently with the (here, instantaneous) fake load/validate/store,
@@ -480,7 +484,9 @@ func TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService(t *testing.T
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
 
 	var resp *http.Response
 	deadline := time.Now().Add(5 * time.Second)
@@ -551,7 +557,9 @@ func TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers(t *test
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
 
 	waitReady := func(url string) *http.Response {
 		var resp *http.Response
@@ -627,9 +635,40 @@ func TestRunServeWith_InvalidPrometheusAddrPreventsServe(t *testing.T) {
 	// A control character in the host is rejected by net/url.Parse itself
 	// (net/url: invalid control character in URL), which is what
 	// metricsquery.NewClient (api.NewClient) calls internally.
-	err = runServeWith(ln, loadMetadata, "http://\x7f:9090")
+	err = runServeWith(ln, loadMetadata, "http://\x7f:9090", "http://frontend.test:8080")
 	if err == nil {
 		t.Fatal("runServeWith() error = nil, want an error for a malformed --prometheus-addr")
+	}
+
+	if _, dialErr := net.Dial("tcp", ln.Addr().String()); dialErr == nil {
+		t.Fatal("dial to listener succeeded after runServeWith() returned an error, want the listener closed")
+	}
+}
+
+// TestRunServeWith_InvalidFrontendAddrPreventsServe mirrors
+// TestRunServeWith_InvalidPrometheusAddrPreventsServe's exact technique,
+// just with the failure moved to workloadgen.New instead of
+// metricsquery.NewClient: a malformed frontendAddr must be reported as a
+// startup configuration error -- the listener closed and an error
+// returned before Serve is ever started -- with loadMetadata never
+// reached (it would hang on signal.NotifyContext if runServeWith
+// incorrectly got that far), proving the check happens first.
+func TestRunServeWith_InvalidFrontendAddrPreventsServe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		t.Fatal("loadMetadata called despite an invalid --frontend-addr, want runServeWith to fail before it")
+		return k8sclient.Metadata{}, nil
+	}
+
+	// A control character in the host is rejected by net/url.Parse itself
+	// (net/url: invalid control character in URL), which is what
+	// workloadgen.New calls internally.
+	err = runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://\x7f:8080")
+	if err == nil {
+		t.Fatal("runServeWith() error = nil, want an error for a malformed --frontend-addr")
 	}
 
 	if _, dialErr := net.Dial("tcp", ln.Addr().String()); dialErr == nil {
@@ -663,7 +702,9 @@ func TestRunServeWith_MetricsServicesRouteWinsOverWildcard(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090") }()
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
 
 	// Poll the same way TestRunServeWith_ServesLoadedMetadata does: Serve
 	// starts accepting concurrently with the (here, instantaneous) fake
@@ -698,6 +739,144 @@ func TestRunServeWith_MetricsServicesRouteWinsOverWildcard(t *testing.T) {
 	}
 	if len(body.Services) != 1 || body.Services[0] != "frontend" {
 		t.Fatalf("services = %v, want [\"frontend\"] -- proves the literal /api/metrics/services pattern won over the /api/metrics/{service} wildcard at the real mux", body.Services)
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_WorkloadRoutesReachDistinctHandlersAndDriveOneGenerator
+// covers Story 5.1's route registration end-to-end at the real mux,
+// mirroring the epic-4-retro's Finding C pattern (also applied above by
+// TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers):
+// it asserts a response/state transition only the intended handler could
+// produce, not just a 200. GET /api/workload/status must report stopped
+// before any start, POST /api/workload/start must flip it to running and
+// actually drive the one workloadgen.Generator runServeWith constructs --
+// proven by a real fake-frontend httptest.Server actually receiving a
+// POST /orders request, not just the literal string a handler could
+// return on its own -- and POST /api/workload/stop must flip it back,
+// with the fake frontend receiving no further requests afterward.
+func TestRunServeWith_WorkloadRoutesReachDistinctHandlersAndDriveOneGenerator(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	var ordersReceived atomic.Int64
+	fakeFrontend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/orders" {
+			ordersReceived.Add(1)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fakeFrontend.Close()
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "frontend", SLO: &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", fakeFrontend.URL) }()
+
+	statusURL := "http://" + ln.Addr().String() + "/api/workload/status"
+	startURL := "http://" + ln.Addr().String() + "/api/workload/start"
+	stopURL := "http://" + ln.Addr().String() + "/api/workload/stop"
+
+	decodeState := func(resp *http.Response) string {
+		defer resp.Body.Close()
+		var body struct {
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		return body.State
+	}
+
+	// Poll GET /api/workload/status until Serve is actually up (mirrors
+	// TestRunServeWith_ServesLoadedMetadata's own polling pattern) -- this
+	// route needs no metadata, so it never returns 503, only a connection
+	// error before Serve's accept loop is running.
+	var statusResp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		statusResp, getErr = http.Get(statusURL)
+		if getErr == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /api/workload/status never succeeded within 5s of polling: %v", getErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if statusResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/workload/status status = %d, want %d", statusResp.StatusCode, http.StatusOK)
+	}
+	if got := decodeState(statusResp); got != "stopped" {
+		t.Fatalf("GET /api/workload/status state = %q, want %q before any start", got, "stopped")
+	}
+
+	startResp, err := http.Post(startURL, "", nil)
+	if err != nil {
+		t.Fatalf("POST /api/workload/start: %v", err)
+	}
+	if startResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/workload/start status = %d, want %d", startResp.StatusCode, http.StatusOK)
+	}
+	if got := decodeState(startResp); got != "running" {
+		t.Fatalf("POST /api/workload/start state = %q, want %q", got, "running")
+	}
+
+	// Proves runServeWith wired the real Generator (constructed against
+	// fakeFrontend.URL) into these routes, not a fake/no-op: only the
+	// actual generator issuing requests can make this counter move.
+	deadline = time.Now().Add(5 * time.Second)
+	for ordersReceived.Load() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("fake frontend received no POST /orders within 5s of starting the workload, want the real generator to be driving it")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	statusResp2, err := http.Get(statusURL)
+	if err != nil {
+		t.Fatalf("GET /api/workload/status: %v", err)
+	}
+	if got := decodeState(statusResp2); got != "running" {
+		t.Fatalf("GET /api/workload/status state = %q, want %q while the generator is running", got, "running")
+	}
+
+	stopResp, err := http.Post(stopURL, "", nil)
+	if err != nil {
+		t.Fatalf("POST /api/workload/stop: %v", err)
+	}
+	if stopResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/workload/stop status = %d, want %d", stopResp.StatusCode, http.StatusOK)
+	}
+	if got := decodeState(stopResp); got != "stopped" {
+		t.Fatalf("POST /api/workload/stop state = %q, want %q", got, "stopped")
+	}
+
+	afterStop := ordersReceived.Load()
+	time.Sleep(200 * time.Millisecond)
+	if got := ordersReceived.Load(); got != afterStop {
+		t.Fatalf("fake frontend kept receiving requests after stop (%d -> %d), want request generation to have ceased", afterStop, got)
+	}
+
+	statusResp3, err := http.Get(statusURL)
+	if err != nil {
+		t.Fatalf("GET /api/workload/status: %v", err)
+	}
+	if got := decodeState(statusResp3); got != "stopped" {
+		t.Fatalf("GET /api/workload/status state = %q, want %q after stop", got, "stopped")
 	}
 
 	_ = ln.Close()

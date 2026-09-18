@@ -16,7 +16,11 @@
 // of Story 4.3, Metrics' get_resource_usage() -- GET
 // /api/metrics/{service}/resources, backed directly by client-go and a
 // metrics-server clientset (internal/controlplane/k8sclient) rather than
-// Prometheus -- the remaining interfaces are each their own later story).
+// Prometheus; and, as of Story 5.1, Workload's start()/stop()/
+// get_status() -- POST /api/workload/start, POST /api/workload/stop, GET
+// /api/workload/status, backed by a rate-limited HTTP load generator
+// targeting frontend's POST /orders (internal/controlplane/workloadgen)
+// -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -49,6 +53,7 @@ import (
 
 	"cloudbench/internal/controlplane/k8sclient"
 	"cloudbench/internal/controlplane/metricsquery"
+	"cloudbench/internal/controlplane/workloadgen"
 )
 
 // installTimeout bounds how long install() waits on the Kubernetes API
@@ -435,17 +440,21 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 4.3 it exposes a health endpoint, Lifecycle's status()
+// Story 5.1 it exposes a health endpoint, Lifecycle's status()
 // (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), Metadata's
-// declaration (GET /api/metadata, api.NewMetadataHandler), and Metrics'
+// declaration (GET /api/metadata, api.NewMetadataHandler), Metrics'
 // list_services()/get_metrics()/get_resource_usage() (GET
 // /api/metrics/services, GET /api/metrics/{service}, GET
-// /api/metrics/{service}/resources) -- the Standard's remaining interfaces
-// are each added by their own later story.
+// /api/metrics/{service}/resources), and Workload's start()/stop()/
+// get_status() (POST /api/workload/start, POST /api/workload/stop, GET
+// /api/workload/status, api.NewStartWorkloadHandler/
+// NewStopWorkloadHandler/NewWorkloadStatusHandler) -- the Standard's
+// remaining interfaces are each added by their own later story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
 	prometheusAddr := fs.String("prometheus-addr", "http://prometheus:9090", "base URL for the Prometheus HTTP API")
+	frontendAddr := fs.String("frontend-addr", "http://frontend:8080", "base URL for the frontend service (Workload's start()/stop() target, AD-2)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -457,7 +466,7 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: listen on %q: %w", *addr, err)
 	}
-	return runServeWith(ln, loadServeMetadata, *prometheusAddr)
+	return runServeWith(ln, loadServeMetadata, *prometheusAddr, *frontendAddr)
 }
 
 // resourceUsageQuerierFunc adapts a plain function to api's
@@ -531,13 +540,31 @@ func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 // /api/metrics/* behind. A malformed prometheusAddr is a startup
 // configuration error, reported the same way (closing ln and returning)
 // before Serve is ever started.
-func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error), prometheusAddr string) error {
+//
+// frontendAddr feeds workloadgen.New (Story 5.1), built up front the same
+// way and for the same reason: workloadgen.New makes no network call of
+// its own either (it only validates frontendAddr and configures an
+// http.Client), so there is no startup race to gate /api/workload/*
+// behind. A malformed frontendAddr is a startup configuration error,
+// reported the same way as a malformed prometheusAddr above (closing ln
+// and returning before Serve is ever started) -- workloadgen.New's own
+// validation is what makes this failure surface here instead of silently
+// forever at the first tick. Workload's Generator is constructed exactly
+// once here and reused across every start()/stop()/get_status() request
+// (mirrors metricsClient's own lifetime).
+func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error), prometheusAddr, frontendAddr string) error {
 	log.Printf("control-plane: serve: listening on %s", ln.Addr())
 
 	metricsClient, err := metricsquery.NewClient(prometheusAddr)
 	if err != nil {
 		_ = ln.Close()
 		return fmt.Errorf("serve: new metrics client: %w", err)
+	}
+
+	workloadGen, err := workloadgen.New(frontendAddr)
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("serve: new workload generator: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -593,6 +620,13 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	mux.Handle("/api/metrics/{service}/resources", api.NewGetResourceUsageHandler(getMetadata, resourceUsageQuerierFunc(func(ctx context.Context, service string) (k8sclient.ResourceUsage, error) {
 		return k8sclient.GetResourceUsage(ctx, "", service)
 	})))
+	// Workload's start()/stop()/get_status() (Story 5.1): all three share
+	// the one workloadGen built above, never a fresh Generator per
+	// request -- start()/stop() must observe/mutate the same running
+	// state a concurrent status() (or a later request) reads.
+	mux.Handle("/api/workload/start", api.NewStartWorkloadHandler(workloadGen))
+	mux.Handle("/api/workload/stop", api.NewStopWorkloadHandler(workloadGen))
+	mux.Handle("/api/workload/status", api.NewWorkloadStatusHandler(workloadGen))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
 	// failure below can trigger Serve's own graceful shutdown without
