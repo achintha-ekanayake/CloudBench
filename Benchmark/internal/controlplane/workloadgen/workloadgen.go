@@ -1,9 +1,9 @@
 // Package workloadgen implements the Workload port's start()/stop()/
-// get_status() operations (AD-2, Story 5.1): a rate-limited HTTP load
-// generator that issues POST requests against frontend's /orders endpoint
-// (AD-2's Workload-to-frontend binding -- the target is always literally
-// "frontend", never parameterized by service_id per the spec's Never
-// section).
+// get_status()/set_rate() operations (AD-2, Stories 5.1-5.2): a rate-
+// limited HTTP load generator that issues POST requests against
+// frontend's /orders endpoint (AD-2's Workload-to-frontend binding -- the
+// target is always literally "frontend", never parameterized by
+// service_id per the spec's Never section).
 package workloadgen
 
 import (
@@ -38,11 +38,13 @@ const (
 	StateRunning State = "running"
 )
 
-// defaultRate is the fixed interval between request ticks until Story
-// 5.2 adds set_rate. Per the spec's Design Notes, this is a conservative
-// default ("some rate to drive at"), documented here as a named constant,
-// not a permanent tuning decision -- no AC in this story observably
-// depends on its exact value, only that requests begin.
+// defaultRate is New's own initial tick interval, in effect until the
+// first SetRate call. Start() does not reset g.interval back to this
+// value on a later Stop()/Start() cycle (epic-5-retro-2026-09-18.md
+// Finding B) -- a configured rate persists across restarts, matching any
+// other piece of operator-configured state. Documented here as a named
+// constant, not a permanent tuning decision -- no AC observably depends
+// on its exact value, only that requests begin.
 const defaultRate = 1 * time.Second
 
 // requestTimeout bounds each individual POST /orders call, so a hung/slow
@@ -53,7 +55,7 @@ const requestTimeout = 5 * time.Second
 
 // Generator is the Workload port's implementation: a rate-limited HTTP
 // load generator targeting frontend's POST /orders. Constructed once (via
-// New) and reused across every start()/stop()/get_status() call --
+// New) and reused across every start()/stop()/get_status()/set_rate() call --
 // mirrors metricsquery.Client's own at-startup, reused-across-requests
 // lifetime (cmd/control-plane/main.go's runServeWith).
 type Generator struct {
@@ -71,11 +73,22 @@ type Generator struct {
 	interval time.Duration
 	running  bool
 	stop     chan struct{}
-	// wg tracks the single in-flight run() goroutine (one per Start/Stop
-	// pair), so Stop() can wait for it to actually exit before returning
-	// -- otherwise a tick already selected just before close(stop) could
-	// still spawn one more fireRequest after Stop() has returned.
-	wg sync.WaitGroup
+	// wg tracks the single in-flight run() goroutine for the *current*
+	// Start/Stop generation, so Stop() can wait for it to actually exit
+	// before returning -- otherwise a tick already selected just before
+	// close(stop) could still spawn one more fireRequest after Stop() has
+	// returned. It is a fresh *sync.WaitGroup per generation (allocated in
+	// Start, captured locally by Stop before Stop releases mu), not one
+	// long-lived WaitGroup reused across every Start/Stop cycle
+	// (epic-5-retro-2026-09-18.md Finding A): reusing a single WaitGroup
+	// across generations lets a concurrent Start() call Add(1) on it while
+	// a previous Stop()'s Wait() is still draining -- empirically
+	// confirmed to panic with "sync: WaitGroup is reused before previous
+	// Wait has returned" under rapid concurrent Start/Stop cycling. A
+	// fresh WaitGroup per generation makes that reuse structurally
+	// impossible: Add and a given Wait call are never on the same object
+	// across two different generations.
+	wg *sync.WaitGroup
 }
 
 // New builds a Generator targeting frontendAddr (cmd/control-plane/
@@ -113,13 +126,23 @@ func New(frontendAddr string) (*Generator, error) {
 	}, nil
 }
 
-// Start begins issuing POST /orders requests to frontend at g.rate,
+// Start begins issuing POST /orders requests to frontend at g.interval,
 // transitioning to StateRunning. Idempotent per the spec's Always
 // section: calling Start while already running spins up no second
 // request loop, and returns without error (Start itself has no return
 // value -- there is nothing that can fail here, per AD-23: it performs no
 // precondition check against frontend's own reachability/deployment
 // state before beginning).
+//
+// Start deliberately does NOT reset g.interval (epic-5-retro-2026-09-18.md
+// Finding B): a prior SetRate call's value survives a Stop()/Start()
+// cycle on the same Generator, the same way any other piece of operator-
+// configured state would. This is the decided behavior, not an oversight
+// -- an operator stopping one run and starting a fresh one most likely
+// wants to resume at the rate they last configured, not silently fall
+// back to defaultRate. New's own construction is the only place
+// g.interval is ever set to defaultRate; a caller wanting a true reset
+// calls SetRate explicitly after Start.
 func (g *Generator) Start() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -130,17 +153,24 @@ func (g *Generator) Start() {
 	g.running = true
 	stop := make(chan struct{})
 	g.stop = stop
-	g.wg.Add(1)
-	go g.run(stop)
+	wg := &sync.WaitGroup{}
+	wg.Add(1)
+	g.wg = wg
+	go g.run(stop, wg)
 }
 
 // Stop ceases request generation, transitioning to StateStopped. It waits
-// for run()'s goroutine to actually exit before returning, so "no more
-// requests after Stop() returns" is a real guarantee rather than a race
-// against a tick that was already selected just before the stop channel
-// closed. Idempotent per the spec's Always section: calling Stop while
-// already stopped is a no-op (and, since wg was never incremented for
-// that non-existent loop, never waits) -- never an error.
+// for the current generation's run() goroutine to actually exit before
+// returning, so "no more new request ticks after Stop() returns" is a
+// real guarantee rather than a race against a tick that was already
+// selected just before the stop channel closed. That guarantee covers
+// ticks, not in-flight requests already spawned by the immediately
+// preceding tick: fireRequest runs in its own untracked goroutine (see
+// run's own doc comment), so one may still complete shortly after Stop()
+// returns -- expected and accepted, not a bug (epic-5-retro-
+// 2026-09-18.md Finding H). Idempotent per the spec's Always section:
+// calling Stop while already stopped is a no-op (and, since no wg exists
+// for that non-existent loop, never waits) -- never an error.
 func (g *Generator) Stop() {
 	g.mu.Lock()
 	if !g.running {
@@ -150,9 +180,11 @@ func (g *Generator) Stop() {
 	g.running = false
 	close(g.stop)
 	g.stop = nil
+	wg := g.wg
+	g.wg = nil
 	g.mu.Unlock()
 
-	g.wg.Wait()
+	wg.Wait()
 }
 
 // State reports the generator's own real running/stopped state --
@@ -251,8 +283,8 @@ func tickerSafeInterval(interval time.Duration) time.Duration {
 // mu and calls ticker.Reset if SetRate changed it in the meantime (Story
 // 5.2) -- polling, not a signal channel; see SetRate's own doc comment for
 // why.
-func (g *Generator) run(stop <-chan struct{}) {
-	defer g.wg.Done()
+func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup) {
+	defer wg.Done()
 
 	g.mu.Lock()
 	interval := tickerSafeInterval(g.interval)
@@ -303,7 +335,7 @@ func (g *Generator) fireRequest() {
 	if err != nil {
 		// Dropped silently per AD-23/the spec's Always section: not even
 		// logged, so a genuinely down/unreachable frontend doesn't spam
-		// this process's logs forever at g.rate.
+		// this process's logs forever at g.interval's tick rate.
 		return
 	}
 	defer resp.Body.Close()

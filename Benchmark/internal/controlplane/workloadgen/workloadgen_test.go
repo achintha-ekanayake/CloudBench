@@ -535,3 +535,107 @@ func TestGenerator_DialsFreshConnectionAfterIdleTimeout(t *testing.T) {
 		t.Fatalf("dial count after third request (sent past IdleConnTimeout) = %d, want 2 -- the idle connection was reused instead of a fresh one being dialed", got)
 	}
 }
+
+// TestGenerator_RapidStartStopDoesNotPanic is epic-5-retro-2026-09-18.md
+// Finding A's regression test: before this fix, Generator held a single
+// long-lived sync.WaitGroup reused across every Start/Stop generation,
+// so a concurrent Start() could call Add(1) on it while a previous
+// Stop()'s Wait() was still draining -- empirically confirmed to panic
+// with "sync: WaitGroup is reused before previous Wait has returned"
+// under exactly this hammering pattern. Each Start() now allocates its
+// own *sync.WaitGroup, making that reuse structurally impossible: Add
+// and a given Wait call are never on the same object across two
+// different generations. Run with -race.
+func TestGenerator_RapidStartStopDoesNotPanic(t *testing.T) {
+	srv, _ := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+
+	var wg sync.WaitGroup
+	for i := 0; i < 500; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			g.Stop()
+		}()
+		go func() {
+			defer wg.Done()
+			g.Start()
+		}()
+	}
+	wg.Wait()
+	g.Stop()
+
+	if got := g.State(); got != StateStopped {
+		t.Fatalf("State() after the hammering loop settles = %q, want %q", got, StateStopped)
+	}
+}
+
+// TestGenerator_SetRateRacesStartWithoutPanicOrDeadlock mirrors
+// TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock for the other half
+// of the interleaving epic-5-retro-2026-09-18.md Finding D calls out:
+// SetRate racing Start (rather than Stop). SetRate must never panic or
+// deadlock regardless of whether it observes the generator as running or
+// not-yet-running, and Start must always leave the generator running once
+// both settle. Run with -race.
+func TestGenerator_SetRateRacesStartWithoutPanicOrDeadlock(t *testing.T) {
+	srv, _ := countingServer(t)
+
+	for i := 0; i < 50; i++ {
+		g := newTestGenerator(t, srv.URL)
+		g.interval = testRate
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = g.SetRate(50)
+		}()
+		go func() {
+			defer wg.Done()
+			g.Start()
+		}()
+		wg.Wait()
+
+		// SetRate may have raced Start and lost (observing not-yet-running,
+		// returning workload_not_running) or won (observing running,
+		// returning nil) -- both are valid outcomes; what matters is
+		// neither call panics/deadlocks and Start's own effect always
+		// wins: the generator is running once both goroutines return.
+		if got := g.State(); got != StateRunning {
+			t.Fatalf("iteration %d: State() after concurrent SetRate/Start = %q, want %q", i, got, StateRunning)
+		}
+		g.Stop()
+	}
+}
+
+// TestGenerator_RateSurvivesStopStartCycle pins epic-5-retro-2026-09-18.md
+// Finding B's decided behavior: a rate configured via SetRate persists
+// across a Stop()/Start() cycle on the same Generator, rather than
+// silently resetting to defaultRate. cmd/control-plane/main.go builds
+// exactly one Generator for the whole process lifetime and reuses it
+// across every request, so this is the real, reachable scenario an
+// operator hits stopping one experiment and starting a fresh one.
+func TestGenerator_RateSurvivesStopStartCycle(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+	g.Start()
+
+	if err := g.SetRate(1.0 / (2 * testRate).Seconds()); err != nil {
+		t.Fatalf("SetRate() error = %v, want nil", err)
+	}
+	waitForCount(t, count, 1, 2*time.Second)
+
+	g.Stop()
+	g.Start()
+	defer g.Stop()
+
+	g.mu.Lock()
+	got := g.interval
+	g.mu.Unlock()
+	want := rateToInterval(1.0 / (2 * testRate).Seconds())
+	if got != want {
+		t.Fatalf("interval after Stop()/Start() = %s, want %s (the rate configured before Stop() should survive the restart, not reset to defaultRate)", got, want)
+	}
+}
