@@ -374,6 +374,33 @@ func TestNewSetRateHandler_MalformedBodyReturnsInvalidRequestBody(t *testing.T) 
 	}
 }
 
+// TestNewSetRateHandler_TrailingDataAfterValidJSONReturnsInvalidRequestBody
+// pins epic-5-retro-2026-09-18.md Finding I: json.Decoder.Decode only
+// reads the first JSON value and, unlike json.Unmarshal, never rejects
+// trailing input on its own -- {"rate":50}garbage would otherwise decode
+// cleanly as rate=50, silently accepting a malformed body as if it were
+// clean. The dec.More() check after a successful Decode closes that gap.
+func TestNewSetRateHandler_TrailingDataAfterValidJSONReturnsInvalidRequestBody(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{
+		setRateFunc: func(ratePerSecond float64) error {
+			t.Fatalf("SetRate called with trailing garbage after the JSON value, want the trailing-data check to short-circuit before any call")
+			return nil
+		},
+	}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(`{"rate":50}garbage trailing bytes`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	if code := decodeLifecycleErrorCode(t, rec); code != "invalid_request_body" {
+		t.Fatalf("Error.Code = %q, want %q", code, "invalid_request_body")
+	}
+}
+
 func TestNewSetRateHandler_RejectsNonPost(t *testing.T) {
 	fake := &fakeWorkloadRateSetter{
 		setRateFunc: func(ratePerSecond float64) error {

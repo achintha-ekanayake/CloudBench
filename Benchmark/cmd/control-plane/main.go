@@ -553,8 +553,8 @@ func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 // and returning before Serve is ever started) -- workloadgen.New's own
 // validation is what makes this failure surface here instead of silently
 // forever at the first tick. Workload's Generator is constructed exactly
-// once here and reused across every start()/stop()/get_status() request
-// (mirrors metricsClient's own lifetime).
+// once here and reused across every start()/stop()/get_status()/set_rate()
+// request (mirrors metricsClient's own lifetime).
 func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error), prometheusAddr, frontendAddr string) error {
 	log.Printf("control-plane: serve: listening on %s", ln.Addr())
 

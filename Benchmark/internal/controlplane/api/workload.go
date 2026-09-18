@@ -165,11 +165,21 @@ func NewSetRateHandler(setter workloadRateSetter) http.Handler {
 
 		r.Body = http.MaxBytesReader(w, r.Body, setRateMaxBodyBytes)
 
+		dec := json.NewDecoder(r.Body)
 		var body setRateRequest
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Rate == nil {
+		decodeErr := dec.Decode(&body)
+		// dec.More() closes epic-5-retro-2026-09-18.md Finding I:
+		// Decode only reads the first JSON value and, unlike
+		// json.Unmarshal, never rejects trailing input on its own --
+		// {"rate":50}garbage decodes cleanly otherwise, silently
+		// accepting a malformed body as if it were clean.
+		if decodeErr == nil && dec.More() {
+			decodeErr = errors.New("unexpected trailing data after JSON value")
+		}
+		if decodeErr != nil || body.Rate == nil {
 			detail := "missing \"rate\" field"
-			if err != nil {
-				detail = err.Error()
+			if decodeErr != nil {
+				detail = decodeErr.Error()
 			}
 			writeLifecycleError(w, k8sclient.NewInvalidRequestBodyError(detail))
 			return
