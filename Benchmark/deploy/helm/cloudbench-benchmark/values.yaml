@@ -113,3 +113,15 @@ metricsServer:
     tag: "v0.9.0"
     pullPolicy: IfNotPresent
   port: 4443
+
+# faultDaemon: the privileged per-node DaemonSet Fault's inject() (Story
+# 6.1, AD-5) drives for latency/packet-loss/abort -- see
+# fault-daemon-daemonset.yaml's own comment for its security posture. Built
+# from a separate Dockerfile.fault-daemon (AD-21's deliberate one-binary
+# exception), never the shared Dockerfile every other image here uses.
+faultDaemon:
+  image:
+    repository: cloudbench/fault-daemon
+    tag: dev
+    pullPolicy: IfNotPresent
+  port: 8090

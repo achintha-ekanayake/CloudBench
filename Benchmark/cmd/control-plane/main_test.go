@@ -1048,3 +1048,139 @@ func TestRunServeWith_SetRateRouteRunningChangesRequestFrequency(t *testing.T) {
 	_ = ln.Close()
 	<-done
 }
+
+// TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring covers
+// Story 6.1's route registration end-to-end at the real mux, mirroring the
+// epic-4-retro's Finding C pattern (also applied by
+// TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers
+// above): it asserts a response shape only the real faultinject wiring
+// could produce. There is no live/configured cluster in this test
+// environment, so faultinject.Inject's own k8sclient.LoadConfig("") call
+// fails immediately -- proving the route reaches the real faultinject
+// package (wrapped as AD-13's 502 fault_application_failed, per Inject's
+// own doc comment) rather than a stub that would otherwise report a
+// different failure shape (or succeed with no cluster at all).
+func TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	injectURL := "http://" + ln.Addr().String() + "/api/fault/inject"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var postErr error
+		resp, postErr = http.Post(injectURL, "application/json", strings.NewReader(`{"target":"catalog","fault_type":"latency"}`))
+		if postErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if postErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("POST /api/fault/inject never left 503/failed within 5s of polling: %v", postErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d (no live cluster/kubeconfig in this test environment)", resp.StatusCode, http.StatusBadGateway)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "fault_application_failed" {
+		t.Fatalf("Error.Code = %q, want %q -- a different code would mean the route isn't reaching the real faultinject.Inject wiring", body.Error.Code, "fault_application_failed")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_FaultInjectRouteRejectsUnknownTarget covers the I/O
+// Matrix's "unknown/non-domain target" row through the real mux -- this
+// check happens entirely inside faultinject.InjectWith, before any
+// kubeconfig/cluster call, so (unlike the happy-path test above) it
+// succeeds deterministically even with no live cluster configured.
+func TestRunServeWith_FaultInjectRouteRejectsUnknownTarget(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	injectURL := "http://" + ln.Addr().String() + "/api/fault/inject"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var postErr error
+		resp, postErr = http.Post(injectURL, "application/json", strings.NewReader(`{"target":"postgres-catalog","fault_type":"latency"}`))
+		if postErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if postErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("POST /api/fault/inject never left 503 within 5s of polling: %v", postErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "unknown_fault_target" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "unknown_fault_target")
+	}
+
+	_ = ln.Close()
+	<-done
+}

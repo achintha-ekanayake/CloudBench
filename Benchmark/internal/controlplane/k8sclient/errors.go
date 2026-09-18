@@ -197,3 +197,57 @@ func NewInvalidRequestBodyError(detail string) *LifecycleError {
 		Message:    fmt.Sprintf("invalid request body (%s)", detail),
 	}
 }
+
+// NewUnknownFaultTargetError builds AD-13's 404 envelope for inject(target,
+// fault_type) (Story 6.1) called with a target that isn't a declared domain
+// service -- unknown entirely, kind:datastore, or the control-plane itself,
+// resolved via the same already-loaded Metadata's ServiceEntry.IsDomainService()
+// api/metrics.go's isDomainService already uses (Epic 4 retro's established
+// mechanism), not a new hardcoded list (the spec's Always section).
+func NewUnknownFaultTargetError(target string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 404,
+		Code:       "unknown_fault_target",
+		Message:    fmt.Sprintf("inject: %q is not a domain service", target),
+	}
+}
+
+// NewInvalidFaultTypeError builds AD-13's 400 envelope (AD-14) for
+// inject(target, fault_type) (Story 6.1) called with a fault_type that
+// isn't exactly one of latency/packet-loss/abort/cpu-stress.
+func NewInvalidFaultTypeError(faultType string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 400,
+		Code:       "invalid_fault_type",
+		Message:    fmt.Sprintf("inject: %q is not one of latency, packet-loss, abort, cpu-stress", faultType),
+	}
+}
+
+// NewFaultAlreadyActiveError builds AD-13's 409 envelope (AD-18) for
+// inject(target, fault_type) (Story 6.1) called against a target that
+// already has an active fault recorded -- clear() (a later story) must run
+// first; the original fault's own recorded state is left untouched by this
+// rejection.
+func NewFaultAlreadyActiveError(target string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 409,
+		Code:       "fault_already_active",
+		Message:    fmt.Sprintf("inject: target %q already has an active fault", target),
+	}
+}
+
+// NewFaultApplicationError builds AD-13's 502 envelope for inject(target,
+// fault_type) (Story 6.1) failing partway through applying the fault to its
+// recorded pod set -- a fault-daemon HTTP call failing, a fault-daemon pod
+// missing on some target pod's node, an ephemeral-container add failing, or
+// the underlying pod-list query itself failing. Per the spec's Always
+// section, this is always returned only after the control-plane has
+// reversed whatever it already applied across the recorded pod set: no
+// partial-success state is ever left recorded as active.
+func NewFaultApplicationError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 502,
+		Code:       "fault_application_failed",
+		Message:    fmt.Sprintf("inject: fault application failed (%s)", detail),
+	}
+}

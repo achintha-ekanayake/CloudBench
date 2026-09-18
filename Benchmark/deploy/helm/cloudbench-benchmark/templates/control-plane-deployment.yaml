@@ -48,6 +48,18 @@ spec:
             - ":{{ .Values.controlPlane.port }}"
             - "--prometheus-addr"
             - "http://prometheus:{{ .Values.prometheus.port }}"
+          # FAULT_DAEMON_TOKEN authenticates every call
+          # internal/controlplane/faultinject.callFaultDaemon makes to
+          # fault-daemon's POST /apply and POST /revert -- sourced from the
+          # same fault-daemon-token Secret fault-daemon-daemonset.yaml
+          # mounts, never a plaintext container arg (fault-daemon-token-
+          # secret.yaml's own comment explains why this Secret exists).
+          env:
+            - name: FAULT_DAEMON_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fault-daemon-token
+                  key: token
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

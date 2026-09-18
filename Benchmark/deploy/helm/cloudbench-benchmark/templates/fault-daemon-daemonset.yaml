@@ -1,0 +1,98 @@
+# fault-daemon (Story 6.1, AD-5): a privileged, hostPID DaemonSet -- one
+# pod per node -- serving the small internal HTTP API InjectWith
+# (internal/controlplane/faultinject) calls to apply/revert the latency,
+# packet-loss, and abort fault types inside a target container's own
+# network namespace. This is the project's first privileged/hostPID
+# workload; see spec-6-1's Design Notes ("Security posture, named
+# explicitly") for the accepted risk tradeoff -- it mirrors Chaos Mesh's
+# own real chaos-daemon design, not a scope decision this chart introduces
+# on its own.
+#
+# hostPID: true lets nsenter (run inside this container) resolve
+# /proc/<pid>/ns/net for a PID crictl resolved from the *host's* own PID
+# namespace -- without it, /proc/<pid> wouldn't exist inside this
+# container's own, separate PID namespace at all.
+# securityContext.privileged: true is required for nsenter to actually
+# enter another process's network namespace and for tc/iptables to
+# reconfigure it -- neither works under the restricted, non-root
+# securityContext every other component in this chart uses (see
+# control-plane-deployment.yaml's/catalog-deployment.yaml's own
+# runAsNonRoot securityContext for contrast); this DaemonSet is the
+# deliberate exception.
+#
+# The containerd CRI socket is mounted read-only: this daemon only ever
+# calls `crictl inspect` against it, a read-only query -- it never creates,
+# starts, or stops a container via the CRI socket itself, and never talks
+# to the Kubernetes API at all (AD-1).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fault-daemon
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: fault-daemon
+    app.kubernetes.io/part-of: cloudbench-benchmark
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fault-daemon
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fault-daemon
+    spec:
+      serviceAccountName: fault-daemon
+      hostPID: true
+      # Matches cmd/fault-daemon/main.go's own shutdownTimeout
+      # (4*commandTimeout = 60s -- see that constant's own doc comment for
+      # why an in-flight /apply or /revert call needs this much room): set
+      # well above it so Kubernetes' own SIGKILL-after-grace-period doesn't
+      # cut a multi-step host mutation (or its own self-cleanup) off before
+      # Go's graceful shutdown gets its full configured budget.
+      terminationGracePeriodSeconds: 90
+      containers:
+        - name: fault-daemon
+          image: "{{ .Values.faultDaemon.image.repository }}:{{ .Values.faultDaemon.image.tag }}"
+          imagePullPolicy: {{ .Values.faultDaemon.image.pullPolicy }}
+          args:
+            - "--addr"
+            - ":{{ .Values.faultDaemon.port }}"
+            - "--cri-socket"
+            - "unix:///run/containerd/containerd.sock"
+          # FAULT_DAEMON_TOKEN is the shared-secret bearer token
+          # newApplyHandler's/newRevertHandler's own authorized() check
+          # requires on every request (handlers.go) -- see
+          # fault-daemon-token-secret.yaml's own comment for why this
+          # Secret exists at all.
+          env:
+            - name: FAULT_DAEMON_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fault-daemon-token
+                  key: token
+          securityContext:
+            privileged: true
+          ports:
+            - name: http
+              containerPort: {{ .Values.faultDaemon.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: containerd-socket
+              mountPath: /run/containerd/containerd.sock
+              readOnly: true
+      volumes:
+        - name: containerd-socket
+          hostPath:
+            path: /run/containerd/containerd.sock
+            type: Socket

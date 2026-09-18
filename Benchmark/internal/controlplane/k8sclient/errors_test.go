@@ -196,3 +196,59 @@ func TestNewInvalidRequestBodyError_Is400(t *testing.T) {
 		t.Errorf("Error() = %q, want it to contain the decode detail", err.Error())
 	}
 }
+
+func TestNewUnknownFaultTargetError_Is404(t *testing.T) {
+	err := NewUnknownFaultTargetError("postgres-catalog")
+
+	if err.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", err.HTTPStatus)
+	}
+	if err.Code != "unknown_fault_target" {
+		t.Errorf("Code = %q, want %q", err.Code, "unknown_fault_target")
+	}
+	if !strings.Contains(err.Error(), "postgres-catalog") {
+		t.Errorf("Error() = %q, want it to name the target", err.Error())
+	}
+}
+
+func TestNewInvalidFaultTypeError_Is400(t *testing.T) {
+	err := NewInvalidFaultTypeError("disk-fill")
+
+	if err.HTTPStatus != 400 {
+		t.Errorf("HTTPStatus = %d, want 400", err.HTTPStatus)
+	}
+	if err.Code != "invalid_fault_type" {
+		t.Errorf("Code = %q, want %q", err.Code, "invalid_fault_type")
+	}
+	if !strings.Contains(err.Error(), "disk-fill") {
+		t.Errorf("Error() = %q, want it to name the fault_type", err.Error())
+	}
+}
+
+func TestNewFaultAlreadyActiveError_Is409(t *testing.T) {
+	err := NewFaultAlreadyActiveError("catalog")
+
+	if err.HTTPStatus != 409 {
+		t.Errorf("HTTPStatus = %d, want 409", err.HTTPStatus)
+	}
+	if err.Code != "fault_already_active" {
+		t.Errorf("Code = %q, want %q", err.Code, "fault_already_active")
+	}
+	if !strings.Contains(err.Error(), "catalog") {
+		t.Errorf("Error() = %q, want it to name the target", err.Error())
+	}
+}
+
+func TestNewFaultApplicationError_Is502(t *testing.T) {
+	err := NewFaultApplicationError("daemon unreachable")
+
+	if err.HTTPStatus != 502 {
+		t.Errorf("HTTPStatus = %d, want 502", err.HTTPStatus)
+	}
+	if err.Code != "fault_application_failed" {
+		t.Errorf("Code = %q, want %q", err.Code, "fault_application_failed")
+	}
+	if !strings.Contains(err.Error(), "daemon unreachable") {
+		t.Errorf("Error() = %q, want it to contain the detail", err.Error())
+	}
+}
