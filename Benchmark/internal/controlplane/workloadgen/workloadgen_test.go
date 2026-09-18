@@ -1,6 +1,7 @@
 package workloadgen
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -449,5 +450,88 @@ func TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock(t *testing.T) {
 		if got := g.State(); got != StateStopped {
 			t.Fatalf("iteration %d: State() after concurrent SetRate/Stop = %q, want %q", i, got, StateStopped)
 		}
+	}
+}
+
+// TestNew_ConfiguresAD3ConnectionRecycling pins New's http.Client's
+// *http.Transport connection-recycling settings to AD-3's exact values --
+// MaxIdleConnsPerHost=2 and IdleConnTimeout=5s -- mirroring cmd/frontend/
+// main.go's own newDownstreamClient exactly (Story 5.3). No existing test
+// (in this package or cmd/frontend) previously asserted these exact
+// values directly against the constructed *http.Transport, so an
+// accidental future change would go uncaught without this test.
+func TestNew_ConfiguresAD3ConnectionRecycling(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	transport, ok := g.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport = %T, want *http.Transport", g.client.Transport)
+	}
+	if got := transport.MaxIdleConnsPerHost; got != 2 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want 2 (AD-3)", got)
+	}
+	if got := transport.IdleConnTimeout; got != 5*time.Second {
+		t.Errorf("IdleConnTimeout = %s, want 5s (AD-3)", got)
+	}
+}
+
+// TestGenerator_DialsFreshConnectionAfterIdleTimeout proves AD-3's
+// MaxIdleConnsPerHost/IdleConnTimeout settings actually cause a stale
+// connection to be reused within the idle window, and then let go and a
+// fresh one dialed once that window elapses -- the client-side
+// prerequisite that lets Kubernetes' per-connection Service load
+// balancing route a new connection to a newly-scaled pod after a
+// scale-up (Story 5.3). TestNew_ConfiguresAD3ConnectionRecycling already
+// independently pins the real production IdleConnTimeout=5s value, so
+// this test's job is only to prove the eviction-then-redial *mechanism*:
+// it overrides the constructed *http.Transport's own IdleConnTimeout to a
+// short test-only value (the same white-box field-override pattern this
+// file already uses for interval), wraps DialContext to count real dial
+// calls against a countingServer, fires a request, fires a second
+// request immediately after (proving reuse -- a client that never pools
+// connections at all would defeat AD-3's whole purpose and must not pass
+// this test), waits past the short idle timeout, then fires a third
+// request and asserts a second dial occurred (proving eviction-then-
+// redial). Runs in milliseconds rather than holding the real ~5s
+// duration.
+func TestGenerator_DialsFreshConnectionAfterIdleTimeout(t *testing.T) {
+	srv, _ := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	transport, ok := g.client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport = %T, want *http.Transport", g.client.Transport)
+	}
+	const testIdleTimeout = 20 * time.Millisecond
+	transport.IdleConnTimeout = testIdleTimeout
+
+	var dials atomic.Int64
+	baseDial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dials.Add(1)
+		return baseDial(ctx, network, addr)
+	}
+
+	g.fireRequest()
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dial count after first request = %d, want 1", got)
+	}
+
+	// Fire a second request immediately, well within the idle window:
+	// proves the connection is actually pooled and reused, not dialed
+	// fresh every time.
+	g.fireRequest()
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dial count after second request (within idle window) = %d, want 1 -- the idle connection should have been reused", got)
+	}
+
+	// Wait past the (now short) IdleConnTimeout, with margin, so the
+	// idle connection left behind is actually closed and evicted from
+	// the pool by the transport's own timer.
+	time.Sleep(10 * testIdleTimeout)
+
+	g.fireRequest()
+	if got := dials.Load(); got != 2 {
+		t.Fatalf("dial count after third request (sent past IdleConnTimeout) = %d, want 2 -- the idle connection was reused instead of a fresh one being dialed", got)
 	}
 }
