@@ -160,3 +160,39 @@ func TestNewResourceUsageQueryError_Is502(t *testing.T) {
 		}
 	}
 }
+
+func TestNewInvalidRateError_Is400(t *testing.T) {
+	err := NewInvalidRateError(-5)
+
+	if err.HTTPStatus != 400 {
+		t.Errorf("HTTPStatus = %d, want 400", err.HTTPStatus)
+	}
+	if err.Code != "invalid_rate" {
+		t.Errorf("Code = %q, want %q", err.Code, "invalid_rate")
+	}
+}
+
+func TestNewWorkloadNotRunningError_Is400(t *testing.T) {
+	err := NewWorkloadNotRunningError()
+
+	if err.HTTPStatus != 400 {
+		t.Errorf("HTTPStatus = %d, want 400", err.HTTPStatus)
+	}
+	if err.Code != "workload_not_running" {
+		t.Errorf("Code = %q, want %q", err.Code, "workload_not_running")
+	}
+}
+
+func TestNewInvalidRequestBodyError_Is400(t *testing.T) {
+	err := NewInvalidRequestBodyError("unexpected EOF")
+
+	if err.HTTPStatus != 400 {
+		t.Errorf("HTTPStatus = %d, want 400", err.HTTPStatus)
+	}
+	if err.Code != "invalid_request_body" {
+		t.Errorf("Code = %q, want %q", err.Code, "invalid_request_body")
+	}
+	if !strings.Contains(err.Error(), "unexpected EOF") {
+		t.Errorf("Error() = %q, want it to contain the decode detail", err.Error())
+	}
+}

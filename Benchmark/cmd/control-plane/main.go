@@ -19,7 +19,9 @@
 // Prometheus; and, as of Story 5.1, Workload's start()/stop()/
 // get_status() -- POST /api/workload/start, POST /api/workload/stop, GET
 // /api/workload/status, backed by a rate-limited HTTP load generator
-// targeting frontend's POST /orders (internal/controlplane/workloadgen)
+// targeting frontend's POST /orders (internal/controlplane/workloadgen);
+// and, as of Story 5.2, Workload's set_rate() -- POST /api/workload/rate,
+// re-targeting that same generator's tick interval while it runs
 // -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
@@ -440,15 +442,16 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 5.1 it exposes a health endpoint, Lifecycle's status()
+// Story 5.2 it exposes a health endpoint, Lifecycle's status()
 // (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), Metadata's
 // declaration (GET /api/metadata, api.NewMetadataHandler), Metrics'
 // list_services()/get_metrics()/get_resource_usage() (GET
 // /api/metrics/services, GET /api/metrics/{service}, GET
 // /api/metrics/{service}/resources), and Workload's start()/stop()/
-// get_status() (POST /api/workload/start, POST /api/workload/stop, GET
-// /api/workload/status, api.NewStartWorkloadHandler/
-// NewStopWorkloadHandler/NewWorkloadStatusHandler) -- the Standard's
+// get_status()/set_rate() (POST /api/workload/start, POST
+// /api/workload/stop, GET /api/workload/status, POST /api/workload/rate,
+// api.NewStartWorkloadHandler/NewStopWorkloadHandler/
+// NewWorkloadStatusHandler/NewSetRateHandler) -- the Standard's
 // remaining interfaces are each added by their own later story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -627,6 +630,10 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	mux.Handle("/api/workload/start", api.NewStartWorkloadHandler(workloadGen))
 	mux.Handle("/api/workload/stop", api.NewStopWorkloadHandler(workloadGen))
 	mux.Handle("/api/workload/status", api.NewWorkloadStatusHandler(workloadGen))
+	// Workload's set_rate() (Story 5.2): shares the same workloadGen as
+	// start/stop/status above -- it mutates the one running generator's
+	// tick interval in place, never a fresh Generator per request.
+	mux.Handle("/api/workload/rate", api.NewSetRateHandler(workloadGen))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
 	// failure below can trigger Serve's own graceful shutdown without

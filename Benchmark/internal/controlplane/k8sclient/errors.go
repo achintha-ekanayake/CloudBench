@@ -157,3 +157,43 @@ func NewResourceUsageQueryError(detail string) *LifecycleError {
 		Message:    fmt.Sprintf("get_resource_usage: query failed (%s)", detail),
 	}
 }
+
+// NewInvalidRateError builds AD-13's 400 envelope for set_rate (Story 5.2,
+// workloadgen.Generator.SetRate) called with a rate <= 0. Checked before
+// NewWorkloadNotRunningError below: a malformed rate is invalid regardless
+// of whether the generator happens to be running right now (this story's
+// Design Notes) -- stop() is the correct call for zero, not set_rate(0).
+func NewInvalidRateError(rate float64) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 400,
+		Code:       "invalid_rate",
+		Message:    fmt.Sprintf("set_rate: invalid rate %v (must be > 0)", rate),
+	}
+}
+
+// NewWorkloadNotRunningError builds AD-13's 400 envelope for set_rate
+// (Story 5.2, workloadgen.Generator.SetRate) called while the generator is
+// stopped -- rejected outright, never silently queued for the next Start()
+// or used to auto-start the generator.
+func NewWorkloadNotRunningError() *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 400,
+		Code:       "workload_not_running",
+		Message:    "set_rate: the workload generator is not running",
+	}
+}
+
+// NewInvalidRequestBodyError builds AD-13's 400 envelope for a
+// lifecycle-mutating HTTP handler's request body failing to decode as the
+// JSON shape it expects -- e.g. set_rate's POST /api/workload/rate (Story
+// 5.2) given non-JSON or a body missing its required field entirely. detail
+// is the underlying decode error, included for debuggability; the body is
+// never parsed far enough to have reached any field-level validation (e.g.
+// NewInvalidRateError), so this is always a distinct code from those.
+func NewInvalidRequestBodyError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 400,
+		Code:       "invalid_request_body",
+		Message:    fmt.Sprintf("invalid request body (%s)", detail),
+	}
+}

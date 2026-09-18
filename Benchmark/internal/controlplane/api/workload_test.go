@@ -2,10 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"cloudbench/internal/controlplane/k8sclient"
 	"cloudbench/internal/controlplane/workloadgen"
 )
 
@@ -191,5 +195,270 @@ func TestNewWorkloadStatusHandler_RejectsNonGet(t *testing.T) {
 	}
 	if allow := rec.Header().Get("Allow"); allow != http.MethodGet {
 		t.Fatalf("Allow header = %q, want %q", allow, http.MethodGet)
+	}
+}
+
+// -- NewSetRateHandler --
+
+// fakeWorkloadRateSetter implements workloadRateSetter against a
+// caller-supplied function, so NewSetRateHandler's success/failure paths
+// are testable without a real generator.
+type fakeWorkloadRateSetter struct {
+	setRateFunc func(ratePerSecond float64) error
+	calls       []float64
+}
+
+func (f *fakeWorkloadRateSetter) SetRate(ratePerSecond float64) error {
+	f.calls = append(f.calls, ratePerSecond)
+	return f.setRateFunc(ratePerSecond)
+}
+
+func decodeSetRateResponse(t *testing.T, rec *httptest.ResponseRecorder) setRateResponse {
+	t.Helper()
+	var body setRateResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body
+}
+
+func decodeLifecycleErrorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body.Error.Code
+}
+
+// TestNewSetRateHandler_RunningAcceptsRateAndReturns200 covers the "set
+// rate while running" I/O Matrix row: a rate forwarded to a setter that
+// accepts it renders 200 {"state":"running","rate":<n>}.
+func TestNewSetRateHandler_RunningAcceptsRateAndReturns200(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{setRateFunc: func(ratePerSecond float64) error { return nil }}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(`{"rate":50}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want %q", ct, "application/json")
+	}
+	body := decodeSetRateResponse(t, rec)
+	if body.State != workloadgen.StateRunning {
+		t.Fatalf("state = %q, want %q", body.State, workloadgen.StateRunning)
+	}
+	if body.Rate != 50 {
+		t.Fatalf("rate = %v, want %v", body.Rate, 50.0)
+	}
+	if len(fake.calls) != 1 || fake.calls[0] != 50 {
+		t.Fatalf("SetRate calls = %v, want [50]", fake.calls)
+	}
+}
+
+// TestNewSetRateHandler_StoppedReturnsWorkloadNotRunning covers the "set
+// rate while stopped" I/O Matrix row: the setter's workload_not_running
+// error (workloadgen.Generator.SetRate's own real behavior while stopped)
+// renders as AD-13's 400 envelope, distinct from the invalid-rate case.
+func TestNewSetRateHandler_StoppedReturnsWorkloadNotRunning(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{
+		setRateFunc: func(ratePerSecond float64) error { return k8sclient.NewWorkloadNotRunningError() },
+	}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(`{"rate":50}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+	if code := decodeLifecycleErrorCode(t, rec); code != "workload_not_running" {
+		t.Fatalf("Error.Code = %q, want %q", code, "workload_not_running")
+	}
+}
+
+// TestNewSetRateHandler_NonPositiveRateReturnsInvalidRate covers the
+// "rate <= 0" I/O Matrix row: a rate the setter rejects as invalid renders
+// AD-13's 400 envelope with code invalid_rate, distinct from
+// workload_not_running -- checked regardless of the fake's own state,
+// mirroring SetRate's own validation-order contract.
+func TestNewSetRateHandler_NonPositiveRateReturnsInvalidRate(t *testing.T) {
+	for _, rate := range []float64{0, -10} {
+		t.Run(fmt.Sprintf("rate=%v", rate), func(t *testing.T) {
+			fake := &fakeWorkloadRateSetter{
+				setRateFunc: func(ratePerSecond float64) error { return k8sclient.NewInvalidRateError(ratePerSecond) },
+			}
+			handler := NewSetRateHandler(fake)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(fmt.Sprintf(`{"rate":%v}`, rate)))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+			if code := decodeLifecycleErrorCode(t, rec); code != "invalid_rate" {
+				t.Fatalf("Error.Code = %q, want %q", code, "invalid_rate")
+			}
+		})
+	}
+}
+
+// TestNewSetRateHandler_VeryLargeRateIsForwardedUnchanged covers the "no
+// upper bound" I/O Matrix row: a very large rate reaches the setter
+// unmodified and, accepted, renders 200 -- the handler itself imposes no
+// cap of its own.
+func TestNewSetRateHandler_VeryLargeRateIsForwardedUnchanged(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{setRateFunc: func(ratePerSecond float64) error { return nil }}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(`{"rate":100000}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if len(fake.calls) != 1 || fake.calls[0] != 100000 {
+		t.Fatalf("SetRate calls = %v, want [100000] (no artificial cap)", fake.calls)
+	}
+	if body := decodeSetRateResponse(t, rec); body.Rate != 100000 {
+		t.Fatalf("rate = %v, want %v", body.Rate, 100000.0)
+	}
+}
+
+// TestNewSetRateHandler_MalformedBodyReturnsInvalidRequestBody covers the
+// "malformed request body" I/O Matrix row: non-JSON and a JSON body
+// missing the rate field entirely both render AD-13's 400 envelope with
+// code invalid_request_body, distinct from invalid_rate -- the body never
+// parses far enough to reach SetRate at all, so the fake must never be
+// called.
+func TestNewSetRateHandler_MalformedBodyReturnsInvalidRequestBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"non-JSON", "not json"},
+		{"missing rate field", `{}`},
+		{"empty body", ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeWorkloadRateSetter{
+				setRateFunc: func(ratePerSecond float64) error {
+					t.Fatalf("SetRate called with a malformed body %q, want the decode failure to short-circuit before any call", tc.body)
+					return nil
+				},
+			}
+			handler := NewSetRateHandler(fake)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(tc.body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			if code := decodeLifecycleErrorCode(t, rec); code != "invalid_request_body" {
+				t.Fatalf("Error.Code = %q, want %q", code, "invalid_request_body")
+			}
+		})
+	}
+}
+
+func TestNewSetRateHandler_RejectsNonPost(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{
+		setRateFunc: func(ratePerSecond float64) error {
+			t.Fatal("SetRate called for a non-POST request")
+			return nil
+		},
+	}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workload/rate", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusMethodNotAllowed)
+	}
+	if allow := rec.Header().Get("Allow"); allow != http.MethodPost {
+		t.Fatalf("Allow header = %q, want %q", allow, http.MethodPost)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("SetRate called %d times, want 0 for a rejected method", len(fake.calls))
+	}
+}
+
+// TestNewSetRateHandler_UnwrappedSetterErrorStillRendersEnvelope pins the
+// fallback behavior for a workloadRateSetter that forgets to pre-wrap its
+// failure in a *k8sclient.LifecycleError (mirrors
+// resource_usage_test.go's TestNewGetResourceUsageHandler_
+// UnwrappedQuerierErrorStillReturns502, applied to this handler's own
+// seam per the same Epic 4 retro Finding B pattern): the handler must
+// still render a proper AD-13 JSON error envelope, not fall through to a
+// bare/unstructured response.
+func TestNewSetRateHandler_UnwrappedSetterErrorStillRendersEnvelope(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{
+		setRateFunc: func(ratePerSecond float64) error { return errors.New("boom") },
+	}
+	handler := NewSetRateHandler(fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(`{"rate":50}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code < 400 {
+		t.Fatalf("status = %d, want a 4xx/5xx (a plain, unwrapped setter error must still render as an error), body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want %q", ct, "application/json")
+	}
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v, want a proper AD-13 JSON error envelope", err)
+	}
+	if body.Error.Code == "" {
+		t.Fatalf("Error.Code = %q, want a non-empty code", body.Error.Code)
+	}
+}
+
+// TestNewSetRateHandler_OversizedBodyReturnsInvalidRequestBody covers the
+// request-body size cap: a body larger than setRateMaxBodyBytes must be
+// rejected with AD-13's 400 invalid_request_body envelope rather than
+// being read into memory in full -- this is the first handler in this
+// package to decode a client-supplied body at all.
+func TestNewSetRateHandler_OversizedBodyReturnsInvalidRequestBody(t *testing.T) {
+	fake := &fakeWorkloadRateSetter{
+		setRateFunc: func(ratePerSecond float64) error {
+			t.Fatal("SetRate called with an oversized body, want the size cap to short-circuit before any call")
+			return nil
+		},
+	}
+	handler := NewSetRateHandler(fake)
+
+	oversized := `{"rate":50,"padding":"` + strings.Repeat("x", setRateMaxBodyBytes+1) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/workload/rate", strings.NewReader(oversized))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	if code := decodeLifecycleErrorCode(t, rec); code != "invalid_request_body" {
+		t.Fatalf("Error.Code = %q, want %q", code, "invalid_request_body")
 	}
 }
