@@ -137,3 +137,26 @@ func TestNewMetricsQueryError_Is502(t *testing.T) {
 		t.Errorf("Code = %q, want %q", err.Code, "metrics_query_failed")
 	}
 }
+
+// TestNewResourceUsageQueryError_Is502 covers both failure modes
+// NewResourceUsageQueryError (Story 4.3) is meant to unify: a missing
+// Deployment and an unreachable metrics-server must render identically --
+// same status, same code -- since both share this one constructor.
+func TestNewResourceUsageQueryError_Is502(t *testing.T) {
+	for _, detail := range []string{
+		`deployment "catalog" not found`,
+		"dial tcp 10.0.0.1:443: connect: connection refused",
+	} {
+		err := NewResourceUsageQueryError(detail)
+
+		if err.HTTPStatus != 502 {
+			t.Errorf("HTTPStatus = %d, want 502", err.HTTPStatus)
+		}
+		if err.Code != "resource_usage_query_failed" {
+			t.Errorf("Code = %q, want %q", err.Code, "resource_usage_query_failed")
+		}
+		if !strings.Contains(err.Error(), detail) {
+			t.Errorf("Error() = %q, want it to contain detail %q", err.Error(), detail)
+		}
+	}
+}

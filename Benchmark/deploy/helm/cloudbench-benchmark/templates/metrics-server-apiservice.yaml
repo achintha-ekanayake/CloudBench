@@ -1,0 +1,36 @@
+# Registers metrics-server with kube-apiserver's aggregation layer under
+# the v1beta1.metrics.k8s.io group/version -- without this, GetResourceUsage
+# (internal/controlplane/k8sclient/resourceusage.go)'s
+# metricsClient.MetricsV1beta1().PodMetricses(...).List() call has no API to
+# reach at all, regardless of whether metrics-server's own Deployment is
+# Ready. Cluster-scoped (APIService is never namespaced); its own
+# metadata.name is fixed by the aggregation layer's own convention
+# ("<version>.<group>"), not this chart's usual AD-20 literal-naming
+# choice. This -- and every other metrics-server RBAC object's fixed,
+# non-templated name -- makes metrics-server a cluster-wide singleton by
+# design: the aggregation layer only supports one backend per API
+# group/version, so a second CloudBench release in the same cluster would
+# collide here regardless of any chart-side templating. AD-11 targets one
+# benchmark deployment per local cluster, so this isn't solved (or
+# solvable, for this specific object) here.
+# insecureSkipTLSVerify: true matches --kubelet-insecure-tls's own
+# AD-11 local-cluster reasoning (metrics-server-deployment.yaml's
+# comment): kind/k3d's cert trust chain isn't set up for a real CA here
+# either, on this side of the connection (kube-apiserver -> metrics-server
+# Service), not just kubelet-facing.
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1beta1.metrics.k8s.io
+  labels:
+    app.kubernetes.io/name: metrics-server
+spec:
+  group: metrics.k8s.io
+  version: v1beta1
+  groupPriorityMinimum: 100
+  versionPriority: 100
+  insecureSkipTLSVerify: true
+  service:
+    name: metrics-server
+    namespace: {{ .Release.Namespace }}
+    port: {{ .Values.metricsServer.port }}

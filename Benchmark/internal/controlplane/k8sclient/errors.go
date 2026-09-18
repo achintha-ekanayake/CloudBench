@@ -138,3 +138,22 @@ func NewMetricsQueryError(detail string) *LifecycleError {
 		Message:    fmt.Sprintf("get_metrics: prometheus query failed (%s)", detail),
 	}
 }
+
+// NewResourceUsageQueryError builds AD-13's 502 envelope for
+// get_resource_usage (Story 4.3) failing because the live query path
+// itself couldn't complete -- covering two distinct failure modes with one
+// constructor: the target's Deployment isn't found even though service_id
+// is a recognized domain service (cluster drift -- deploy() never ran, or
+// the Deployment was removed out-of-band), and metrics-server itself
+// couldn't be queried (unreachable, timed out). Both are "the
+// resource-usage query failed," not a statement about service_id, so both
+// stay distinct from NewUnknownMetricsTargetError's 404 (which never
+// reaches k8sclient.GetResourceUsageWith at all -- that check happens
+// entirely in api/resource_usage.go, before this function is ever called).
+func NewResourceUsageQueryError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 502,
+		Code:       "resource_usage_query_failed",
+		Message:    fmt.Sprintf("get_resource_usage: query failed (%s)", detail),
+	}
+}

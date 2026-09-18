@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-18-2026 15:00
+last_updated: 09-18-2026 11:18
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -55,11 +55,11 @@ development_status:
   3-3-reject-malformed-metadata-at-startup: done
   epic-3-retrospective: done
 
-  epic-4: in-progress
-  4-1-instrument-domain-services-with-red-metrics: review
-  4-2-read-per-service-metrics-via-list_services-and-get_metrics: review
-  4-3-read-resource-usage-via-get_resource_usage: backlog
-  epic-4-retrospective: optional
+  epic-4: done
+  4-1-instrument-domain-services-with-red-metrics: done
+  4-2-read-per-service-metrics-via-list_services-and-get_metrics: done
+  4-3-read-resource-usage-via-get_resource_usage: done
+  epic-4-retrospective: done
 
   epic-5: backlog
   5-1-start-and-stop-traffic: backlog
@@ -215,3 +215,81 @@ action_items:
     owner: "process"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
+  - id: "epic-4-retro-item-20-document-that-get_metrics-orders-always"
+    epic: 4
+    action: "Document that get_metrics(\"orders\") always returns all-zero fields
+      (or instrument orders' NATS message path with message-shaped RED metrics) --
+      Finding A"
+    owner: "dev/human"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-21-wrap-usage-getresourceusage-s-error-defe"
+    epic: 4
+    action: "Wrap usage.GetResourceUsage's error defensively in NewGetResourceUsageHandler
+      (matching NewGetMetricsHandler), or add a test pinning the unwrapped-error fallback
+      status code -- Finding B"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-22-add-a-real-mux-test-distinguishing-api-m"
+    epic: 4
+    action: "Add a real-mux test distinguishing /api/metrics/{service} from /api/metrics/{service}/resources
+      for a recognized service_id, so a handler swap would fail -- Finding C"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-23-give-control-plane-its-own-dedicated-ser"
+    epic: 4
+    action: "Give control-plane its own dedicated ServiceAccount and bind metrics-server-controlplane-clusterrolebinding.yaml
+      to it instead of the shared default SA -- Finding D"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-24-add-serviceentry-isdomainservice-so-api"
+    epic: 4
+    action: "Add ServiceEntry.IsDomainService() so api.isDomainService and k8sclient.Validate()
+      share one Kind predicate instead of two independent inverse checks -- carries
+      forward Epic 2/3's canonical-domain-service-list finding"
+    owner: "dev/architect"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-25-factor-newgetmetricshandler-s-and-newget"
+    epic: 4
+    action: "Factor NewGetMetricsHandler's and NewGetResourceUsageHandler's shared
+      method/ready/isDomainService preamble into one helper"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-26-document-in-one-place-that-get_metrics-a"
+    epic: 4
+    action: "Document in one place that get_metrics and get_resource_usage both render
+      \"genuinely idle\" and \"no samples yet\" identically"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-27-merge-story-4-3-s-feature-get-resource-u"
+    epic: 4
+    action: "Merge Story 4.3's feature/get-resource-usage branch into development
+      and add the docs: mark Story 4.3 done commit, closing the merge-and-record step
+      every prior story followed"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-28-process-lesson-when-a-story-s-review-pas"
+    epic: 4
+    action: "Process lesson: when a story's review pass gets skipped (session interruption,
+      time pressure), flag the skip itself as a risk in the story's own record and
+      prefer running the formal review retroactively before marking done, rather than
+      deferring discovery to the next epic's retro"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-4-retro-item-29-process-lesson-git_evidence-py-s-commit"
+    epic: 4
+    action: "Process lesson: git_evidence.py's commit-to-story attribution never matched
+      this project's \"(Story 4.1)\"-style commit subjects -- align the commit convention
+      or the matcher so future retros' aggregate views aren't silently blind to commit
+      attribution"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"

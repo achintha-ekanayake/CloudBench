@@ -1,0 +1,21 @@
+# Binds the standard "system:metrics-server" ClusterRole
+# (metrics-server-clusterrole.yaml) to this chart's own metrics-server
+# ServiceAccount -- the permissions metrics-server itself needs to scrape
+# kubelets and discover pods/nodes. Unchanged from the official manifests
+# except the ServiceAccount's namespace, which follows this chart's own
+# ServiceAccount placement ({{ .Release.Namespace }}, not kube-system --
+# see metrics-server-serviceaccount.yaml's comment).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: system:metrics-server
+  labels:
+    app.kubernetes.io/name: metrics-server
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:metrics-server
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Release.Namespace }}

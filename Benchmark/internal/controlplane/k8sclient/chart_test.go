@@ -74,6 +74,10 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 	wantFiles := []string{
 		"/control-plane-deployment.yaml",
 		"/control-plane-service.yaml",
+		// Retrospective Finding D (epic-4-retro-2026-09-18.md): control-plane's
+		// own dedicated ServiceAccount, so metrics-server-controlplane-
+		// clusterrolebinding.yaml's grant doesn't leak to "default".
+		"control-plane-serviceaccount.yaml",
 		"/frontend-deployment.yaml",
 		"/frontend-service.yaml",
 		// Story 2.1's full four-service topology: the three new domain
@@ -104,6 +108,18 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"prometheus-deployment.yaml",
 		"prometheus-service.yaml",
 		"prometheus-config.yaml",
+		// Story 4.3: metrics-server + its RBAC/APIService (AD-1, AD-17) --
+		// the first component in this chart needing any RBAC.
+		"metrics-server-serviceaccount.yaml",
+		"metrics-server-clusterrole.yaml",
+		"metrics-server-aggregated-clusterrole.yaml",
+		"metrics-server-clusterrolebinding.yaml",
+		"metrics-server-auth-delegator-clusterrolebinding.yaml",
+		"metrics-server-controlplane-clusterrolebinding.yaml",
+		"metrics-server-rolebinding.yaml",
+		"metrics-server-deployment.yaml",
+		"metrics-server-service.yaml",
+		"metrics-server-apiservice.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -124,6 +140,7 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"redis-service.yaml":            "redis",
 		"nats-service.yaml":             "nats",
 		"prometheus-service.yaml":       "prometheus",
+		"metrics-server-service.yaml":   "metrics-server",
 	}
 	for file, name := range wantLiteralNames {
 		content := findRenderedFile(t, rendered, file)
@@ -530,37 +547,78 @@ type resourceScope struct {
 // namespacedResourceKinds allowlists the kinds this chart is currently
 // known to render (confirmed via `grep -h '^kind:' templates/*.yaml`):
 // Deployment (control-plane + the four domain services), StatefulSet (both
-// Postgres instances, Redis, NATS), Service (one per component), and Secret
-// (Postgres credentials). Deliberately an allowlist, not a denylist of
-// known cluster-scoped kinds (ClusterRole, StorageClass, ...): a denylist
-// only catches kinds someone thought to list, so a future addition of any
-// OTHER cluster-scoped kind (PriorityClass, CustomResourceDefinition,
-// ValidatingWebhookConfiguration, ...) would silently escape it. An
-// allowlist fails loudly on anything unexpected, cluster-scoped or not --
-// which is what a regression guard for teardown()'s namespace-delete
-// cascade (k8sclient/teardown.go, Story 2.3) should do.
+// Postgres instances, Redis, NATS), Service (one per component), Secret
+// (Postgres credentials), and ServiceAccount (metrics-server, Story 4.3).
+// Deliberately an allowlist, not a denylist of known cluster-scoped kinds
+// (ClusterRole, StorageClass, ...): a denylist only catches kinds someone
+// thought to list, so a future addition of any OTHER cluster-scoped kind
+// (PriorityClass, CustomResourceDefinition, ValidatingWebhookConfiguration,
+// ...) would silently escape it. An allowlist fails loudly on anything
+// unexpected, cluster-scoped or not -- which is what a regression guard
+// for teardown()'s namespace-delete cascade (k8sclient/teardown.go, Story
+// 2.3) should do.
 var namespacedResourceKinds = map[string]bool{
-	"Deployment":  true,
-	"StatefulSet": true,
-	"Service":     true,
-	"Secret":      true,
-	"ConfigMap":   true, // Story 3.1: Metadata's static declaration
+	"Deployment":     true,
+	"StatefulSet":    true,
+	"Service":        true,
+	"Secret":         true,
+	"ConfigMap":      true, // Story 3.1: Metadata's static declaration
+	"ServiceAccount": true, // Story 4.3: metrics-server's own identity
+	// RoleBinding is itself a namespaced kind (unlike ClusterRoleBinding
+	// below) -- metrics-server-rolebinding.yaml just renders into
+	// kube-system rather than the release namespace, which the separate
+	// crossNamespaceFiles carve-out below handles.
+	"RoleBinding": true,
 }
 
+// clusterScopedResourceKinds is Story 4.3's own deliberate, narrow carve-out
+// from namespacedResourceKinds' guard below: metrics-server is the first
+// component in this chart needing RBAC/aggregation resources at all
+// (spec-4-3's Always section), and ClusterRole/ClusterRoleBinding/
+// APIService are inherently cluster-scoped -- no namespace could make them
+// otherwise. teardown()'s namespace-delete cascade (Story 2.3) genuinely
+// cannot remove these: that is an accepted, known gap this story doesn't
+// close (not in its Code Map), not an oversight -- a future story can
+// extend teardown() to enumerate and delete them explicitly if that's ever
+// needed. This map exists so that gap is a single, explicit, documented
+// exception rather than silently loosening namespacedResourceKinds itself
+// (which would blind this guard to a genuinely new namespaced-kind
+// regression too).
+var clusterScopedResourceKinds = map[string]bool{
+	"ClusterRole":        true,
+	"ClusterRoleBinding": true,
+	"APIService":         true,
+}
+
+// crossNamespaceFiles allowlists the one file that legitimately renders
+// into a namespace other than the release namespace: metrics-server's
+// RoleBinding into kube-system (metrics-server-rolebinding.yaml), required
+// by the aggregation layer itself (see that file's own comment). Matched
+// on the rendered file's name suffix, mirroring findRenderedFile.
+var crossNamespaceFiles = []string{"metrics-server-rolebinding.yaml"}
+
 // TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped is Story 2.3's
-// regression guard: teardown() (k8sclient/teardown.go, unchanged since
-// Story 1.4) removes the full topology by deleting the cloudbench namespace
-// itself, which cascades to remove every namespaced object inside it --
-// covering Story 2.1's additions (both Postgres StatefulSets and their
-// PVCs, Redis, NATS) "for free," without teardown() ever enumerating
-// resource types. That guarantee only holds as long as the chart never (a)
-// renders a resource into a different/hardcoded namespace, which would
-// silently escape the cascade, or (b) introduces a cluster-scoped resource
-// kind, which namespace deletion cannot touch at all. Neither is true
-// today (confirmed during Story 2.3's investigation, before this test
-// existed); this test makes that a checked invariant rather than a
-// point-in-time investigation note the chart could silently invalidate
-// later.
+// regression guard for teardown()'s *second*, defense-in-depth cleanup
+// step: TeardownWith (k8sclient/teardown.go) calls Helm's own uninstall()
+// first, which removes every resource tracked in the release manifest
+// regardless of namespace or cluster-scope -- metrics-server's RBAC/
+// APIService objects (Story 4.3) are chart-templated and so are already
+// covered by that primary mechanism in the normal deploy/teardown cycle.
+// Only *after* uninstall() does TeardownWith delete the cloudbench
+// namespace itself, cascading to remove anything Helm doesn't track (the
+// placeholder Secret/PVC, Helm's own release-storage Secrets, the
+// lifecycle lock Lease) "for free," without enumerating resource types.
+// That narrower, second-line guarantee only holds as long as the chart
+// never (a) renders a resource into a different/hardcoded namespace, which
+// would escape the cascade, or (b) introduces a cluster-scoped resource
+// kind, which namespace deletion cannot touch at all. Neither was true
+// before Story 4.3; Story 4.3 deliberately introduces both for
+// metrics-server's own RBAC/aggregation (clusterScopedResourceKinds/
+// crossNamespaceFiles above) -- an accepted gap in this *second* safety
+// net specifically, not in teardown()'s actual overall cleanup guarantee,
+// which Helm's own uninstall already provides. This test carves those
+// exceptions out explicitly, while still catching any OTHER, unplanned
+// drift the same way it always has.
 func TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped(t *testing.T) {
 	rendered := renderChart(t)
 	if len(rendered) == 0 {
@@ -577,10 +635,21 @@ func TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped(t *testing.T) {
 			t.Fatalf("unmarshal %s: %v", name, err)
 		}
 
+		if clusterScopedResourceKinds[res.Kind] {
+			continue // Story 4.3's accepted exception -- see doc comment above
+		}
 		if !namespacedResourceKinds[res.Kind] {
 			t.Errorf("%s: kind %q is not in namespacedResourceKinds -- if it's cluster-scoped, teardown()'s namespace-delete cascade cannot remove it, breaking Story 2.3's AC; if it's a new namespaced kind, add it to the allowlist", name, res.Kind)
 		}
-		if res.Metadata.Namespace != "" && res.Metadata.Namespace != Namespace {
+
+		crossNamespaceAllowed := false
+		for _, suffix := range crossNamespaceFiles {
+			if strings.HasSuffix(name, suffix) {
+				crossNamespaceAllowed = true
+				break
+			}
+		}
+		if !crossNamespaceAllowed && res.Metadata.Namespace != "" && res.Metadata.Namespace != Namespace {
 			t.Errorf("%s: metadata.namespace = %q, want empty (inherits the release namespace) or %q -- a different namespace would escape teardown()'s cascade", name, res.Metadata.Namespace, Namespace)
 		}
 	}
@@ -817,6 +886,182 @@ func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotTargets, wantTargets) {
 		t.Errorf("scrape_configs job->target = %+v, want %+v (each service scraped under its own job_name, at its own host:port)", gotTargets, wantTargets)
+	}
+}
+
+// metricsServerDeploymentShape is the minimal shape needed to pull
+// metrics-server's own ServiceAccount name and its container args out of
+// its rendered Deployment manifest.
+type metricsServerDeploymentShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				ServiceAccountName string `json:"serviceAccountName"`
+				Containers         []struct {
+					Args []string `json:"args"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// TestLoadEmbeddedChart_MetricsServerFlags guards the exact bug the spec's
+// Design Notes call out: without both --kubelet-insecure-tls and
+// --kubelet-preferred-address-types=InternalIP, metrics-server's
+// Deployment runs and looks healthy but never reports Ready against a
+// kind/k3d cluster (AD-11) -- a well-known, easy-to-miss failure mode with
+// no obvious error pointing at the cause. It also pins the ServiceAccount
+// wiring (metrics-server-serviceaccount.yaml) actually being used by the
+// Deployment, not just rendered as an orphaned object.
+func TestLoadEmbeddedChart_MetricsServerFlags(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "metrics-server-deployment.yaml")
+
+	var dep metricsServerDeploymentShape
+	if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
+		t.Fatalf("unmarshal metrics-server-deployment.yaml: %v", err)
+	}
+	if dep.Spec.Template.Spec.ServiceAccountName != "metrics-server" {
+		t.Errorf("serviceAccountName = %q, want %q", dep.Spec.Template.Spec.ServiceAccountName, "metrics-server")
+	}
+	if len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("containers = %d, want 1", len(dep.Spec.Template.Spec.Containers))
+	}
+
+	args := dep.Spec.Template.Spec.Containers[0].Args
+	for _, want := range []string{"--kubelet-insecure-tls", "--kubelet-preferred-address-types=InternalIP"} {
+		found := false
+		for _, a := range args {
+			if a == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("metrics-server args = %v, want it to contain %q (AD-11: without it, metrics-server never reports Ready on kind/k3d)", args, want)
+		}
+	}
+}
+
+// rbacSubjectShape is the minimal shape needed to pull a rendered
+// ClusterRoleBinding/RoleBinding's roleRef and subjects out of its
+// manifest.
+type rbacSubjectShape struct {
+	RoleRef struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	} `json:"roleRef"`
+	Subjects []struct {
+		Kind      string `json:"kind"`
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+	} `json:"subjects"`
+}
+
+// TestLoadEmbeddedChart_MetricsServerRBACWiring guards the specific
+// referential wiring this story's RBAC exists for -- a syntactically valid
+// but mis-wired binding (wrong roleRef name, wrong subject namespace)
+// would still pass every other chart test (they never look inside a
+// binding's own roleRef/subjects), yet silently leave metrics-server (or
+// control-plane's own get_resource_usage() call) unable to authenticate
+// against a live cluster.
+func TestLoadEmbeddedChart_MetricsServerRBACWiring(t *testing.T) {
+	rendered := renderChart(t)
+
+	cases := []struct {
+		fileSuffix    string
+		wantRoleKind  string
+		wantRoleName  string
+		wantSAName    string
+		wantNamespace string
+	}{
+		{"metrics-server-clusterrolebinding.yaml", "ClusterRole", "system:metrics-server", "metrics-server", Namespace},
+		{"metrics-server-auth-delegator-clusterrolebinding.yaml", "ClusterRole", "system:auth-delegator", "metrics-server", Namespace},
+		{"metrics-server-controlplane-clusterrolebinding.yaml", "ClusterRole", "system:aggregated-metrics-reader", "control-plane", Namespace},
+		{"metrics-server-rolebinding.yaml", "Role", "extension-apiserver-authentication-reader", "metrics-server", Namespace},
+	}
+	for _, tc := range cases {
+		content := findRenderedFile(t, rendered, tc.fileSuffix)
+
+		var binding rbacSubjectShape
+		if err := yaml.Unmarshal([]byte(content), &binding); err != nil {
+			t.Fatalf("unmarshal %s: %v", tc.fileSuffix, err)
+		}
+		if binding.RoleRef.Kind != tc.wantRoleKind || binding.RoleRef.Name != tc.wantRoleName {
+			t.Errorf("%s: roleRef = %+v, want {Kind:%s Name:%s}", tc.fileSuffix, binding.RoleRef, tc.wantRoleKind, tc.wantRoleName)
+		}
+		if len(binding.Subjects) != 1 {
+			t.Fatalf("%s: subjects = %d, want exactly 1", tc.fileSuffix, len(binding.Subjects))
+		}
+		if binding.Subjects[0].Kind != "ServiceAccount" || binding.Subjects[0].Name != tc.wantSAName || binding.Subjects[0].Namespace != tc.wantNamespace {
+			t.Errorf("%s: subjects[0] = %+v, want {Kind:ServiceAccount Name:%s Namespace:%s}", tc.fileSuffix, binding.Subjects[0], tc.wantSAName, tc.wantNamespace)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_ControlPlaneRunsAsDedicatedServiceAccount ties
+// metrics-server-controlplane-clusterrolebinding.yaml's "control-plane"
+// subject (asserted above) to control-plane's actual runtime identity, not
+// just an assumption in a comment: control-plane-deployment.yaml must set
+// serviceAccountName to "control-plane" (control-plane-serviceaccount.yaml),
+// not this namespace's shared "default" -- which every other pod in this
+// chart also runs as, per retrospective Finding D (epic-4-retro-2026-09-18.md):
+// binding the grant to "default" would leak "system:aggregated-metrics-reader"
+// to frontend/catalog/checkout/orders and the datastore StatefulSets too.
+// Without this test, a future edit reverting to no serviceAccountName (or
+// to some other name) -- without updating the binding -- would silently
+// either break get_resource_usage() against a real RBAC-enforced cluster
+// or reopen the scope leak, with every other chart test (including
+// MetricsServerRBACWiring above) still green.
+func TestLoadEmbeddedChart_ControlPlaneRunsAsDedicatedServiceAccount(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "control-plane-deployment.yaml")
+
+	var dep metricsServerDeploymentShape
+	if err := yaml.Unmarshal([]byte(content), &dep); err != nil {
+		t.Fatalf("unmarshal control-plane-deployment.yaml: %v", err)
+	}
+	if dep.Spec.Template.Spec.ServiceAccountName != "control-plane" {
+		t.Errorf("serviceAccountName = %q, want %q (metrics-server-controlplane-clusterrolebinding.yaml's subject assumes this)", dep.Spec.Template.Spec.ServiceAccountName, "control-plane")
+	}
+}
+
+// TestLoadEmbeddedChart_APIServiceTargetsMetricsServerService pins the
+// APIService's own service pointer -- the aggregation layer routes every
+// v1beta1.metrics.k8s.io request through exactly this Service/port, so a
+// wrong name/namespace/port here would leave get_resource_usage() unable
+// to reach metrics-server at all, even with every RBAC binding correct.
+func TestLoadEmbeddedChart_APIServiceTargetsMetricsServerService(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "metrics-server-apiservice.yaml")
+
+	type apiServiceShape struct {
+		Spec struct {
+			Group   string `json:"group"`
+			Version string `json:"version"`
+			Service struct {
+				Name      string `json:"name"`
+				Namespace string `json:"namespace"`
+				Port      int    `json:"port"`
+			} `json:"service"`
+			InsecureSkipTLSVerify bool `json:"insecureSkipTLSVerify"`
+		} `json:"spec"`
+	}
+	var apiSvc apiServiceShape
+	if err := yaml.Unmarshal([]byte(content), &apiSvc); err != nil {
+		t.Fatalf("unmarshal metrics-server-apiservice.yaml: %v", err)
+	}
+	if apiSvc.Spec.Group != "metrics.k8s.io" || apiSvc.Spec.Version != "v1beta1" {
+		t.Errorf("group/version = %s/%s, want metrics.k8s.io/v1beta1", apiSvc.Spec.Group, apiSvc.Spec.Version)
+	}
+	if apiSvc.Spec.Service.Name != "metrics-server" || apiSvc.Spec.Service.Namespace != Namespace {
+		t.Errorf("service = %+v, want {Name:metrics-server Namespace:%s}", apiSvc.Spec.Service, Namespace)
+	}
+	if apiSvc.Spec.Service.Port != 4443 {
+		t.Errorf("service.port = %d, want 4443", apiSvc.Spec.Service.Port)
+	}
+	if !apiSvc.Spec.InsecureSkipTLSVerify {
+		t.Error("insecureSkipTLSVerify = false, want true (AD-11: kind/k3d's cert trust chain isn't set up for a real CA here)")
 	}
 }
 
