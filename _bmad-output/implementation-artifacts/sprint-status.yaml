@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-18-2026 11:26
+last_updated: 09-18-2026 13:57
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -65,7 +65,7 @@ development_status:
   5-1-start-and-stop-traffic: done
   5-2-adjust-the-offered-rate: done
   5-3-traffic-redistributes-after-a-scale-up: done
-  epic-5-retrospective: optional
+  epic-5-retrospective: done
 
   epic-6: backlog
   6-1-inject-a-fault: backlog
@@ -293,3 +293,70 @@ action_items:
     owner: "process"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-30-fix-generator-s-sync-waitgroup-reuse-rac"
+    epic: 5
+    action: "Fix Generator's sync.WaitGroup reuse race (Start/Stop cycling) -- empirically
+      reproduced panic \"WaitGroup is reused before previous Wait has returned\" --
+      Finding A, highest priority"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-31-decide-document-test-whether-start-reset"
+    epic: 5
+    action: "Decide + document + test whether Start() resets interval/rate to defaultRate
+      or preserves it across a stop/start cycle -- Finding B"
+    owner: "dev/human"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-32-reconcile-4-stale-doc-comments-left-over"
+    epic: 5
+    action: "Reconcile 4 stale doc comments left over from Story 5.2's rename/addition
+      (Start()'s g.rate reference, package doc, defaultRate's tense, runServeWith's
+      consumer list) -- Finding C"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-33-add-a-setrate-races-start-test-mirroring"
+    epic: 5
+    action: "Add a SetRate-races-Start test mirroring the existing SetRate-races-Stop
+      test, once Finding A's fix lands -- Finding D"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-34-design-a-bounded-mitigation-for-per-tick"
+    epic: 5
+    action: "Design a bounded mitigation for per-tick fireRequest goroutine spawn
+      at extreme rates (not a rate cap, which would contradict AD-23) -- Finding E"
+    owner: "dev/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-35-soften-stop-s-doc-comment-guarantees-no"
+    epic: 5
+    action: "Soften Stop()'s doc comment: guarantees no more new ticks, not no more
+      in-flight requests -- Finding H"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-36-reject-request-bodies-with-trailing-data"
+    epic: 5
+    action: "Reject request bodies with trailing data after a valid JSON value in
+      NewSetRateHandler (dec.More() check) -- Finding I"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-37-consider-splitting-grouping-cmd-control"
+    epic: 5
+    action: "Consider splitting/grouping cmd/control-plane/main_test.go (1050 lines)
+      before Epic 6 adds a 5th capability's tests -- aggregate view, same disposition
+      as Epic 4's chart_test.go finding"
+    owner: "dev/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-5-retro-item-38-process-lesson-git_evidence-py-s-commit"
+    epic: 5
+    action: "Process lesson: git_evidence.py's commit attribution still matches nothing
+      for this project's (Story N.M)-suffixed commits, across two consecutive epics
+      now -- align convention or matcher"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
