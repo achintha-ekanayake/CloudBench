@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-18-2026 14:25
+last_updated: 09-18-2026 14:32
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -115,14 +115,14 @@ action_items:
     action: "Process lesson: grep the whole codebase for whoever implements Story
       X markers before closing a story, not just the files that story touches"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-7-process-lesson-read-architecture-docs-di"
     epic: 2
     action: "Process lesson: read architecture docs directly before citing their current
       state in a spec — do not rely on recollection from a prior story"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-3-retro-item-8-fix-control-plane-own-liveness-probe-bef"
     epic: 3
@@ -205,7 +205,7 @@ action_items:
       it is not required, update the directing artifact too, not just the storys own
       spec"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-3-retro-item-19-process-lesson-when-a-new-startup-reques"
     epic: 3
@@ -213,7 +213,7 @@ action_items:
       something a previous epics retro already flagged, cross-reference that retro
       during review"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-09-17.md"
   - id: "epic-4-retro-item-20-document-that-get_metrics-orders-always"
     epic: 4
@@ -282,7 +282,7 @@ action_items:
       prefer running the formal review retroactively before marking done, rather than
       deferring discovery to the next epic's retro"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
   - id: "epic-4-retro-item-29-process-lesson-git_evidence-py-s-commit"
     epic: 4
@@ -291,7 +291,7 @@ action_items:
       or the matcher so future retros' aggregate views aren't silently blind to commit
       attribution"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-09-18.md"
   - id: "epic-5-retro-item-30-fix-generator-s-sync-waitgroup-reuse-rac"
     epic: 5
@@ -358,5 +358,5 @@ action_items:
       for this project's (Story N.M)-suffixed commits, across two consecutive epics
       now -- align convention or matcher"
     owner: "process"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
