@@ -100,6 +100,10 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"nats-service.yaml",
 		// Story 3.1: Metadata's static declaration.
 		"metadata-configmap.yaml",
+		// Story 4.1: minimal static-scrape Prometheus (AD-4, AD-11).
+		"prometheus-deployment.yaml",
+		"prometheus-service.yaml",
+		"prometheus-config.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -119,6 +123,7 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"postgres-orders-service.yaml":  "postgres-orders",
 		"redis-service.yaml":            "redis",
 		"nats-service.yaml":             "nats",
+		"prometheus-service.yaml":       "prometheus",
 	}
 	for file, name := range wantLiteralNames {
 		content := findRenderedFile(t, rendered, file)
@@ -737,6 +742,68 @@ func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotDependencies, wantDependencies) {
 		t.Errorf("dependencies = %+v, want %+v (AD-12's worked example, exact order)", gotDependencies, wantDependencies)
+	}
+}
+
+// prometheusConfigMapShape is the minimal shape needed to pull a rendered
+// ConfigMap's embedded prometheus.yml content out of a rendered manifest.
+type prometheusConfigMapShape struct {
+	Data map[string]string `json:"data"`
+}
+
+// prometheusScrapeConfig is the minimal shape of Prometheus's own
+// scrape_configs schema needed to check job_name/targets pairing.
+type prometheusScrapeConfig struct {
+	ScrapeConfigs []struct {
+		JobName       string `json:"job_name"`
+		StaticConfigs []struct {
+			Targets []string `json:"targets"`
+		} `json:"static_configs"`
+	} `json:"scrape_configs"`
+}
+
+// TestLoadEmbeddedChart_PrometheusScrapeConfig closes the exact gap this
+// story exists to prevent: TestLoadEmbeddedChart_RendersWithoutError only
+// proves prometheus-config.yaml parses as valid YAML, not that each
+// job_name is paired with its own service's host:port -- a swapped or
+// misspelled target would otherwise render cleanly and pass every other
+// test, silently breaking per-service metric attribution in a live
+// Prometheus.
+func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
+	rendered := renderChart(t)
+	content := findRenderedFile(t, rendered, "prometheus-config.yaml")
+
+	var cm prometheusConfigMapShape
+	if err := yaml.Unmarshal([]byte(content), &cm); err != nil {
+		t.Fatalf("unmarshal prometheus-config.yaml: %v", err)
+	}
+
+	raw, ok := cm.Data["prometheus.yml"]
+	if !ok {
+		t.Fatal(`ConfigMap data has no "prometheus.yml" key`)
+	}
+
+	var cfg prometheusScrapeConfig
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatalf("unmarshal embedded prometheus.yml: %v", err)
+	}
+
+	wantTargets := map[string]string{
+		"frontend": "frontend:8080",
+		"catalog":  "catalog:8080",
+		"checkout": "checkout:8080",
+		"orders":   "orders:8080",
+	}
+	gotTargets := map[string]string{}
+	for _, sc := range cfg.ScrapeConfigs {
+		if len(sc.StaticConfigs) != 1 || len(sc.StaticConfigs[0].Targets) != 1 {
+			t.Errorf("job %q: static_configs/targets = %+v, want exactly one target", sc.JobName, sc.StaticConfigs)
+			continue
+		}
+		gotTargets[sc.JobName] = sc.StaticConfigs[0].Targets[0]
+	}
+	if !reflect.DeepEqual(gotTargets, wantTargets) {
+		t.Errorf("scrape_configs job->target = %+v, want %+v (each service scraped under its own job_name, at its own host:port)", gotTargets, wantTargets)
 	}
 }
 

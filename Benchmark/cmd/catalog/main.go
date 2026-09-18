@@ -27,6 +27,7 @@ import (
 
 	"cloudbench/internal/domain/catalog"
 	"cloudbench/internal/httpserver"
+	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/startup"
 )
 
@@ -120,7 +121,7 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, withProbes(handler, pool, redisClient), shutdownTimeout)
+	err = httpserver.Serve(ctx, ln, withProbes(metricsmw.New("catalog")(handler), pool, redisClient), shutdownTimeout)
 	log.Printf("catalog: stopped (err=%v)", err)
 	return err
 }
@@ -157,6 +158,7 @@ func withProbes(handler http.Handler, pg pgPinger, rdb redisPinger) http.Handler
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpserver.NewHealthHandler())
 	mux.Handle("/readyz", newReadinessHandler(pg, rdb))
+	mux.Handle("/metrics", metricsmw.Handler())
 	mux.Handle("/", handler)
 	return mux
 }
