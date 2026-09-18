@@ -1,12 +1,16 @@
 package workloadgen
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"cloudbench/internal/controlplane/k8sclient"
 )
 
 // httpUnreachableAddr returns "http://<addr>" for a TCP address that is
@@ -41,9 +45,9 @@ func newTestGenerator(t *testing.T, frontendAddr string) *Generator {
 
 // testRate is far shorter than defaultRate so tests observe several ticks
 // within a fraction of a second rather than needing to wait a full second
-// (or more) per tick -- set directly on the Generator (a white-box test,
-// same package), never through any exported API, since Story 5.2's
-// set_rate is explicitly out of scope for this story.
+// (or more) per tick -- set directly on the Generator's interval field (a
+// white-box test, same package) before Start, for tests that don't
+// exercise SetRate itself.
 const testRate = 10 * time.Millisecond
 
 // countingServer returns an httptest.Server that records every request's
@@ -114,7 +118,7 @@ func TestGenerator_InitialStateIsStopped(t *testing.T) {
 func TestGenerator_StartBeginsIssuingRequests(t *testing.T) {
 	srv, count := countingServer(t)
 	g := newTestGenerator(t, srv.URL)
-	g.rate = testRate
+	g.interval = testRate
 
 	g.Start()
 	defer g.Stop()
@@ -138,7 +142,7 @@ func TestGenerator_StartBeginsIssuingRequests(t *testing.T) {
 func TestGenerator_StartWhileRunningIsIdempotent(t *testing.T) {
 	srv, count := countingServer(t)
 	g := newTestGenerator(t, srv.URL)
-	g.rate = testRate
+	g.interval = testRate
 
 	g.Start()
 	g.Start() // second call: must not spin up a second loop
@@ -165,7 +169,7 @@ func TestGenerator_StartWhileRunningIsIdempotent(t *testing.T) {
 func TestGenerator_StopCeasesRequests(t *testing.T) {
 	srv, count := countingServer(t)
 	g := newTestGenerator(t, srv.URL)
-	g.rate = testRate
+	g.interval = testRate
 
 	g.Start()
 	waitForCount(t, count, 1, 2*time.Second)
@@ -196,7 +200,7 @@ func TestGenerator_StopWhileStoppedIsNoop(t *testing.T) {
 
 	srv, count := countingServer(t)
 	g2 := newTestGenerator(t, srv.URL)
-	g2.rate = testRate
+	g2.interval = testRate
 	g2.Start()
 	waitForCount(t, count, 1, 2*time.Second)
 	g2.Stop()
@@ -220,7 +224,7 @@ func TestGenerator_UnreachableFrontendKeepsRunning(t *testing.T) {
 	}
 
 	g := newTestGenerator(t, ln)
-	g.rate = testRate
+	g.interval = testRate
 
 	g.Start()
 	time.Sleep(10 * testRate)
@@ -231,5 +235,219 @@ func TestGenerator_UnreachableFrontendKeepsRunning(t *testing.T) {
 	g.Stop()
 	if got := g.State(); got != StateStopped {
 		t.Fatalf("State() after Stop() = %q, want %q", got, StateStopped)
+	}
+}
+
+// TestGenerator_SetRateWhileRunningChangesTickFrequency covers the "set
+// rate while running" I/O Matrix row (Story 5.2): SetRate on a running
+// generator re-targets the tick interval so the observed request
+// frequency converges toward the new rate, asserted against a
+// countingServer the same way TestGenerator_StartBeginsIssuingRequests
+// is -- start slow (testRate), confirm the initial trickle, then call
+// SetRate with a much faster rate and confirm the count climbs much
+// faster afterward.
+func TestGenerator_SetRateWhileRunningChangesTickFrequency(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = 200 * time.Millisecond
+
+	g.Start()
+	defer g.Stop()
+
+	// Confirm it's genuinely ticking slowly at first: no more than one or
+	// two requests within a window well short of a second tick.
+	time.Sleep(50 * time.Millisecond)
+	before := count()
+	if before > 1 {
+		t.Fatalf("count = %d after 50ms at a 200ms interval, want <= 1", before)
+	}
+
+	// 500 requests/second -> a 2ms interval, far faster than the initial
+	// 200ms one.
+	if err := g.SetRate(500); err != nil {
+		t.Fatalf("SetRate(500) error = %v, want nil", err)
+	}
+
+	waitForCount(t, count, before+20, 2*time.Second)
+}
+
+// TestGenerator_SetRateWhileStoppedReturnsWorkloadNotRunningError covers
+// the "set rate while stopped" I/O Matrix row: rejected with AD-13's 400
+// envelope, code workload_not_running, distinct from the invalid-rate
+// case -- and the generator remains stopped/never auto-starts.
+func TestGenerator_SetRateWhileStoppedReturnsWorkloadNotRunningError(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	err := g.SetRate(50)
+	if err == nil {
+		t.Fatal("SetRate(50) on a stopped generator error = nil, want a workload_not_running error")
+	}
+	var lifecycleErr *k8sclient.LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a *k8sclient.LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 400 {
+		t.Fatalf("HTTPStatus = %d, want 400", lifecycleErr.HTTPStatus)
+	}
+	if lifecycleErr.Code != "workload_not_running" {
+		t.Fatalf("Code = %q, want %q", lifecycleErr.Code, "workload_not_running")
+	}
+	if got := g.State(); got != StateStopped {
+		t.Fatalf("State() after a rejected SetRate = %q, want %q (never silently auto-started)", got, StateStopped)
+	}
+}
+
+// TestGenerator_SetRateWithNonPositiveRateReturnsInvalidRateError covers
+// the "rate <= 0" I/O Matrix row: rejected with AD-13's 400 envelope, code
+// invalid_rate, regardless of generator state -- checked before the
+// not-running case per this story's own Design Notes.
+func TestGenerator_SetRateWithNonPositiveRateReturnsInvalidRateError(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		rate    float64
+		running bool
+	}{
+		{"zero, stopped", 0, false},
+		{"negative, stopped", -10, false},
+		{"zero, running", 0, true},
+		{"negative, running", -10, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := countingServer(t)
+			g := newTestGenerator(t, srv.URL)
+			g.interval = testRate
+			if tc.running {
+				g.Start()
+				defer g.Stop()
+			}
+
+			err := g.SetRate(tc.rate)
+			if err == nil {
+				t.Fatalf("SetRate(%v) error = nil, want an invalid_rate error", tc.rate)
+			}
+			var lifecycleErr *k8sclient.LifecycleError
+			if !errors.As(err, &lifecycleErr) {
+				t.Fatalf("error = %v, want a *k8sclient.LifecycleError", err)
+			}
+			if lifecycleErr.HTTPStatus != 400 {
+				t.Fatalf("HTTPStatus = %d, want 400", lifecycleErr.HTTPStatus)
+			}
+			if lifecycleErr.Code != "invalid_rate" {
+				t.Fatalf("Code = %q, want %q -- a rate <= 0 must be invalid_rate even while stopped, never conflated with workload_not_running", lifecycleErr.Code, "invalid_rate")
+			}
+		})
+	}
+}
+
+// TestGenerator_SetRateWithVeryLargeRateIsAcceptedUnchanged covers the "no
+// upper bound" I/O Matrix row: a very large rate is accepted as-is, no
+// artificial cap (AD-23) -- asserted by observing SetRate succeed and the
+// generator keep issuing requests afterward, not by asserting any
+// particular upper-bound rejection (there is none to assert).
+func TestGenerator_SetRateWithVeryLargeRateIsAcceptedUnchanged(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+
+	g.Start()
+	defer g.Stop()
+	waitForCount(t, count, 1, 2*time.Second)
+
+	if err := g.SetRate(100000); err != nil {
+		t.Fatalf("SetRate(100000) error = %v, want nil (no artificial upper bound)", err)
+	}
+	if got := g.State(); got != StateRunning {
+		t.Fatalf("State() after SetRate(100000) = %q, want %q", got, StateRunning)
+	}
+
+	// Confirm the generator is still alive and issuing requests afterward
+	// (a botched interval computation for a very large rate -- e.g.
+	// overflow/rounding to zero or negative -- could otherwise panic
+	// time.NewTicker/ticker.Reset instead of just running very fast).
+	after := count()
+	waitForCount(t, count, after+1, 2*time.Second)
+}
+
+// TestGenerator_SetRateExtremeValuesDoNotCrashTicker covers a review
+// finding on this story: rateToInterval's float64 division has no bound
+// in either direction (AD-23's "no upper bound" applies to the *rate*
+// SetRate accepts, not to the interval that arithmetic produces). A rate
+// around 2e9 truncates 1s/rate below 1ns to a non-positive
+// time.Duration, and a rate around 1e-15 makes 1s/rate overflow
+// time.Duration's int64 range during the float64->int64 conversion. Both
+// would panic inside time.NewTicker/ticker.Reset -- in run()'s own bare
+// goroutine, with no recover() anywhere in this package -- if fed to the
+// ticker unguarded. This asserts the generator keeps running (no panic,
+// State() still reports running, and Stop() still completes cleanly)
+// for both extremes.
+func TestGenerator_SetRateExtremeValuesDoNotCrashTicker(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rate float64
+	}{
+		{"rate truncates interval to <=1ns", 2e9},
+		{"rate overflows interval's int64 range", 1e-15},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, count := countingServer(t)
+			g := newTestGenerator(t, srv.URL)
+			g.interval = testRate
+
+			g.Start()
+			defer g.Stop()
+			waitForCount(t, count, 1, 2*time.Second)
+
+			if err := g.SetRate(tc.rate); err != nil {
+				t.Fatalf("SetRate(%v) error = %v, want nil (no upper/lower bound on the accepted rate)", tc.rate, err)
+			}
+
+			// Give run()'s poll loop a chance to observe the new interval
+			// and call ticker.Reset -- a panic there would crash this
+			// goroutine (and, in production, the whole process); if the
+			// test process is still alive and State() still answers, no
+			// panic occurred.
+			time.Sleep(50 * time.Millisecond)
+			if got := g.State(); got != StateRunning {
+				t.Fatalf("State() after SetRate(%v) = %q, want %q (generator survived)", tc.rate, got, StateRunning)
+			}
+		})
+	}
+}
+
+// TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock stress-tests the
+// exact race window this story's own spec Design Notes reason about to
+// justify polling g.interval under mu instead of a channel-based signal:
+// SetRate and Stop called concurrently must never panic or deadlock, and
+// must always leave the generator in StateStopped once both settle. Run
+// with -race to also catch any data race on the shared interval field.
+func TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock(t *testing.T) {
+	srv, _ := countingServer(t)
+
+	for i := 0; i < 50; i++ {
+		g := newTestGenerator(t, srv.URL)
+		g.interval = testRate
+		g.Start()
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = g.SetRate(50)
+		}()
+		go func() {
+			defer wg.Done()
+			g.Stop()
+		}()
+		wg.Wait()
+
+		// SetRate may have raced Stop and lost (returning
+		// workload_not_running) or won (returning nil) -- both are valid
+		// outcomes of the race; what matters is Stop() itself always
+		// completes (no deadlock) and the generator always ends up
+		// stopped (no lingering running state from a SetRate that somehow
+		// "revived" it).
+		if got := g.State(); got != StateStopped {
+			t.Fatalf("iteration %d: State() after concurrent SetRate/Stop = %q, want %q", i, got, StateStopped)
+		}
 	}
 }

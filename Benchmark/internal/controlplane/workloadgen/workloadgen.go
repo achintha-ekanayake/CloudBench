@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cloudbench/internal/controlplane/k8sclient"
 )
 
 // State is get_status()'s own real running/stopped state -- the
@@ -58,16 +60,17 @@ type Generator struct {
 	frontendAddr string
 	client       *http.Client
 
-	// rate is set to defaultRate by New. It is a plain field (not
-	// protected by mu) rather than a constant only so tests in this
-	// package can substitute a much shorter interval before calling
-	// Start -- Story 5.2 is what makes it genuinely runtime-adjustable
-	// (set_rate); this story never mutates it after construction.
-	rate time.Duration
-
-	mu      sync.Mutex
-	running bool
-	stop    chan struct{}
+	mu sync.Mutex
+	// interval is set to defaultRate by New, and from then on is the
+	// single source of truth for run()'s tick rate. It lives under mu
+	// (Story 5.2, unlike the Story 5.1 field it replaces): SetRate
+	// mutates it while running, and run()'s loop polls it after every
+	// tick to notice a change and Reset its ticker accordingly -- tests
+	// in this package still substitute a much shorter value directly
+	// (a white-box field write, same package) before calling Start.
+	interval time.Duration
+	running  bool
+	stop     chan struct{}
 	// wg tracks the single in-flight run() goroutine (one per Start/Stop
 	// pair), so Stop() can wait for it to actually exit before returning
 	// -- otherwise a tick already selected just before close(stop) could
@@ -106,7 +109,7 @@ func New(frontendAddr string) (*Generator, error) {
 	return &Generator{
 		frontendAddr: trimmed,
 		client:       &http.Client{Transport: transport, Timeout: requestTimeout},
-		rate:         defaultRate,
+		interval:     defaultRate,
 	}, nil
 }
 
@@ -166,17 +169,96 @@ func (g *Generator) State() State {
 	return StateStopped
 }
 
+// SetRate re-targets the running generator's tick interval so its offered
+// request rate converges toward ratePerSecond (Story 5.2, AD-23). A
+// ratePerSecond <= 0 is rejected regardless of the generator's current
+// state -- stop() is the correct call for zero, not SetRate(0) -- and this
+// check runs before the running check below so a malformed request 400s
+// identically whether or not the generator happens to be running right
+// now (this story's Design Notes). Called while stopped is rejected too:
+// set_rate never silently queues a rate change or auto-starts the
+// generator. No upper bound is enforced (AD-23) -- a rate that exceeds
+// frontend's real capacity is intentionally accepted as-is.
+//
+// The new interval takes effect the next time run()'s loop polls
+// g.interval, after its current tick fires -- a bounded, up-to-one-tick
+// propagation delay (this story's Design Notes: polling instead of a
+// signal channel, to avoid a Stop()/SetRate() send race on an unbuffered
+// channel deadlocking or leaking the run() goroutine).
+func (g *Generator) SetRate(ratePerSecond float64) error {
+	if ratePerSecond <= 0 {
+		return k8sclient.NewInvalidRateError(ratePerSecond)
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if !g.running {
+		return k8sclient.NewWorkloadNotRunningError()
+	}
+
+	g.interval = rateToInterval(ratePerSecond)
+	return nil
+}
+
+// rateToInterval converts a requested requests-per-second rate into the
+// tick interval run()'s ticker fires at: interval = 1s / rate. Only ever
+// called with ratePerSecond > 0 -- SetRate validates that before calling
+// this. That alone doesn't bound the *result*, though: per AD-23/this
+// story's Always section, SetRate accepts any rate > 0 with no upper
+// bound, so the float64 division here can still produce a duration
+// time.NewTicker/ticker.Reset would reject -- a very large rate truncates
+// below 1ns to 0, and a very small one can overflow time.Duration's int64
+// range during the float64->int64 conversion (implementation-defined per
+// the Go spec, not guaranteed positive). See minTickerInterval below,
+// which run() applies at its two points of use instead of capping the
+// rate this function accepts.
+func rateToInterval(ratePerSecond float64) time.Duration {
+	return time.Duration(float64(time.Second) / ratePerSecond)
+}
+
+// minTickerInterval is the floor run() enforces on any interval it is
+// about to hand to time.NewTicker or ticker.Reset -- both panic on a
+// non-positive duration, and run() runs in a bare goroutine with no
+// recover(), so an unguarded call would crash the whole control-plane
+// process (externally reachable via a single POST /api/workload/rate).
+// 1ns is small enough to never be the effective rate limiter in practice
+// (fireRequest's own network round-trip dominates), it just guarantees
+// the ticker call itself never sees a non-positive value.
+const minTickerInterval = 1 * time.Nanosecond
+
+// tickerSafeInterval clamps interval to minTickerInterval when it isn't a
+// usable positive duration -- covers rateToInterval's own doc-commented
+// extremes (truncation to 0, or an implementation-defined/overflowed
+// result from an out-of-range float64->int64 conversion) without ever
+// rejecting or capping the *rate* SetRate itself accepts (AD-23's no
+// upper bound requirement stays intact; this only guards the ticker
+// call).
+func tickerSafeInterval(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		return minTickerInterval
+	}
+	return interval
+}
+
 // run is the request-tick loop started by Start, one per Start/Stop
-// pair. It ticks at g.rate and fires each request in its own goroutine
-// (the spec's Design Notes: "one request per tick, fired without
-// blocking the ticker"), so a slow/hung frontend response can't stall the
-// next tick -- matching AD-23's "failures simply fail/time out" model
-// rather than accidentally serializing the generator's own rate on
-// downstream latency.
+// pair. It ticks at g.interval and fires each request in its own
+// goroutine (the spec's Design Notes: "one request per tick, fired
+// without blocking the ticker"), so a slow/hung frontend response can't
+// stall the next tick -- matching AD-23's "failures simply fail/time out"
+// model rather than accidentally serializing the generator's own rate on
+// downstream latency. After each tick fires, it re-reads g.interval under
+// mu and calls ticker.Reset if SetRate changed it in the meantime (Story
+// 5.2) -- polling, not a signal channel; see SetRate's own doc comment for
+// why.
 func (g *Generator) run(stop <-chan struct{}) {
 	defer g.wg.Done()
 
-	ticker := time.NewTicker(g.rate)
+	g.mu.Lock()
+	interval := tickerSafeInterval(g.interval)
+	g.mu.Unlock()
+
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
@@ -185,6 +267,14 @@ func (g *Generator) run(stop <-chan struct{}) {
 			return
 		case <-ticker.C:
 			go g.fireRequest()
+
+			g.mu.Lock()
+			newInterval := tickerSafeInterval(g.interval)
+			g.mu.Unlock()
+			if newInterval != interval {
+				interval = newInterval
+				ticker.Reset(interval)
+			}
 		}
 	}
 }
