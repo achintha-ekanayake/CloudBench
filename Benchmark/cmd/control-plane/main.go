@@ -9,7 +9,10 @@
 // of Story 3.2, Metadata's declaration -- GET /api/metadata, gated on a
 // startup load that Story 3.3 also fails fast on if the declaration is
 // structurally invalid (AD-22) -- see runServeWith's own doc comment for
-// how that startup dependency is kept from blocking /healthz itself; the
+// how that startup dependency is kept from blocking /healthz itself; and,
+// as of Story 4.2, Metrics' list_services()/get_metrics() -- GET
+// /api/metrics/services, GET /api/metrics/{service}, backed by a
+// Prometheus query adapter (internal/controlplane/metricsquery) -- the
 // remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
@@ -42,6 +45,7 @@ import (
 	"cloudbench/internal/httpserver"
 
 	"cloudbench/internal/controlplane/k8sclient"
+	"cloudbench/internal/controlplane/metricsquery"
 )
 
 // installTimeout bounds how long install() waits on the Kubernetes API
@@ -428,13 +432,16 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 3.2 it exposes a health endpoint, Lifecycle's status()
-// (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), and
-// Metadata's declaration (GET /api/metadata, api.NewMetadataHandler) -- the
-// Standard's remaining interfaces are each added by their own later story.
+// Story 4.2 it exposes a health endpoint, Lifecycle's status()
+// (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), Metadata's
+// declaration (GET /api/metadata, api.NewMetadataHandler), and Metrics'
+// list_services()/get_metrics() (GET /api/metrics/services,
+// GET /api/metrics/{service}) -- the Standard's remaining interfaces are
+// each added by their own later story.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")
+	prometheusAddr := fs.String("prometheus-addr", "http://prometheus:9090", "base URL for the Prometheus HTTP API")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -446,7 +453,7 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: listen on %q: %w", *addr, err)
 	}
-	return runServeWith(ln, loadServeMetadata)
+	return runServeWith(ln, loadServeMetadata, *prometheusAddr)
 }
 
 // loadServeMetadata builds a real Kubernetes client and loads Metadata
@@ -498,8 +505,23 @@ func loadServeMetadata(ctx context.Context) (k8sclient.Metadata, error) {
 // TestServe_ShutsDownGracefullyOnContextCancel does for httpserver.Serve
 // itself), so the fail-fast, success, and not-ready-yet paths can all be
 // exercised in tests without a live/configured cluster.
-func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error)) error {
+//
+// prometheusAddr feeds metricsquery.NewClient (Story 4.2), built up front
+// alongside the mux rather than threaded through loadMetadata's own
+// async/fail-fast startup gate: unlike LoadMetadata, NewClient makes no
+// network call of its own -- it only parses prometheusAddr and configures
+// an HTTP round tripper -- so there is no genuine startup race to gate
+// /api/metrics/* behind. A malformed prometheusAddr is a startup
+// configuration error, reported the same way (closing ln and returning)
+// before Serve is ever started.
+func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8sclient.Metadata, error), prometheusAddr string) error {
 	log.Printf("control-plane: serve: listening on %s", ln.Addr())
+
+	metricsClient, err := metricsquery.NewClient(prometheusAddr)
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("serve: new metrics client: %w", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -519,6 +541,18 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	// account instead of a kubeconfig file (k8sclient.LoadConfig).
 	mux.Handle("/api/lifecycle/status", api.NewLifecycleStatusHandler(""))
 	mux.Handle("/api/metadata", api.NewMetadataHandler(getMetadata))
+	// "/api/metrics/services" (a literal pattern) takes precedence over
+	// "/api/metrics/{service}" (a wildcard pattern) for an exact match on
+	// net/http.ServeMux's own precedence rules -- so GET /api/metrics/services
+	// always reaches list_services(), never get_metrics("services"). A
+	// deliberate, accepted limitation follows from that: if a domain
+	// service were ever literally named "services", its metrics would be
+	// permanently unreachable through this endpoint (the literal path
+	// always wins). Not fixed here -- Metadata's service list is small and
+	// human-curated (declared in the chart's own values, not arbitrary
+	// external input), not a case worth complicating this routing for.
+	mux.Handle("/api/metrics/services", api.NewListServicesHandler(getMetadata))
+	mux.Handle("/api/metrics/{service}", api.NewGetMetricsHandler(getMetadata, metricsClient))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
 	// failure below can trigger Serve's own graceful shutdown without

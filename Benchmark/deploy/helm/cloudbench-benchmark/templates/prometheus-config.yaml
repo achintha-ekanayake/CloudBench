@@ -20,7 +20,14 @@ metadata:
 data:
   prometheus.yml: |
     global:
-      scrape_interval: 15s
+      # 5s, not 15s (Story 4.1's original value): Story 4.2's get_metrics()
+      # queries a rolling 10s window via rate()/histogram_quantile, both of
+      # which need at least 2 samples inside that window to compute
+      # anything -- at 15s a 10s window almost never has 2. 5s guarantees
+      # ~2 samples in the worst case and ~3 typically, without scraping so
+      # aggressively it meaningfully loads these 4 low-traffic demo
+      # services (internal/controlplane/metricsquery's own Design Notes).
+      scrape_interval: 5s
 
     scrape_configs:
       - job_name: frontend

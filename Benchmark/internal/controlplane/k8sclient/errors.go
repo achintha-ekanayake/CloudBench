@@ -107,3 +107,34 @@ func NewInvalidReplicasError(detail string) *LifecycleError {
 		Message:    fmt.Sprintf("scale: invalid replica count (%s)", detail),
 	}
 }
+
+// NewUnknownMetricsTargetError builds AD-13's 404 envelope for
+// get_metrics(service_id) (Story 4.2) called with a service_id that isn't a
+// domain service -- unknown entirely, kind:datastore, or the control-plane
+// itself (which has no Services[] entry at all). One "not found" check
+// covers all three, per the spec's Always section: "one 'not found' check,
+// no special-casing" -- unlike NewUnknownServiceError (scale()'s own 404,
+// Story 2.2), which this deliberately doesn't reuse: that constructor's
+// message text is pinned by Story 2.2's own tests, and Metrics' 404 needs
+// its own distinct code ("unknown_metrics_target") anyway.
+func NewUnknownMetricsTargetError(serviceID string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 404,
+		Code:       "unknown_metrics_target",
+		Message:    fmt.Sprintf("get_metrics: %q is not a domain service", serviceID),
+	}
+}
+
+// NewMetricsQueryError builds AD-13's 502 envelope for get_metrics (Story
+// 4.2) failing because Prometheus itself couldn't be queried (unreachable,
+// timed out, or returned a query error) -- distinct from
+// NewUnknownMetricsTargetError's 404, which never touches Prometheus at
+// all: this is a fault in the query path itself, not a statement about
+// service_id.
+func NewMetricsQueryError(detail string) *LifecycleError {
+	return &LifecycleError{
+		HTTPStatus: 502,
+		Code:       "metrics_query_failed",
+		Message:    fmt.Sprintf("get_metrics: prometheus query failed (%s)", detail),
+	}
+}

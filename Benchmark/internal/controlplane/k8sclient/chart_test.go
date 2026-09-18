@@ -163,7 +163,7 @@ func TestLoadEmbeddedChart_DeploymentArgs(t *testing.T) {
 		fileSuffix string
 		wantArgs   []string
 	}{
-		{"control-plane-deployment.yaml", []string{"serve", "--addr", ":8080"}},
+		{"control-plane-deployment.yaml", []string{"serve", "--addr", ":8080", "--prometheus-addr", "http://prometheus:9090"}},
 		{"frontend-deployment.yaml", []string{"--addr", ":8080"}},
 		{"catalog-deployment.yaml", []string{
 			"--addr", ":8080",
@@ -754,6 +754,9 @@ type prometheusConfigMapShape struct {
 // prometheusScrapeConfig is the minimal shape of Prometheus's own
 // scrape_configs schema needed to check job_name/targets pairing.
 type prometheusScrapeConfig struct {
+	Global struct {
+		ScrapeInterval string `json:"scrape_interval"`
+	} `json:"global"`
 	ScrapeConfigs []struct {
 		JobName       string `json:"job_name"`
 		StaticConfigs []struct {
@@ -786,6 +789,16 @@ func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
 	var cfg prometheusScrapeConfig
 	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatalf("unmarshal embedded prometheus.yml: %v", err)
+	}
+
+	// Story 4.2: global.scrape_interval must be 5s, not Story 4.1's
+	// original 15s -- get_metrics()'s 10s rate()/histogram_quantile window
+	// needs at least 2 samples inside it to compute anything, which 15s
+	// almost never provides. A regression back to 15s would silently break
+	// get_metrics() for real, so this is pinned here alongside the
+	// existing job/target assertions below.
+	if cfg.Global.ScrapeInterval != "5s" {
+		t.Errorf("global.scrape_interval = %q, want %q (Story 4.2's 10s query window needs >=2 samples per window)", cfg.Global.ScrapeInterval, "5s")
 	}
 
 	wantTargets := map[string]string{
