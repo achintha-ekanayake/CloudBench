@@ -3,6 +3,7 @@ package k8sclient
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -60,6 +61,30 @@ const (
 // discipline as the three above.
 const LockLeaseDuration = 10 * time.Minute
 
+// ScaleLockLeaseDuration is scale()'s own lock-staleness window, scoped
+// separately from LockLeaseDuration: scale() only ever holds the lock for
+// cmd/control-plane's own cliScaleTimeout (30s, a single Deployment patch
+// call, not a Helm wait loop like deploy()/teardown()), so reusing the 10m
+// lease meant for those much slower operations left every other
+// lifecycle-mutating operation blocked for up to 10 minutes if a scale()
+// process was killed between acquiring the lock and its deferred release
+// running (epic-2 retro Finding D). 2m keeps comfortable margin (4x) over
+// cliScaleTimeout's 30s worst case while shrinking that worst-case blocked
+// window by 5x.
+const ScaleLockLeaseDuration = 2 * time.Minute
+
+// leaseDurationFor returns the lock-staleness window AcquireLock should
+// give a newly-created or newly-taken-over Lease for operation.
+// OperationScale gets ScaleLockLeaseDuration; every other lifecycle-
+// mutating operation (install/deploy/teardown, all Helm-wait-bounded) gets
+// the much larger LockLeaseDuration.
+func leaseDurationFor(operation string) time.Duration {
+	if operation == OperationScale {
+		return ScaleLockLeaseDuration
+	}
+	return LockLeaseDuration
+}
+
 // LockReleaseTimeout bounds a lock-release call's own context. It is
 // deliberately a fresh timeout rather than reusing the (possibly
 // already-expired) context the mutating operation ran under: a release
@@ -71,6 +96,29 @@ const LockReleaseTimeout = 10 * time.Second
 // ReleaseLockFunc frees a lock previously acquired by AcquireLock. Callers
 // own calling it exactly once (typically via defer).
 type ReleaseLockFunc func(ctx context.Context) error
+
+// namespaceTerminatingErrorSubstring is the text Kubernetes' API server
+// includes in a 403 Forbidden response when a Lease create/update is
+// rejected because Namespace is being deleted (e.g. teardown()'s own
+// fire-and-forget namespace deletion still in flight when scale() races
+// it -- epic-2 retro Finding E). There is no apierrors.IsNamespaceTerminating
+// helper or structured StatusCause for this specific condition, so this is
+// a documented, best-effort substring match on the API server's own
+// message text (verified against upstream apiserver's admission/plugin/
+// namespace/lifecycle wording), not a guaranteed-stable contract across
+// every Kubernetes version -- the same category of live-API-text
+// assumption this project's Fault epic already carries for tc/iptables
+// error text (no live cluster available in this environment to verify
+// against a real API server).
+const namespaceTerminatingErrorSubstring = "it is being terminated"
+
+// isNamespaceTerminatingError reports whether err is the API server
+// rejecting a Lease create/update because Namespace itself is being
+// deleted -- distinct from a genuine RBAC permission problem, which is
+// also a 403 Forbidden but never carries this specific wording.
+func isNamespaceTerminatingError(err error) bool {
+	return apierrors.IsForbidden(err) && strings.Contains(err.Error(), namespaceTerminatingErrorSubstring)
+}
 
 // AcquireLock attempts to acquire the cluster-wide lifecycle lock, creating
 // the Lease if none exists, or taking it over if the existing one has
@@ -91,6 +139,9 @@ func AcquireLock(ctx context.Context, client kubernetes.Interface, holderIdentit
 		return releaseLockFunc(client, created.Name, holderIdentity), nil
 	}
 	if !apierrors.IsAlreadyExists(err) {
+		if isNamespaceTerminatingError(err) {
+			return nil, NewNotDeployedError("acquire lifecycle lock", "namespace is being terminated")
+		}
 		return nil, fmt.Errorf("acquire lifecycle lock: %w", err)
 	}
 
@@ -134,6 +185,9 @@ func AcquireLock(ctx context.Context, client kubernetes.Interface, holderIdentit
 			// spurious error for a lock nobody holds.
 			return retryAcquireViaCreate(ctx, client, lease, holderIdentity)
 		}
+		if isNamespaceTerminatingError(updateErr) {
+			return nil, NewNotDeployedError("acquire lifecycle lock", "namespace is being terminated")
+		}
 		return nil, fmt.Errorf("acquire lifecycle lock: take over expired lease: %w", updateErr)
 	}
 	return releaseLockFunc(client, updated.Name, holderIdentity), nil
@@ -149,6 +203,9 @@ func retryAcquireViaCreate(ctx context.Context, client kubernetes.Interface, lea
 		if apierrors.IsAlreadyExists(err) {
 			return nil, NewLockHeldError(holderIdentity)
 		}
+		if isNamespaceTerminatingError(err) {
+			return nil, NewNotDeployedError("acquire lifecycle lock", "namespace is being terminated")
+		}
 		return nil, fmt.Errorf("acquire lifecycle lock: retry create after concurrent delete: %w", err)
 	}
 	return releaseLockFunc(client, created.Name, holderIdentity), nil
@@ -156,7 +213,7 @@ func retryAcquireViaCreate(ctx context.Context, client kubernetes.Interface, lea
 
 func newLeaseObject(holderIdentity, operation string) *coordinationv1.Lease {
 	now := metav1.NewMicroTime(time.Now())
-	durSeconds := int32(LockLeaseDuration.Seconds())
+	durSeconds := int32(leaseDurationFor(operation).Seconds())
 
 	return &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{

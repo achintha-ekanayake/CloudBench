@@ -72,9 +72,19 @@ spec:
               port: http
             initialDelaySeconds: 2
             periodSeconds: 5
+          # livenessProbe's own initialDelaySeconds is sized past orders'
+          # worst-case startup budget, not the generic default: /healthz
+          # only starts answering once cmd/orders' startup.Retry chain
+          # (prepare postgres schema, connect to nats, ensure jetstream
+          # stream, ensure jetstream consumer -- 4 steps, StepTimeout=30s
+          # each, cloudbench/internal/startup) finishes, up to 120s worst
+          # case -- see catalog-deployment.yaml's comment for the same
+          # reasoning (epic-2 retro Finding A). 125s + 2*10s = 145s of
+          # runway, 25s of margin past that 120s worst case.
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 5
+            initialDelaySeconds: 125
             periodSeconds: 10
+            failureThreshold: 3

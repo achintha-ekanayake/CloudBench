@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -51,6 +52,51 @@ func TestAcquireLock_StoresOperationAnnotation(t *testing.T) {
 	}
 	if got := lockOperation(lease); got != OperationDeploy {
 		t.Fatalf("lockOperation() = %q, want %q", got, OperationDeploy)
+	}
+}
+
+// TestAcquireLock_ScaleGetsItsOwnShorterLeaseDuration covers epic-2 retro
+// Finding D: scale() must not be stuck with LockLeaseDuration's 10m
+// worst-case blocked-window if its process is killed mid-hold -- it gets
+// the much shorter ScaleLockLeaseDuration instead, while every other
+// lifecycle-mutating operation still gets the full LockLeaseDuration.
+func TestAcquireLock_ScaleGetsItsOwnShorterLeaseDuration(t *testing.T) {
+	client := fake.NewSimpleClientset()
+
+	if _, err := AcquireLock(context.Background(), client, "holder-a", OperationScale); err != nil {
+		t.Fatalf("AcquireLock() error = %v, want nil", err)
+	}
+
+	lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected lease %q to exist, got error: %v", LockName, err)
+	}
+	want := int32(ScaleLockLeaseDuration.Seconds())
+	if lease.Spec.LeaseDurationSeconds == nil || *lease.Spec.LeaseDurationSeconds != want {
+		t.Fatalf("lease LeaseDurationSeconds = %v, want %d (ScaleLockLeaseDuration)", lease.Spec.LeaseDurationSeconds, want)
+	}
+}
+
+// TestAcquireLock_NonScaleOperationsKeepFullLeaseDuration is
+// ScaleGetsItsOwnShorterLeaseDuration's converse: install/deploy/teardown
+// must still get the full LockLeaseDuration, unaffected by scale()'s own
+// carve-out.
+func TestAcquireLock_NonScaleOperationsKeepFullLeaseDuration(t *testing.T) {
+	for _, op := range []string{OperationInstall, OperationDeploy, OperationTeardown} {
+		client := fake.NewSimpleClientset()
+
+		if _, err := AcquireLock(context.Background(), client, "holder-a", op); err != nil {
+			t.Fatalf("operation %q: AcquireLock() error = %v, want nil", op, err)
+		}
+
+		lease, err := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("operation %q: expected lease %q to exist, got error: %v", op, LockName, err)
+		}
+		want := int32(LockLeaseDuration.Seconds())
+		if lease.Spec.LeaseDurationSeconds == nil || *lease.Spec.LeaseDurationSeconds != want {
+			t.Fatalf("operation %q: lease LeaseDurationSeconds = %v, want %d (LockLeaseDuration)", op, lease.Spec.LeaseDurationSeconds, want)
+		}
 	}
 }
 
@@ -181,6 +227,56 @@ func TestAcquireLock_UnreachableClusterReturnsClearError(t *testing.T) {
 	var lifecycleErr *LifecycleError
 	if errors.As(err, &lifecycleErr) {
 		t.Fatalf("error = %v, want a plain connectivity error, not a LifecycleError", err)
+	}
+}
+
+// TestAcquireLock_NamespaceTerminatingReturnsNotDeployedEnvelope covers
+// epic-2 retro Finding E: a Lease Create rejected because the namespace
+// itself is being deleted (e.g. scale() racing teardown()'s own
+// fire-and-forget namespace deletion) must surface as AD-13's 404
+// not_deployed envelope, matching patchReplicas' own apierrors.IsNotFound
+// handling -- not a raw, unstructured error.
+func TestAcquireLock_NamespaceTerminatingReturnsNotDeployedEnvelope(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	leaseGR := schema.GroupResource{Group: "coordination.k8s.io", Resource: "leases"}
+	client.PrependReactor("create", "leases", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(leaseGR, LockName,
+			errors.New(`unable to create new content in namespace "cloudbench" because it is being terminated`))
+	})
+
+	_, err := AcquireLock(context.Background(), client, "holder-a", OperationScale)
+	if err == nil {
+		t.Fatal("AcquireLock() error = nil, want non-nil while the namespace is terminating")
+	}
+	var lifecycleErr *LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a *LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 404 || lifecycleErr.Code != "not_deployed" {
+		t.Fatalf("error = %+v, want 404 not_deployed", lifecycleErr)
+	}
+}
+
+// TestAcquireLock_GenericForbiddenErrorIsNotMisreportedAsNotDeployed is
+// NamespaceTerminatingReturnsNotDeployedEnvelope's converse: a 403
+// Forbidden that is a genuine RBAC permission problem, not a terminating
+// namespace, must not be misclassified as AD-13's not_deployed envelope --
+// isNamespaceTerminatingError requires the API server's own specific
+// wording, not bare IsForbidden.
+func TestAcquireLock_GenericForbiddenErrorIsNotMisreportedAsNotDeployed(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	leaseGR := schema.GroupResource{Group: "coordination.k8s.io", Resource: "leases"}
+	client.PrependReactor("create", "leases", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(leaseGR, LockName, errors.New("user cannot create resource"))
+	})
+
+	_, err := AcquireLock(context.Background(), client, "holder-a", OperationScale)
+	if err == nil {
+		t.Fatal("AcquireLock() error = nil, want non-nil for a genuine RBAC rejection")
+	}
+	var lifecycleErr *LifecycleError
+	if errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a plain wrapped error, not a not_deployed LifecycleError, for an unrelated Forbidden rejection", err)
 	}
 }
 

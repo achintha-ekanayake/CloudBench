@@ -302,5 +302,30 @@ func (s *pgOrderStore) ensureSchema(ctx context.Context) error {
 		product_id TEXT NOT NULL,
 		placed_at TEXT NOT NULL
 	)`)
+	return ignoreAlreadyExists(err)
+}
+
+// ignoreAlreadyExists tolerates Postgres' "already exists"/duplicate-object
+// class of errors as a successful no-op -- mirrors cmd/catalog/main.go's
+// identical helper exactly. orders can run with more than one replica
+// (Story 2.2's scalableServices), so two pods can race this same startup
+// code; CREATE TABLE IF NOT EXISTS is usually enough on its own, but
+// Postgres can still surface a duplicate_table error from the losing side
+// of a genuine race rather than silently no-op-ing, which is exactly what
+// this tolerates. catalog received this same fix in Story 2.1 (with an
+// explicit note that orders would need it too, once scalable); orders never
+// got it until now (epic-2 retro Finding B).
+func ignoreAlreadyExists(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "42P07", // duplicate_table
+			"23505": // unique_violation
+			return nil
+		}
+	}
 	return err
 }
