@@ -6,6 +6,6 @@
 // GET /api/lifecycle/status (Lifecycle's status()). `serve`'s plain
 // health/readiness endpoint still lives in the neutral
 // cloudbench/internal/httpserver package instead (shared with `frontend`,
-// which cannot depend on this package). The Standard's remaining interface
-// handlers are each added by their own later story.
+// which cannot depend on this package). Story 6.3 (Fault's status()) added
+// the last of the Standard's five interfaces' handlers.
 package api
