@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-19-2026 21:24
+last_updated: 09-19-2026 21:45
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -67,7 +67,7 @@ development_status:
   5-3-traffic-redistributes-after-a-scale-up: done
   epic-5-retrospective: done
 
-  epic-6: in-progress
+  epic-6: done
   6-1-inject-a-fault: done
   6-2-clear-a-fault: done
   6-3-check-fault-status: done
