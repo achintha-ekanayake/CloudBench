@@ -89,17 +89,65 @@ func applyFault(ctx context.Context, pid int, faultType string) error {
 // attempts always run (even if the first fails), and both failures (if
 // any) are reported together via errors.Join rather than the first
 // discarding the second.
+//
+// revertFault treats "already reverted" (nothing left to delete) as
+// success, not failure: both `tc qdisc del ... root` and `iptables -D ...`
+// return real, non-nil errors when there's nothing left to delete, which
+// would otherwise break spec-6-2's own retry-safety guarantee -- a
+// clear() retried after a partial failure re-attempts every recorded pod,
+// including ones whose revert already genuinely succeeded, and those must
+// not fail for real just because there's nothing left to undo (spec-6-2's
+// Always section, Review Triage Log round 2). isAlreadyRevertedTCError/
+// isAlreadyRevertedIPTablesError recognize each tool's own specific
+// not-found/no-such-rule error signature; a failure that doesn't match
+// still propagates as a genuine error.
 func revertFault(ctx context.Context, pid int, faultType string) error {
 	switch faultType {
 	case faultLatency, faultPacketLoss:
-		return runInNetNS(ctx, pid, "tc", "qdisc", "del", "dev", netInterface, "root")
+		if err := runInNetNS(ctx, pid, "tc", "qdisc", "del", "dev", netInterface, "root"); err != nil && !isAlreadyRevertedTCError(err) {
+			return err
+		}
+		return nil
 	case faultAbort:
 		outErr := runInNetNS(ctx, pid, "iptables", "-D", "OUTPUT", "-j", "DROP")
+		if isAlreadyRevertedIPTablesError(outErr) {
+			outErr = nil
+		}
 		inErr := runInNetNS(ctx, pid, "iptables", "-D", "INPUT", "-j", "DROP")
+		if isAlreadyRevertedIPTablesError(inErr) {
+			inErr = nil
+		}
 		return errors.Join(outErr, inErr)
 	default:
 		return fmt.Errorf("unsupported fault_type %q", faultType)
 	}
+}
+
+// isAlreadyRevertedTCError reports whether err is `tc qdisc del ... root`'s
+// own "there's nothing here to delete" signature -- the netlink layer
+// reporting no such qdisc exists, rather than a genuine command failure
+// (e.g. a permissions error, a bad interface name). Matched by substring
+// against the command's own stderr text (runInNetNS's
+// exitErrorWithStderr-enriched error), since tc has no structured exit-code
+// convention for "not found" specifically.
+func isAlreadyRevertedTCError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "No such file or directory") ||
+		strings.Contains(msg, "Cannot delete qdisc with handle of zero")
+}
+
+// isAlreadyRevertedIPTablesError reports whether err is `iptables -D`'s own
+// "no matching rule in that chain" signature -- iptables' own fixed
+// message when the exact rule being deleted doesn't exist, rather than a
+// genuine command failure.
+func isAlreadyRevertedIPTablesError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "Bad rule (does a matching rule exist in that chain?)")
 }
 
 // cmdRunnerFunc runs name with args and returns its stdout, wrapping a

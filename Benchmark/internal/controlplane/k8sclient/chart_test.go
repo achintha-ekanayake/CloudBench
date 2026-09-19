@@ -1257,7 +1257,7 @@ func TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring(t *testing.T) {
 		t.Fatalf("unmarshal control-plane-fault-role.yaml: %v", err)
 	}
 
-	var grantsPods, grantsEphemeralContainers bool
+	var grantsPods, grantsEphemeralContainers, grantsExec bool
 	for _, rule := range role.Rules {
 		for _, res := range rule.Resources {
 			switch res {
@@ -1269,6 +1269,10 @@ func TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring(t *testing.T) {
 				if containsAll(rule.Verbs, "get", "update") {
 					grantsEphemeralContainers = true
 				}
+			case "pods/exec":
+				if containsAll(rule.Verbs, "create") {
+					grantsExec = true
+				}
 			}
 		}
 	}
@@ -1277,6 +1281,12 @@ func TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring(t *testing.T) {
 	}
 	if !grantsEphemeralContainers {
 		t.Errorf("role rules = %+v, want a rule granting get/update on pods/ephemeralcontainers", role.Rules)
+	}
+	if !grantsExec {
+		// Story 6.2's own addition: clear(target)'s cpu-stress reversal
+		// execs into the ephemeral container to SIGKILL it (there's no way
+		// to remove the container object itself).
+		t.Errorf("role rules = %+v, want a rule granting create on pods/exec", role.Rules)
 	}
 }
 

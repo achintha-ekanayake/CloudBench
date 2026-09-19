@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"cloudbench/internal/controlplane/faultinject"
 	"cloudbench/internal/controlplane/k8sclient"
 )
 
@@ -1161,6 +1162,152 @@ func TestRunServeWith_FaultInjectRouteRejectsUnknownTarget(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("POST /api/fault/inject never left 503 within 5s of polling: %v", postErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "unknown_fault_target" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "unknown_fault_target")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring covers Story
+// 6.2's route registration end-to-end at the real mux. Unlike
+// TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring (which
+// forces a 502 to prove it reached the real package -- InjectWith always
+// makes a network call), clear() against a target with no active fault
+// recorded is a no-op success by design (the spec's I/O Matrix) and never
+// touches the cluster at all -- so there is no live-cluster-dependent
+// failure to force here. Instead, this asserts the exact 200 response
+// shape (target echoed back, status:cleared) only the real
+// faultinject.ClearWith produces, reached via a real domain-service target
+// name resolved from the real, already-loaded Metadata (proving
+// isDomainServiceTarget's own real check ran, not a stub that always
+// succeeds).
+func TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring(t *testing.T) {
+	// This test asserts the real no-active-fault no-op response shape for
+	// "catalog" -- reset first so it never implicitly depends on no other
+	// test in this same binary having left "catalog" recorded (mirrors
+	// every test in faultinject_test.go's own resetActiveFaults(t) call).
+	faultinject.ResetActiveFaultsForTest()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	clearURL := "http://" + ln.Addr().String() + "/api/fault/clear"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var postErr error
+		resp, postErr = http.Post(clearURL, "application/json", strings.NewReader(`{"target":"catalog"}`))
+		if postErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if postErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("POST /api/fault/clear never left 503/failed within 5s of polling: %v", postErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	var body struct {
+		Target string `json:"target"`
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v (status = %d)", err, resp.StatusCode)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %+v", resp.StatusCode, http.StatusOK, body)
+	}
+	if body.Target != "catalog" || body.Status != "cleared" {
+		t.Fatalf("response = %+v, want {Target:catalog Status:cleared} -- a different shape would mean the route isn't reaching the real faultinject.Clear wiring", body)
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_FaultClearRouteRejectsUnknownTarget covers the I/O
+// Matrix's "unknown/non-domain target" row through the real mux for
+// clear() -- mirrors TestRunServeWith_FaultInjectRouteRejectsUnknownTarget:
+// this check happens entirely inside faultinject.ClearWith, before any
+// kubeconfig/cluster call, so it succeeds deterministically even with no
+// live cluster configured.
+func TestRunServeWith_FaultClearRouteRejectsUnknownTarget(t *testing.T) {
+	faultinject.ResetActiveFaultsForTest()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	clearURL := "http://" + ln.Addr().String() + "/api/fault/clear"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var postErr error
+		resp, postErr = http.Post(clearURL, "application/json", strings.NewReader(`{"target":"postgres-catalog"}`))
+		if postErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if postErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("POST /api/fault/clear never left 503 within 5s of polling: %v", postErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

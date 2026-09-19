@@ -1,12 +1,19 @@
 // Package faultinject implements Fault's inject(target, fault_type) (Story
-// 6.1) -- the only Fault operation this story adds; clear()/status() are
-// later stories' scope (spec-6-1's Never section). Per AD-5/AD-14/AD-18:
-// latency/packet-loss/abort are applied by the fault-daemon DaemonSet (one
-// pod per node) via a small HTTP call, reached by the control-plane's own
-// Kubernetes API access -- fault-daemon itself never touches the
-// Kubernetes API (AD-1). cpu-stress is the deliberate exception AD-5
-// describes separately: a native Kubernetes ephemeral container, added
-// directly by the control-plane, with no fault-daemon involvement at all.
+// 6.1) and clear(target) (Story 6.2); status() is a later story's scope
+// (spec-6-1's Never section). Per AD-5/AD-14/AD-18: latency/packet-loss/
+// abort are applied by the fault-daemon DaemonSet (one pod per node) via a
+// small HTTP call, reached by the control-plane's own Kubernetes API access
+// -- fault-daemon itself never touches the Kubernetes API (AD-1). cpu-stress
+// is the deliberate exception AD-5 describes separately: a native
+// Kubernetes ephemeral container, added directly by the control-plane, with
+// no fault-daemon involvement at all. clear(target) (spec-6-2) reverses
+// whichever of these is currently recorded active for target: network
+// faults via fault-daemon's existing /revert endpoint (built in 6.1 purely
+// for InjectWith's own atomicity, reused here unchanged), cpu-stress via a
+// new pod-exec seam that SIGKILLs the stray stress-ng process directly --
+// Kubernetes' own ephemeral-containers API has no remove/delete operation,
+// so the ephemeral container object itself is never removed, only the
+// process running inside it.
 package faultinject
 
 import (
@@ -24,8 +31,11 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/remotecommand"
 
 	"cloudbench/internal/controlplane/k8sclient"
 )
@@ -159,13 +169,97 @@ func reserveTarget(target, faultType string) bool {
 	return true
 }
 
-// releaseTarget drops target's reservation/recording entirely -- used both
-// when Inject fails after reserving (the reservation was never a real
-// success) and would be reused by a later clear() story.
+// releaseTarget drops target's reservation/recording entirely -- used only
+// by Inject's own failure paths, which always release the entry they
+// themselves just reserved (never a concurrently-written one -- reserveTarget
+// only returns true when nothing was previously recorded, so the deferred
+// release in InjectWith always targets its own reservation).
 func releaseTarget(target string) {
 	mu.Lock()
 	defer mu.Unlock()
 	delete(activeFaults, target)
+}
+
+// releaseOutcome is releaseTargetIfUnchanged's own tristate result --
+// "changed" is the only outcome ClearWith treats as a genuine conflict; the
+// other two both mean the target's desired end state (nothing recorded) is
+// already achieved (the spec's Always section, Review Triage Log round 2).
+type releaseOutcome int
+
+const (
+	// releaseOutcomeReleased: the compare-and-delete matched expected and
+	// deleted it -- this call itself just released the entry.
+	releaseOutcomeReleased releaseOutcome = iota
+	// releaseOutcomeAlreadyGone: no entry was present at all -- e.g. a
+	// concurrent sibling Clear() call on the same target already released
+	// it first. The caller's own desired end state (target cleared) is
+	// already achieved, so this is treated as success too, not a conflict.
+	releaseOutcomeAlreadyGone
+	// releaseOutcomeChanged: an entry is present but no longer deep-equals
+	// expected -- a genuine conflict (e.g. a concurrent InjectWith
+	// finalized a real, different fault); never silently released.
+	releaseOutcomeChanged
+)
+
+// releaseTargetIfUnchanged deletes target's activeFaults entry only if it
+// still deep-equals expected -- ClearWith's own compare-and-delete release
+// (the spec's Always section), used instead of releaseTarget's unconditional
+// delete. This closes a race InjectWith's own reserveTarget/finalizeTarget
+// split creates: reserveTarget writes a placeholder entry (empty PodNames)
+// before the fault is actually applied, and finalizeTarget fills in the real
+// pod set only once InjectWith finishes applying it. If ClearWith reads that
+// placeholder at its own snapshot time, its pod loop does no reversal work
+// (an empty PodNames set) and reports success -- an unconditional release at
+// that point would delete whatever InjectWith has, by then, concurrently
+// finalized in the map, silently untracking a real, still-active fault.
+// Distinguishes "the entry is simply already gone" (releaseOutcomeAlreadyGone,
+// e.g. a concurrent sibling Clear() on the same target already released it)
+// from "the entry changed to something else" (releaseOutcomeChanged, a
+// genuine conflict) -- only the latter is a conflict ClearWith must report,
+// per the spec's Always section (round 2): "if the entry is simply already
+// gone... treat that as success."
+func releaseTargetIfUnchanged(target string, expected activeFault) releaseOutcome {
+	mu.Lock()
+	defer mu.Unlock()
+	current, exists := activeFaults[target]
+	if !exists {
+		return releaseOutcomeAlreadyGone
+	}
+	if !activeFaultsEqual(current, expected) {
+		return releaseOutcomeChanged
+	}
+	delete(activeFaults, target)
+	return releaseOutcomeReleased
+}
+
+// activeFaultsEqual reports whether a and b record the identical fault_type
+// and pod set (order-sensitive: both a and b are always built either from
+// the same original PodNames slice or never mutated in place, so order only
+// ever differs if the underlying fault itself genuinely changed).
+func activeFaultsEqual(a, b activeFault) bool {
+	if a.FaultType != b.FaultType || len(a.PodNames) != len(b.PodNames) {
+		return false
+	}
+	for i := range a.PodNames {
+		if a.PodNames[i] != b.PodNames[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ResetActiveFaultsForTest clears every recorded active fault. Test-only,
+// despite living in a non-_test.go file: this package's own tests
+// (faultinject_test.go's unexported resetActiveFaults) can reach
+// activeFaults directly, but a different package's tests exercising this
+// package's real wiring end-to-end -- e.g. cmd/control-plane/main_test.go's
+// real-mux /api/fault/clear route tests -- have no other way to start from
+// a clean map and so avoid implicitly depending on test execution order.
+// Production code never calls this.
+func ResetActiveFaultsForTest() {
+	mu.Lock()
+	defer mu.Unlock()
+	activeFaults = map[string]activeFault{}
 }
 
 // finalizeTarget records target's real post-injection state: the exact pod
@@ -271,6 +365,342 @@ func InjectWith(ctx context.Context, client kubernetes.Interface, metadata k8scl
 
 	finalizeTarget(target, faultType, podNames)
 	succeeded = true
+	return nil
+}
+
+// Clear runs Fault's clear(target) end-to-end against a real cluster: it
+// loads the kubeconfig and delegates everything else to ClearWith -- mirrors
+// Inject's own shape exactly (the spec's Always section: "ClearWith ...
+// mirrors Inject/InjectWith's exact seam shape"). getMetadata is the same
+// already-loaded-Metadata accessor Inject uses.
+func Clear(ctx context.Context, kubeconfigPath string, getMetadata func() (k8sclient.Metadata, bool), target string) error {
+	metadata, ready := getMetadata()
+	if !ready {
+		// Unreachable in production today, for the identical reason Inject's
+		// own copy of this check is unreachable: api.NewClearFaultHandler
+		// already gates on getMetadata() being ready before ever calling
+		// clearer.Clear. Still returned as a proper AD-13 envelope for any
+		// future caller that skips that gate.
+		return k8sclient.NewFaultApplicationError("metadata not yet loaded")
+	}
+
+	cfg, err := k8sclient.LoadConfig(kubeconfigPath)
+	if err != nil {
+		return k8sclient.NewFaultApplicationError(err.Error())
+	}
+	client, err := k8sclient.NewClient(cfg)
+	if err != nil {
+		return k8sclient.NewFaultApplicationError(err.Error())
+	}
+	return ClearWith(ctx, client, metadata, target)
+}
+
+// ClearWith implements clear(target)'s full decision logic, split out from
+// Clear as a testable seam -- mirrors InjectWith's own *With pattern.
+//
+// Target validity (404, via isDomainServiceTarget) is checked first, before
+// activeFaults is ever consulted -- mirrors InjectWith's own
+// target-identity-before-everything-else convention. A target with no
+// active fault currently recorded is then a no-op success (the spec's Never
+// section: clear(target) clears whatever activeFaults[target] currently
+// records, nothing more) -- no daemon/exec call is made and activeFaults is
+// left untouched.
+//
+// On success (including the "nothing recorded" no-op above), every pod in
+// the recorded set is reversed: latency/packet-loss/abort via
+// fault-daemon's existing /revert endpoint (re-deriving the same daemon-IP/
+// container-id InjectWith's own applyNetworkFault derives at apply time --
+// Clear never persists either across the inject()/clear() boundary),
+// cpu-stress via a pod-exec SIGKILL to the stress-ng process specifically,
+// found by scanning the shared PID namespace -- never PID 1 (execCommand,
+// this file's own new seam; see clearCPUStress's own doc comment for why
+// PID 1 is the wrong target here). A recorded pod that no longer exists
+// (Pods(ns).Get -> NotFound) is silently skipped for that pod only --
+// ClearWith still processes every remaining recorded pod (spec's Always
+// section, AD-18). If reversal genuinely fails for a pod that still exists,
+// ClearWith still attempts every remaining recorded pod before returning
+// k8sclient.NewFaultApplicationError (502) -- and, unlike InjectWith's own
+// failure path, activeFaults[target] is deliberately left untouched (not
+// released) so a retried clear() is safe: every underlying reversal command
+// this package or fault-daemon's own revertFault issues (tc qdisc del,
+// exact-match iptables -D, exec-kill of an already-dead process) is
+// idempotent (spec's Always section).
+//
+// The final release is a compare-and-delete (releaseTargetIfUnchanged), not
+// an unconditional releaseTarget: ClearWith's own initial snapshot (fault,
+// read once at the top) could be InjectWith's own placeholder entry
+// (reserveTarget's empty-PodNames write, before finalizeTarget fills in the
+// real pod set) -- in that case this function's pod loop above does no
+// reversal work at all, and an unconditional release would delete whatever
+// InjectWith has, by then, concurrently finalized in the map instead,
+// silently untracking a real, still-active fault. Two distinct non-released
+// outcomes are handled differently: if the map entry has changed to
+// something *else* (releaseOutcomeChanged), ClearWith reports the same 502
+// fault_application_failed a genuine reversal failure would, leaving the
+// someone-else's, now-current entry alone; if the entry is simply already
+// gone (releaseOutcomeAlreadyGone -- a concurrent sibling Clear() call on
+// this same target already released it), that's treated as success, not a
+// conflict, since the caller's own desired end state (target cleared) is
+// already achieved (spec's Always section, round 2).
+func ClearWith(ctx context.Context, client kubernetes.Interface, metadata k8sclient.Metadata, target string) error {
+	if !isDomainServiceTarget(metadata, target) {
+		return k8sclient.NewUnknownFaultTargetError(target)
+	}
+
+	mu.Lock()
+	fault, exists := activeFaults[target]
+	mu.Unlock()
+	if !exists {
+		return nil
+	}
+
+	var failures []string
+	for _, podName := range fault.PodNames {
+		pod, err := client.CoreV1().Pods(k8sclient.Namespace).Get(ctx, podName, metav1.GetOptions{})
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				// AD-18: a recorded pod that no longer exists is a silent
+				// no-op for that pod only -- e.g. scaled down since
+				// injection.
+				continue
+			}
+			failures = append(failures, fmt.Sprintf("get pod %q: %v", podName, err))
+			continue
+		}
+
+		if fault.FaultType == FaultCPUStress {
+			if err := clearCPUStress(ctx, *pod); err != nil {
+				failures = append(failures, err.Error())
+			}
+		} else {
+			if err := clearNetworkFault(ctx, client, *pod, fault.FaultType); err != nil {
+				failures = append(failures, err.Error())
+			}
+		}
+	}
+
+	if len(failures) > 0 {
+		return k8sclient.NewFaultApplicationError(fmt.Sprintf("clear %q: %s", target, strings.Join(failures, "; ")))
+	}
+
+	switch releaseTargetIfUnchanged(target, fault) {
+	case releaseOutcomeReleased, releaseOutcomeAlreadyGone:
+		return nil
+	default: // releaseOutcomeChanged
+		return k8sclient.NewFaultApplicationError(fmt.Sprintf("clear %q: active-fault record changed during clear (likely a concurrent inject()); retry", target))
+	}
+}
+
+// clearNetworkFault reverses faultType on a single still-existing pod via
+// fault-daemon's /revert -- re-deriving the same daemon-IP/container-id
+// InjectWith's own applyNetworkFault derives at apply time (podContainerID,
+// findFaultDaemonPodIP): fault-daemon's /revert wire contract needs no
+// state beyond container_id/fault_type, both fully re-derivable from a
+// still-existing pod (spec's Always section, Design Notes).
+func clearNetworkFault(ctx context.Context, client kubernetes.Interface, pod corev1.Pod, faultType string) error {
+	containerID, err := podContainerID(pod)
+	if err != nil {
+		return fmt.Errorf("pod %q: %w", pod.Name, err)
+	}
+	daemonIP, err := findFaultDaemonPodIP(ctx, client, pod.Spec.NodeName)
+	if err != nil {
+		return fmt.Errorf("pod %q on node %q: %w", pod.Name, pod.Spec.NodeName, err)
+	}
+	if err := callFaultDaemon(ctx, daemonIP, "/revert", containerID, faultType); err != nil {
+		return fmt.Errorf("revert fault on pod %q: %w", pod.Name, err)
+	}
+	return nil
+}
+
+// killStressNGScript is the shell one-liner clearCPUStress execs to stop
+// cpu-stress: it kills every process in the shared PID namespace except PID
+// 1 (the domain-service container's own entrypoint -- addCPUStressContainer
+// sets TargetContainerName so the ephemeral container shares that
+// container's own PID namespace, so PID 1 there is never stress-ng, the
+// spec's Always section) and the exec session's own PID (captured into
+// self first, so the script never kills itself mid-loop). This replaces an
+// earlier name-matching approach (scanning /proc/*/comm for "stress-ng"
+// specifically): stress-ng's own worker/stressor subprocesses can carry
+// different /proc/*/comm values, so some load-generating processes could
+// survive a name-matched kill while clearCPUStress still reported success
+// (Review Triage Log, round 2). Killing everything else in the namespace
+// instead doesn't depend on stress-ng's own naming behavior at all. The
+// trailing "; true" pins the script's own exit status to 0 regardless of
+// how many (if any) other processes existed to kill -- an already-empty
+// namespace (besides PID 1 and self) is a silent no-op, not an error.
+const killStressNGScript = `self=$$; for p in /proc/[0-9]*; do pid="${p#/proc/}"; [ "$pid" = "1" ] && continue; [ "$pid" = "$self" ] && continue; kill -9 "$pid" 2>/dev/null; done; true`
+
+// clearCPUStress reverses cpu-stress on a single still-existing pod:
+// discovers its currently-Running cpu-stress ephemeral container (by the
+// cpuStressContainerNamePrefix name prefix -- its full name isn't
+// deterministic, newCPUStressContainerName's own doc comment; runningCPUStressContainer
+// scans every matching entry, since a pod may carry more than one across
+// repeated inject/clear cycles once addCPUStressContainer's own
+// no-recollide guard allows re-adding after a Terminated one) and, if
+// found, execs killStressNGScript inside it via execCommand. No matching
+// container at all, or every matching one already Terminated, is a silent
+// no-op -- Kubernetes provides no way to remove or restart an ephemeral
+// container once added (this package's own doc comment /
+// addCPUStressContainer), so a Terminated one has nothing left to kill. A
+// matching Spec entry whose Status the kubelet hasn't reported yet
+// (cpuStressContainerPending) is deliberately never folded into that same
+// no-op path -- see runningCPUStressContainer's own doc comment.
+func clearCPUStress(ctx context.Context, pod corev1.Pod) error {
+	containerName, state := runningCPUStressContainer(pod)
+	switch state {
+	case cpuStressContainerNone:
+		return nil
+	case cpuStressContainerPending:
+		return fmt.Errorf("pod %q has a cpu-stress ephemeral container (%q) the kubelet hasn't reported status for yet -- can't confirm there's nothing to kill, not a safe no-op", pod.Name, containerName)
+	}
+	if err := execCommand(ctx, k8sclient.Namespace, pod.Name, containerName, []string{"sh", "-c", killStressNGScript}); err != nil {
+		return fmt.Errorf("kill cpu-stress process in pod %q container %q: %w", pod.Name, containerName, err)
+	}
+	return nil
+}
+
+// cpuStressContainerState is runningCPUStressContainer's own tristate
+// result -- see that function's own doc comment for what each value means
+// and why "pending" must never be folded into "none" (spec-6-2's Always
+// section, Review Triage Log round 3).
+type cpuStressContainerState int
+
+const (
+	// cpuStressContainerNone: no cloudbench-fault-cpu-stress-* entry is
+	// currently active at all -- nothing to clear.
+	cpuStressContainerNone cpuStressContainerState = iota
+	// cpuStressContainerRunning: a matching entry is confirmed active (its
+	// Status is reported and not Terminated) -- exec-able.
+	cpuStressContainerRunning
+	// cpuStressContainerPending: a matching Spec entry exists but the
+	// kubelet hasn't reported any Status for it yet -- unknown, not safe to
+	// treat as "nothing to kill".
+	cpuStressContainerPending
+)
+
+// runningCPUStressContainer finds pod's own cpu-stress ephemeral container
+// state, cross-referencing pod.Spec.EphemeralContainers (populated
+// synchronously by addCPUStressContainer's own UpdateEphemeralContainers
+// call -- available immediately via the API, no kubelet-propagation delay)
+// against pod.Status.EphemeralContainerStatuses (only ever populated once
+// the kubelet has actually observed and reported the container, which can
+// lag behind a fast inject()-then-clear() by an arbitrary amount).
+//
+// Deciding "is cpu-stress active" purely from Status (this function's own
+// pre-round-3 behavior) silently treated "the kubelet hasn't reported this
+// container yet" identically to "nothing was ever added" -- clearCPUStress
+// would then no-op and ClearWith would report full success and release
+// activeFaults, permanently losing track of a fault that's about to
+// actually start running (worse than a retriable failure: silent,
+// unretryable data loss). Cross-referencing Spec closes that gap: a
+// prefix-matching Spec entry with no corresponding Status entry at all is
+// reported as cpuStressContainerPending, which clearCPUStress turns into a
+// genuine 502 (activeFaults kept, retryable) rather than a no-op.
+//
+// Scans every matching Spec entry rather than stopping at the first: once
+// addCPUStressContainer's own no-recollide guard began allowing a new
+// container to be added after an earlier matching one has Terminated
+// (spec-6-2's Always section, Review Triage Log round 2), a pod can carry
+// more than one cloudbench-fault-cpu-stress-* entry at once (an old,
+// Terminated one from a prior inject/clear cycle alongside a newer,
+// Running or still-Pending one), and an old Terminated entry must never
+// shadow a newer active/pending one just by appearing first in the list.
+func runningCPUStressContainer(pod corev1.Pod) (name string, state cpuStressContainerState) {
+	statusByName := make(map[string]corev1.ContainerStatus, len(pod.Status.EphemeralContainerStatuses))
+	for _, cs := range pod.Status.EphemeralContainerStatuses {
+		statusByName[cs.Name] = cs
+	}
+
+	var pendingName string
+	for _, ec := range pod.Spec.EphemeralContainers {
+		if !strings.HasPrefix(ec.Name, cpuStressContainerNamePrefix) {
+			continue
+		}
+		cs, reported := statusByName[ec.Name]
+		if !reported {
+			pendingName = ec.Name
+			continue
+		}
+		if cs.State.Terminated == nil {
+			return ec.Name, cpuStressContainerRunning
+		}
+	}
+	if pendingName != "" {
+		return pendingName, cpuStressContainerPending
+	}
+	return "", cpuStressContainerNone
+}
+
+// execerFunc execs command inside namespace/podName's containerName via the
+// pod-exec subresource -- mirrors fault-daemon's own pidResolverFunc/
+// faultActionFunc seam convention (cmd/fault-daemon/handlers.go): a function
+// type, not a direct call to defaultExecCommand, so clearCPUStress is
+// testable via a fake without a real cluster/rest.Config/SPDY upgrade.
+type execerFunc func(ctx context.Context, namespace, podName, containerName string, command []string) error
+
+// execCommand is execerFunc's active implementation -- a package-level var
+// (not a parameter threaded through Clear/ClearWith, whose signatures are
+// pinned to mirror Inject/InjectWith exactly, per the spec's Always
+// section), mirroring faultDaemonPort's/faultDaemonToken's own test-only
+// override convention: production code never reassigns it, only this
+// package's own tests do.
+var execCommand execerFunc = defaultExecCommand
+
+// execCommandTimeout bounds defaultExecCommand's own SPDY exec call --
+// mirrors faultDaemonHTTPClient's 10s convention for the same reason: an
+// unbounded call (unlike this package's other cluster calls, none of which
+// previously had a per-call network timeout of their own beyond the
+// caller's request context) could otherwise block a clear() request
+// indefinitely against a hung/unreachable node.
+const execCommandTimeout = 10 * time.Second
+
+// defaultExecCommand is execCommand's real, client-go/remotecommand-backed
+// production implementation. Unlike every other client this package builds
+// (a plain kubernetes.Interface, built from a *rest.Config purely to
+// satisfy that interface), the pod-exec subresource's SPDY upgrade needs
+// the real *rest.Config itself (its own TLS/auth transport, not just an
+// Interface) -- see spec-6-2's own Code Map for why this seam exists at
+// all. It resolves its own
+// *rest.Config via k8sclient.LoadConfig(""): every production call site
+// reaches Clear with kubeconfigPath="" (cmd/control-plane/main.go's
+// runServeWith wires Clear identically to Inject), and LoadConfig is a
+// local, non-network read of the pod's own in-cluster service-account
+// files, so doing it fresh per call (mirroring Clear's own per-request
+// LoadConfig+NewClient) adds no real cost.
+func defaultExecCommand(ctx context.Context, namespace, podName, containerName string, command []string) error {
+	ctx, cancel := context.WithTimeout(ctx, execCommandTimeout)
+	defer cancel()
+
+	cfg, err := k8sclient.LoadConfig("")
+	if err != nil {
+		return fmt.Errorf("load kubeconfig: %w", err)
+	}
+	client, err := k8sclient.NewClient(cfg)
+	if err != nil {
+		return fmt.Errorf("build kubernetes client: %w", err)
+	}
+
+	req := client.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(podName).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: containerName,
+			Command:   command,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+
+	executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
+	if err != nil {
+		return fmt.Errorf("build exec executor: %w", err)
+	}
+
+	var stderr bytes.Buffer
+	if err := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: io.Discard, Stderr: &stderr}); err != nil {
+		return fmt.Errorf("exec %v: %w (stderr: %s)", command, err, strings.TrimSpace(stderr.String()))
+	}
 	return nil
 }
 
@@ -491,12 +921,26 @@ func applyCPUStress(ctx context.Context, client kubernetes.Interface, pods []cor
 // the ephemeral container shares that container's process namespace
 // without needing pod-level shareProcessNamespace (AD-5's Design Notes).
 //
-// If pod already carries an ephemeral container from an earlier attempt
-// (name prefixed with cpuStressContainerNamePrefix), this is a no-op: a
-// retried inject() after a partial cpu-stress failure (applyCPUStress's own
-// doc comment -- an earlier pod's ephemeral container can never be removed)
+// If pod already carries a cpu-stress ephemeral container that's still
+// Running, or one whose Status the kubelet hasn't reported yet (checked via
+// runningCPUStressContainer, not Spec alone -- only the live status reports
+// whether an earlier one has since terminated), this is a no-op: a retried
+// inject() after a partial cpu-stress failure (applyCPUStress's own doc
+// comment -- an earlier pod's ephemeral container can never be removed)
 // would otherwise stack a second, third, ... stress-ng process onto the
-// same pod on every retry, unbounded.
+// same pod on every retry, unbounded -- and skipping on "pending" too
+// (rather than only "running") is the conservative choice: without a
+// reported Status yet, this function can't tell whether the existing entry
+// still needs to run, so it avoids stacking another one on top of an
+// unresolved one. If the only matching container(s) are already Terminated
+// (e.g. a prior clear() killed it), a new one IS added instead of skipping
+// -- otherwise a pod that has ever had cpu-stress injected could never have
+// it injected again, contradicting clear()'s own "immediately inject-able
+// again" promise (spec-6-2's Always section, Review Triage Log round 2).
+// The pod's ephemeral-container list grows by one entry per inject/clear
+// cycle as a result -- a permanent, accepted side effect of Kubernetes
+// providing no ephemeral-container removal API, not a leak this addresses
+// further.
 func addCPUStressContainer(ctx context.Context, client kubernetes.Interface, pod corev1.Pod) error {
 	if len(pod.Spec.Containers) == 0 {
 		return fmt.Errorf("pod has no containers to target")
@@ -508,11 +952,9 @@ func addCPUStressContainer(ctx context.Context, client kubernetes.Interface, pod
 		return fmt.Errorf("get pod: %w", err)
 	}
 
-	for _, ec := range fresh.Spec.EphemeralContainers {
-		if strings.HasPrefix(ec.Name, cpuStressContainerNamePrefix) {
-			log.Printf("faultinject: pod %q already has a cpu-stress ephemeral container (%q) from an earlier attempt, skipping re-add", pod.Name, ec.Name)
-			return nil
-		}
+	if name, state := runningCPUStressContainer(*fresh); state != cpuStressContainerNone {
+		log.Printf("faultinject: pod %q already has a cpu-stress ephemeral container (%q) that's still active or not yet confirmed by the kubelet, skipping re-add", pod.Name, name)
+		return nil
 	}
 
 	fresh.Spec.EphemeralContainers = append(fresh.Spec.EphemeralContainers, corev1.EphemeralContainer{

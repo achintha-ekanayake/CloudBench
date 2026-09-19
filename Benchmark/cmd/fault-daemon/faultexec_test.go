@@ -167,6 +167,84 @@ func TestRevertFault_AbortSucceedsWhenBothDeletesSucceed(t *testing.T) {
 	}
 }
 
+// -- revertFault's "already reverted" idempotency fix (spec-6-2, round 2) --
+
+// TestRevertFault_TCAlreadyGoneIsTreatedAsSuccess covers the fix: `tc qdisc
+// del`'s own "nothing here to delete" error must be swallowed, not
+// propagated, for both latency and packet-loss (both revert via the
+// identical tc command).
+func TestRevertFault_TCAlreadyGoneIsTreatedAsSuccess(t *testing.T) {
+	for _, faultType := range []string{faultLatency, faultPacketLoss} {
+		stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+			return nil, errors.New("Error: Failed to find qdisc with specified handle.\nRTNETLINK answers: No such file or directory")
+		})
+
+		if err := revertFault(context.Background(), 1234, faultType); err != nil {
+			t.Fatalf("faultType=%q: revertFault() error = %v, want nil (already-reverted tc qdisc must be treated as success)", faultType, err)
+		}
+	}
+}
+
+// TestRevertFault_TCGenuineFailureStillPropagates is the tc fix's own
+// negative case: an error that isn't the specific "already gone" signature
+// must still be reported as a real failure.
+func TestRevertFault_TCGenuineFailureStillPropagates(t *testing.T) {
+	stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		return nil, errors.New("tc: permission denied")
+	})
+
+	err := revertFault(context.Background(), 1234, faultLatency)
+	if err == nil {
+		t.Fatal("revertFault() error = nil, want a genuine tc failure to still propagate")
+	}
+	if !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("error = %q, want it to mention the genuine failure", err.Error())
+	}
+}
+
+// TestRevertFault_IPTablesAlreadyGoneIsTreatedAsSuccessForBothRules covers
+// the fix for abort's own two-rule revert: both OUTPUT and INPUT delete
+// calls returning iptables' "no matching rule" signature must be swallowed,
+// not propagated (and not errors.Join-ed into a non-nil "joined nothing"
+// error either).
+func TestRevertFault_IPTablesAlreadyGoneIsTreatedAsSuccessForBothRules(t *testing.T) {
+	stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		return nil, errors.New("iptables: Bad rule (does a matching rule exist in that chain?).")
+	})
+
+	if err := revertFault(context.Background(), 1234, faultAbort); err != nil {
+		t.Fatalf("revertFault() error = %v, want nil (already-reverted iptables rules must be treated as success)", err)
+	}
+}
+
+// TestRevertFault_IPTablesGenuineFailureStillPropagatesAlongsideAlreadyGone
+// covers the mixed case: one rule already gone (suppressed), the other a
+// genuine failure (must still propagate, and the suppressed "already gone"
+// text must not appear in the reported error).
+func TestRevertFault_IPTablesGenuineFailureStillPropagatesAlongsideAlreadyGone(t *testing.T) {
+	stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		switch callIndex {
+		case 0: // OUTPUT delete -- already gone
+			return nil, errors.New("iptables: Bad rule (does a matching rule exist in that chain?).")
+		case 1: // INPUT delete -- a genuine failure
+			return nil, errors.New("iptables: permission denied")
+		default:
+			return nil, nil
+		}
+	})
+
+	err := revertFault(context.Background(), 1234, faultAbort)
+	if err == nil {
+		t.Fatal("revertFault() error = nil, want the genuine INPUT failure to still propagate")
+	}
+	if strings.Contains(err.Error(), "Bad rule") {
+		t.Errorf("error = %q, want the already-gone OUTPUT failure suppressed, not included", err.Error())
+	}
+	if !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("error = %q, want it to mention the genuine INPUT failure", err.Error())
+	}
+}
+
 func containsAll(haystack []string, wants ...string) bool {
 	joined := strings.Join(haystack, " ")
 	for _, w := range wants {
