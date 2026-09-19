@@ -70,7 +70,7 @@ development_status:
   epic-6: in-progress
   6-1-inject-a-fault: done
   6-2-clear-a-fault: done
-  6-3-check-fault-status: review
+  6-3-check-fault-status: done
   epic-6-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
