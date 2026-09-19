@@ -1242,6 +1242,200 @@ func TestClearWith_CompareAndDeleteTreatsAlreadyGoneAsSuccess(t *testing.T) {
 // specifically (not "treat every Get error as pod-gone") -- a regression
 // collapsing that distinction would silently report clear() as fully
 // successful while leaving a still-existing pod's fault unreversed.
+// == StatusWith (Story 6.3) ==
+
+// -- unknown target (checked before activeFaults is ever consulted) --
+
+func TestStatusWith_UnknownTargetReturns404(t *testing.T) {
+	resetActiveFaults(t)
+	client := fake.NewSimpleClientset()
+
+	for _, target := range []string{"postgres-catalog", "control-plane", "does-not-exist"} {
+		_, err := StatusWith(context.Background(), client, testMetadata(), target)
+		var lifecycleErr *k8sclient.LifecycleError
+		if !errors.As(err, &lifecycleErr) {
+			t.Fatalf("target %q: error = %v, want a *LifecycleError", target, err)
+		}
+		if lifecycleErr.HTTPStatus != 404 || lifecycleErr.Code != "unknown_fault_target" {
+			t.Fatalf("target %q: error = %+v, want 404 unknown_fault_target", target, lifecycleErr)
+		}
+	}
+}
+
+// -- no active fault: empty, non-nil result, nil error (not an error) --
+
+func TestStatusWith_NoActiveFaultReturnsEmptyNonNilResult(t *testing.T) {
+	resetActiveFaults(t)
+	client := fake.NewSimpleClientset()
+
+	got, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil for a target with no active fault", err)
+	}
+	if got.FaultType != "" {
+		t.Errorf("FaultType = %q, want empty", got.FaultType)
+	}
+	if got.PodNames == nil {
+		t.Fatal("PodNames = nil, want a non-nil empty slice (encoding/json must render [] not null)")
+	}
+	if len(got.PodNames) != 0 {
+		t.Errorf("PodNames = %v, want empty", got.PodNames)
+	}
+}
+
+// -- fault active: both recorded pods still exist, both returned, nothing mutated/called --
+
+func TestStatusWith_ActiveFaultReturnsFaultTypeAndExistingPodsReadOnly(t *testing.T) {
+	resetActiveFaults(t)
+
+	pod1 := podFixture("catalog-aaa", "catalog", "node-a", "container-aaa")
+	pod2 := podFixture("catalog-bbb", "catalog", "node-a", "container-bbb")
+	client := fake.NewSimpleClientset(pod1, pod2)
+
+	setActiveFault(t, "catalog", activeFault{FaultType: FaultLatency, PodNames: []string{"catalog-aaa", "catalog-bbb"}})
+
+	// status() must never call fault-daemon -- proven the same way
+	// TestClearWith_NoActiveFaultIsNoOpSuccess proves no-daemon-call for
+	// clear()'s own no-op path.
+	daemonCalled := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		daemonCalled = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	pointFaultDaemonPortAt(t, server)
+
+	got, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if daemonCalled {
+		t.Fatal("fault-daemon was called by status(), want no daemon calls at all -- status() is read-only")
+	}
+	if got.FaultType != FaultLatency {
+		t.Errorf("FaultType = %q, want %q", got.FaultType, FaultLatency)
+	}
+	gotPods := map[string]bool{}
+	for _, n := range got.PodNames {
+		gotPods[n] = true
+	}
+	if len(gotPods) != 2 || !gotPods["catalog-aaa"] || !gotPods["catalog-bbb"] {
+		t.Errorf("PodNames = %v, want exactly [catalog-aaa catalog-bbb]", got.PodNames)
+	}
+
+	mu.Lock()
+	stillRecorded := activeFaults["catalog"]
+	mu.Unlock()
+	if stillRecorded.FaultType != FaultLatency || len(stillRecorded.PodNames) != 2 {
+		t.Errorf("activeFaults[\"catalog\"] = %+v, want unchanged by a read-only status() call", stillRecorded)
+	}
+}
+
+// -- recorded pod gone: silently excluded, remaining pod still reported --
+
+func TestStatusWith_RecordedPodGoneIsExcludedRemainingReported(t *testing.T) {
+	resetActiveFaults(t)
+
+	pod2 := podFixture("catalog-bbb", "catalog", "node-a", "container-bbb")
+	client := fake.NewSimpleClientset(pod2) // catalog-aaa deliberately absent (scaled down since injection)
+
+	setActiveFault(t, "catalog", activeFault{FaultType: FaultAbort, PodNames: []string{"catalog-aaa", "catalog-bbb"}})
+
+	got, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if got.FaultType != FaultAbort {
+		t.Errorf("FaultType = %q, want %q", got.FaultType, FaultAbort)
+	}
+	if len(got.PodNames) != 1 || got.PodNames[0] != "catalog-bbb" {
+		t.Errorf("PodNames = %v, want exactly [catalog-bbb]", got.PodNames)
+	}
+}
+
+// -- fault active, all recorded pods gone: fault_type retained, empty non-nil PodNames, no exec calls --
+
+func TestStatusWith_AllRecordedPodsGoneReturnsFaultTypeWithEmptyNonNilPodNames(t *testing.T) {
+	resetActiveFaults(t)
+	client := fake.NewSimpleClientset() // both recorded pods absent
+
+	setActiveFault(t, "catalog", activeFault{FaultType: FaultCPUStress, PodNames: []string{"catalog-aaa", "catalog-bbb"}})
+
+	execCalled := false
+	origExec := execCommand
+	execCommand = func(ctx context.Context, namespace, podName, containerName string, command []string) error {
+		execCalled = true
+		return nil
+	}
+	t.Cleanup(func() { execCommand = origExec })
+
+	got, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if execCalled {
+		t.Fatal("exec was called by status(), want no exec calls at all -- status() is read-only")
+	}
+	if got.FaultType != FaultCPUStress {
+		t.Errorf("FaultType = %q, want %q", got.FaultType, FaultCPUStress)
+	}
+	if got.PodNames == nil {
+		t.Fatal("PodNames = nil, want a non-nil empty slice (encoding/json must render [] not null)")
+	}
+	if len(got.PodNames) != 0 {
+		t.Errorf("PodNames = %v, want empty", got.PodNames)
+	}
+}
+
+// -- pod Get transient error: remaining recorded pod still checked, 502, activeFaults untouched --
+
+func TestStatusWith_GetPodTransientErrorChecksRemainingThenReturns502(t *testing.T) {
+	resetActiveFaults(t)
+
+	pod1 := podFixture("catalog-aaa", "catalog", "node-a", "container-aaa")
+	pod2 := podFixture("catalog-bbb", "catalog", "node-a", "container-bbb")
+	client := fake.NewSimpleClientset(pod1, pod2)
+
+	var mu2 sync.Mutex
+	getCount := 0
+	client.PrependReactor("get", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		mu2.Lock()
+		getCount++
+		count := getCount
+		mu2.Unlock()
+		if count == 1 {
+			return true, nil, errors.New("dial tcp 127.0.0.1:6443: connect: connection refused")
+		}
+		return false, nil, nil
+	})
+
+	orig := activeFault{FaultType: FaultLatency, PodNames: []string{"catalog-aaa", "catalog-bbb"}}
+	setActiveFault(t, "catalog", orig)
+
+	_, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	var lifecycleErr *k8sclient.LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("error = %v, want a *LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 502 || lifecycleErr.Code != "fault_application_failed" {
+		t.Fatalf("error = %+v, want 502 fault_application_failed", lifecycleErr)
+	}
+
+	mu2.Lock()
+	gotGetCount := getCount
+	mu2.Unlock()
+	if gotGetCount != 2 {
+		t.Fatalf("Get calls = %d, want 2 (remaining recorded pod still checked despite the first failing)", gotGetCount)
+	}
+
+	mu.Lock()
+	stillRecorded, exists := activeFaults["catalog"]
+	mu.Unlock()
+	if !exists || !activeFaultsEqual(stillRecorded, orig) {
+		t.Errorf("activeFaults[\"catalog\"] = %+v (exists=%v), want unchanged (%+v) -- status() never mutates activeFaults", stillRecorded, exists, orig)
+	}
+}
+
 func TestClearWith_GetPodTransientErrorReturns502AndKeepsActiveFaults(t *testing.T) {
 	resetActiveFaults(t)
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"cloudbench/internal/controlplane/faultinject"
 	"cloudbench/internal/controlplane/k8sclient"
 )
 
@@ -493,5 +494,210 @@ func TestNewClearFaultHandler_SuccessReturns200(t *testing.T) {
 	}
 	if body.Target != "catalog" || body.Status != "cleared" {
 		t.Fatalf("response = %+v, want {Target:catalog Status:cleared}", body)
+	}
+}
+
+// fakeFaultStatuser implements faultStatuser against a caller-supplied
+// function, so NewStatusFaultHandler's every I/O Matrix row is testable
+// without a live/reachable cluster -- mirrors fakeFaultInjector/
+// fakeFaultClearer's own shape.
+type fakeFaultStatuser struct {
+	statusFunc func(ctx context.Context, target string) (faultinject.FaultStatus, error)
+	calls      int
+}
+
+func (f *fakeFaultStatuser) Status(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+	f.calls++
+	return f.statusFunc(ctx, target)
+}
+
+func newStatusRequest(target string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/api/fault/"+target+"/status", nil)
+	req.SetPathValue("target", target)
+	return req
+}
+
+func TestNewStatusFaultHandler_RejectsNonGet(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.FaultStatus{}, nil
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/fault/catalog/status", nil)
+	req.SetPathValue("target", "catalog")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusMethodNotAllowed)
+	}
+	if fake.calls != 0 {
+		t.Fatalf("Status() called %d times, want 0 for a rejected method", fake.calls)
+	}
+}
+
+func TestNewStatusFaultHandler_MetadataNotReadyReturns503(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.FaultStatus{}, nil
+	}}
+	handler := NewStatusFaultHandler(func() (k8sclient.Metadata, bool) { return k8sclient.Metadata{}, false }, fake)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newStatusRequest("catalog"))
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+	if fake.calls != 0 {
+		t.Fatalf("Status() called %d times, want 0 while metadata isn't ready", fake.calls)
+	}
+}
+
+// TestNewStatusFaultHandler_UnknownTargetReturns404 covers the I/O Matrix's
+// "unknown/non-domain target" row: the handler's own isDomainService check
+// rejects it before ever calling statuser.Status.
+func TestNewStatusFaultHandler_UnknownTargetReturns404(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		t.Fatal("Status() called for a non-domain target, want the 404 to short-circuit first")
+		return faultinject.FaultStatus{}, nil
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	for _, target := range []string{"postgres-catalog", "does-not-exist"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, newStatusRequest(target))
+
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("target %q: status = %d, want %d", target, rec.Code, http.StatusNotFound)
+		}
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Error.Code != "unknown_fault_target" {
+			t.Fatalf("target %q: Error.Code = %q, want %q", target, body.Error.Code, "unknown_fault_target")
+		}
+	}
+	if fake.calls != 0 {
+		t.Fatalf("Status() called %d times, want 0 for unknown targets", fake.calls)
+	}
+}
+
+// TestNewStatusFaultHandler_NoActiveFaultReturns200EmptyResult covers the
+// I/O Matrix's "no active fault" row: fault_type "" and pod_names:[]
+// (never null) with a 200, not an error.
+func TestNewStatusFaultHandler_NoActiveFaultReturns200EmptyResult(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.FaultStatus{PodNames: []string{}}, nil
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newStatusRequest("catalog"))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	// pod_names must render as "[]", never "null" -- asserted against the
+	// raw JSON, since decoding into []string can't distinguish the two.
+	if strings.Contains(rec.Body.String(), `"pod_names":null`) {
+		t.Fatalf("response body = %s, want pod_names to render as [] not null", rec.Body.String())
+	}
+
+	var body statusFaultResponse
+	if err := json.NewDecoder(strings.NewReader(rec.Body.String())).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Target != "catalog" || body.FaultType != "" || len(body.PodNames) != 0 {
+		t.Fatalf("response = %+v, want {Target:catalog FaultType:\"\" PodNames:[]}", body)
+	}
+}
+
+// TestNewStatusFaultHandler_ActiveFaultReturns200WithFaultTypeAndPods covers
+// the I/O Matrix's "fault active" row: the handler forwards target
+// unchanged and echoes the statuser's own fault_type/pod_names.
+func TestNewStatusFaultHandler_ActiveFaultReturns200WithFaultTypeAndPods(t *testing.T) {
+	var gotTarget string
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		gotTarget = target
+		return faultinject.FaultStatus{FaultType: "latency", PodNames: []string{"catalog-abc"}}, nil
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newStatusRequest("catalog"))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if gotTarget != "catalog" {
+		t.Fatalf("Status() called with %q, want %q", gotTarget, "catalog")
+	}
+
+	var body statusFaultResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Target != "catalog" || body.FaultType != "latency" || len(body.PodNames) != 1 || body.PodNames[0] != "catalog-abc" {
+		t.Fatalf("response = %+v, want {Target:catalog FaultType:latency PodNames:[catalog-abc]}", body)
+	}
+}
+
+// TestNewStatusFaultHandler_ApplicationFailureReturns502 covers the I/O
+// Matrix's "pod Get transient error" row at the handler level.
+func TestNewStatusFaultHandler_ApplicationFailureReturns502(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.FaultStatus{}, k8sclient.NewFaultApplicationError("transient get error")
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newStatusRequest("catalog"))
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "fault_application_failed" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "fault_application_failed")
+	}
+}
+
+// TestNewStatusFaultHandler_UnwrapsNonLifecycleErrorAs500 mirrors
+// TestNewInjectFaultHandler_UnwrapsNonLifecycleErrorAs500's own coverage of
+// Epic 4 retro Finding B's established defensive pattern.
+func TestNewStatusFaultHandler_UnwrapsNonLifecycleErrorAs500(t *testing.T) {
+	fake := &fakeFaultStatuser{statusFunc: func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.FaultStatus{}, errUnwrapped
+	}}
+	handler := NewStatusFaultHandler(metadataReady, fake)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newStatusRequest("catalog"))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "internal_error" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "internal_error")
 	}
 }

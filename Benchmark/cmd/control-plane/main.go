@@ -28,7 +28,9 @@
 // (latency/packet-loss/abort) or a native Kubernetes ephemeral container
 // (cpu-stress); and, as of Story 6.2, Fault's clear() -- POST
 // /api/fault/clear, reversing whichever fault is currently recorded active
-// on a target via the same two mechanisms
+// on a target via the same two mechanisms; and, as of Story 6.3, Fault's
+// status() -- GET /api/fault/{target}/status, a read-only report of
+// whichever fault_type (if any) is currently recorded active for a target
 // -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
@@ -513,6 +515,15 @@ func (f faultClearerFunc) Clear(ctx context.Context, target string) error {
 	return f(ctx, target)
 }
 
+// faultStatuserFunc adapts a plain function to api's faultStatuser
+// interface (Story 6.3) -- mirrors faultClearerFunc immediately above.
+type faultStatuserFunc func(ctx context.Context, target string) (faultinject.FaultStatus, error)
+
+// Status satisfies api's faultStatuser interface.
+func (f faultStatuserFunc) Status(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+	return f(ctx, target)
+}
+
 // loadServeMetadata builds a real Kubernetes client and loads Metadata
 // exactly once via k8sclient.LoadMetadata (AD-12). kubeconfigPath is empty:
 // in-cluster, client-go's own loading rules fall back to the pod's
@@ -681,6 +692,21 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	// the same package-level activeFaults map InjectWith itself owns).
 	mux.Handle("/api/fault/clear", api.NewClearFaultHandler(getMetadata, faultClearerFunc(func(ctx context.Context, target string) error {
 		return faultinject.Clear(ctx, "", getMetadata, target)
+	})))
+	// Fault's status() (Story 6.3): "/api/fault/{target}/status" is a
+	// distinct, 3-segment path from the "/api/fault/inject"/
+	// "/api/fault/clear" 2-segment routes above (net/http.ServeMux
+	// dispatches on path/segment shape, so no collision -- method rejection
+	// for the wrong verb on any of these three routes is each handler's own
+	// job, not the mux's), mirroring "/api/metrics/{service}/resources"'s
+	// own nested-under-target pattern.
+	// Wired identically to inject()/clear() above -- same empty
+	// kubeconfigPath (in-cluster service account), same fresh-client-per-
+	// request rationale (faultinject.Status internally reads the same
+	// package-level activeFaults map inject()/clear() themselves own, but
+	// never mutates it -- status() is read-only end to end).
+	mux.Handle("/api/fault/{target}/status", api.NewStatusFaultHandler(getMetadata, faultStatuserFunc(func(ctx context.Context, target string) (faultinject.FaultStatus, error) {
+		return faultinject.Status(ctx, "", getMetadata, target)
 	})))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata

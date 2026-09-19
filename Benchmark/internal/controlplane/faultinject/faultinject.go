@@ -1,19 +1,21 @@
 // Package faultinject implements Fault's inject(target, fault_type) (Story
-// 6.1) and clear(target) (Story 6.2); status() is a later story's scope
-// (spec-6-1's Never section). Per AD-5/AD-14/AD-18: latency/packet-loss/
-// abort are applied by the fault-daemon DaemonSet (one pod per node) via a
-// small HTTP call, reached by the control-plane's own Kubernetes API access
-// -- fault-daemon itself never touches the Kubernetes API (AD-1). cpu-stress
-// is the deliberate exception AD-5 describes separately: a native
-// Kubernetes ephemeral container, added directly by the control-plane, with
-// no fault-daemon involvement at all. clear(target) (spec-6-2) reverses
-// whichever of these is currently recorded active for target: network
-// faults via fault-daemon's existing /revert endpoint (built in 6.1 purely
-// for InjectWith's own atomicity, reused here unchanged), cpu-stress via a
-// new pod-exec seam that SIGKILLs the stray stress-ng process directly --
-// Kubernetes' own ephemeral-containers API has no remove/delete operation,
-// so the ephemeral container object itself is never removed, only the
-// process running inside it.
+// 6.1), clear(target) (Story 6.2), and status(target) (Story 6.3), which
+// reports whichever fault_type (if any) is currently recorded active for a
+// target, scoped to only those recorded pods that still currently exist --
+// never mutating activeFaults, never calling fault-daemon or pod-exec. Per
+// AD-5/AD-14/AD-18: latency/packet-loss/abort are applied by the fault-daemon
+// DaemonSet (one pod per node) via a small HTTP call, reached by the
+// control-plane's own Kubernetes API access -- fault-daemon itself never
+// touches the Kubernetes API (AD-1). cpu-stress is the deliberate exception
+// AD-5 describes separately: a native Kubernetes ephemeral container, added
+// directly by the control-plane, with no fault-daemon involvement at all.
+// clear(target) (spec-6-2) reverses whichever of these is currently recorded
+// active for target: network faults via fault-daemon's existing /revert
+// endpoint (built in 6.1 purely for InjectWith's own atomicity, reused here
+// unchanged), cpu-stress via a new pod-exec seam that SIGKILLs the stray
+// stress-ng process directly -- Kubernetes' own ephemeral-containers API has
+// no remove/delete operation, so the ephemeral container object itself is
+// never removed, only the process running inside it.
 package faultinject
 
 import (
@@ -489,6 +491,111 @@ func ClearWith(ctx context.Context, client kubernetes.Interface, metadata k8scli
 	default: // releaseOutcomeChanged
 		return k8sclient.NewFaultApplicationError(fmt.Sprintf("clear %q: active-fault record changed during clear (likely a concurrent inject()); retry", target))
 	}
+}
+
+// FaultStatus is status(target)'s own result shape: the recorded
+// fault_type ("" if nothing is active) and PodNames scoped to only those
+// recorded pods that still currently exist -- always a non-nil, initialized
+// slice (never a bare nil), mirroring domainServiceNames's own documented
+// reason (metrics.go): encoding/json renders a nil slice as "null", not
+// "[]", which would contradict this spec's own pod_names:[] response
+// convention for both the no-active-fault case and the "fault active, zero
+// surviving pods" case.
+type FaultStatus struct {
+	FaultType string
+	PodNames  []string
+}
+
+// Status runs Fault's status(target) end-to-end against a real cluster: it
+// loads the kubeconfig and delegates everything else to StatusWith --
+// mirrors Inject/Clear's own seam shape exactly. getMetadata is the same
+// already-loaded-Metadata accessor Inject/Clear use.
+func Status(ctx context.Context, kubeconfigPath string, getMetadata func() (k8sclient.Metadata, bool), target string) (FaultStatus, error) {
+	metadata, ready := getMetadata()
+	if !ready {
+		// Unreachable in production today, for the identical reason
+		// Inject's/Clear's own copy of this check is unreachable:
+		// api.NewStatusFaultHandler already gates on getMetadata() being
+		// ready before ever calling statuser.Status. Still returned as a
+		// proper AD-13 envelope for any future caller that skips that gate.
+		return FaultStatus{}, k8sclient.NewFaultApplicationError("metadata not yet loaded")
+	}
+
+	cfg, err := k8sclient.LoadConfig(kubeconfigPath)
+	if err != nil {
+		return FaultStatus{}, k8sclient.NewFaultApplicationError(err.Error())
+	}
+	client, err := k8sclient.NewClient(cfg)
+	if err != nil {
+		return FaultStatus{}, k8sclient.NewFaultApplicationError(err.Error())
+	}
+	return StatusWith(ctx, client, metadata, target)
+}
+
+// StatusWith implements status(target)'s full decision logic, split out
+// from Status as a testable seam -- mirrors Clear/ClearWith's own *With
+// pattern exactly.
+//
+// Target validity (404, via isDomainServiceTarget) is checked first, before
+// activeFaults is ever consulted -- mirrors InjectWith/ClearWith's own
+// target-identity-before-everything-else convention.
+//
+// No active fault recorded for target is reported as FaultStatus{} (empty
+// FaultType, empty non-nil PodNames) with a nil error -- not an error,
+// mirroring ClearWith's own no-op-success convention for the identical
+// "nothing recorded" case.
+//
+// When a fault is active, the activeFaults[target] snapshot is read once
+// under mu and released before any pod Get call (mirrors ClearWith's own
+// read-then-release pattern) -- status() must never hold the lock during
+// cluster calls. Each recorded pod name is then Get'd: a NotFound pod is
+// silently excluded from the returned PodNames (never an error -- reuses
+// ClearWith's identical per-pod NotFound-is-skip convention, AD-18); a
+// genuine (non-NotFound) Get error is instead collected and the loop
+// continues over the remaining recorded pods (mirrors ClearWith's own
+// continue-and-accumulate-then-fail shape) rather than short-circuiting on
+// the first failure. If any pod Get failed genuinely, StatusWith returns
+// k8sclient.NewFaultApplicationError (502) after attempting every recorded
+// pod -- the existing generic fault-application error, reused rather than a
+// new error code.
+//
+// status() is read-only end to end: activeFaults is never mutated here (no
+// finalizeTarget/releaseTarget/releaseTargetIfUnchanged call), and neither
+// fault-daemon nor pod-exec is ever reached -- a recorded pod is only
+// Get'd, never acted on.
+func StatusWith(ctx context.Context, client kubernetes.Interface, metadata k8sclient.Metadata, target string) (FaultStatus, error) {
+	if !isDomainServiceTarget(metadata, target) {
+		return FaultStatus{}, k8sclient.NewUnknownFaultTargetError(target)
+	}
+
+	mu.Lock()
+	fault, exists := activeFaults[target]
+	mu.Unlock()
+	if !exists {
+		return FaultStatus{PodNames: make([]string, 0)}, nil
+	}
+
+	podNames := make([]string, 0, len(fault.PodNames))
+	var failures []string
+	for _, podName := range fault.PodNames {
+		if _, err := client.CoreV1().Pods(k8sclient.Namespace).Get(ctx, podName, metav1.GetOptions{}); err != nil {
+			if apierrors.IsNotFound(err) {
+				// AD-18: a recorded pod that no longer exists is silently
+				// excluded for that pod only -- e.g. scaled down since
+				// injection.
+				continue
+			}
+			failures = append(failures, fmt.Sprintf("get pod %q: %v", podName, err))
+			continue
+		}
+		podNames = append(podNames, podName)
+	}
+
+	if len(failures) > 0 {
+		return FaultStatus{}, k8sclient.NewFaultApplicationError(fmt.Sprintf("status %q: %s", target, strings.Join(failures, "; ")))
+	}
+
+	return FaultStatus{FaultType: fault.FaultType, PodNames: podNames}, nil
 }
 
 // clearNetworkFault reverses faultType on a single still-existing pod via

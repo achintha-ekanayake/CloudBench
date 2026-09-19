@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 
+	"cloudbench/internal/controlplane/faultinject"
 	"cloudbench/internal/controlplane/k8sclient"
 )
 
@@ -214,6 +215,92 @@ func NewClearFaultHandler(getMetadata func() (k8sclient.Metadata, bool), clearer
 		w.WriteHeader(http.StatusOK)
 		if encErr := json.NewEncoder(w).Encode(clearFaultResponse{Target: body.Target, Status: "cleared"}); encErr != nil {
 			log.Printf("api: fault: clear: failed to encode response: %v", encErr)
+		}
+	})
+}
+
+// faultStatuser is the seam NewStatusFaultHandler drives Fault's
+// status(target) (Story 6.3) through -- mirrors faultInjector's/
+// faultClearer's own shape: a closure over faultinject.Status (built once
+// at startup against a live cluster + already-loaded Metadata,
+// cmd/control-plane/main.go's runServeWith) satisfies it in production.
+// Imports faultinject purely to reuse FaultStatus as this interface's
+// return type, mirroring metricsQuerier's own precedent of returning
+// metricsquery.Metrics directly rather than duplicating a local shape --
+// that precedent covers the type reuse only, the response encoding below
+// builds its own local wrapper struct instead.
+type faultStatuser interface {
+	Status(ctx context.Context, target string) (faultinject.FaultStatus, error)
+}
+
+// statusFaultResponse is GET /api/fault/{target}/status's success response
+// shape: the request's own target echoed back plus the reported fault_type
+// ("" when nothing is active) and pod_names -- mirrors clearFaultResponse's
+// shape (an echoed-target field), not NewGetMetricsHandler's direct-encode
+// (which has no echoed-target field at all). An empty fault_type alone
+// signals "nothing active" (epics.md's own AC wording, the spec's Always
+// section) -- no separate boolean.
+type statusFaultResponse struct {
+	Target    string   `json:"target"`
+	FaultType string   `json:"fault_type"`
+	PodNames  []string `json:"pod_names"`
+}
+
+// NewStatusFaultHandler returns an http.Handler serving
+// GET /api/fault/{target}/status: Fault's status(target) (Story 6.3). Its
+// GET-only/metadata-ready-gate/path-value preamble mirrors
+// resolveDomainService's shape (metrics.go), but is not that shared
+// function: it reuses isDomainService (metrics.go's existing helper,
+// already generic) for the boolean check and
+// k8sclient.NewUnknownFaultTargetError for the 404 -- fault's own error
+// family, not resolveDomainService's NewUnknownMetricsTargetError -- so it
+// can't share resolveDomainService directly without producing the wrong
+// error code for this route.
+func NewStatusFaultHandler(getMetadata func() (k8sclient.Metadata, bool), statuser faultStatuser) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		metadata, ready := getMetadata()
+		if !ready {
+			http.Error(w, "metadata not yet loaded", http.StatusServiceUnavailable)
+			return
+		}
+
+		target := r.PathValue("target")
+		if !isDomainService(metadata, target) {
+			writeLifecycleError(w, k8sclient.NewUnknownFaultTargetError(target))
+			return
+		}
+
+		result, err := statuser.Status(r.Context(), target)
+		if err != nil {
+			// statuser.Status (faultinject.Status) is documented to always
+			// return a *k8sclient.LifecycleError on every failure path, but
+			// nothing at this interface's type level enforces that for
+			// every implementation/fake -- mirrors NewInjectFaultHandler's/
+			// NewClearFaultHandler's own defensive unwrap-or-wrap, per Epic
+			// 4 retro Finding B's established pattern.
+			var lifecycleErr *k8sclient.LifecycleError
+			if !errors.As(err, &lifecycleErr) {
+				log.Printf("api: fault: status: %v", err)
+				err = &k8sclient.LifecycleError{
+					HTTPStatus: http.StatusInternalServerError,
+					Code:       "internal_error",
+					Message:    err.Error(),
+				}
+			}
+			writeLifecycleError(w, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if encErr := json.NewEncoder(w).Encode(statusFaultResponse{Target: target, FaultType: result.FaultType, PodNames: result.PodNames}); encErr != nil {
+			log.Printf("api: fault: status: failed to encode response: %v", encErr)
 		}
 	})
 }

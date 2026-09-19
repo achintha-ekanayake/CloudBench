@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1308,6 +1309,158 @@ func TestRunServeWith_FaultClearRouteRejectsUnknownTarget(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("POST /api/fault/clear never left 503 within 5s of polling: %v", postErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNotFound)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Error.Code != "unknown_fault_target" {
+		t.Fatalf("Error.Code = %q, want %q", body.Error.Code, "unknown_fault_target")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_FaultStatusRouteReachesRealFaultinjectWiring covers Story
+// 6.3's route registration end-to-end at the real mux, mirroring
+// TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring's own shape:
+// status() against a target with no active fault recorded is a no-op
+// success by design (the spec's I/O Matrix) and never makes a Kubernetes
+// API network call (LoadConfig is a local, non-network read; StatusWith's
+// own no-active-fault short-circuit returns before any pod Get), so there
+// is no live-cluster-dependent failure to force here. Instead, this asserts
+// the exact 200 response shape (target echoed back, fault_type "",
+// pod_names []) only the real faultinject.StatusWith produces, reached via
+// a real domain-service target name resolved from the real, already-loaded
+// Metadata (proving isDomainService's own real check ran, not a stub that
+// always succeeds).
+func TestRunServeWith_FaultStatusRouteReachesRealFaultinjectWiring(t *testing.T) {
+	// This test asserts the real no-active-fault response shape for
+	// "catalog" -- reset first so it never implicitly depends on no other
+	// test in this same binary having left "catalog" recorded (mirrors
+	// TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring's own
+	// reset).
+	faultinject.ResetActiveFaultsForTest()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	statusURL := "http://" + ln.Addr().String() + "/api/fault/catalog/status"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get(statusURL)
+		if getErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if getErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /api/fault/catalog/status never left 503/failed within 5s of polling: %v", getErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer resp.Body.Close()
+
+	rawBody, _ := io.ReadAll(resp.Body)
+	var body struct {
+		Target    string   `json:"target"`
+		FaultType string   `json:"fault_type"`
+		PodNames  []string `json:"pod_names"`
+	}
+	if err := json.Unmarshal(rawBody, &body); err != nil {
+		t.Fatalf("decode response: %v (status = %d, body = %s)", err, resp.StatusCode, rawBody)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", resp.StatusCode, http.StatusOK, rawBody)
+	}
+	if body.Target != "catalog" || body.FaultType != "" || len(body.PodNames) != 0 {
+		t.Fatalf("response = %+v, want {Target:catalog FaultType:\"\" PodNames:[]} -- a different shape would mean the route isn't reaching the real faultinject.Status wiring", body)
+	}
+	if strings.Contains(string(rawBody), `"pod_names":null`) {
+		t.Fatalf("response body = %s, want pod_names to render as [] not null", rawBody)
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
+// TestRunServeWith_FaultStatusRouteRejectsUnknownTarget covers the I/O
+// Matrix's "unknown/non-domain target" row through the real mux for
+// status() -- mirrors TestRunServeWith_FaultClearRouteRejectsUnknownTarget:
+// this check happens entirely inside the handler's own isDomainService
+// call, before any kubeconfig/cluster call, so it succeeds deterministically
+// even with no live cluster configured.
+func TestRunServeWith_FaultStatusRouteRejectsUnknownTarget(t *testing.T) {
+	faultinject.ResetActiveFaultsForTest()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	want := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "catalog", SLO: &k8sclient.SLO{LatencyP99Ms: 150, ErrorRateMax: 0.01}, Resources: &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}},
+		},
+		Dependencies: []k8sclient.DependencyEdge{},
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return want, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	statusURL := "http://" + ln.Addr().String() + "/api/fault/postgres-catalog/status"
+
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get(statusURL)
+		if getErr == nil && resp.StatusCode != http.StatusServiceUnavailable {
+			break
+		}
+		if getErr == nil {
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /api/fault/postgres-catalog/status never left 503 within 5s of polling: %v", getErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
