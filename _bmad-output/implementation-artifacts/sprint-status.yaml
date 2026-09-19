@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-19-2026 21:45
+last_updated: 09-19-2026 21:50
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -79,7 +79,7 @@ action_items:
       A): startup.Retry can be killed mid-chain by kubelet before it ever gets to
       succeed"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-2-apply-ignorealreadyexists-guard-to-order"
     epic: 2
@@ -87,28 +87,28 @@ action_items:
       (Finding B) — the fix was explicitly addressed to Story 2.2 in a code comment
       and never applied"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-3-reconcile-ad-2-epic-2-context-md-with-sc"
     epic: 2
     action: "Reconcile AD-2 / epic-2-context.md with scale()s actual CLI-only shipped
       state (Finding C) — amend AD-2 or prioritize the deferred HTTP-exposure work"
     owner: "human/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-4-consider-a-scale-specific-lock-staleness"
     epic: 2
     action: "Consider a scale()-specific lock-staleness window instead of reusing
       the 10m LockLeaseDuration built for deploy/teardown (Finding D)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-5-map-acquirelocks-namespace-terminating-e"
     epic: 2
     action: "Map AcquireLocks namespace-terminating error onto an AD-13 envelope instead
       of a raw error (Finding E)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-2-retro-2026-09-17.md"
   - id: "epic-2-retro-item-6-process-lesson-grep-the-whole-codebase-f"
     epic: 2
@@ -350,7 +350,7 @@ action_items:
       before Epic 6 adds a 5th capability's tests -- aggregate view, same disposition
       as Epic 4's chart_test.go finding"
     owner: "dev/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
   - id: "epic-5-retro-item-38-process-lesson-git_evidence-py-s-commit"
     epic: 5
@@ -380,5 +380,5 @@ action_items:
     action: "Consider splitting/grouping cmd/control-plane/main_test.go (1486 lines,
       carries forward epic-5-retro-item-37 with confirmed growth evidence)"
     owner: "dev/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-09-19.md"
