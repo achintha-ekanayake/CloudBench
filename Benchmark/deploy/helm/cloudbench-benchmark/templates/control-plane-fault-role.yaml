@@ -26,3 +26,13 @@ rules:
     # Get/UpdateEphemeralContainers -- never a Patch -- so granting it would
     # be excess, unused permission.
     verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    # Story 6.2's own RBAC extension: clear(target)'s cpu-stress reversal
+    # leg has no way to remove an already-added ephemeral container
+    # (Kubernetes provides no such operation), so it instead execs into it
+    # and SIGKILLs every process in its shared PID namespace except PID 1
+    # (the domain service's own entrypoint) and the exec session itself
+    # (faultinject.defaultExecCommand/killStressNGScript) -- "create" is the
+    # verb the exec subresource itself requires.
+    verbs: ["create"]

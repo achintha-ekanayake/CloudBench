@@ -119,3 +119,101 @@ func NewInjectFaultHandler(getMetadata func() (k8sclient.Metadata, bool), inject
 		}
 	})
 }
+
+// faultClearer is the seam NewClearFaultHandler drives Fault's
+// clear(target) (Story 6.2) through -- mirrors faultInjector's own shape
+// exactly: a closure over faultinject.Clear (built once at startup against
+// a live cluster + already-loaded Metadata, cmd/control-plane/main.go's
+// runServeWith) satisfies it in production, and it's an interface so the
+// handler's every I/O Matrix row is testable against a fake.
+type faultClearer interface {
+	Clear(ctx context.Context, target string) error
+}
+
+// clearFaultRequest is POST /api/fault/clear's request body:
+// {"target":"..."} only -- clear() never takes a fault_type (the spec's
+// Never section: it clears whatever activeFaults[target] currently
+// records, not a caller-chosen one).
+type clearFaultRequest struct {
+	Target string `json:"target"`
+}
+
+// clearFaultMaxBodyBytes mirrors injectFaultMaxBodyBytes's own reasoning --
+// the decoded shape here is a single short string, smaller still -- but
+// derived directly from it, not an independent literal, so the two can
+// never silently drift apart if either is retuned.
+const clearFaultMaxBodyBytes = injectFaultMaxBodyBytes
+
+// clearFaultResponse is clear()'s success response shape: the request
+// field echoed back plus "status":"cleared" -- mirrors
+// injectFaultResponse's own shape, including for the "nothing was active"
+// no-op case, which clearer.Clear reports as a plain nil (rendered as this
+// same 200 response, per the spec's I/O Matrix).
+type clearFaultResponse struct {
+	Target string `json:"target"`
+	Status string `json:"status"`
+}
+
+// NewClearFaultHandler returns an http.Handler serving POST
+// /api/fault/clear: Fault's clear(target) (Story 6.2) -- mirrors
+// NewInjectFaultHandler exactly (request/response shape aside): the same
+// MaxBytesReader/trailing-data/metadata-gate/errors.As pattern, and it
+// forwards the decoded target unchanged, letting clearer.Clear
+// (faultinject.ClearWith) own every other validation the spec's I/O Matrix
+// describes (unknown target, no-active-fault no-op, partial failure).
+func NewClearFaultHandler(getMetadata func() (k8sclient.Metadata, bool), clearer faultClearer) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		if _, ready := getMetadata(); !ready {
+			http.Error(w, "metadata not yet loaded", http.StatusServiceUnavailable)
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, clearFaultMaxBodyBytes)
+		dec := json.NewDecoder(r.Body)
+		var body clearFaultRequest
+		decodeErr := dec.Decode(&body)
+		if decodeErr == nil && dec.More() {
+			decodeErr = errors.New("unexpected trailing data after JSON value")
+		}
+		if decodeErr != nil || body.Target == "" {
+			detail := `missing "target" field`
+			if decodeErr != nil {
+				detail = decodeErr.Error()
+			}
+			writeLifecycleError(w, k8sclient.NewInvalidRequestBodyError(detail))
+			return
+		}
+
+		if err := clearer.Clear(r.Context(), body.Target); err != nil {
+			// clearer.Clear (faultinject.ClearWith) is documented to always
+			// return a *k8sclient.LifecycleError on every failure path, but
+			// nothing at this interface's type level enforces that for
+			// every implementation/fake -- mirrors NewInjectFaultHandler's
+			// own defensive unwrap-or-wrap, per Epic 4 retro Finding B's
+			// established pattern.
+			var lifecycleErr *k8sclient.LifecycleError
+			if !errors.As(err, &lifecycleErr) {
+				log.Printf("api: fault: clear: %v", err)
+				err = &k8sclient.LifecycleError{
+					HTTPStatus: http.StatusInternalServerError,
+					Code:       "internal_error",
+					Message:    err.Error(),
+				}
+			}
+			writeLifecycleError(w, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if encErr := json.NewEncoder(w).Encode(clearFaultResponse{Target: body.Target, Status: "cleared"}); encErr != nil {
+			log.Printf("api: fault: clear: failed to encode response: %v", encErr)
+		}
+	})
+}

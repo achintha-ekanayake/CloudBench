@@ -14,10 +14,12 @@
 // AD-18 "never a partial-success state" requirement (Always section):
 // InjectWith (internal/controlplane/faultinject) must be able to reverse a
 // fault it already applied to an earlier pod when a later pod in the same
-// recorded set fails. It shares /apply's exact wire shape and is never
-// exposed as part of the Standard's own clear()/status() operations (both
-// out of this story's scope, spec-6-1's Never section) -- purely an
-// internal implementation detail of inject()'s own atomicity guarantee.
+// recorded set fails. It shares /apply's exact wire shape. As of Story 6.2,
+// Fault's own clear(target) (faultinject.ClearWith) also calls /revert --
+// the same wire contract, unchanged, reused as-is rather than routed
+// through a second endpoint (spec-6-2's Design Notes): no per-fault state
+// beyond container_id/fault_type was ever needed to reverse a still-running
+// container's own network fault.
 //
 // cpu-stress never reaches this daemon at all (AD-5's own separate
 // mechanism: a native Kubernetes ephemeral container, added directly by

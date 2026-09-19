@@ -26,7 +26,9 @@
 // internal/controlplane/faultinject, which fans a fault out to every pod
 // currently backing a domain service via the fault-daemon DaemonSet
 // (latency/packet-loss/abort) or a native Kubernetes ephemeral container
-// (cpu-stress)
+// (cpu-stress); and, as of Story 6.2, Fault's clear() -- POST
+// /api/fault/clear, reversing whichever fault is currently recorded active
+// on a target via the same two mechanisms
 // -- the remaining interfaces are each their own later story).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
@@ -502,6 +504,15 @@ func (f faultInjectorFunc) Inject(ctx context.Context, target, faultType string)
 	return f(ctx, target, faultType)
 }
 
+// faultClearerFunc adapts a plain function to api's faultClearer interface
+// (Story 6.2) -- mirrors faultInjectorFunc immediately above.
+type faultClearerFunc func(ctx context.Context, target string) error
+
+// Clear satisfies api's faultClearer interface.
+func (f faultClearerFunc) Clear(ctx context.Context, target string) error {
+	return f(ctx, target)
+}
+
 // loadServeMetadata builds a real Kubernetes client and loads Metadata
 // exactly once via k8sclient.LoadMetadata (AD-12). kubeconfigPath is empty:
 // in-cluster, client-go's own loading rules fall back to the pod's
@@ -663,6 +674,13 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	// state, so a fresh client per call still shares that one map.
 	mux.Handle("/api/fault/inject", api.NewInjectFaultHandler(getMetadata, faultInjectorFunc(func(ctx context.Context, target, faultType string) error {
 		return faultinject.Inject(ctx, "", getMetadata, target, faultType)
+	})))
+	// Fault's clear() (Story 6.2): wired identically to inject() immediately
+	// above -- same empty kubeconfigPath (in-cluster service account), same
+	// fresh-client-per-request rationale (faultinject.Clear internally shares
+	// the same package-level activeFaults map InjectWith itself owns).
+	mux.Handle("/api/fault/clear", api.NewClearFaultHandler(getMetadata, faultClearerFunc(func(ctx context.Context, target string) error {
+		return faultinject.Clear(ctx, "", getMetadata, target)
 	})))
 
 	// serveCtx is independently cancelable (via stopServe) so a metadata
