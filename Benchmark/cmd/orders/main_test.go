@@ -133,3 +133,12 @@ func TestPgOrderStore_EnsureSchema_PropagatesError(t *testing.T) {
 		t.Fatalf("ensureSchema() error = %v, want it to wrap %v", err, wantErr)
 	}
 }
+
+func TestPgOrderStore_EnsureSchema_TreatsAlreadyExistsAsSuccess(t *testing.T) {
+	fake := &fakePgExecutor{err: &pgconn.PgError{Code: "42P07", Message: "relation already exists"}}
+	store := &pgOrderStore{pool: fake}
+
+	if err := store.ensureSchema(context.Background()); err != nil {
+		t.Fatalf("ensureSchema() error = %v, want nil (duplicate_table tolerated as a race, mirrors catalog's Story 2.2 fix, epic-2 retro Finding B)", err)
+	}
+}
