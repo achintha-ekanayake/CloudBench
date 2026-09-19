@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-19-2026 12:00
+last_updated: 09-19-2026 21:24
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -71,7 +71,7 @@ development_status:
   6-1-inject-a-fault: done
   6-2-clear-a-fault: done
   6-3-check-fault-status: done
-  epic-6-retrospective: optional
+  epic-6-retrospective: done
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
     epic: 2
@@ -360,3 +360,25 @@ action_items:
     owner: "process"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
+  - id: "epic-6-retro-item-39-give-statuswith-a-way-to-distinguish-res"
+    epic: 6
+    action: "Give StatusWith a way to distinguish reserved-not-yet-finalized from
+      finalized-with-zero-pods (Finding A) -- fixed in this retro session"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-09-19.md"
+  - id: "epic-6-retro-item-40-reword-stale-later-story-remaining-inter"
+    epic: 6
+    action: "Reword stale later-story/remaining-interfaces framing now that Fault
+      is the Standards last interface (Finding B, grouped: AGENTS.md, main.go x2,
+      api.go, errors.go) -- fixed in this retro session"
+    owner: "dev"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-09-19.md"
+  - id: "epic-6-retro-item-41-consider-splitting-grouping-cmd-control"
+    epic: 6
+    action: "Consider splitting/grouping cmd/control-plane/main_test.go (1486 lines,
+      carries forward epic-5-retro-item-37 with confirmed growth evidence)"
+    owner: "dev/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-09-19.md"
