@@ -69,7 +69,7 @@ development_status:
 
   epic-6: in-progress
   6-1-inject-a-fault: done
-  6-2-clear-a-fault: review
+  6-2-clear-a-fault: done
   6-3-check-fault-status: backlog
   epic-6-retrospective: optional
 action_items:
