@@ -1283,6 +1283,29 @@ func TestStatusWith_NoActiveFaultReturnsEmptyNonNilResult(t *testing.T) {
 	}
 }
 
+// -- reserved but not yet finalized (InjectWith mid-injection): retryable 502, never a settled empty result --
+// (epic-6 retro Finding A: StatusWith must not mistake reserveTarget's placeholder, PodNames == nil, for
+// finalizeTarget's own genuine zero-pod success case, which always writes a non-nil empty slice.)
+
+func TestStatusWith_ReservedButNotFinalizedReturns502Retryable(t *testing.T) {
+	resetActiveFaults(t)
+	client := fake.NewSimpleClientset()
+
+	setActiveFault(t, "catalog", activeFault{FaultType: FaultLatency}) // PodNames left nil, mirrors reserveTarget's own placeholder write
+
+	got, err := StatusWith(context.Background(), client, testMetadata(), "catalog")
+	var lifecycleErr *k8sclient.LifecycleError
+	if !errors.As(err, &lifecycleErr) {
+		t.Fatalf("StatusWith() error = %v, want a *LifecycleError", err)
+	}
+	if lifecycleErr.HTTPStatus != 502 || lifecycleErr.Code != "fault_application_failed" {
+		t.Fatalf("StatusWith() error = %+v, want 502 fault_application_failed", lifecycleErr)
+	}
+	if got.FaultType != "" || len(got.PodNames) != 0 {
+		t.Errorf("StatusWith() result = %+v, want empty alongside the error", got)
+	}
+}
+
 // -- fault active: both recorded pods still exist, both returned, nothing mutated/called --
 
 func TestStatusWith_ActiveFaultReturnsFaultTypeAndExistingPodsReadOnly(t *testing.T) {

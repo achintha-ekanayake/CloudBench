@@ -225,7 +225,7 @@ func NewInvalidFaultTypeError(faultType string) *LifecycleError {
 
 // NewFaultAlreadyActiveError builds AD-13's 409 envelope (AD-18) for
 // inject(target, fault_type) (Story 6.1) called against a target that
-// already has an active fault recorded -- clear() (a later story) must run
+// already has an active fault recorded -- clear() (Story 6.2) must run
 // first; the original fault's own recorded state is left untouched by this
 // rejection.
 func NewFaultAlreadyActiveError(target string) *LifecycleError {

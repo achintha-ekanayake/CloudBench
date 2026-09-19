@@ -31,7 +31,8 @@
 // on a target via the same two mechanisms; and, as of Story 6.3, Fault's
 // status() -- GET /api/fault/{target}/status, a read-only report of
 // whichever fault_type (if any) is currently recorded active for a target
-// -- the remaining interfaces are each their own later story).
+// -- Story 6.3 was the last of the Standard's five interfaces (Lifecycle,
+// Metadata, Metrics, Workload, Fault); `serve` now exposes all of them).
 // `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -451,18 +452,21 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 	return nil
 }
 
-// runServe starts the control-plane's in-cluster HTTP server (AD-2). As of
-// Story 5.2 it exposes a health endpoint, Lifecycle's status()
+// runServe starts the control-plane's in-cluster HTTP server (AD-2). It
+// exposes a health endpoint, Lifecycle's status()
 // (GET /api/lifecycle/status, api.NewLifecycleStatusHandler), Metadata's
 // declaration (GET /api/metadata, api.NewMetadataHandler), Metrics'
 // list_services()/get_metrics()/get_resource_usage() (GET
 // /api/metrics/services, GET /api/metrics/{service}, GET
-// /api/metrics/{service}/resources), and Workload's start()/stop()/
+// /api/metrics/{service}/resources), Workload's start()/stop()/
 // get_status()/set_rate() (POST /api/workload/start, POST
 // /api/workload/stop, GET /api/workload/status, POST /api/workload/rate,
 // api.NewStartWorkloadHandler/NewStopWorkloadHandler/
-// NewWorkloadStatusHandler/NewSetRateHandler) -- the Standard's
-// remaining interfaces are each added by their own later story.
+// NewWorkloadStatusHandler/NewSetRateHandler), and Fault's
+// inject()/clear()/status() (POST /api/fault/inject, POST /api/fault/clear,
+// GET /api/fault/{target}/status, api.NewInjectFaultHandler/
+// NewClearFaultHandler/NewStatusFaultHandler) -- the Standard's fifth and
+// last interface, Story 6.1-6.3. All five interfaces are now exposed.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the control-plane HTTP server to listen on")

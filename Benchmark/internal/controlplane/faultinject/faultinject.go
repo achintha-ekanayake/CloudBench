@@ -548,7 +548,17 @@ func Status(ctx context.Context, kubeconfigPath string, getMetadata func() (k8sc
 // When a fault is active, the activeFaults[target] snapshot is read once
 // under mu and released before any pod Get call (mirrors ClearWith's own
 // read-then-release pattern) -- status() must never hold the lock during
-// cluster calls. Each recorded pod name is then Get'd: a NotFound pod is
+// cluster calls. If the snapshot is InjectWith's own reserveTarget
+// placeholder -- PodNames still nil, because finalizeTarget hasn't run yet
+// -- StatusWith reports the same retryable 502 ClearWith's own
+// releaseOutcomeChanged case reports for the identical race (epic-6 retro
+// Finding A): finalizeTarget always writes a non-nil (possibly empty)
+// PodNames slice, even for the zero-pod success case, so a nil PodNames
+// value is an unambiguous "reserved, not yet finalized" signal, never a
+// settled result. Without this check, a status() call landing in that
+// narrow window would report the fault as active with pod_names:[] --
+// indistinguishable from AD-18's genuine zero-pod-target success case.
+// Each recorded pod name is then Get'd: a NotFound pod is
 // silently excluded from the returned PodNames (never an error -- reuses
 // ClearWith's identical per-pod NotFound-is-skip convention, AD-18); a
 // genuine (non-NotFound) Get error is instead collected and the loop
@@ -573,6 +583,9 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, metadata k8scl
 	mu.Unlock()
 	if !exists {
 		return FaultStatus{PodNames: make([]string, 0)}, nil
+	}
+	if fault.PodNames == nil {
+		return FaultStatus{}, k8sclient.NewFaultApplicationError(fmt.Sprintf("status %q: fault injection in progress, retry", target))
 	}
 
 	podNames := make([]string, 0, len(fault.PodNames))

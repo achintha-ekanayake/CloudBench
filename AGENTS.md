@@ -3,7 +3,7 @@
 
 ## CloudBench
 
-A Standard, Evaluator, and Reference Benchmark for Kubernetes benchmark applications. The Reference Benchmark (Go, module `cloudbench`) implements Epics 1-5 of 6 (Lifecycle, Metrics, Workload); Epic 6 (Fault) is the only remaining work. Planning artifacts (spec, architecture, epics) live under `_bmad-output/`; managed by the BMad Method — see `.claude/skills/bmad-help`.
+A Standard, Evaluator, and Reference Benchmark for Kubernetes benchmark applications. The Reference Benchmark (Go, module `cloudbench`) implements all 6 epics (Lifecycle, Metadata, Metrics, Workload, Fault) — Epic 6 (Fault) merged 2026-09-19; the Evaluator component has not been started. Planning artifacts (spec, architecture, epics) live under `_bmad-output/`; managed by the BMad Method — see `.claude/skills/bmad-help`.
 
 ## Policy
 
