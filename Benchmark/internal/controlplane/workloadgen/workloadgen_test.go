@@ -609,6 +609,112 @@ func TestGenerator_SetRateRacesStartWithoutPanicOrDeadlock(t *testing.T) {
 	}
 }
 
+// TestGenerator_BoundsConcurrentInFlightRequests is this story's own
+// regression test (epic-5-retro-2026-09-18.md Finding E / spec-load-
+// profile-driver SPEC.md CAP-2): an extreme tick rate against a target
+// that never responds must never grow concurrent in-flight requests past
+// maxInFlightRequests -- excess ticks are silently dropped instead, never
+// queued for later dispatch. It overrides the package-level
+// maxInFlightRequests to a small value (a white-box override, same
+// package, restored via t.Cleanup -- mirrors faultinject's own
+// faultDaemonPort test-only override convention) before starting the
+// Generator, since Start now sizes its per-generation inFlight channel
+// from that var. The target handler blocks on an unbuffered channel until
+// the test releases it, so every accepted request stays in flight
+// simultaneously; a background goroutine tracks the concurrent handler
+// count and its observed peak via a mutex-protected int rather than an
+// atomic max, since "increment, compare, update" must be a single atomic
+// step to avoid under-counting the true peak. release is closed through a
+// sync.Once-guarded helper, deferred immediately: that guards against the
+// handlers (and thus httptest.Server.Close() in t.Cleanup) hanging forever
+// if any assertion below fails and returns early via t.Fatalf, while still
+// letting the test close it explicitly mid-test to observe post-release
+// behavior.
+func TestGenerator_BoundsConcurrentInFlightRequests(t *testing.T) {
+	orig := maxInFlightRequests
+	const testMaxInFlight = 5
+	maxInFlightRequests = testMaxInFlight
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	closeRelease := func() { releaseOnce.Do(func() { close(release) }) }
+	defer closeRelease()
+
+	var mu sync.Mutex
+	current, peak := 0, 0
+	var totalStarted atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		totalStarted.Add(1)
+		mu.Lock()
+		current++
+		if current > peak {
+			peak = current
+		}
+		mu.Unlock()
+
+		<-release // block until the test lets it go
+
+		mu.Lock()
+		current--
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate // fast tick rate against a target that never responds in time
+
+	g.Start()
+
+	// Let many ticks fire -- far more than testMaxInFlight -- while every
+	// handler invocation stays blocked on release, so any concurrency
+	// bound violation would show up as peak exceeding testMaxInFlight.
+	time.Sleep(50 * testRate)
+
+	mu.Lock()
+	gotPeak := peak
+	mu.Unlock()
+	if gotPeak > testMaxInFlight {
+		t.Fatalf("peak concurrent in-flight requests = %d, want <= %d (maxInFlightRequests)", gotPeak, testMaxInFlight)
+	}
+	if gotPeak == 0 {
+		t.Fatalf("peak concurrent in-flight requests = 0, want > 0 -- test setup issue: no requests were observed at all")
+	}
+	atPeak := totalStarted.Load()
+
+	// Stop() must return promptly even while the semaphore is fully
+	// saturated (this story's own Always section) -- assert with a
+	// generous deadline rather than hanging the test suite if it doesn't.
+	stopped := make(chan struct{})
+	go func() {
+		g.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop() did not return promptly while the semaphore was saturated")
+	}
+
+	// Prove excess ticks were genuinely dropped, not queued for later
+	// dispatch: unblock the handlers holding the testMaxInFlight slots that
+	// were actually acquired, then give any hypothetical backlog of queued
+	// ticks a generous window to fire before checking. A peak-only
+	// assertion above can't distinguish dropping from a (spec-forbidden)
+	// queueing implementation that also caps concurrent dispatch at the
+	// bound -- both would show the same peak while the target stays
+	// blocked. Only after release, a queueing implementation would let its
+	// backlog drain into new handler invocations once slots free up, while
+	// a dropping implementation never sees totalStarted grow past atPeak,
+	// since Stop() already halted new ticks before release was closed.
+	closeRelease()
+	time.Sleep(20 * testRate)
+	if got := totalStarted.Load(); got != atPeak {
+		t.Fatalf("handler invocations after unblocking = %d, want %d (unchanged) -- excess ticks beyond the bound must be dropped, never queued for later dispatch", got, atPeak)
+	}
+}
+
 // TestGenerator_RateSurvivesStopStartCycle pins epic-5-retro-2026-09-18.md
 // Finding B's decided behavior: a rate configured via SetRate persists
 // across a Stop()/Start() cycle on the same Generator, rather than
