@@ -1,0 +1,100 @@
+- id: "1"
+  title: Bound the generator's concurrency
+  description: >-
+    Bounds workloadgen.Generator's concurrent in-flight request-firing so an
+    extreme configured rate against a slow target can't grow resource usage
+    without limit (SPEC.md CAP-2). Must not narrow the rate SetRate itself
+    accepts.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The fix is in run()'s `case <-ticker.C: go g.fireRequest()`
+    (workloadgen.go). Must not narrow the rate SetRate accepts (AD-23) --
+    bound only concurrent in-flight execution, e.g. a fixed-size worker pool
+    or semaphore. Decide explicitly what happens to a tick when the bound is
+    saturated (drop vs queue vs block) -- that choice affects CAP-3's later
+    "achieved rate" definition, so document the reasoning. Add a -race stress
+    test (mirror TestGenerator_RapidStartStopDoesNotPanic's style) driving an
+    extreme rate against a slow fake target, asserting bounded in-flight
+    count. Run go test -race on this package per this project's own policy.
+
+- id: "2"
+  title: External profile runner (single file)
+  description: >-
+    Adds an external profile runner that executes a declared sequence of
+    {rate, duration} stages end to end, using only the existing Workload HTTP
+    API (SPEC.md CAP-1). Never bypasses set_rate or reaches into workloadgen
+    internals.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    New component -- decide its own form (new cmd/ Go binary vs. external
+    script) as part of this story's own Design Notes; the spec deliberately
+    leaves this open. Must call only the documented Workload HTTP endpoints
+    (start/set_rate/stop) -- never import workloadgen/k8sclient directly.
+    Test against httptest fakes standing in for the control-plane, matching
+    this codebase's convention of no live-cluster dependency for unit tests.
+    No live-cluster manual verification available in this environment (same
+    accepted gap as every prior story).
+
+- id: "3"
+  title: Multi-file profile chaining
+  description: >-
+    Extends the profile runner to accept multiple independently-authored
+    profile files and run them back-to-back as one continuous run, with no
+    stop/restart gap between files (SPEC.md CAP-6). Depends on CAP-1's
+    single-file runner existing first.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    One start() before the first file's first stage, one stop() after the
+    last file's last stage -- no restart in between (SPEC.md's chaining
+    assumption). Decide the CLI/invocation shape for naming multiple files as
+    part of this story. Test: two small chained profile files, assert the
+    full call sequence has exactly one start/one stop, with every stage's
+    set_rate in order across both files.
+
+- id: "4"
+  title: Self-reported achieved-vs-target rate
+  description: >-
+    The generator reports both its configured target rate and its actually-
+    achieved rate, so a caller can tell target-slowness apart from
+    generator-bottleneck (SPEC.md CAP-3). Depends on CAP-2's concurrency
+    bound existing to have something to report on.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Depends on CAP-2's bound existing and being observable. Nail down a
+    concrete, testable definition of "achieved rate" as part of this story
+    (informed by whatever CAP-2 decided about saturated-tick behavior).
+    Decide where this surfaces -- likely an additive field on GET
+    /api/workload/status's existing response, not a breaking change. Test:
+    saturate CAP-2's bound with a slow fake target, confirm achieved < target
+    is reported.
+
+- id: "5"
+  title: Profile-correlated results dump
+  description: >-
+    Running a profile produces a durable artifact recording each stage's
+    timing and configured-vs-achieved rate, for correlating against Metrics
+    afterward (SPEC.md CAP-5). Depends on CAP-1/CAP-6 and CAP-3; deliberately
+    excludes latency/error-rate/throughput, which stays Metrics' job.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Depends on CAP-1/CAP-6 and CAP-3 landing first. Emits one artifact per
+    run (spanning all chained files if CAP-6 was used) naming the profile(s)
+    and, per stage: start time, end time, configured rate, achieved rate.
+    Deliberately excludes latency/error-rate/throughput -- that's Metrics'
+    job (see SPEC.md Non-goals). Decide the artifact format (e.g. JSON) as
+    part of this story. Test: run a small multi-stage profile, parse the
+    artifact, assert stage timing/rates match what actually ran.
+
+- id: "6"
+  title: Named ramp/hold/spike profile primitives
+  description: >-
+    The external profile format supports named ramp/hold/spike stage
+    primitives in addition to raw {rate, duration} stages (SPEC.md CAP-4).
+    Pure syntax sugar over CAP-1's stage list -- resolves to the identical
+    stage sequence.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Pure syntax sugar over CAP-1's raw {rate, duration} stage list -- must
+    resolve to the identical stage sequence (SPEC.md's CAP-4 success
+    criterion). No changes to the Workload HTTP API itself; this lives
+    entirely in the profile runner's own parsing layer.

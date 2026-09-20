@@ -53,6 +53,38 @@ const defaultRate = 1 * time.Second
 // stop.
 const requestTimeout = 5 * time.Second
 
+// maxInFlightRequests bounds the number of fireRequest goroutines run()
+// will have outstanding at once (this story: epic-5-retro-2026-09-18.md
+// Finding E / spec-load-profile-driver SPEC.md CAP-2). Without a bound, an
+// extreme configured rate against a slow/unresponsive target grows
+// concurrent in-flight requests without limit, risking the control-plane
+// process's own resource exhaustion -- run() spawns "go g.fireRequest()"
+// per tick with nothing else to stop that growth. A package-level var, not
+// a const, purely so this package's own tests can override it to a small
+// value before calling Start (mirrors faultinject's own faultDaemonPort
+// test-only override convention) -- production code never changes it.
+// Sized at 1000: no live cluster is available in this environment to
+// load-test a production value, so this is a generous, documented default
+// -- at requestTimeout=5s worst-case hold per request, 1000 goroutines is
+// a small, fixed resource ceiling, well above any realistic demo-scale
+// rate against a healthy target, retunable later without any interface
+// change.
+var maxInFlightRequests = 1000
+
+// inFlightCapacity guards maxInFlightRequests before it sizes a semaphore
+// channel: <=0 is never a usable buffered-channel capacity -- 0 would
+// leave the semaphore permanently empty of capacity (every tick's
+// non-blocking acquire fails, silently dropping every request forever
+// with no diagnostic) and a negative value panics make() outright. Both
+// are clamped to 1, so a misconfigured override degrades to serialized
+// single-flight firing instead of either failure mode.
+func inFlightCapacity() int {
+	if maxInFlightRequests <= 0 {
+		return 1
+	}
+	return maxInFlightRequests
+}
+
 // Generator is the Workload port's implementation: a rate-limited HTTP
 // load generator targeting frontend's POST /orders. Constructed once (via
 // New) and reused across every start()/stop()/get_status()/set_rate() call --
@@ -156,7 +188,21 @@ func (g *Generator) Start() {
 	wg := &sync.WaitGroup{}
 	wg.Add(1)
 	g.wg = wg
-	go g.run(stop, wg)
+	// inFlight is allocated fresh per generation, exactly like wg above
+	// (never a single long-lived channel reused across Start/Stop cycles):
+	// Stop() only waits for run() itself to exit, never for outstanding
+	// fireRequest goroutines to release their semaphore slot first (see
+	// Stop's own doc comment), so a slow/hung target's in-flight requests
+	// from a prior generation can still be holding slots for up to
+	// requestTimeout after Stop() returns. Reusing a single g.inFlight
+	// channel across generations would let a fresh Start() inherit a
+	// partially (or fully) occupied semaphore from the just-stopped
+	// generation. A fresh channel per generation, passed into run() as a
+	// parameter rather than read from a field, makes that impossible: each
+	// generation's acquire/release calls only ever reference their own
+	// generation's channel.
+	inFlight := make(chan struct{}, inFlightCapacity())
+	go g.run(stop, wg, inFlight)
 }
 
 // Stop ceases request generation, transitioning to StateStopped. It waits
@@ -283,7 +329,21 @@ func tickerSafeInterval(interval time.Duration) time.Duration {
 // mu and calls ticker.Reset if SetRate changed it in the meantime (Story
 // 5.2) -- polling, not a signal channel; see SetRate's own doc comment for
 // why.
-func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup) {
+//
+// Each tick's fireRequest call is gated behind inFlight, a fixed-capacity
+// semaphore for this run() generation alone (this story): a non-blocking
+// acquire via select/default, so a saturated semaphore silently drops that
+// tick's request rather than queueing or blocking -- queueing would
+// distort a tick's own timing semantics, and blocking here would delay
+// this same select loop from observing <-stop, weakening Stop()'s "no more
+// new ticks after Stop() returns" guarantee. This matches fireRequest's
+// own already-documented "dropped, not retried" failure model exactly.
+// fireRequest itself is never touched -- only run()'s own call site
+// changes. inFlight is passed in by Start (never read from a Generator
+// field) so this generation's acquire/release calls can never observe a
+// slot left occupied by a previous generation -- see Start's own doc
+// comment on the inFlight local it constructs.
+func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup, inFlight chan struct{}) {
 	defer wg.Done()
 
 	g.mu.Lock()
@@ -298,7 +358,16 @@ func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup) {
 		case <-stop:
 			return
 		case <-ticker.C:
-			go g.fireRequest()
+			select {
+			case inFlight <- struct{}{}:
+				go func() {
+					defer func() { <-inFlight }()
+					g.fireRequest()
+				}()
+			default:
+				// Saturated: this tick's request is dropped, not queued or
+				// retried (this story's Always/Never sections).
+			}
 
 			g.mu.Lock()
 			newInterval := tickerSafeInterval(g.interval)
