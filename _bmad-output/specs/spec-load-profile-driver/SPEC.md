@@ -44,7 +44,7 @@ CloudBench's Reference Benchmark can only drive load at a single constant rate t
 
 - **CAP-8** *(depends on CAP-7)*
   - **intent:** Generated and inter-service HTTP traffic reuses connections instead of dialing one per request, while every connection is retired within a bounded lifetime so Kubernetes' per-connection load balancing still reaches newly scaled pods within a few seconds.
-  - **success:** Against a local server at a sustained multi-thousand req/s through each high-rate client (the generator's and `frontend`'s downstream client), new connections stay at or below 5% of requests, and no connection carries a new request later than the configured lifetime (5s) plus a small tolerance after it was dialed. On a live cluster, 3000 req/s sustained for 60s keeps achieved at or above 95% of target with per-pod `TIME_WAIT` far below the ~28k ephemeral-port range.
+  - **success:** Against a local server at a sustained multi-thousand req/s through each high-rate client (the generator's and `frontend`'s downstream client), new connections stay at or below 5% of requests, and no connection carries a new request later than the configured lifetime (5s) plus the idle timeout (1s) plus a small tolerance after it was dialed (a connection is checked against its lifetime only when a request picks it, so one idle in the pool can carry one more request until the transport's own idle timer evicts it). On a live cluster, 3000 req/s sustained for 60s keeps achieved at or above 95% of target with per-pod `TIME_WAIT` far below the ~28k ephemeral-port range.
 
 ## Constraints
 

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"cloudbench/internal/domain/catalog"
+	"cloudbench/internal/httpclient"
 	"cloudbench/internal/httpserver"
 	"cloudbench/internal/metricsmw"
 )
@@ -95,19 +96,35 @@ func run(args []string) error {
 	return err
 }
 
+// downstreamMaxIdleConnsPerHost sizes frontend's idle connection pool per
+// downstream host (catalog, checkout). Each inbound request makes its two
+// downstream calls one after the other, so it holds at most one connection to
+// any one host at a time; frontend's inbound concurrency is in turn bounded
+// by the load generator's in-flight cap (workloadgen.maxInFlightRequests,
+// 1000), which frontend cannot import (data-plane services stay independent
+// of control-plane internals). 1000 is therefore the most connections frontend
+// can need open to one host, spread across all its replicas -- so per pod it
+// is a ceiling, not an expected value. A smaller pool would force a dial per
+// request under load (the AD-3 collapse this client's lifetime-based design
+// exists to avoid).
+const downstreamMaxIdleConnsPerHost = 1000
+
 // newDownstreamClient builds the http.Client frontend uses for every call
-// to catalog/checkout, with AD-3's connection-recycling settings: a low
-// MaxIdleConnsPerHost and short IdleConnTimeout so Kubernetes' per-
-// connection ClusterIP load balancing picks up pods added or removed by a
-// scale() call within a few seconds, instead of every request sticking to
-// whichever pods happened to be up when the connection was first opened.
-// No component may use http.DefaultClient unmodified (AD-3) -- this is
-// frontend's own dedicated client, never the default.
+// to catalog/checkout: internal/httpclient's shared AD-3 client. Connections
+// are pooled so steady load reuses them, but each is retired once it is 5s
+// old, so Kubernetes' per-connection ClusterIP load balancing picks up pods
+// added or removed by a scale() call within a few seconds instead of every
+// request sticking to whichever pods happened to be up when the connection
+// was first opened (SPEC.md CAP-8). No component may use http.DefaultClient
+// unmodified (AD-3) -- this is frontend's own dedicated client, never the
+// default.
 func newDownstreamClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConnsPerHost = 2
-	transport.IdleConnTimeout = 5 * time.Second
-	return &http.Client{Transport: transport, Timeout: requestTimeout}
+	return httpclient.New(httpclient.Config{
+		ConnLifetime:        httpclient.DefaultConnLifetime,
+		IdleConnTimeout:     httpclient.DefaultIdleConnTimeout,
+		MaxIdleConnsPerHost: downstreamMaxIdleConnsPerHost,
+		Timeout:             requestTimeout,
+	})
 }
 
 // placeOrderResponse wraps catalog's and checkout's own JSON responses

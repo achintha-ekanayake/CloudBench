@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"cloudbench/internal/controlplane/k8sclient"
+	"cloudbench/internal/httpclient"
 )
 
 // State is get_status()'s own real running/stopped state -- the
@@ -162,12 +163,15 @@ type Generator struct {
 // so runServeWith can reject it the same way, before Serve ever starts,
 // rather than only discovering it at the first request.
 //
-// Its http.Client sets AD-3's connection-recycling settings -- a low
-// MaxIdleConnsPerHost and short IdleConnTimeout, so Kubernetes' per-
-// connection ClusterIP load balancing picks up pods added/removed by a
-// scale() call within a few seconds -- mirroring cmd/frontend/main.go's
-// own newDownstreamClient exactly. Never http.DefaultClient unmodified
-// (AD-3).
+// Its http.Client is internal/httpclient's shared AD-3 client: connections
+// are pooled (MaxIdleConnsPerHost = maxInFlightRequests, since that is the
+// most requests this generator ever has in flight against its one target
+// host, so steady load reuses connections instead of dialing per request --
+// a pool of 2 exhausted the ephemeral-port range within ~20s at 3000 req/s),
+// but each is retired once it is 5s old, so Kubernetes' per-connection
+// ClusterIP load balancing still picks up pods added/removed by a scale()
+// call within a few seconds (SPEC.md CAP-8). Never http.DefaultClient
+// unmodified (AD-3).
 func New(frontendAddr string) (*Generator, error) {
 	trimmed := strings.TrimSuffix(frontendAddr, "/")
 	parsed, err := url.Parse(trimmed)
@@ -178,13 +182,16 @@ func New(frontendAddr string) (*Generator, error) {
 		return nil, fmt.Errorf("workloadgen: invalid frontend address %q: must be an absolute URL with scheme and host", frontendAddr)
 	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConnsPerHost = 2
-	transport.IdleConnTimeout = 5 * time.Second
+	client := httpclient.New(httpclient.Config{
+		ConnLifetime:        httpclient.DefaultConnLifetime,
+		IdleConnTimeout:     httpclient.DefaultIdleConnTimeout,
+		MaxIdleConnsPerHost: inFlightCapacity(),
+		Timeout:             requestTimeout,
+	})
 
 	return &Generator{
 		frontendAddr: trimmed,
-		client:       &http.Client{Transport: transport, Timeout: requestTimeout},
+		client:       client,
 		interval:     defaultRate,
 		targetRate:   1 / defaultRate.Seconds(),
 	}, nil

@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"cloudbench/internal/httpclient"
 )
 
 // The health handler and serve loop themselves are tested once, at their
@@ -153,5 +156,34 @@ func TestHandlePlaceOrder_CheckoutFailurePropagates(t *testing.T) {
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+	}
+}
+
+// TestNewDownstreamClient_UsesSharedAD3Client pins frontend's downstream
+// client to internal/httpclient's shared implementation with AD-3's amended
+// values (SPEC.md CAP-8): a 5s connection lifetime, a short IdleConnTimeout
+// (at most 5s), an unlimited total idle pool, and a per-host idle pool well above the old
+// rule's 2 (which forced a dial per request under load).
+func TestNewDownstreamClient_UsesSharedAD3Client(t *testing.T) {
+	client := newDownstreamClient()
+
+	transport, ok := client.Transport.(*httpclient.Transport)
+	if !ok {
+		t.Fatalf("client.Transport = %T, want *httpclient.Transport", client.Transport)
+	}
+	if got := transport.Lifetime(); got != 5*time.Second {
+		t.Errorf("connection lifetime = %s, want 5s (AD-3)", got)
+	}
+	if got := transport.Base.IdleConnTimeout; got != httpclient.DefaultIdleConnTimeout || got > 5*time.Second {
+		t.Errorf("IdleConnTimeout = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultIdleConnTimeout)
+	}
+	if got := transport.Base.MaxIdleConns; got != 0 {
+		t.Errorf("MaxIdleConns = %d, want 0 (unlimited)", got)
+	}
+	if got := transport.Base.MaxIdleConnsPerHost; got != downstreamMaxIdleConnsPerHost || got <= 2 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want %d (> 2)", got, downstreamMaxIdleConnsPerHost)
+	}
+	if client.Timeout != requestTimeout {
+		t.Errorf("client Timeout = %s, want %s", client.Timeout, requestTimeout)
 	}
 }
