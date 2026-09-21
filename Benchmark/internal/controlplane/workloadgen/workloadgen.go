@@ -488,11 +488,10 @@ func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup, inFlight chan 
 		case <-stop:
 			return
 		case <-ticker.C:
+			fired := false
 			select {
 			case inFlight <- struct{}{}:
-				g.mu.Lock()
-				g.firedCount++
-				g.mu.Unlock()
+				fired = true
 				go func() {
 					defer func() { <-inFlight }()
 					g.fireRequest()
@@ -503,7 +502,26 @@ func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup, inFlight chan 
 				// not count toward AchievedRate() (CAP-3's own definition).
 			}
 
+			// firedCount's own increment is folded into this same locked
+			// section (rather than its own separate Lock/Unlock right
+			// above) for two reasons (code-review findings, this story):
+			// it halves the per-tick lock overhead back to one
+			// acquisition, same as before AchievedRate() existed; and
+			// gating it on g.running closes a narrow race where a tick
+			// already selected via ticker.C just before Stop() closed
+			// g.stop could otherwise still increment firedCount (this
+			// select case runs to completion regardless of a concurrent
+			// Stop()) *after* Stop() had already frozen windowEnd,
+			// silently counting one tick's contribution the frozen
+			// denominator never measured. Checking g.running here, in the
+			// same critical section Stop() sets it false in, guarantees
+			// firedCount only ever grows while the window Stop() will
+			// freeze is still genuinely open. The request itself still
+			// fires either way -- only the accounting is skipped.
 			g.mu.Lock()
+			if fired && g.running {
+				g.firedCount++
+			}
 			newInterval := tickerSafeInterval(g.interval)
 			g.mu.Unlock()
 			if newInterval != interval {
