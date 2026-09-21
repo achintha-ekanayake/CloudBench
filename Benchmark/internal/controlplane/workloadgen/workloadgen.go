@@ -121,8 +121,8 @@ type Generator struct {
 	stop       chan struct{}
 	// wg tracks the single in-flight run() goroutine for the *current*
 	// Start/Stop generation, so Stop() can wait for it to actually exit
-	// before returning -- otherwise a tick already selected just before
-	// close(stop) could still spawn one more fireRequest after Stop() has
+	// before returning -- otherwise a wake-up already selected just before
+	// close(stop) could still send a batch of requests after Stop() has
 	// returned. It is a fresh *sync.WaitGroup per generation (allocated in
 	// Start, captured locally by Stop before Stop releases mu), not one
 	// long-lived WaitGroup reused across every Start/Stop cycle
@@ -160,7 +160,7 @@ type Generator struct {
 // configuration error, not a per-request one) -- mirroring
 // metricsquery.NewClient's own fail-fast validation of --prometheus-addr,
 // so runServeWith can reject it the same way, before Serve ever starts,
-// rather than only discovering it at the first tick.
+// rather than only discovering it at the first request.
 //
 // Its http.Client sets AD-3's connection-recycling settings -- a low
 // MaxIdleConnsPerHost and short IdleConnTimeout, so Kubernetes' per-
@@ -332,7 +332,7 @@ func (g *Generator) SetRate(ratePerSecond float64) error {
 	g.targetRate = ratePerSecond
 	// A successful rate change starts a fresh achieved-rate measurement
 	// window too (this story) -- AchievedRate() must measure against the
-	// rate that is actually in effect now, not blend in ticks fired under
+	// rate that is actually in effect now, not blend in sends fired under
 	// whatever rate was configured before this call.
 	g.firedCount = 0
 	g.windowStart = time.Now()
@@ -591,21 +591,27 @@ func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup, inFlight chan 
 			// while the window Stop() will freeze is still open. The
 			// requests themselves still fire either way -- only the
 			// accounting is skipped.
-			g.addFired(fired)
+			g.addFired(stop, fired)
 		}
 	}
 }
 
-// addFired adds n to firedCount, but only while the generator is still
-// running -- see the comment in run() for why the check must be made in the
-// same critical section Stop() clears g.running in.
-func (g *Generator) addFired(n int64) {
+// addFired adds n to firedCount, but only while the generator generation
+// identified by stop (the channel run() was started with) is still the
+// running one -- see the comment in run() for why the check must be made in
+// the same critical section Stop() clears g.running in. Checking g.running
+// alone is not enough: Stop() releases mu before waiting for run() to exit,
+// so a Start() can begin a new generation while the old run() is still
+// finishing a batch, and that batch would otherwise be credited to the new
+// generation's window. Each generation has its own stop channel, so
+// comparing it against g.stop tells them apart.
+func (g *Generator) addFired(stop <-chan struct{}, n int64) {
 	if n <= 0 {
 		return
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.running {
+	if g.running && g.stop == stop {
 		g.firedCount += n
 	}
 }

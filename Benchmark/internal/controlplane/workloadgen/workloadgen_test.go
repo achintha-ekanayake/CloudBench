@@ -1212,7 +1212,9 @@ func TestGenerator_StopFreezesFiredCount(t *testing.T) {
 func TestGenerator_AddFiredOnlyWhileRunning(t *testing.T) {
 	g := newTestGenerator(t, "http://frontend.invalid:8080")
 
-	g.addFired(5) // not running
+	gen := make(chan struct{})
+
+	g.addFired(gen, 5) // not running
 	g.mu.Lock()
 	got := g.firedCount
 	g.mu.Unlock()
@@ -1222,15 +1224,45 @@ func TestGenerator_AddFiredOnlyWhileRunning(t *testing.T) {
 
 	g.mu.Lock()
 	g.running = true
+	g.stop = gen
 	g.mu.Unlock()
-	g.addFired(5)
-	g.addFired(3)
+	g.addFired(gen, 5)
+	g.addFired(gen, 3)
 	g.mu.Lock()
 	got = g.firedCount
 	g.running = false
+	g.stop = nil
 	g.mu.Unlock()
 	if got != 8 {
 		t.Fatalf("firedCount = %d after addFired(5) and addFired(3) while running, want 8", got)
+	}
+}
+
+// TestGenerator_AddFiredIgnoresAStaleGeneration covers the Stop()-then-
+// Start() window: Stop() releases mu before waiting for run() to exit, so a
+// new generation can already be running while the old run() is still
+// finishing a batch. That stale batch must not be credited to the new
+// generation's firedCount, which would push AchievedRate() above the target.
+func TestGenerator_AddFiredIgnoresAStaleGeneration(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+	oldGen := make(chan struct{})
+	newGen := make(chan struct{})
+
+	g.mu.Lock()
+	g.running = true
+	g.stop = newGen
+	g.mu.Unlock()
+
+	g.addFired(oldGen, 500) // the previous generation's straggling batch
+	g.addFired(newGen, 3)   // the current generation's own batch
+
+	g.mu.Lock()
+	got := g.firedCount
+	g.running = false
+	g.stop = nil
+	g.mu.Unlock()
+	if got != 3 {
+		t.Fatalf("firedCount = %d, want 3 -- a batch from the previous generation must not be credited to the new one", got)
 	}
 }
 

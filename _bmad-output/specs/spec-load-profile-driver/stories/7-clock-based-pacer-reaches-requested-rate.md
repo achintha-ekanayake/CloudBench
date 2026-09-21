@@ -138,6 +138,17 @@ Three layers ran (blind-hunter, edge-case-hunter, verification-gap); none skippe
 - VG-other3 `low` `reject` -- duplicate of EC5.
 
 
+### 2026-09-21 -- `code-review` skill, PR #7
+
+Six findings; no correctness bug in the pacing arithmetic.
+- `medium` `patch` -- `addFired` only checked `g.running`, so after `Stop()` released `mu` and a new `Start()` began, the old generation's still-finishing `run()` could credit a batch (up to `cap(inFlight)`) to the new generation's `firedCount`. Verified reachable: `Stop()` unlocks before `wg.Wait()`. The same race existed with one request per tick; batching made the overshoot larger. Fixed: `addFired` takes the run's own `stop` channel and credits only if it is still `g.stop`. `TestGenerator_AddFiredIgnoresAStaleGeneration` fails (503 vs 3) with the check removed.
+- `low` `patch` -- stale one-request-per-tick comments missed by the earlier pass: three in `workloadgen.go`, two in `cmd/control-plane/main.go`. Reworded.
+- `low` `defer` -- collapse under sustained load from connection churn (`MaxIdleConnsPerHost = 2`). Already measured and recorded in deferred-work; the follow-up is a connection-lifetime cap on both hops.
+- `low` `defer` -- a rate change restarts the epoch so a stage shorter than the new interval can starve. Already in deferred-work.
+- `low` `defer` -- `SetRate` accepts NaN/+Inf. Already in deferred-work.
+- `low` `reject` -- `g.mu` is taken twice per wake-up (interval read, then `addFired`), about 2000 acquisitions/s at the 1ms wake. Negligible cost; merging the two would delay accounting past `Stop()`'s freeze and add complexity.
+- Verified: build, vet, gofmt clean; `go test -race ./internal/controlplane/workloadgen/... -count=3` passes; full suite passes except the known cluster-dependent serve test.
+
 ## Design Notes
 
 **Pacer loop, per wake-up:**
