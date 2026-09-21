@@ -129,6 +129,10 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"control-plane-fault-role.yaml",
 		"control-plane-fault-rolebinding.yaml",
 		"fault-daemon-token-secret.yaml",
+		// control-plane's own in-cluster `serve` read access (live-cluster
+		// finding: without it serve exits at startup).
+		"control-plane-serve-role.yaml",
+		"control-plane-serve-rolebinding.yaml",
 	}
 	for _, want := range wantFiles {
 		content := findRenderedFile(t, rendered, want)
@@ -1287,6 +1291,73 @@ func TestLoadEmbeddedChart_ControlPlaneFaultRBACWiring(t *testing.T) {
 		// execs into the ephemeral container to SIGKILL it (there's no way
 		// to remove the container object itself).
 		t.Errorf("role rules = %+v, want a rule granting create on pods/exec", role.Rules)
+	}
+}
+
+// TestLoadEmbeddedChart_ControlPlaneServeRBACWiring guards the RBAC that
+// control-plane's in-cluster `serve` process needs to start and answer
+// requests. The first live-cluster deploy found `serve` crash-looping with
+// `configmaps "cloudbench-metadata" is forbidden` because the chart granted
+// its ServiceAccount only the Fault role -- nothing here caught it, since
+// every other chart test asserts a template renders, not that the identity
+// running the pod is allowed to make the calls the code makes.
+func TestLoadEmbeddedChart_ControlPlaneServeRBACWiring(t *testing.T) {
+	rendered := renderChart(t)
+
+	var binding rbacSubjectShape
+	bindingContent := findRenderedFile(t, rendered, "control-plane-serve-rolebinding.yaml")
+	if err := yaml.Unmarshal([]byte(bindingContent), &binding); err != nil {
+		t.Fatalf("unmarshal control-plane-serve-rolebinding.yaml: %v", err)
+	}
+	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != "control-plane-serve" {
+		t.Errorf("roleRef = %+v, want {Kind:Role Name:control-plane-serve}", binding.RoleRef)
+	}
+	if len(binding.Subjects) != 1 {
+		t.Fatalf("subjects = %d, want exactly 1", len(binding.Subjects))
+	}
+	if binding.Subjects[0].Kind != "ServiceAccount" || binding.Subjects[0].Name != "control-plane" || binding.Subjects[0].Namespace != Namespace {
+		t.Errorf("subjects[0] = %+v, want {Kind:ServiceAccount Name:control-plane Namespace:%s}", binding.Subjects[0], Namespace)
+	}
+
+	type roleRule struct {
+		APIGroups     []string `json:"apiGroups"`
+		Resources     []string `json:"resources"`
+		ResourceNames []string `json:"resourceNames"`
+		Verbs         []string `json:"verbs"`
+	}
+	var role struct {
+		Rules []roleRule `json:"rules"`
+	}
+	roleContent := findRenderedFile(t, rendered, "control-plane-serve-role.yaml")
+	if err := yaml.Unmarshal([]byte(roleContent), &role); err != nil {
+		t.Fatalf("unmarshal control-plane-serve-role.yaml: %v", err)
+	}
+
+	// Each entry is one call `serve` makes; resourceName "" means the rule
+	// need not be name-restricted.
+	needs := []struct {
+		group, resource, resourceName string
+		verbs                         []string
+	}{
+		{"", "configmaps", metadataConfigMapName, []string{"get"}},
+		{"apps", "deployments", "", []string{"get"}},
+		{"coordination.k8s.io", "leases", LockName, []string{"get"}},
+		{"", "secrets", "", []string{"get", "list"}},
+	}
+	for _, need := range needs {
+		granted := false
+		for _, rule := range role.Rules {
+			if !containsAll(rule.APIGroups, need.group) || !containsAll(rule.Resources, need.resource) || !containsAll(rule.Verbs, need.verbs...) {
+				continue
+			}
+			if len(rule.ResourceNames) > 0 && (need.resourceName == "" || !containsAll(rule.ResourceNames, need.resourceName)) {
+				continue
+			}
+			granted = true
+		}
+		if !granted {
+			t.Errorf("role rules = %+v, want a rule granting %v on %q/%s (name %q)", role.Rules, need.verbs, need.group, need.resource, need.resourceName)
+		}
 	}
 }
 

@@ -1,0 +1,40 @@
+# Grants control-plane's own ServiceAccount the read access its in-cluster
+# `serve` process needs at runtime -- distinct from control-plane-fault-role.yaml
+# (pods/exec for Fault) and from the CLI subcommands (install/deploy/scale/
+# teardown), which run from an operator's machine on their own kubeconfig and
+# need none of this. Without it `serve` exits at startup: loading Metadata
+# (configmaps) is the first Kubernetes call it makes.
+#
+#   configmaps/cloudbench-metadata  -- /api/metadata and startup (AD-12)
+#   deployments                     -- /api/lifecycle/status component readiness,
+#                                      /api/metrics/{service}/resources replica count
+#   leases/cloudbench-lifecycle-lock -- /api/lifecycle/status lock check
+#   secrets get,list                -- /api/lifecycle/status's Helm release lookup
+#                                      (Helm stores releases as Secrets and lists them)
+#
+# Known trade-off: RBAC cannot restrict `list` by label, so the secrets rule lets
+# control-plane read every Secret in this namespace, including the Postgres
+# credentials. Acceptable for a local kind/k3d target (AD-11); revisit if
+# status()'s release check ever moves off Helm's Secret-backed storage.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: control-plane-serve
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: control-plane
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["cloudbench-metadata"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["cloudbench-lifecycle-lock"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
