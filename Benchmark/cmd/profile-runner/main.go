@@ -12,7 +12,10 @@
 // file(s) and, per stage actually executed, its start/end time and
 // configured-vs-achieved rate, for correlating against Metrics afterward
 // (Story 5/CAP-5; deliberately excludes latency/error-rate/throughput --
-// that stays Metrics' job). It is a pure HTTP client of the control-plane
+// that stays Metrics' job). A profile's stages may also be written as
+// named ramp/hold/spike primitives (Story 6/CAP-4), expanded client-side
+// into the same raw {rate, duration} stage sequence -- pure syntax sugar,
+// never a new call shape. It is a pure HTTP client of the control-plane
 // -- it never imports workloadgen, k8sclient, or any other
 // control-plane-internal package (spec-load-profile-driver Story 2's
 // Constraints) -- so it declares its own minimal copies of the wire
@@ -87,7 +90,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("profile-runner", flag.ContinueOnError)
 	controlPlaneAddr := fs.String("control-plane-addr", "http://localhost:8080", "base URL of the control-plane's HTTP API (the Workload interface's start/set_rate/stop/status endpoints)")
 	var profilePaths profileFlagValue
-	fs.Var(&profilePaths, "profile", "path to a YAML load-profile file; repeat --profile for multiple files, chained in the given order with no restart in between (required at least once; {stages: [{rate: <number>, duration: <duration string>}, ...]})")
+	fs.Var(&profilePaths, "profile", "path to a YAML load-profile file; repeat --profile for multiple files, chained in the given order with no restart in between (required at least once; {stages: [...]}, each entry exactly one of: {rate: <number>, duration: <duration string>} | {ramp: {from, to, duration, steps?}} | {hold: {rate, duration}} | {spike: {rate, duration}})")
 	outputPath := fs.String("output", "", "path to write the run's JSON results-dump artifact (Story 5/CAP-5); defaults to profile-result-<UTC timestamp>.json in the current directory")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -210,18 +213,50 @@ func (p *profileFlagValue) Set(value string) error {
 	return nil
 }
 
-// Stage is one {rate, duration} step in a Profile's flat stages array --
-// this remains the only supported per-file stage format: no named
-// ramp/hold/spike primitives (CAP-4), a separate, later story per the
-// spec's Never section. (Multi-file chaining, CAP-6, is now supported --
-// see profileFlagValue and run's own loop over profilePaths below --
-// achieved by concatenating each file's own Stage list, not by changing
-// this type.) Duration is the raw time.ParseDuration-compatible string as
-// authored in the file (e.g. "30s", "2m"); validateProfile below is what
-// turns it into a real time.Duration.
+// Stage is one entry in a Profile's flat stages array -- either a raw
+// {rate, duration} step (Rate/Duration set directly, Ramp/Hold/Spike all
+// nil), or exactly one named primitive (CAP-4, Story 6): Ramp, Hold, or
+// Spike. validateProfile below enforces "exactly one shape populated" and
+// expands whichever shape is present into the flat parsedStage sequence
+// runProfile actually executes -- named primitives are pure syntax sugar
+// over the same raw stage list a hand-written profile would produce
+// (spec's own CAP-4 framing), never a new execution concept. (Multi-file
+// chaining, CAP-6, is unaffected -- see profileFlagValue and run's own
+// loop over profilePaths below -- achieved by concatenating each file's
+// own expanded stage list, not by changing this type.) Every Duration
+// field across Stage/NamedStage/RampStage is the raw
+// time.ParseDuration-compatible string as authored in the file (e.g.
+// "30s", "2m"); validateProfile is what turns it into a real
+// time.Duration.
 type Stage struct {
+	Rate     float64     `json:"rate,omitempty"`
+	Duration string      `json:"duration,omitempty"`
+	Ramp     *RampStage  `json:"ramp,omitempty"`
+	Hold     *NamedStage `json:"hold,omitempty"`
+	Spike    *NamedStage `json:"spike,omitempty"`
+}
+
+// NamedStage is hold's and spike's shared shape: structurally identical to
+// a raw {rate, duration} stage -- both expand to exactly one parsedStage.
+// The two names exist purely for a profile author's own readability
+// (signaling "this is a steady hold" vs. "this is a deliberate brief
+// burst"); nothing in runProfile or the Workload HTTP API distinguishes
+// them at all.
+type NamedStage struct {
 	Rate     float64 `json:"rate"`
 	Duration string  `json:"duration"`
+}
+
+// RampStage describes a linear rate change from From to To over Duration,
+// expanded into Steps evenly-spaced raw sub-stages (rampDefaultSteps when
+// Steps is omitted/zero) -- the one primitive that expands to more than a
+// single parsedStage, since the underlying Workload API only supports
+// discrete set_rate calls, never a continuous rate function.
+type RampStage struct {
+	From     float64 `json:"from"`
+	To       float64 `json:"to"`
+	Duration string  `json:"duration"`
+	Steps    int     `json:"steps,omitempty"`
 }
 
 // Profile is the profile file's root shape, decoded via sigs.k8s.io/yaml --
@@ -231,6 +266,24 @@ type Stage struct {
 type Profile struct {
 	Stages []Stage `json:"stages"`
 }
+
+// rampDefaultSteps is how many evenly-spaced raw sub-stages a ramp
+// primitive expands into when its own "steps" field is omitted (or 0).
+// 10 is a readable, moderate default: fine-grained enough to look like a
+// genuine ramp in Metrics rather than a couple of coarse jumps, without
+// generating an unbounded number of set_rate calls for a long-duration
+// ramp the way a fixed step *duration* (e.g. "one stage per second")
+// would (SPEC.md leaves the exact primitive syntax/defaults as an
+// implementation decision for this story, not a spec-kernel commitment).
+const rampDefaultSteps = 10
+
+// maxRampSteps caps a ramp's explicit "steps" so a typo'd step count
+// (e.g. an extra zero or three) can't silently expand into a huge stage
+// list and a matching flood of set_rate calls (review finding, Story 6).
+// Generous enough for a fine-grained ramp over hours (one step per second
+// for 2h+); it bounds the number of stages, never the rate any stage may
+// request (AD-23's no-upper-bound-on-rate rule is unaffected).
+const maxRampSteps = 10000
 
 // parsedStage is a Stage after validateProfile has checked and parsed it:
 // Duration is a real time.Duration, ready for runProfile to sleep on
@@ -262,27 +315,150 @@ func loadProfile(path string) (Profile, error) {
 // Matrix requires -- a non-empty stage list, every rate > 0, and every
 // duration parsing via time.ParseDuration to a value > 0 -- before any HTTP
 // call is ever made, naming the first offending stage/field on failure. It
-// returns the parsed, ready-to-run stage sequence in file order.
+// returns the parsed, ready-to-run stage sequence in file order, expanding
+// any ramp/hold/spike primitive (CAP-4) into its own underlying raw
+// stage(s) along the way.
 func validateProfile(p Profile) ([]parsedStage, error) {
 	if len(p.Stages) == 0 {
 		return nil, errors.New("profile has no stages (stages must be a non-empty list)")
 	}
 
-	stages := make([]parsedStage, len(p.Stages))
+	var stages []parsedStage
 	for i, s := range p.Stages {
-		if s.Rate <= 0 {
-			return nil, fmt.Errorf("stage %d: rate %v must be > 0", i+1, s.Rate)
+		// Exactly one shape per entry -- a raw {rate, duration}, or
+		// exactly one of ramp/hold/spike -- never zero (an empty entry)
+		// and never more than one (an author-side copy/paste mistake
+		// mixing e.g. a raw "rate" alongside a "ramp" block).
+		rawSet := s.Duration != "" || s.Rate != 0
+		shapes := 0
+		if rawSet {
+			shapes++
 		}
-		dur, err := time.ParseDuration(s.Duration)
-		if err != nil {
-			return nil, fmt.Errorf("stage %d: duration %q is not a valid duration: %w", i+1, s.Duration, err)
+		if s.Ramp != nil {
+			shapes++
 		}
-		if dur <= 0 {
-			return nil, fmt.Errorf("stage %d: duration %q must be > 0", i+1, s.Duration)
+		if s.Hold != nil {
+			shapes++
 		}
-		stages[i] = parsedStage{Rate: s.Rate, Duration: dur}
+		if s.Spike != nil {
+			shapes++
+		}
+		switch {
+		case shapes == 0:
+			return nil, fmt.Errorf("stage %d: specify a raw {rate, duration}, or exactly one of ramp/hold/spike", i+1)
+		case shapes > 1:
+			return nil, fmt.Errorf("stage %d: specify only one of a raw {rate, duration}, ramp, hold, or spike -- not more than one", i+1)
+		}
+
+		switch {
+		case s.Ramp != nil:
+			expanded, err := expandRamp(s.Ramp)
+			if err != nil {
+				return nil, fmt.Errorf("stage %d: %w", i+1, err)
+			}
+			stages = append(stages, expanded...)
+		case s.Hold != nil:
+			parsed, err := parseNamedStage("hold", s.Hold)
+			if err != nil {
+				return nil, fmt.Errorf("stage %d: %w", i+1, err)
+			}
+			stages = append(stages, parsed)
+		case s.Spike != nil:
+			parsed, err := parseNamedStage("spike", s.Spike)
+			if err != nil {
+				return nil, fmt.Errorf("stage %d: %w", i+1, err)
+			}
+			stages = append(stages, parsed)
+		default:
+			if s.Rate <= 0 {
+				return nil, fmt.Errorf("stage %d: rate %v must be > 0", i+1, s.Rate)
+			}
+			dur, err := time.ParseDuration(s.Duration)
+			if err != nil {
+				return nil, fmt.Errorf("stage %d: duration %q is not a valid duration: %w", i+1, s.Duration, err)
+			}
+			if dur <= 0 {
+				return nil, fmt.Errorf("stage %d: duration %q must be > 0", i+1, s.Duration)
+			}
+			stages = append(stages, parsedStage{Rate: s.Rate, Duration: dur})
+		}
 	}
 	return stages, nil
+}
+
+// parseNamedStage validates and parses a hold or spike primitive -- name
+// is only used to name the primitive in an error message, since hold and
+// spike are otherwise structurally and behaviorally identical.
+func parseNamedStage(name string, s *NamedStage) (parsedStage, error) {
+	if s.Rate <= 0 {
+		return parsedStage{}, fmt.Errorf("%s: rate %v must be > 0", name, s.Rate)
+	}
+	dur, err := time.ParseDuration(s.Duration)
+	if err != nil {
+		return parsedStage{}, fmt.Errorf("%s: duration %q is not a valid duration: %w", name, s.Duration, err)
+	}
+	if dur <= 0 {
+		return parsedStage{}, fmt.Errorf("%s: duration %q must be > 0", name, s.Duration)
+	}
+	return parsedStage{Rate: s.Rate, Duration: dur}, nil
+}
+
+// expandRamp validates a ramp primitive and expands it into Steps (or
+// rampDefaultSteps, when Steps is 0) evenly-spaced raw sub-stages, each
+// stepDur = Duration/Steps long (the last sub-stage absorbs whatever
+// integer-division remainder is left, so the sub-stages' durations always
+// sum to exactly Duration) and linearly interpolating rate from From
+// (step 0, exactly) to To (the last step, exactly): rate_i = From +
+// (To-From)*i/(Steps-1). Steps must be >= 2 -- a 1-step "ramp" cannot
+// represent a change from From to To at all and is really just a hold, so
+// it is rejected rather than silently accepted as a degenerate case.
+func expandRamp(r *RampStage) ([]parsedStage, error) {
+	if r.From <= 0 {
+		return nil, fmt.Errorf("ramp: from %v must be > 0", r.From)
+	}
+	if r.To <= 0 {
+		return nil, fmt.Errorf("ramp: to %v must be > 0", r.To)
+	}
+	dur, err := time.ParseDuration(r.Duration)
+	if err != nil {
+		return nil, fmt.Errorf("ramp: duration %q is not a valid duration: %w", r.Duration, err)
+	}
+	if dur <= 0 {
+		return nil, fmt.Errorf("ramp: duration %q must be > 0", r.Duration)
+	}
+
+	steps := r.Steps
+	if steps == 0 {
+		steps = rampDefaultSteps
+	}
+	if steps < 2 {
+		return nil, fmt.Errorf("ramp: steps %d must be >= 2 (a ramp needs at least 2 steps to represent a change from \"from\" to \"to\")", steps)
+	}
+
+	if steps > maxRampSteps {
+		return nil, fmt.Errorf("ramp: steps %d must be <= %d", steps, maxRampSteps)
+	}
+
+	stepDur := dur / time.Duration(steps)
+	if stepDur <= 0 {
+		return nil, fmt.Errorf("ramp: duration %q is too short to divide into %d steps", r.Duration, steps)
+	}
+
+	sub := make([]parsedStage, steps)
+	var allocated time.Duration
+	for i := 0; i < steps; i++ {
+		d := stepDur
+		if i == steps-1 {
+			// Absorbs the integer-division remainder, so the sub-stages'
+			// durations always sum to exactly dur rather than drifting
+			// short by up to steps-1 nanoseconds.
+			d = dur - allocated
+		}
+		allocated += d
+		rate := r.From + (r.To-r.From)*float64(i)/float64(steps-1)
+		sub[i] = parsedStage{Rate: rate, Duration: d}
+	}
+	return sub, nil
 }
 
 // setRateRequest produces the same JSON wire shape
