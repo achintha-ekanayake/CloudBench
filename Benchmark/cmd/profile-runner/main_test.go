@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -868,6 +869,357 @@ func TestValidateProfile_MalformedProfile(t *testing.T) {
 				t.Fatalf("validateProfile(%+v) error = nil, want non-nil", tt.profile)
 			}
 		})
+	}
+}
+
+// TestValidateProfile_HoldExpandsToSingleStage covers CAP-4's hold
+// primitive: structurally and behaviorally identical to a raw {rate,
+// duration} stage, expanding to exactly one parsedStage.
+func TestValidateProfile_HoldExpandsToSingleStage(t *testing.T) {
+	profile := Profile{Stages: []Stage{{Hold: &NamedStage{Rate: 42, Duration: "30s"}}}}
+
+	got, err := validateProfile(profile)
+	if err != nil {
+		t.Fatalf("validateProfile() error = %v, want nil", err)
+	}
+	want := []parsedStage{{Rate: 42, Duration: 30 * time.Second}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("validateProfile() = %+v, want %+v", got, want)
+	}
+}
+
+// TestValidateProfile_SpikeExpandsToSingleStage covers CAP-4's spike
+// primitive: same shape and expansion as hold, distinct only in name.
+func TestValidateProfile_SpikeExpandsToSingleStage(t *testing.T) {
+	profile := Profile{Stages: []Stage{{Spike: &NamedStage{Rate: 500, Duration: "10s"}}}}
+
+	got, err := validateProfile(profile)
+	if err != nil {
+		t.Fatalf("validateProfile() error = %v, want nil", err)
+	}
+	want := []parsedStage{{Rate: 500, Duration: 10 * time.Second}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("validateProfile() = %+v, want %+v", got, want)
+	}
+}
+
+// TestValidateProfile_RampExpandsToEvenlySpacedSteps covers CAP-4's ramp
+// primitive with its default step count: rampDefaultSteps sub-stages,
+// each of equal duration (dur/steps), linearly interpolating from "from"
+// (exactly, on the first sub-stage) to "to" (exactly, on the last), with
+// the sub-stages' durations summing to exactly the ramp's own total
+// duration.
+func TestValidateProfile_RampExpandsToEvenlySpacedSteps(t *testing.T) {
+	profile := Profile{Stages: []Stage{{Ramp: &RampStage{From: 10, To: 100, Duration: "10s"}}}}
+
+	got, err := validateProfile(profile)
+	if err != nil {
+		t.Fatalf("validateProfile() error = %v, want nil", err)
+	}
+	if len(got) != rampDefaultSteps {
+		t.Fatalf("got %d sub-stages, want rampDefaultSteps (%d)", len(got), rampDefaultSteps)
+	}
+	if got[0].Rate != 10 {
+		t.Fatalf("got[0].Rate = %v, want 10 (the ramp's own \"from\")", got[0].Rate)
+	}
+	if got[len(got)-1].Rate != 100 {
+		t.Fatalf("got[%d].Rate = %v, want 100 (the ramp's own \"to\")", len(got)-1, got[len(got)-1].Rate)
+	}
+	var total time.Duration
+	for i, s := range got {
+		total += s.Duration
+		if i > 0 && got[i-1].Rate > s.Rate {
+			t.Fatalf("got[%d].Rate (%v) < got[%d].Rate (%v), want a monotonically non-decreasing ramp from 10 to 100", i-1, got[i-1].Rate, i, s.Rate)
+		}
+	}
+	if total != 10*time.Second {
+		t.Fatalf("sub-stage durations sum to %v, want exactly the ramp's own 10s duration", total)
+	}
+}
+
+// TestValidateProfile_RampWithExplicitSteps covers overriding the default
+// step count via the ramp's own optional "steps" field.
+func TestValidateProfile_RampWithExplicitSteps(t *testing.T) {
+	profile := Profile{Stages: []Stage{{Ramp: &RampStage{From: 100, To: 400, Duration: "4s", Steps: 4}}}}
+
+	got, err := validateProfile(profile)
+	if err != nil {
+		t.Fatalf("validateProfile() error = %v, want nil", err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("got %d sub-stages, want 4 (the ramp's own explicit \"steps\")", len(got))
+	}
+	wantRates := []float64{100, 200, 300, 400}
+	for i, want := range wantRates {
+		if got[i].Rate != want {
+			t.Fatalf("got[%d].Rate = %v, want %v", i, got[i].Rate, want)
+		}
+		if got[i].Duration != time.Second {
+			t.Fatalf("got[%d].Duration = %v, want 1s (4s / 4 steps)", i, got[i].Duration)
+		}
+	}
+}
+
+// TestValidateProfile_RampInvalid covers CAP-4's ramp-specific validation
+// rules: from/to must be > 0, duration must parse to a value > 0, steps
+// (when given) must be >= 2, and a duration too short to divide into the
+// requested step count is rejected rather than silently producing
+// zero-duration sub-stages.
+func TestValidateProfile_RampInvalid(t *testing.T) {
+	tests := []struct {
+		name string
+		ramp RampStage
+	}{
+		{"zero from", RampStage{From: 0, To: 100, Duration: "10s"}},
+		{"negative from", RampStage{From: -5, To: 100, Duration: "10s"}},
+		{"zero to", RampStage{From: 10, To: 0, Duration: "10s"}},
+		{"negative to", RampStage{From: 10, To: -5, Duration: "10s"}},
+		{"unparseable duration", RampStage{From: 10, To: 100, Duration: "not-a-duration"}},
+		{"zero duration", RampStage{From: 10, To: 100, Duration: "0s"}},
+		{"negative duration", RampStage{From: 10, To: 100, Duration: "-5s"}},
+		{"steps too low", RampStage{From: 10, To: 100, Duration: "10s", Steps: 1}},
+		{"duration too short for step count", RampStage{From: 10, To: 100, Duration: "5ns", Steps: 10}},
+		{"steps above the cap", RampStage{From: 10, To: 100, Duration: "10h", Steps: maxRampSteps + 1}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profile := Profile{Stages: []Stage{{Ramp: &tt.ramp}}}
+			if _, err := validateProfile(profile); err == nil {
+				t.Fatalf("validateProfile(%+v) error = nil, want non-nil", tt.ramp)
+			}
+		})
+	}
+}
+
+// TestValidateProfile_HoldAndSpikeInvalid covers hold's and spike's shared
+// validation (parseRateDuration): rate must be > 0 and duration must parse
+// to a value > 0, for each of the two primitive names.
+func TestValidateProfile_HoldAndSpikeInvalid(t *testing.T) {
+	bad := []struct {
+		name  string
+		stage NamedStage
+	}{
+		{"zero rate", NamedStage{Rate: 0, Duration: "10s"}},
+		{"negative rate", NamedStage{Rate: -5, Duration: "10s"}},
+		{"unparseable duration", NamedStage{Rate: 10, Duration: "not-a-duration"}},
+		{"zero duration", NamedStage{Rate: 10, Duration: "0s"}},
+		{"negative duration", NamedStage{Rate: 10, Duration: "-5s"}},
+	}
+
+	for _, primitive := range []string{"hold", "spike"} {
+		for _, tt := range bad {
+			t.Run(primitive+"/"+tt.name, func(t *testing.T) {
+				stage := tt.stage
+				var s Stage
+				if primitive == "hold" {
+					s = Stage{Hold: &stage}
+				} else {
+					s = Stage{Spike: &stage}
+				}
+				if _, err := validateProfile(Profile{Stages: []Stage{s}}); err == nil {
+					t.Fatalf("validateProfile(%s %+v) error = nil, want non-nil", primitive, tt.stage)
+				}
+			})
+		}
+	}
+}
+
+// TestValidateProfile_StageShapeRules covers CAP-4's "exactly one shape"
+// invariant: an entry with none of raw/ramp/hold/spike set is invalid (an
+// empty stage), and an entry mixing more than one shape (e.g. a raw rate
+// alongside a ramp block) is also invalid, rather than silently picking
+// one.
+func TestValidateProfile_StageShapeRules(t *testing.T) {
+	tests := []struct {
+		name  string
+		stage Stage
+	}{
+		{"no shape at all", Stage{}},
+		{"raw and ramp both set", Stage{Rate: 10, Duration: "5s", Ramp: &RampStage{From: 10, To: 100, Duration: "10s"}}},
+		{"hold and spike both set", Stage{Hold: &NamedStage{Rate: 10, Duration: "5s"}, Spike: &NamedStage{Rate: 100, Duration: "1s"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profile := Profile{Stages: []Stage{tt.stage}}
+			if _, err := validateProfile(profile); err == nil {
+				t.Fatalf("validateProfile(%+v) error = nil, want non-nil", tt.stage)
+			}
+		})
+	}
+}
+
+// TestRun_CanonicalRampHoldRampScenarioMatchesHandWrittenStages covers
+// CAP-4's own success criterion verbatim: "a profile expressed via
+// ramp/hold/spike primitives resolves to the identical underlying stage
+// sequence an equivalent hand-written raw array would, demonstrated on a
+// canonical ramp-up -> hold -> ramp-down scenario." Two profile files --
+// one using ramp/hold primitives, one hand-written as raw stages -- must
+// produce the exact same sequence of set_rate calls end to end through
+// run().
+func TestRun_CanonicalRampHoldRampScenarioMatchesHandWrittenStages(t *testing.T) {
+	primitiveYAML := `stages:
+  - ramp:
+      from: 10
+      to: 100
+      duration: 4ms
+      steps: 4
+  - hold:
+      rate: 100
+      duration: 2ms
+  - ramp:
+      from: 100
+      to: 10
+      duration: 4ms
+      steps: 4
+`
+	handWrittenYAML := `stages:
+  - rate: 10
+    duration: 1ms
+  - rate: 40
+    duration: 1ms
+  - rate: 70
+    duration: 1ms
+  - rate: 100
+    duration: 1ms
+  - rate: 100
+    duration: 2ms
+  - rate: 100
+    duration: 1ms
+  - rate: 70
+    duration: 1ms
+  - rate: 40
+    duration: 1ms
+  - rate: 10
+    duration: 1ms
+`
+
+	runAndCollectRates := func(t *testing.T, yamlContent string) []float64 {
+		t.Helper()
+		srv, requests, mu := newRecordingWorkloadServer(t, nil)
+		defer srv.Close()
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, "profile.yaml")
+		if err := os.WriteFile(path, []byte(yamlContent), 0o644); err != nil {
+			t.Fatalf("write profile: %v", err)
+		}
+		outPath := filepath.Join(dir, "results.json")
+
+		if err := run([]string{"--control-plane-addr", srv.URL, "--profile", path, "--output", outPath}); err != nil {
+			t.Fatalf("run() error = %v, want nil", err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		var rates []float64
+		for _, req := range *requests {
+			if req.Path != "/api/workload/rate" {
+				continue
+			}
+			var body struct {
+				Rate float64 `json:"rate"`
+			}
+			if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
+				t.Fatalf("decode body %q: %v", req.Body, err)
+			}
+			rates = append(rates, body.Rate)
+		}
+		return rates
+	}
+
+	// The parsed stage sequences themselves (rate AND duration) must match,
+	// not just the rates sent -- a wrong duration split in ramp expansion
+	// would otherwise pass unnoticed (review finding, Story 6).
+	parseStages := func(t *testing.T, yamlContent string) []parsedStage {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "profile.yaml")
+		if err := os.WriteFile(path, []byte(yamlContent), 0o644); err != nil {
+			t.Fatalf("write profile: %v", err)
+		}
+		profile, err := loadProfile(path)
+		if err != nil {
+			t.Fatalf("loadProfile() error = %v", err)
+		}
+		stages, err := validateProfile(profile)
+		if err != nil {
+			t.Fatalf("validateProfile() error = %v", err)
+		}
+		return stages
+	}
+	if got, want := parseStages(t, primitiveYAML), parseStages(t, handWrittenYAML); !reflect.DeepEqual(got, want) {
+		t.Fatalf("primitive-expressed profile parsed to %+v, want the identical stages (rate and duration) of the hand-written profile: %+v", got, want)
+	}
+
+	primitiveRates := runAndCollectRates(t, primitiveYAML)
+	handWrittenRates := runAndCollectRates(t, handWrittenYAML)
+
+	if !reflect.DeepEqual(primitiveRates, handWrittenRates) {
+		t.Fatalf("primitive-expressed profile produced rates %v, want the identical sequence the hand-written raw profile produced: %v", primitiveRates, handWrittenRates)
+	}
+}
+
+// TestLoadProfile_RejectsUnknownKeys covers strict YAML decoding: a
+// misspelled key (here "step" for a ramp's optional "steps") must be
+// rejected rather than silently ignored, which would quietly run a
+// different schedule than the author wrote.
+func TestLoadProfile_RejectsUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.yaml")
+	content := "stages:\n  - ramp:\n      from: 5\n      to: 10\n      duration: 5s\n      step: 3\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	if _, err := loadProfile(path); err == nil {
+		t.Fatal("loadProfile() error = nil, want non-nil for an unknown key")
+	}
+}
+
+// TestValidateProfile_RampEndpointsAreExact covers the documented
+// guarantee that a ramp's first sub-stage is exactly "from" and its last
+// exactly "to", including fractional endpoints where floating-point
+// interpolation alone can land one ulp off.
+func TestValidateProfile_RampEndpointsAreExact(t *testing.T) {
+	for steps := 2; steps <= 21; steps++ {
+		for _, to := range []float64{4.3, 0.7, 7.7, 12.9, 33.3} {
+			got, err := validateProfile(Profile{Stages: []Stage{{Ramp: &RampStage{From: 1.1, To: to, Duration: "1h", Steps: steps}}}})
+			if err != nil {
+				t.Fatalf("steps=%d to=%v: validateProfile() error = %v", steps, to, err)
+			}
+			if got[0].Rate != 1.1 || got[len(got)-1].Rate != to {
+				t.Fatalf("steps=%d to=%v: first/last rates = %v/%v, want exactly 1.1/%v", steps, to, got[0].Rate, got[len(got)-1].Rate, to)
+			}
+		}
+	}
+}
+
+// TestRun_ProfileFilePositionCountsEntriesNotExpandedStages covers the
+// "starts at overall stage N" error position: file A's single ramp entry
+// expands to many stages, but the operator's frame of reference is file
+// entries, so the second file must be reported as starting at overall
+// stage 2, not at expanded stage 11.
+func TestRun_ProfileFilePositionCountsEntriesNotExpandedStages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected HTTP call to %s %s -- a malformed profile file must be caught before any HTTP call", r.Method, r.URL.Path)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - ramp:\n      from: 1\n      to: 10\n      duration: 1s\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: -1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB})
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil for a malformed second profile file")
+	}
+	if !strings.Contains(err.Error(), "overall stage 2)") {
+		t.Fatalf("run() error = %q, want it to report the second file as starting at overall stage 2 (one entry in file A), not the expanded stage count", err.Error())
 	}
 }
 
