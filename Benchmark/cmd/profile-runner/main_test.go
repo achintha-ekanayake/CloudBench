@@ -27,10 +27,11 @@ type recordedRequest struct {
 // newRecordingWorkloadServer returns an httptest.Server that records every
 // request it receives (method/path/body) and answers with statusFor's
 // per-path status code (defaulting to 200 if statusFor is nil or returns
-// 0). Any request to a path other than the three documented Workload
-// endpoints fails the test outright, per the spec's Code Map
-// ("a request to any path other than the three documented endpoints fails
-// the test").
+// 0). Any request to a path other than the four documented Workload
+// endpoints (start/rate/stop, plus status -- sampled once per stage,
+// Story 5/CAP-5) fails the test outright, per the spec's Code Map
+// ("a request to any path other than the documented endpoints fails the
+// test").
 func newRecordingWorkloadServer(t *testing.T, statusFor func(path string) int) (*httptest.Server, *[]recordedRequest, *sync.Mutex) {
 	t.Helper()
 
@@ -39,7 +40,7 @@ func newRecordingWorkloadServer(t *testing.T, statusFor func(path string) int) (
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/workload/start", "/api/workload/rate", "/api/workload/stop":
+		case "/api/workload/start", "/api/workload/rate", "/api/workload/stop", "/api/workload/status":
 		default:
 			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -62,6 +63,10 @@ func newRecordingWorkloadServer(t *testing.T, statusFor func(path string) int) (
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status >= 200 && status < 300 {
+			if r.URL.Path == "/api/workload/status" {
+				_, _ = w.Write([]byte(`{"state":"running","target_rate":10,"achieved_rate":9.5}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"state":"running"}`))
 			return
 		}
@@ -82,9 +87,11 @@ func readAndCloseBody(t *testing.T, r *http.Request) string {
 }
 
 // TestRunProfile_ValidProfileHealthyControlPlane covers the "Valid N-stage
-// profile, healthy control-plane" I/O Matrix row: exactly 1 start, N
-// set_rate calls in stage order with correct values, then 1 stop -- and no
-// other endpoint is ever called.
+// profile, healthy control-plane" I/O Matrix row: exactly 1 start, then
+// per stage a set_rate call followed by a status sample (Story 5/CAP-5),
+// then 1 stop -- and no other endpoint is ever called. It also covers
+// CAP-5's own results-dump success criterion: the returned per-stage
+// results match the stages actually executed.
 func TestRunProfile_ValidProfileHealthyControlPlane(t *testing.T) {
 	srv, requests, mu := newRecordingWorkloadServer(t, nil)
 	defer srv.Close()
@@ -95,33 +102,56 @@ func TestRunProfile_ValidProfileHealthyControlPlane(t *testing.T) {
 		{Rate: 100, Duration: 5 * time.Millisecond},
 	}
 
-	if err := runProfile(context.Background(), srv.Client(), srv.URL, stages); err != nil {
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	if err != nil {
 		t.Fatalf("runProfile() error = %v, want nil", err)
+	}
+
+	if len(results) != len(stages) {
+		t.Fatalf("got %d stage results, want %d", len(results), len(stages))
+	}
+	for i, stage := range stages {
+		r := results[i]
+		if r.ConfiguredRate != stage.Rate {
+			t.Fatalf("results[%d].ConfiguredRate = %v, want %v", i, r.ConfiguredRate, stage.Rate)
+		}
+		if r.AchievedRate != 9.5 {
+			t.Fatalf("results[%d].AchievedRate = %v, want 9.5 (from the fake status response)", i, r.AchievedRate)
+		}
+		if r.StartTime.After(r.EndTime) {
+			t.Fatalf("results[%d] StartTime %v is after EndTime %v", i, r.StartTime, r.EndTime)
+		}
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
 	got := *requests
-	if len(got) != 1+len(stages)+1 {
-		t.Fatalf("got %d requests, want %d (1 start + %d set_rate + 1 stop): %+v", len(got), 1+len(stages)+1, len(stages), got)
+	wantCount := 1 + 2*len(stages) + 1
+	if len(got) != wantCount {
+		t.Fatalf("got %d requests, want %d (1 start + %d set_rate/status pairs + 1 stop): %+v", len(got), wantCount, len(stages), got)
 	}
 
 	if got[0].Method != http.MethodPost || got[0].Path != "/api/workload/start" {
 		t.Fatalf("request[0] = %+v, want POST /api/workload/start", got[0])
 	}
 	for i, stage := range stages {
-		req := got[1+i]
-		if req.Method != http.MethodPost || req.Path != "/api/workload/rate" {
-			t.Fatalf("request[%d] = %+v, want POST /api/workload/rate", 1+i, req)
+		rateReq := got[1+2*i]
+		if rateReq.Method != http.MethodPost || rateReq.Path != "/api/workload/rate" {
+			t.Fatalf("request[%d] = %+v, want POST /api/workload/rate", 1+2*i, rateReq)
 		}
 		var body struct {
 			Rate float64 `json:"rate"`
 		}
-		if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
-			t.Fatalf("request[%d]: decode body %q: %v", 1+i, req.Body, err)
+		if err := json.Unmarshal([]byte(rateReq.Body), &body); err != nil {
+			t.Fatalf("request[%d]: decode body %q: %v", 1+2*i, rateReq.Body, err)
 		}
 		if body.Rate != stage.Rate {
-			t.Fatalf("request[%d] rate = %v, want %v", 1+i, body.Rate, stage.Rate)
+			t.Fatalf("request[%d] rate = %v, want %v", 1+2*i, body.Rate, stage.Rate)
+		}
+
+		statusReq := got[2+2*i]
+		if statusReq.Method != http.MethodGet || statusReq.Path != "/api/workload/status" {
+			t.Fatalf("request[%d] = %+v, want GET /api/workload/status", 2+2*i, statusReq)
 		}
 	}
 	last := got[len(got)-1]
@@ -144,7 +174,7 @@ func TestRunProfile_StartFails(t *testing.T) {
 
 	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
 
-	err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
 	if err == nil {
 		t.Fatal("runProfile() error = nil, want non-nil")
 	}
@@ -154,6 +184,9 @@ func TestRunProfile_StartFails(t *testing.T) {
 	}
 	if apiErr.Code != "test_failure" || apiErr.Message != "synthetic failure for test" {
 		t.Fatalf("apiErr = %+v, want code/message parsed from the AD-13 envelope", apiErr)
+	}
+	if len(results) != 0 {
+		t.Fatalf("got %d stage results, want 0 (start never succeeded, so no stage ever ran)", len(results))
 	}
 
 	mu.Lock()
@@ -184,13 +217,16 @@ func TestRunProfile_SetRateFailsMidProfile(t *testing.T) {
 		{Rate: 20, Duration: 5 * time.Millisecond},
 	}
 
-	err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
 	if err == nil {
 		t.Fatal("runProfile() error = nil, want non-nil")
 	}
 	var apiErr *apiError
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("runProfile() error = %v, want it to wrap *apiError", err)
+	}
+	if len(results) != 0 {
+		t.Fatalf("got %d stage results, want 0 (stage 1's set_rate failed before its wait/sample point)", len(results))
 	}
 
 	mu.Lock()
@@ -232,8 +268,16 @@ func TestRunProfile_InterruptedMidProfile(t *testing.T) {
 		{Rate: 10, Duration: time.Hour},
 	}
 
-	done := make(chan error, 1)
-	go func() { done <- runProfile(ctx, srv.Client(), srv.URL, stages) }()
+	type outcome struct {
+		results []stageResult
+		err     error
+	}
+	done := make(chan outcome, 1)
+	start := time.Now()
+	go func() {
+		results, err := runProfile(ctx, srv.Client(), srv.URL, stages)
+		done <- outcome{results: results, err: err}
+	}()
 
 	// Give runProfile a moment to get underway (at minimum issue start()),
 	// then interrupt it. This deliberately does not assume set_rate() has
@@ -245,23 +289,53 @@ func TestRunProfile_InterruptedMidProfile(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 
+	var got outcome
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("runProfile() error = %v, want nil after an interrupt", err)
+	case got = <-done:
+		if got.err != nil {
+			t.Fatalf("runProfile() error = %v, want nil after an interrupt", got.err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runProfile() did not return within 5s of ctx being canceled, want it to stop waiting and return promptly")
 	}
+	// The interrupt must not have been delayed by a status sample (review
+	// finding, Story 5): stop() should follow within roughly the test's
+	// own poll interval, not statusSampleTimeout's own 10s.
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("runProfile() took %v to return after an interrupt, want well under statusSampleTimeout -- an interrupted stage must skip its achieved-rate sample rather than delay stop()", elapsed)
+	}
+
+	// If the interrupted stage's set_rate reached the control-plane before
+	// cancel() fired, it must still get a stageResult entry (CAP-5's own
+	// "matching the stages actually executed") -- with a skipped
+	// achieved-rate sample (AchievedRate left at 0, not sampled) per the
+	// latency fix above.
+	if len(got.results) > 0 {
+		r := got.results[0]
+		if r.ConfiguredRate != stages[0].Rate {
+			t.Fatalf("results[0].ConfiguredRate = %v, want %v", r.ConfiguredRate, stages[0].Rate)
+		}
+		if r.StartTime.After(r.EndTime) {
+			t.Fatalf("results[0] StartTime %v is after EndTime %v", r.StartTime, r.EndTime)
+		}
+		if r.AchievedRate != 0 {
+			t.Fatalf("results[0].AchievedRate = %v, want 0 (an interrupted stage must skip its achieved-rate sample)", r.AchievedRate)
+		}
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	got := *requests
-	if len(got) == 0 || got[0].Path != "/api/workload/start" {
-		t.Fatalf("requests = %+v, want the first request to be POST /api/workload/start", got)
+	reqs := *requests
+	if len(reqs) == 0 || reqs[0].Path != "/api/workload/start" {
+		t.Fatalf("requests = %+v, want the first request to be POST /api/workload/start", reqs)
 	}
-	if last := got[len(got)-1]; last.Path != "/api/workload/stop" {
-		t.Fatalf("requests = %+v, want the last request to be POST /api/workload/stop (stop must still be attempted after an interrupt)", got)
+	if last := reqs[len(reqs)-1]; last.Path != "/api/workload/stop" {
+		t.Fatalf("requests = %+v, want the last request to be POST /api/workload/stop (stop must still be attempted after an interrupt)", reqs)
+	}
+	for _, req := range reqs {
+		if req.Path == "/api/workload/status" {
+			t.Fatalf("requests = %+v, want no GET /api/workload/status call for an interrupted stage (it must skip sampling, not delay stop())", reqs)
+		}
 	}
 }
 
@@ -279,7 +353,7 @@ func TestRunProfile_StopFailsOtherwiseHealthyRun(t *testing.T) {
 
 	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
 
-	err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	_, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
 	if err == nil {
 		t.Fatal("runProfile() error = nil, want non-nil when stop() fails")
 	}
@@ -294,8 +368,8 @@ func TestRunProfile_StopFailsOtherwiseHealthyRun(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	got := *requests
-	if len(got) != 3 {
-		t.Fatalf("got %d requests, want exactly 3 (start, set_rate, stop): %+v", len(got), got)
+	if len(got) != 4 {
+		t.Fatalf("got %d requests, want exactly 4 (start, set_rate, status, stop): %+v", len(got), got)
 	}
 	if last := got[len(got)-1]; last.Path != "/api/workload/stop" {
 		t.Fatalf("last request = %+v, want POST /api/workload/stop", last)
@@ -327,7 +401,7 @@ func TestRunProfile_StopFailsAfterStageFailure(t *testing.T) {
 	origStderr := os.Stderr
 	os.Stderr = w
 
-	runErr := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	_, runErr := runProfile(context.Background(), srv.Client(), srv.URL, stages)
 
 	os.Stderr = origStderr
 	if err := w.Close(); err != nil {
@@ -349,6 +423,396 @@ func TestRunProfile_StopFailsAfterStageFailure(t *testing.T) {
 	}
 	if !strings.Contains(string(stderrOut), "stop also failed") {
 		t.Fatalf("stderr = %q, want it to log stop()'s own failure", stderrOut)
+	}
+}
+
+// TestDefaultResultsPath_FormatIsFilesystemSafe covers CAP-5's default
+// --output naming (used when the flag is omitted): a UTC timestamp with no
+// colons, so the name is safe on filesystems (e.g. Windows) that reject
+// them.
+func TestDefaultResultsPath_FormatIsFilesystemSafe(t *testing.T) {
+	got := defaultResultsPath(time.Date(2026, 9, 21, 8, 2, 4, 0, time.UTC))
+	want := "profile-result-20260921T080204Z.json"
+	if got != want {
+		t.Fatalf("defaultResultsPath() = %q, want %q", got, want)
+	}
+	if strings.Contains(got, ":") {
+		t.Fatalf("defaultResultsPath() = %q, contains a colon (unsafe on some filesystems)", got)
+	}
+}
+
+// TestRun_WritesResultsArtifactForSuccessfulProfile covers CAP-5's own
+// success criterion end to end through run(): after a completed profile,
+// the --output artifact names the profile file and, per stage, its
+// configured-vs-achieved rate and a start time before its end time.
+func TestRun_WritesResultsArtifactForSuccessfulProfile(t *testing.T) {
+	srv, _, _ := newRecordingWorkloadServer(t, nil)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	profilePath := filepath.Join(dir, "profile.yaml")
+	if err := os.WriteFile(profilePath, []byte("stages:\n  - rate: 10\n    duration: 1ms\n  - rate: 20\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	outPath := filepath.Join(dir, "results.json")
+
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", profilePath, "--output", outPath}); err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
+	}
+
+	data, readErr := os.ReadFile(outPath)
+	if readErr != nil {
+		t.Fatalf("read results artifact %q: %v", outPath, readErr)
+	}
+	var result runResult
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatalf("decode results artifact: %v", err)
+	}
+
+	if len(result.ProfileFiles) != 1 || result.ProfileFiles[0] != profilePath {
+		t.Fatalf("result.ProfileFiles = %v, want [%q]", result.ProfileFiles, profilePath)
+	}
+	wantRates := []float64{10, 20}
+	if len(result.Stages) != len(wantRates) {
+		t.Fatalf("got %d stage(s), want %d", len(result.Stages), len(wantRates))
+	}
+	for i, want := range wantRates {
+		s := result.Stages[i]
+		if s.ConfiguredRate != want {
+			t.Fatalf("result.Stages[%d].ConfiguredRate = %v, want %v", i, s.ConfiguredRate, want)
+		}
+		if s.AchievedRate != 9.5 {
+			t.Fatalf("result.Stages[%d].AchievedRate = %v, want 9.5 (from the fake status response)", i, s.AchievedRate)
+		}
+		if !s.StartTime.Before(s.EndTime) && !s.StartTime.Equal(s.EndTime) {
+			t.Fatalf("result.Stages[%d] StartTime %v is after EndTime %v", i, s.StartTime, s.EndTime)
+		}
+	}
+}
+
+// TestRun_WritesPartialResultsArtifactOnMidProfileFailure covers CAP-5's
+// "matching the stages actually executed" success criterion for a run
+// that does not complete: the second stage's set_rate fails, so the
+// artifact must contain exactly the one stage that did complete, not a
+// placeholder for the one that never did.
+func TestRun_WritesPartialResultsArtifactOnMidProfileFailure(t *testing.T) {
+	var mu sync.Mutex
+	var rateCalls int
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/workload/rate":
+			mu.Lock()
+			rateCalls++
+			n := rateCalls
+			mu.Unlock()
+			if n == 2 {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"code":"test_failure","message":"synthetic failure for test"}}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/status":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running","target_rate":10,"achieved_rate":9.5}`))
+		case "/api/workload/start", "/api/workload/stop":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		default:
+			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	profilePath := filepath.Join(dir, "profile.yaml")
+	if err := os.WriteFile(profilePath, []byte("stages:\n  - rate: 10\n    duration: 1ms\n  - rate: 20\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	outPath := filepath.Join(dir, "results.json")
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", profilePath, "--output", outPath})
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil (stage 2's set_rate fails)")
+	}
+
+	data, readErr := os.ReadFile(outPath)
+	if readErr != nil {
+		t.Fatalf("read results artifact %q: %v", outPath, readErr)
+	}
+	var result runResult
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatalf("decode results artifact: %v", err)
+	}
+	if len(result.Stages) != 1 {
+		t.Fatalf("got %d stage(s) in results artifact, want exactly 1 (only stage 1 completed before stage 2's set_rate failed)", len(result.Stages))
+	}
+	if result.Stages[0].ConfiguredRate != 10 {
+		t.Fatalf("result.Stages[0].ConfiguredRate = %v, want 10", result.Stages[0].ConfiguredRate)
+	}
+}
+
+// TestRun_NoResultsArtifactWrittenWhenStartFails covers
+// writeResultsArtifact's own no-op case: a run that never gets past
+// start() has no stages to correlate, so it must not write an empty,
+// misleading artifact file at all.
+func TestRun_NoResultsArtifactWrittenWhenStartFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"test_failure","message":"synthetic failure for test"}}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	profilePath := filepath.Join(dir, "profile.yaml")
+	if err := os.WriteFile(profilePath, []byte("stages:\n  - rate: 10\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	outPath := filepath.Join(dir, "results.json")
+
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", profilePath, "--output", outPath}); err == nil {
+		t.Fatal("run() error = nil, want non-nil when start() fails")
+	}
+
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("results artifact exists at %q, want none written when start() never succeeded", outPath)
+	}
+}
+
+// TestRunProfile_TruncatedStartResponseBodyStillCallsStop covers a 2xx
+// start() response whose body read fails (review finding, PR #2): the
+// already-successful status code must still count as success, and the
+// tail's guaranteed stop() call must still be reached -- previously a
+// truncated-but-2xx response turned into a reported "start: read response
+// body: ..." failure that returned before ever calling stop(), leaving the
+// generator running with no stop attempted.
+func TestRunProfile_TruncatedStartResponseBodyStillCallsStop(t *testing.T) {
+	var mu sync.Mutex
+	var stopCalled bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/workload/start":
+			// A Content-Length that overstates the actual body causes the
+			// client's body read to fail with io.ErrUnexpectedEOF even
+			// though the status line/headers already reported success --
+			// the exact "2xx but the body read fails" condition.
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/rate", "/api/workload/status":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running","achieved_rate":9.5}`))
+		case "/api/workload/stop":
+			mu.Lock()
+			stopCalled = true
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"stopped"}`))
+		default:
+			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
+
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	if err != nil {
+		t.Fatalf("runProfile() error = %v, want nil (a truncated-but-2xx start() response must not abort the run)", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("got %d stage results, want 1", len(results))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !stopCalled {
+		t.Fatal("stop() was never called -- a truncated start() response body must not skip the guaranteed stop() call")
+	}
+}
+
+// TestRunProfile_InterruptDuringStatusSampleIsNotDelayed covers a
+// SIGINT/SIGTERM (ctx cancellation) arriving while a per-stage achieved-rate
+// sample is already in flight (review finding, PR #2): the sample's own
+// context must be derived from ctx, not context.Background(), so the
+// in-flight GET /api/workload/status call is aborted immediately rather
+// than blocking runProfile from reaching stop() for up to
+// statusSampleTimeout (10s). This targets a different window than
+// TestRunProfile_InterruptedMidProfile: here the stage's wait has already
+// completed normally, and the interrupt lands during the sample itself.
+func TestRunProfile_InterruptDuringStatusSampleIsNotDelayed(t *testing.T) {
+	var mu sync.Mutex
+	var statusCalled bool
+	statusHandlerEntered := make(chan struct{}, 1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/workload/start", "/api/workload/rate", "/api/workload/stop":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/status":
+			mu.Lock()
+			statusCalled = true
+			mu.Unlock()
+			select {
+			case statusHandlerEntered <- struct{}{}:
+			default:
+			}
+			// Hangs until the client cancels (proving cancellation, not a
+			// timer, ended the wait) or a generous safety cap, simulating
+			// an unresponsive control-plane during the sample -- the same
+			// condition that would plausibly prompt an operator to
+			// interrupt in the first place.
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"achieved_rate":1}`))
+			}
+		default:
+			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
+
+	type outcome struct {
+		results []stageResult
+		err     error
+	}
+	done := make(chan outcome, 1)
+	start := time.Now()
+	go func() {
+		results, err := runProfile(ctx, srv.Client(), srv.URL, stages)
+		done <- outcome{results: results, err: err}
+	}()
+
+	select {
+	case <-statusHandlerEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("status handler was never entered -- test setup did not reach the intended window")
+	}
+	cancel()
+
+	var got outcome
+	select {
+	case got = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("runProfile() did not return within 3s of ctx being canceled during an in-flight status sample")
+	}
+	if got.err != nil {
+		t.Fatalf("runProfile() error = %v, want nil after an interrupt", got.err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("runProfile() took %v to return, want well under statusSampleTimeout (10s) -- an interrupt during an in-flight status sample must cancel it promptly, not block until the timeout", elapsed)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !statusCalled {
+		t.Fatal("status handler was never called, want the test to actually exercise an in-flight sample")
+	}
+}
+
+// TestRunProfile_FailedAchievedRateSampleDoesNotFailStage covers the
+// best-effort GET /api/workload/status sample failing (a non-2xx status):
+// the run must still succeed, the stage must still get a results-dump
+// entry (with AchievedRate left at its zero value, not sampled), and the
+// failure must be logged to stderr rather than silently dropped.
+func TestRunProfile_FailedAchievedRateSampleDoesNotFailStage(t *testing.T) {
+	srv, _, _ := newRecordingWorkloadServer(t, func(path string) int {
+		if path == "/api/workload/status" {
+			return http.StatusInternalServerError
+		}
+		return 0
+	})
+	defer srv.Close()
+
+	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
+
+	r, w, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		t.Fatalf("create stderr pipe: %v", pipeErr)
+	}
+	origStderr := os.Stderr
+	os.Stderr = w
+
+	results, runErr := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+
+	os.Stderr = origStderr
+	if err := w.Close(); err != nil {
+		t.Fatalf("close stderr pipe writer: %v", err)
+	}
+	stderrOut, readErr := io.ReadAll(r)
+	if readErr != nil {
+		t.Fatalf("read captured stderr: %v", readErr)
+	}
+
+	if runErr != nil {
+		t.Fatalf("runProfile() error = %v, want nil (a failed achieved-rate sample must not fail the run)", runErr)
+	}
+	if len(results) != 1 {
+		t.Fatalf("got %d stage results, want exactly 1 (the stage must still get an entry despite the failed sample)", len(results))
+	}
+	if results[0].AchievedRate != 0 {
+		t.Fatalf("results[0].AchievedRate = %v, want 0 (unsampled, since the status call failed)", results[0].AchievedRate)
+	}
+	if !strings.Contains(string(stderrOut), "failed to sample achieved rate") {
+		t.Fatalf("stderr = %q, want it to log the failed achieved-rate sample", stderrOut)
+	}
+}
+
+// TestRun_ResultsArtifactWriteFailureSurfacesAsRunError covers
+// writeResultsArtifact's own failure path (an --output path whose parent
+// directory doesn't exist) surfacing through run(): reported as an error,
+// logged to stderr, and never silently swallowed.
+func TestRun_ResultsArtifactWriteFailureSurfacesAsRunError(t *testing.T) {
+	srv, _, _ := newRecordingWorkloadServer(t, nil)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	profilePath := filepath.Join(dir, "profile.yaml")
+	if err := os.WriteFile(profilePath, []byte("stages:\n  - rate: 10\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	outPath := filepath.Join(dir, "no-such-subdir", "results.json")
+
+	r, w, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		t.Fatalf("create stderr pipe: %v", pipeErr)
+	}
+	origStderr := os.Stderr
+	os.Stderr = w
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", profilePath, "--output", outPath})
+
+	os.Stderr = origStderr
+	if closeErr := w.Close(); closeErr != nil {
+		t.Fatalf("close stderr pipe writer: %v", closeErr)
+	}
+	stderrOut, readErr := io.ReadAll(r)
+	if readErr != nil {
+		t.Fatalf("read captured stderr: %v", readErr)
+	}
+
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil when the results artifact can't be written")
+	}
+	if !strings.Contains(string(stderrOut), "failed to write results artifact") {
+		t.Fatalf("stderr = %q, want it to log the write failure", stderrOut)
 	}
 }
 
@@ -486,35 +950,39 @@ func TestRun_MultipleProfileFilesChainSeamlessly(t *testing.T) {
 		t.Fatalf("write profile B: %v", err)
 	}
 
-	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB}); err != nil {
+	outPath := filepath.Join(dir, "results.json")
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB, "--output", outPath}); err != nil {
 		t.Fatalf("run() error = %v, want nil", err)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
 	got := *requests
-	// 1 start + 3 set_rate (2 from A, 1 from B) + 1 stop = 5 -- no restart
-	// between files.
-	if len(got) != 5 {
-		t.Fatalf("got %d requests, want 5 (1 start + 3 set_rate + 1 stop): %+v", len(got), got)
+	// 1 start + 3 set_rate/status pairs (2 from A, 1 from B) + 1 stop = 8 --
+	// no restart between files.
+	if len(got) != 8 {
+		t.Fatalf("got %d requests, want 8 (1 start + 3 set_rate/status pairs + 1 stop): %+v", len(got), got)
 	}
 	if got[0].Path != "/api/workload/start" {
 		t.Fatalf("request[0] = %+v, want POST /api/workload/start", got[0])
 	}
 	wantRates := []float64{10, 20, 30}
 	for i, want := range wantRates {
-		req := got[1+i]
+		req := got[1+2*i]
 		if req.Path != "/api/workload/rate" {
-			t.Fatalf("request[%d] = %+v, want POST /api/workload/rate", 1+i, req)
+			t.Fatalf("request[%d] = %+v, want POST /api/workload/rate", 1+2*i, req)
 		}
 		var body struct {
 			Rate float64 `json:"rate"`
 		}
 		if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
-			t.Fatalf("request[%d]: decode body %q: %v", 1+i, req.Body, err)
+			t.Fatalf("request[%d]: decode body %q: %v", 1+2*i, req.Body, err)
 		}
 		if body.Rate != want {
-			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order: all of A's stages, then all of B's)", 1+i, body.Rate, want)
+			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order: all of A's stages, then all of B's)", 1+2*i, body.Rate, want)
+		}
+		if statusReq := got[2+2*i]; statusReq.Path != "/api/workload/status" {
+			t.Fatalf("request[%d] = %+v, want GET /api/workload/status", 2+2*i, statusReq)
 		}
 	}
 	if last := got[len(got)-1]; last.Path != "/api/workload/stop" {
@@ -577,28 +1045,33 @@ func TestRun_ThreeProfileFilesChainInOrder(t *testing.T) {
 		t.Fatalf("write profile C: %v", err)
 	}
 
-	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB, "--profile", pathC}); err != nil {
+	outPath := filepath.Join(dir, "results.json")
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB, "--profile", pathC, "--output", outPath}); err != nil {
 		t.Fatalf("run() error = %v, want nil", err)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
 	got := *requests
-	// 1 start + 4 set_rate (1 from A, 2 from B, 1 from C) + 1 stop = 6.
-	if len(got) != 6 {
-		t.Fatalf("got %d requests, want 6 (1 start + 4 set_rate + 1 stop): %+v", len(got), got)
+	// 1 start + 4 set_rate/status pairs (1 from A, 2 from B, 1 from C) + 1
+	// stop = 10.
+	if len(got) != 10 {
+		t.Fatalf("got %d requests, want 10 (1 start + 4 set_rate/status pairs + 1 stop): %+v", len(got), got)
 	}
 	wantRates := []float64{1, 2, 3, 4}
 	for i, want := range wantRates {
-		req := got[1+i]
+		req := got[1+2*i]
 		var body struct {
 			Rate float64 `json:"rate"`
 		}
 		if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
-			t.Fatalf("request[%d]: decode body %q: %v", 1+i, req.Body, err)
+			t.Fatalf("request[%d]: decode body %q: %v", 1+2*i, req.Body, err)
 		}
 		if body.Rate != want {
-			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order across all three files)", 1+i, body.Rate, want)
+			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order across all three files)", 1+2*i, body.Rate, want)
+		}
+		if statusReq := got[2+2*i]; statusReq.Path != "/api/workload/status" {
+			t.Fatalf("request[%d] = %+v, want GET /api/workload/status", 2+2*i, statusReq)
 		}
 	}
 }

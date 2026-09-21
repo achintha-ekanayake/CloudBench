@@ -5,12 +5,18 @@
 // benchmark's control-plane, purely through the existing Workload HTTP
 // API: one POST /api/workload/start, then one POST /api/workload/rate per
 // stage across every file in order (sleeping for that stage's duration in
-// between), then one POST /api/workload/stop -- so chaining several files
-// is seamless, with no restart in between. It is a pure HTTP client of
-// the control-plane -- it never imports workloadgen, k8sclient, or any
-// other control-plane-internal package (spec-load-profile-driver
-// Story 2's Constraints) -- so it declares its own minimal copies of the
-// wire shapes it needs (setRateRequest, errorEnvelope) below rather than
+// between, then sampling GET /api/workload/status for that stage's
+// achieved rate, Story 5/CAP-5), then one POST /api/workload/stop -- so
+// chaining several files is seamless, with no restart in between. Once
+// the run ends, it writes a JSON results-dump artifact naming the profile
+// file(s) and, per stage actually executed, its start/end time and
+// configured-vs-achieved rate, for correlating against Metrics afterward
+// (Story 5/CAP-5; deliberately excludes latency/error-rate/throughput --
+// that stays Metrics' job). It is a pure HTTP client of the control-plane
+// -- it never imports workloadgen, k8sclient, or any other
+// control-plane-internal package (spec-load-profile-driver Story 2's
+// Constraints) -- so it declares its own minimal copies of the wire
+// shapes it needs (setRateRequest, errorEnvelope) below rather than
 // importing internal/controlplane/api's.
 //
 // It is never deployed into the cluster (no Helm chart entry, no
@@ -56,6 +62,17 @@ const httpClientTimeout = 30 * time.Second
 // context, defeating the "stop is always attempted" guarantee.
 const stopCallTimeout = 10 * time.Second
 
+// statusSampleTimeout bounds each per-stage GET /api/workload/status call
+// (Story 5/CAP-5) on top of whatever runProfile's own ctx already allows.
+// The sample is derived from ctx itself (not context.Background(), unlike
+// stopCtx/stopCallTimeout below) and is only ever attempted once a stage's
+// wait completes without being interrupted -- see the "Skipped entirely on
+// interrupt" comment in runProfile. Deriving from ctx means a
+// SIGINT/SIGTERM arriving while a sample is already in flight cancels it
+// immediately, rather than leaving runProfile unable to reach the tail's
+// stop() call for up to this duration (review finding, PR #2).
+const statusSampleTimeout = 10 * time.Second
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "profile-runner:", err)
@@ -68,9 +85,10 @@ func main() {
 // exercising os.Exit.
 func run(args []string) error {
 	fs := flag.NewFlagSet("profile-runner", flag.ContinueOnError)
-	controlPlaneAddr := fs.String("control-plane-addr", "http://localhost:8080", "base URL of the control-plane's HTTP API (the Workload interface's start/set_rate/stop endpoints)")
+	controlPlaneAddr := fs.String("control-plane-addr", "http://localhost:8080", "base URL of the control-plane's HTTP API (the Workload interface's start/set_rate/stop/status endpoints)")
 	var profilePaths profileFlagValue
 	fs.Var(&profilePaths, "profile", "path to a YAML load-profile file; repeat --profile for multiple files, chained in the given order with no restart in between (required at least once; {stages: [{rate: <number>, duration: <duration string>}, ...]})")
+	outputPath := fs.String("output", "", "path to write the run's JSON results-dump artifact (Story 5/CAP-5); defaults to profile-result-<UTC timestamp>.json in the current directory")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -134,12 +152,47 @@ func run(args []string) error {
 
 	client := &http.Client{Timeout: httpClientTimeout}
 
-	if err := runProfile(ctx, client, baseURL, stages); err != nil {
-		return err
+	resultsPath := *outputPath
+	if resultsPath == "" {
+		resultsPath = defaultResultsPath(time.Now())
 	}
 
-	fmt.Printf("profile-runner: completed %d stage(s) across %d profile file(s) against %s\n", len(stages), len(profilePaths), baseURL)
+	results, runErr := runProfile(ctx, client, baseURL, stages)
+
+	// Attempted regardless of runErr -- and regardless of whether the run
+	// was interrupted -- so a failed or interrupted run still leaves a
+	// results dump for whatever stages did complete (CAP-5's own success
+	// criterion: "matching the stages actually executed", not "a full
+	// run"). writeResultsArtifact itself is a no-op when results is empty
+	// (e.g. start() never succeeded), so no empty/misleading file is
+	// written in that case.
+	if writeErr := writeResultsArtifact(resultsPath, profilePaths, results); writeErr != nil {
+		fmt.Fprintf(os.Stderr, "profile-runner: failed to write results artifact: %v\n", writeErr)
+		if runErr == nil {
+			runErr = writeErr
+		}
+	} else if len(results) > 0 {
+		fmt.Printf("profile-runner: wrote results for %d stage(s) to %s\n", len(results), resultsPath)
+	}
+
+	if runErr != nil {
+		return runErr
+	}
+
+	// len(results), not len(stages): on a clean interrupt runErr is nil but
+	// fewer stages may have actually run than were configured (review
+	// finding, Story 5) -- reporting the configured count here would
+	// contradict the "wrote results for N stage(s)" line printed just
+	// above it for the same run.
+	fmt.Printf("profile-runner: ran %d of %d configured stage(s) across %d profile file(s) against %s\n", len(results), len(stages), len(profilePaths), baseURL)
 	return nil
+}
+
+// defaultResultsPath names the results-dump artifact when --output is not
+// given: a UTC timestamp (colon-free, so the name is filesystem-safe
+// everywhere) in the current directory.
+func defaultResultsPath(now time.Time) string {
+	return fmt.Sprintf("profile-result-%s.json", now.UTC().Format("20060102T150405Z"))
 }
 
 // profileFlagValue collects one or more --profile occurrences, in the
@@ -275,10 +328,50 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("control-plane returned %d: %s", e.StatusCode, e.Message)
 }
 
+// stageResult is one CAP-5 results-dump entry: what actually ran for one
+// stage, correlating its configured rate against workloadgen's own
+// self-reported achieved rate for that stage's window (CAP-3, Story 4).
+type stageResult struct {
+	ConfiguredRate float64   `json:"configured_rate"`
+	AchievedRate   float64   `json:"achieved_rate"`
+	StartTime      time.Time `json:"start_time"`
+	EndTime        time.Time `json:"end_time"`
+}
+
+// runResult is CAP-5's whole results-dump artifact: every profile file
+// that contributed to the run, in file order (CAP-6), and every stage
+// actually executed, in execution order.
+type runResult struct {
+	ProfileFiles []string      `json:"profile_files"`
+	Stages       []stageResult `json:"stages"`
+}
+
+// writeResultsArtifact encodes result as CAP-5's JSON results-dump
+// artifact and writes it to path. A no-op when result has no stages (the
+// run never got past start(), so there is nothing to correlate) --
+// avoids writing an empty, misleading artifact for a run that never
+// really started.
+func writeResultsArtifact(path string, profileFiles []string, results []stageResult) error {
+	if len(results) == 0 {
+		return nil
+	}
+
+	data, err := json.MarshalIndent(runResult{ProfileFiles: profileFiles, Stages: results}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode results artifact: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("write results artifact %q: %w", path, err)
+	}
+	return nil
+}
+
 // runProfile is the testable seam issuing start()/set_rate()-per-stage/
-// stop() against baseURL's three documented Workload endpoints only -- no
-// other path, matching internal/controlplane/api/workload.go's exact
-// request/response shapes.
+// stop() against baseURL's documented Workload endpoints, matching
+// internal/controlplane/api/workload.go's exact request/response shapes.
+// It also samples GET /api/workload/status once per stage (Story 5/CAP-5)
+// and returns the resulting per-stage results -- every stage actually
+// executed, whether or not the run as a whole succeeded.
 //
 // Exactly one start() call precedes the first stage, and one stop() call
 // is always attempted at the end -- including when a stage's set_rate()
@@ -291,10 +384,11 @@ func (e *apiError) Error() string {
 // failure. A genuine set_rate() failure (one callWorkload's own returned
 // error doesn't attribute to ctx cancellation via errors.Is) is reported
 // after stop() is attempted regardless of stop()'s own outcome.
-func runProfile(ctx context.Context, client *http.Client, baseURL string, stages []parsedStage) error {
+func runProfile(ctx context.Context, client *http.Client, baseURL string, stages []parsedStage) ([]stageResult, error) {
 	var stageErr error
+	results := make([]stageResult, 0, len(stages))
 
-	startErr := callWorkload(ctx, client, http.MethodPost, baseURL+"/api/workload/start", nil)
+	_, startErr := callWorkload(ctx, client, http.MethodPost, baseURL+"/api/workload/start", nil)
 	switch {
 	case startErr != nil && errors.Is(startErr, context.Canceled):
 		// ctx was canceled (a signal arrived) racing the start() call
@@ -304,7 +398,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 		// start() actually reached the control-plane before ctx gave out)
 		// rather than reporting a failure.
 	case startErr != nil:
-		return fmt.Errorf("start: %w", startErr)
+		return results, fmt.Errorf("start: %w", startErr)
 	default:
 	stageLoop:
 		for i, stage := range stages {
@@ -314,7 +408,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 				break
 			}
 
-			if err := callWorkload(ctx, client, http.MethodPost, baseURL+"/api/workload/rate", body); err != nil {
+			if _, err := callWorkload(ctx, client, http.MethodPost, baseURL+"/api/workload/rate", body); err != nil {
 				// errors.Is(err, context.Canceled) -- rather than the
 				// ambient ctx.Err() != nil -- pins the cancellation to
 				// this call's own outcome: callWorkload wraps
@@ -330,12 +424,52 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 				stageErr = fmt.Errorf("stage %d: set_rate: %w", i+1, err)
 				break
 			}
+			stageStart := time.Now()
 
 			timer := time.NewTimer(stage.Duration)
+			interrupted := false
 			select {
 			case <-timer.C:
 			case <-ctx.Done():
 				timer.Stop()
+				interrupted = true
+			}
+			stageEnd := time.Now()
+
+			// Skipped entirely on interrupt (review finding, Story 5):
+			// sampling here -- even on a fresh context, up to
+			// statusSampleTimeout -- runs serially before the tail's
+			// stop() call, working against runProfile's own "stop must
+			// still go out regardless, promptly" guarantee precisely when
+			// the control-plane may already be unresponsive (a plausible
+			// reason for the interrupt in the first place). An
+			// interrupted stage's own achieved rate is a best-effort
+			// nicety, never worth delaying shutdown for; it is recorded
+			// below with AchievedRate left at its zero value.
+			var achieved float64
+			if !interrupted {
+				sampleCtx, sampleCancel := context.WithTimeout(ctx, statusSampleTimeout)
+				var sampleErr error
+				achieved, sampleErr = getWorkloadAchievedRate(sampleCtx, client, baseURL)
+				sampleCancel()
+				if sampleErr != nil {
+					// Best-effort: CAP-5 is a correlation aid layered on
+					// top of CAP-1's own run semantics, not a new failure
+					// mode -- a failed sample never fails the run or
+					// drops the stage from the results dump. achieved is
+					// left at its zero value and the failure is only
+					// logged.
+					fmt.Fprintf(os.Stderr, "profile-runner: stage %d: failed to sample achieved rate: %v\n", i+1, sampleErr)
+				}
+			}
+			results = append(results, stageResult{
+				ConfiguredRate: stage.Rate,
+				AchievedRate:   achieved,
+				StartTime:      stageStart,
+				EndTime:        stageEnd,
+			})
+
+			if interrupted {
 				break stageLoop
 			}
 		}
@@ -346,23 +480,45 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 	// path above), and stop() must still go out regardless.
 	stopCtx, cancel := context.WithTimeout(context.Background(), stopCallTimeout)
 	defer cancel()
-	if err := callWorkload(stopCtx, client, http.MethodPost, baseURL+"/api/workload/stop", nil); err != nil {
+	if _, err := callWorkload(stopCtx, client, http.MethodPost, baseURL+"/api/workload/stop", nil); err != nil {
 		if stageErr == nil {
-			return fmt.Errorf("stop: %w", err)
+			return results, fmt.Errorf("stop: %w", err)
 		}
 		// stageErr already explains the run's outcome; stop's own failure
 		// is surfaced too (not silently dropped) but doesn't replace it.
 		fmt.Fprintf(os.Stderr, "profile-runner: stop also failed: %v\n", err)
 	}
 
-	return stageErr
+	return results, stageErr
+}
+
+// getWorkloadAchievedRate issues GET /api/workload/status and returns just
+// achieved_rate -- the only field the results dump needs from it, since a
+// stage's configured rate is already known locally (the value runProfile
+// itself just sent via set_rate).
+func getWorkloadAchievedRate(ctx context.Context, client *http.Client, baseURL string) (float64, error) {
+	respBody, err := callWorkload(ctx, client, http.MethodGet, baseURL+"/api/workload/status", nil)
+	if err != nil {
+		return 0, err
+	}
+
+	var status struct {
+		AchievedRate float64 `json:"achieved_rate"`
+	}
+	if err := json.Unmarshal(respBody, &status); err != nil {
+		return 0, fmt.Errorf("decode status response: %w", err)
+	}
+	return status.AchievedRate, nil
 }
 
 // callWorkload issues one request against a single documented Workload
-// endpoint. A 2xx status is success; any other status is decoded as AD-13's
-// {"error":{"code":...,"message":...}} envelope (or, failing that, reported
-// with the response body's raw text) and returned as an *apiError.
-func callWorkload(ctx context.Context, client *http.Client, method, url string, body []byte) error {
+// endpoint. A 2xx status is success, returning the response body's raw
+// bytes (getWorkloadAchievedRate is the one caller that reads them;
+// start/set_rate/stop callers discard them); any other status is decoded
+// as AD-13's {"error":{"code":...,"message":...}} envelope (or, failing
+// that, reported with the response body's raw text) and returned as an
+// *apiError.
+func callWorkload(ctx context.Context, client *http.Client, method, url string, body []byte) ([]byte, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
@@ -370,7 +526,7 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 
 	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -378,13 +534,23 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
+		// A body-read failure here does not invalidate the
+		// already-successful status code (review finding, PR #2):
+		// start/rate/stop never look at the body at all, and
+		// getWorkloadAchievedRate -- the one caller that does -- already
+		// treats an empty/malformed body as its own best-effort, non-fatal
+		// failure via its own json.Unmarshal error path. Failing the call
+		// itself on a truncated read would instead turn an
+		// already-succeeded start()/set_rate()/stop() into a reported
+		// failure -- for start() specifically, aborting before the tail's
+		// guaranteed stop() call is ever reached.
+		respBody, _ := io.ReadAll(resp.Body)
+		return respBody, nil
 	}
 
 	respBody, readErr := io.ReadAll(resp.Body)
@@ -392,7 +558,7 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 		// Report the read failure itself, not a partial/empty respBody --
 		// silently falling through to treat a truncated read as "the
 		// response body" would misreport what actually went wrong.
-		return &apiError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("read response body: %v", readErr)}
+		return nil, &apiError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("read response body: %v", readErr)}
 	}
 
 	var envelope errorEnvelope
@@ -401,7 +567,7 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 	// an empty code and non-empty message must not fall through to
 	// reporting the raw JSON blob as the message instead.
 	if json.Unmarshal(respBody, &envelope) == nil && (envelope.Error.Code != "" || envelope.Error.Message != "") {
-		return &apiError{StatusCode: resp.StatusCode, Code: envelope.Error.Code, Message: envelope.Error.Message}
+		return nil, &apiError{StatusCode: resp.StatusCode, Code: envelope.Error.Code, Message: envelope.Error.Message}
 	}
-	return &apiError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(respBody))}
+	return nil, &apiError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(respBody))}
 }
