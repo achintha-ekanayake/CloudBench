@@ -466,3 +466,179 @@ func TestRun_RejectsTrailingArgs(t *testing.T) {
 		t.Fatal("run() error = nil, want non-nil for a trailing positional argument")
 	}
 }
+
+// TestRun_MultipleProfileFilesChainSeamlessly covers Story 3/CAP-6:
+// repeating --profile chains files back-to-back as one continuous run --
+// exactly one start, then every stage across every file in file order
+// (all of A's stages, then all of B's), then exactly one stop, with no
+// extra start/stop calls in between the two files.
+func TestRun_MultipleProfileFilesChainSeamlessly(t *testing.T) {
+	srv, requests, mu := newRecordingWorkloadServer(t, nil)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - rate: 10\n    duration: 1ms\n  - rate: 20\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: 30\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB}); err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	got := *requests
+	// 1 start + 3 set_rate (2 from A, 1 from B) + 1 stop = 5 -- no restart
+	// between files.
+	if len(got) != 5 {
+		t.Fatalf("got %d requests, want 5 (1 start + 3 set_rate + 1 stop): %+v", len(got), got)
+	}
+	if got[0].Path != "/api/workload/start" {
+		t.Fatalf("request[0] = %+v, want POST /api/workload/start", got[0])
+	}
+	wantRates := []float64{10, 20, 30}
+	for i, want := range wantRates {
+		req := got[1+i]
+		if req.Path != "/api/workload/rate" {
+			t.Fatalf("request[%d] = %+v, want POST /api/workload/rate", 1+i, req)
+		}
+		var body struct {
+			Rate float64 `json:"rate"`
+		}
+		if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
+			t.Fatalf("request[%d]: decode body %q: %v", 1+i, req.Body, err)
+		}
+		if body.Rate != want {
+			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order: all of A's stages, then all of B's)", 1+i, body.Rate, want)
+		}
+	}
+	if last := got[len(got)-1]; last.Path != "/api/workload/stop" {
+		t.Fatalf("last request = %+v, want POST /api/workload/stop (exactly one stop for the whole chained run)", last)
+	}
+}
+
+// TestRun_SecondProfileFileValidationErrorNamesThatFile covers a malformed
+// non-first file in the chain: the error must be caught before any HTTP
+// call (mirrors the single-file "malformed profile makes no HTTP call"
+// guarantee) and must name the actually-offending file, not just a bare
+// "stage N" that would otherwise be ambiguous across multiple files.
+func TestRun_SecondProfileFileValidationErrorNamesThatFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected HTTP call to %s %s -- a malformed second profile file must be caught before any HTTP call", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - rate: 10\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: -1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB})
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil for a malformed second profile file")
+	}
+	if !strings.Contains(err.Error(), pathB) {
+		t.Fatalf("run() error = %q, want it to name the offending file %q", err.Error(), pathB)
+	}
+}
+
+// TestRun_ThreeProfileFilesChainInOrder extends the two-file chaining
+// proof to three files, distinguishing "each file's own stage numbering
+// resets" from an off-the-shelf off-by-one that a two-file case alone
+// can't rule out (review finding, Story 3): each file here has a
+// different stage count, so a miscounted concatenation would show up as
+// wrong rates or a wrong total, not just a wrong file attribution.
+func TestRun_ThreeProfileFilesChainInOrder(t *testing.T) {
+	srv, requests, mu := newRecordingWorkloadServer(t, nil)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	pathC := filepath.Join(dir, "c.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - rate: 1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: 2\n    duration: 1ms\n  - rate: 3\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+	if err := os.WriteFile(pathC, []byte("stages:\n  - rate: 4\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile C: %v", err)
+	}
+
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB, "--profile", pathC}); err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	got := *requests
+	// 1 start + 4 set_rate (1 from A, 2 from B, 1 from C) + 1 stop = 6.
+	if len(got) != 6 {
+		t.Fatalf("got %d requests, want 6 (1 start + 4 set_rate + 1 stop): %+v", len(got), got)
+	}
+	wantRates := []float64{1, 2, 3, 4}
+	for i, want := range wantRates {
+		req := got[1+i]
+		var body struct {
+			Rate float64 `json:"rate"`
+		}
+		if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
+			t.Fatalf("request[%d]: decode body %q: %v", 1+i, req.Body, err)
+		}
+		if body.Rate != want {
+			t.Fatalf("request[%d] rate = %v, want %v (stages must run in file order across all three files)", 1+i, body.Rate, want)
+		}
+	}
+}
+
+// TestRun_ThirdProfileFileValidationErrorReportsOverallStagePosition
+// covers the review finding that a wrapped validateProfile error only
+// named the offending file, leaving the operator to manually add up every
+// earlier file's stage count to find the failure's position in the whole
+// chain. The third file's own first stage is invalid; since files one and
+// two together contribute 2 stages, the failure must be reported as
+// starting at overall stage 3.
+func TestRun_ThirdProfileFileValidationErrorReportsOverallStagePosition(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected HTTP call to %s %s -- a malformed third profile file must be caught before any HTTP call", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	pathC := filepath.Join(dir, "c.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - rate: 1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: 2\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+	if err := os.WriteFile(pathC, []byte("stages:\n  - rate: -1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile C: %v", err)
+	}
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB, "--profile", pathC})
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil for a malformed third profile file")
+	}
+	if !strings.Contains(err.Error(), pathC) {
+		t.Fatalf("run() error = %q, want it to name the offending file %q", err.Error(), pathC)
+	}
+	if !strings.Contains(err.Error(), "overall stage 3") {
+		t.Fatalf("run() error = %q, want it to report the overall chain position (files A+B contribute 2 stages, so C starts at overall stage 3)", err.Error())
+	}
+}
