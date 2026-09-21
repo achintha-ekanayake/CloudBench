@@ -480,7 +480,7 @@ func TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock(t *testing.T) {
 
 // TestNew_ConfiguresAD3ConnectionRecycling pins New's http.Client to the
 // shared internal/httpclient implementation with AD-3's amended values
-// (SPEC.md CAP-8): a 5s connection lifetime, a short IdleConnTimeout, an
+// (SPEC.md CAP-8): a short connection lifetime, a short IdleConnTimeout, an
 // unlimited total idle pool, and a per-host idle pool sized to the
 // generator's in-flight cap (well above the old rule's 2, which forced a dial
 // per request under load). No other test asserts these exact values against
@@ -493,8 +493,8 @@ func TestNew_ConfiguresAD3ConnectionRecycling(t *testing.T) {
 	if !ok {
 		t.Fatalf("client.Transport = %T, want *httpclient.Transport", g.client.Transport)
 	}
-	if got := transport.Lifetime(); got != 5*time.Second {
-		t.Errorf("connection lifetime = %s, want 5s (AD-3)", got)
+	if got := transport.Lifetime(); got != httpclient.DefaultConnLifetime || got > 5*time.Second {
+		t.Errorf("connection lifetime = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultConnLifetime)
 	}
 	if got := transport.Base.IdleConnTimeout; got != httpclient.DefaultIdleConnTimeout || got > 5*time.Second {
 		t.Errorf("IdleConnTimeout = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultIdleConnTimeout)

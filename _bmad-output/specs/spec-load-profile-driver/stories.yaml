@@ -150,7 +150,7 @@
     bound and the tests is acceptable): wrap the transport's DialContext to
     stamp each connection with its birth time, and wrap the RoundTripper to
     clone the request and attach an httptrace GotConn hook that sets Close on
-    the clone when the connection's age >= the lifetime (5s), so the
+    the clone when the connection's age >= the lifetime (production value 1s, measured better than 5s), so the
     transport retires it after that response and never reuses it. Never
     mutate the caller's request. The lifetime must be overridable in tests.
     Existing tests pin the OLD rule and must be updated to the new contract

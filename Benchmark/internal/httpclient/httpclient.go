@@ -25,9 +25,15 @@ import (
 
 const (
 	// DefaultConnLifetime is the production connection lifetime: a
-	// connection carries no new request once it is this old, so a newly
-	// scaled pod receives traffic within this window (AD-3).
-	DefaultConnLifetime = 5 * time.Second
+	// connection is retired after the first request that finds it this old,
+	// so a newly scaled pod receives traffic within this window (AD-3: <= 5s).
+	// 1s rather than the 5s ceiling because the number of connections a
+	// steady load needs is small (about 6 at 1200 req/s), so which pod each
+	// one lands on is random; rotating faster averages that out over a
+	// measurement window (measured: the worst pod imbalance after a scale-up
+	// fell from 6.9x to 2.3x), for about concurrency/lifetime extra dials per
+	// second -- far below the ~470/s a pod can sustain.
+	DefaultConnLifetime = 1 * time.Second
 	// DefaultIdleConnTimeout is how long an unused pooled connection is kept
 	// (AD-3: <= 5s). It is deliberately short: a connection is checked
 	// against its lifetime only when a request picks it, so one that sits

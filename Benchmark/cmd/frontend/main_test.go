@@ -161,7 +161,7 @@ func TestHandlePlaceOrder_CheckoutFailurePropagates(t *testing.T) {
 
 // TestNewDownstreamClient_UsesSharedAD3Client pins frontend's downstream
 // client to internal/httpclient's shared implementation with AD-3's amended
-// values (SPEC.md CAP-8): a 5s connection lifetime, a short IdleConnTimeout
+// values (SPEC.md CAP-8): a short connection lifetime, a short IdleConnTimeout
 // (at most 5s), an unlimited total idle pool, and a per-host idle pool well above the old
 // rule's 2 (which forced a dial per request under load).
 func TestNewDownstreamClient_UsesSharedAD3Client(t *testing.T) {
@@ -171,8 +171,8 @@ func TestNewDownstreamClient_UsesSharedAD3Client(t *testing.T) {
 	if !ok {
 		t.Fatalf("client.Transport = %T, want *httpclient.Transport", client.Transport)
 	}
-	if got := transport.Lifetime(); got != 5*time.Second {
-		t.Errorf("connection lifetime = %s, want 5s (AD-3)", got)
+	if got := transport.Lifetime(); got != httpclient.DefaultConnLifetime || got > 5*time.Second {
+		t.Errorf("connection lifetime = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultConnLifetime)
 	}
 	if got := transport.Base.IdleConnTimeout; got != httpclient.DefaultIdleConnTimeout || got > 5*time.Second {
 		t.Errorf("IdleConnTimeout = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultIdleConnTimeout)

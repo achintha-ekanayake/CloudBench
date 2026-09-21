@@ -168,7 +168,7 @@ type Generator struct {
 // most requests this generator ever has in flight against its one target
 // host, so steady load reuses connections instead of dialing per request --
 // a pool of 2 exhausted the ephemeral-port range within ~20s at 3000 req/s),
-// but each is retired once it is 5s old, so Kubernetes' per-connection
+// but each is retired once it is old (httpclient.DefaultConnLifetime), so Kubernetes' per-connection
 // ClusterIP load balancing still picks up pods added/removed by a scale()
 // call within a few seconds (SPEC.md CAP-8). Never http.DefaultClient
 // unmodified (AD-3).
