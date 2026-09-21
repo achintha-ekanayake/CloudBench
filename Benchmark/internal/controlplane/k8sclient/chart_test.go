@@ -1326,11 +1326,31 @@ func TestLoadEmbeddedChart_ControlPlaneServeRBACWiring(t *testing.T) {
 		Verbs         []string `json:"verbs"`
 	}
 	var role struct {
+		Metadata struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
 		Rules []roleRule `json:"rules"`
 	}
 	roleContent := findRenderedFile(t, rendered, "control-plane-serve-role.yaml")
 	if err := yaml.Unmarshal([]byte(roleContent), &role); err != nil {
 		t.Fatalf("unmarshal control-plane-serve-role.yaml: %v", err)
+	}
+
+	// The binding must reference a Role that actually exists under that
+	// name, in the namespace the ServiceAccount lives in -- otherwise the
+	// binding dangles and serve fails exactly as it did before this fix.
+	if role.Metadata.Name != binding.RoleRef.Name {
+		t.Errorf("Role metadata.name = %q, want %q (the RoleBinding's roleRef.name)", role.Metadata.Name, binding.RoleRef.Name)
+	}
+	if role.Metadata.Namespace != Namespace {
+		t.Errorf("Role metadata.namespace = %q, want %q", role.Metadata.Namespace, Namespace)
+	}
+	// No wildcard rules: the grants above are deliberately narrow.
+	for _, rule := range role.Rules {
+		if containsAny(rule.APIGroups, "*") || containsAny(rule.Resources, "*") || containsAny(rule.Verbs, "*") {
+			t.Errorf("rule %+v uses a wildcard; the serve Role must list its grants explicitly", rule)
+		}
 	}
 
 	// Each entry is one call `serve` makes; resourceName "" means the rule
@@ -1342,7 +1362,7 @@ func TestLoadEmbeddedChart_ControlPlaneServeRBACWiring(t *testing.T) {
 		{"", "configmaps", metadataConfigMapName, []string{"get"}},
 		{"apps", "deployments", "", []string{"get"}},
 		{"coordination.k8s.io", "leases", LockName, []string{"get"}},
-		{"", "secrets", "", []string{"get", "list"}},
+		{"", "secrets", "", []string{"list"}},
 	}
 	for _, need := range needs {
 		granted := false
@@ -1430,6 +1450,17 @@ func TestLoadEmbeddedChart_FaultDaemonTokenWiring(t *testing.T) {
 	if secret.Data["token"] == "" {
 		t.Error("Secret data[token] is empty, want a generated value")
 	}
+}
+
+func containsAny(haystack []string, wants ...string) bool {
+	for _, h := range haystack {
+		for _, w := range wants {
+			if h == w {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsAll(haystack []string, wants ...string) bool {

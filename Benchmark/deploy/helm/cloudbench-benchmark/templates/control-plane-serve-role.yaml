@@ -9,8 +9,9 @@
 #   deployments                     -- /api/lifecycle/status component readiness,
 #                                      /api/metrics/{service}/resources replica count
 #   leases/cloudbench-lifecycle-lock -- /api/lifecycle/status lock check
-#   secrets get,list                -- /api/lifecycle/status's Helm release lookup
-#                                      (Helm stores releases as Secrets and lists them)
+#   secrets list                    -- /api/lifecycle/status's Helm release lookup
+#                                      (Helm stores releases as Secrets and only lists
+#                                      them, by label; `get` is deliberately not granted)
 #
 # Known trade-off: RBAC cannot restrict `list` by label, so the secrets rule lets
 # control-plane read every Secret in this namespace, including the Postgres
@@ -37,4 +38,4 @@ rules:
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "list"]
+    verbs: ["list"]

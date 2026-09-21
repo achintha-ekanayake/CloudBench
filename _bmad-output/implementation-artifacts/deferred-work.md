@@ -139,6 +139,10 @@
   evidence: Raised by blind-hunter against Story 5's diff; verified via `grep -rn profile-runner README.md ARCHITECTURE.md` returning nothing. Pre-existing since Story 2 (this component's introduction), not caused by Story 5 specifically — worth closing before the future Evaluator or an operator needs to discover this tool from docs alone rather than the source tree.
   resolved: Documented in `Benchmark/README.md` ("Driving a Load Profile") and `Benchmark/ARCHITECTURE.md` ("Driving load over time: the profile runner") by the `feature/document-profile-runner` PR.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-check-fault-status.md`
+- source_spec: none
   summary: `cmd/control-plane`'s `TestRunServeWith_*` tests are not hermetic: they load the developer's ambient kubeconfig, so their pass/fail depends on which cluster it points at. With a live, deployed benchmark cluster as the current context, `TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers` gets 200 where it expects 502; with no kubeconfig at all, the `FaultInject/FaultClear/FaultStatus` route tests get 502 where they expect 404/200.
   evidence: Found during the first live-cluster session (2026-09-21). Reproduced on untouched `development` (fails identically with `kind-cloudbench` current), so pre-existing and unrelated to the RBAC fix that surfaced it. Fix, if picked up: have these tests point `KUBECONFIG` at a known-empty/fake config (or inject the clientset) instead of reading the ambient one.
+
+- source_spec: none
+  summary: `control-plane-serve-role.yaml` lets the in-cluster `serve` process `list` every Secret in the namespace (Postgres credentials, the fault-daemon token) only so `/api/lifecycle/status` can ask Helm whether the release exists. RBAC can't restrict `list` by label, so the grant is wider than the one question it answers.
+  evidence: Raised by code review of the RBAC fix PR, verified: Helm's history lookup is a label-selected `List` over its release Secrets, so `list` on Secrets is required as long as `status()` uses `helmRelease.exists()`. Fix, if picked up: have the `serve`-side status check use a namespace-readable signal instead (an annotation or a known chart object) and drop the Secrets rule. Acceptable for a local kind/k3d target (AD-11); revisit before any shared or cloud cluster.
