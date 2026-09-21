@@ -64,10 +64,11 @@ API:
   throughput (the last two are deliberately distinct — see the Standard §3.2),
   plus CPU/memory/replica counts.
 - **Workload** — starts, stops, and adjusts the rate of traffic driven at the
-  system, and reports both the configured target rate and the rate actually
-  achieved, so a slow target can be told apart from a saturated generator. The
-  generator bounds its own in-flight requests, but never narrows the rate a
-  caller may ask for.
+  system. In this implementation, `get_status` also reports the configured
+  target rate and the rate actually achieved (an addition beyond what the
+  Standard requires of `get_status`), so a caller can tell when the generator
+  could not offer the configured load. The generator bounds its own in-flight
+  requests, but never narrows the rate a caller may ask for.
 - **Lifecycle** — installs, deploys, scales, and tears the benchmark down.
 - **Fault** — injects and clears controlled faults at a named service, for
   studying degraded behavior.

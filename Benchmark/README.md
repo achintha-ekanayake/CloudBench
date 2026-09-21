@@ -3,8 +3,9 @@
 **Deliverable 3 of 3.** An application built to satisfy the Standard, proving
 the Standard is implementable.
 
-**Status:** Documentation stage. No implementation yet - this directory holds
-the component's scope and constraints only.
+**Status:** Implemented. The control plane and four-service data plane expose
+all five interfaces; see [ARCHITECTURE.md](ARCHITECTURE.md) for the shape of
+the system.
 
 ---
 
@@ -61,7 +62,15 @@ plane's Workload HTTP API (`start`, `set_rate` once per stage, `stop`, plus
 deployed into the cluster. It is a prototype of the future Evaluator's
 load-ramp driver, not the Evaluator itself.
 
-Run it from this directory (the Go module root):
+The control plane's Service is cluster-internal, so make it reachable first,
+for example with a port-forward (the Service is `control-plane`, port 8080):
+
+```sh
+kubectl port-forward -n <namespace> svc/control-plane 8080:8080
+```
+
+Save the example profile below as `ramp-hold-spike.yaml`, then run the runner
+from this directory (the Go module root):
 
 ```sh
 go run ./cmd/profile-runner \
@@ -136,28 +145,29 @@ Prometheus afterward. The file deliberately holds no latency, error-rate, or
 throughput: that is Metrics' job, and this is only the index into it.
 
 - `achieved_rate` is what the generator itself reported firing during the
-  stage. If it is well below `configured_rate`, the generator hit its own
-  concurrency limit rather than the target service being slow.
+  stage. If it is well below `configured_rate`, the generator's bound on
+  in-flight requests was reached and it dropped ticks, so the offered load was
+  lower than configured. A slow or hung target is a common cause, because it
+  keeps requests in flight; treat a low value as "the configured rate was not
+  actually offered", then check Metrics to see why.
 - It is `0` if the stage was cut short by an interrupt, or if reading the
   status endpoint failed (the failure is logged to stderr). Zero does not
   always mean the generator fired nothing.
 - A run that fails or is interrupted part-way still writes a file for the
-  stages that completed. A run that never gets past `start` writes none.
+  stages it recorded. An interrupted stage is included, with its `end_time`
+  at the moment of the interrupt (not the configured duration) and
+  `achieved_rate` `0`. If no stage was recorded at all - `start` failed, or
+  the first `set_rate` failed or was interrupted - no file is written.
 
-## Deliberately Undecided
+## Design Decisions
 
-Recorded in the [Open Decisions register](../docs/04-open-decisions.md), not
-answered here:
-
-- **Interface transport** (B1) - until this is fixed, "expose the Metrics
-  interface" has no single concrete meaning to build against.
-- **Metadata format** (B2) - where the declaration lives and in what schema.
-- **Units and measurement windows** (B3) - what `get_metrics` actually returns.
-- **Error semantics** (B4) - behavior when an operation cannot be satisfied.
-- **Fault taxonomy** (B5) - which `fault_type` values this benchmark supports.
-- **Scope** (B12) - how many services, and what domain they model.
-
-B1, B2, and B3 block implementation. B12 shapes it.
+The questions that once blocked implementation - interface transport (B1),
+metadata format (B2), units and measurement windows (B3), error semantics
+(B4), fault taxonomy (B5), and scope (B12) - were decided during the
+Reference Benchmark's architecture design. They are recorded, dated, in the
+[Open Decisions register](../docs/04-open-decisions.md), each pointing at the
+architecture decision that settled it. Unless a decision says otherwise, it
+binds this implementation only; the Standard-level question can stay open.
 
 ## Related Documents
 
