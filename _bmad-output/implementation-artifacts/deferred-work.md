@@ -146,3 +146,11 @@
 - source_spec: none
   summary: `control-plane-serve-role.yaml` lets the in-cluster `serve` process `list` every Secret in the namespace (Postgres credentials, the fault-daemon token) only so `/api/lifecycle/status` can ask Helm whether the release exists. RBAC can't restrict `list` by label, so the grant is wider than the one question it answers.
   evidence: Raised by code review of the RBAC fix PR, verified: Helm's history lookup is a label-selected `List` over its release Secrets, so `list` on Secrets is required as long as `status()` uses `helmRelease.exists()`. Fix, if picked up: have the `serve`-side status check use a namespace-readable signal instead (an annotation or a known chart object) and drop the Secrets rule. Acceptable for a local kind/k3d target (AD-11); revisit before any shared or cloud cluster.
+
+- source_spec: `_bmad-output/specs/spec-load-profile-driver/stories/7-clock-based-pacer-reaches-requested-rate.md`
+  summary: `Generator.SetRate` accepts NaN and +Inf (`NaN <= 0` is false); NaN saturates the interval so the generator never fires while `TargetRate()` reports NaN, and +Inf floods at the in-flight bound.
+  evidence: Raised by blind-hunter and edge-case-hunter, verified by reading `SetRate`'s validation. Pre-existing (before this story NaN wrapped to a negative interval and ran at the old ticker ceiling) and unreachable over HTTP, since JSON cannot carry NaN/Inf and out-of-range numbers are rejected as `invalid_request_body`. Fix, if picked up: reject non-finite rates in `SetRate` alongside the `<= 0` check.
+
+- source_spec: `_bmad-output/specs/spec-load-profile-driver/stories/7-clock-based-pacer-reaches-requested-rate.md`
+  summary: A `SetRate` restarts the pacer's epoch, so the next request after any rate change waits a full new interval; a profile that changes rate more often than the new per-request interval (slow rates, fine-grained ramps) can starve firing for stretches.
+  evidence: Raised by edge-case-hunter, verified by reading the rate-change branch in `run()`. Not caused by this story: the old ticker loop's `ticker.Reset` on a changed interval had the same wait. Fix, if picked up: carry the elapsed remainder across the reset instead of `epoch = now; issued = 0`, or rescale `issued` to the new interval.
