@@ -21,7 +21,7 @@
 // /api/workload/status, backed by a rate-limited HTTP load generator
 // targeting frontend's POST /orders (internal/controlplane/workloadgen);
 // and, as of Story 5.2, Workload's set_rate() -- POST /api/workload/rate,
-// re-targeting that same generator's tick interval while it runs; and, as
+// re-targeting that same generator's request rate while it runs; and, as
 // of Story 6.1, Fault's inject() -- POST /api/fault/inject, backed by
 // internal/controlplane/faultinject, which fans a fault out to every pod
 // currently backing a domain service via the fault-daemon DaemonSet
@@ -675,7 +675,7 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	mux.Handle("/api/workload/status", api.NewWorkloadStatusHandler(workloadGen))
 	// Workload's set_rate() (Story 5.2): shares the same workloadGen as
 	// start/stop/status above -- it mutates the one running generator's
-	// tick interval in place, never a fresh Generator per request.
+	// request rate in place, never a fresh Generator per request.
 	mux.Handle("/api/workload/rate", api.NewSetRateHandler(workloadGen))
 	// Fault's inject() (Story 6.1): kubeconfigPath is empty for the same
 	// reason as api.NewLifecycleStatusHandler("")/the resource-usage route

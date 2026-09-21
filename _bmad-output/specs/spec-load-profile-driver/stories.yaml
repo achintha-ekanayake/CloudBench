@@ -98,3 +98,34 @@
     resolve to the identical stage sequence (SPEC.md's CAP-4 success
     criterion). No changes to the Workload HTTP API itself; this lives
     entirely in the profile runner's own parsing layer.
+
+- id: "7"
+  title: Clock-based pacer so the generator reaches the requested rate
+  description: >-
+    workloadgen.Generator offers the rate SetRate was given whenever the
+    target and its in-flight bound allow, instead of one request per timer
+    tick (SPEC.md CAP-7). Depends on CAP-2's bound and CAP-3's achieved-rate
+    reporting, both already built.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Change run() in workloadgen.go (~lines 476-535) only. Keep g.interval as
+    the per-request period: ~22 white-box tests write it directly, and
+    Start() must keep not resetting it. Pacer state (epoch, issued) stays
+    local to run(), no new struct fields. Wake at clamp(interval, 1ms,
+    100ms) (NOT min: that busy-loops at extreme rates); each wake fires
+    due = elapsed/interval - issued requests, each in its own
+    goroutine as today, capped at the free in-flight slots; anything due
+    beyond that is dropped and counted as issued (no backlog, no unbounded
+    burst). A g.interval change (SetRate) resets epoch, issued and the timer.
+    firedCount increases once per wake by the number fired, under the
+    existing lock, gated on g.running (Story 4's race fix). Never wait on
+    responses; the bound may drop a send, never delay it. Do not touch
+    MaxIdleConnsPerHost. Also make rateToInterval saturate instead of
+    overflowing: a rate like 1e-15 wraps the interval negative, which is
+    clamped to 1ns = maximum speed, a flood once the ticker ceiling is gone.
+    Write the red test first (fast httptest server,
+    3000/s and 6000/s, AchievedRate >= 85% of target) and confirm it fails
+    on the current code before implementing; measured today: 40% and 24%
+    locally. Existing saturation and extreme-rate tests must pass
+    unchanged. Run go test -race on workloadgen per AGENTS.md. Update
+    comments in workloadgen.go that describe the fixed-clock ticker.

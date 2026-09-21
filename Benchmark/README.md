@@ -146,10 +146,16 @@ throughput: that is Metrics' job, and this is only the index into it.
 
 - `achieved_rate` is what the generator itself reported firing during the
   stage. If it is well below `configured_rate`, the generator's bound on
-  in-flight requests was reached and it dropped ticks, so the offered load was
+  in-flight requests was reached and it dropped sends, so the offered load was
   lower than configured. A slow or hung target is a common cause, because it
   keeps requests in flight; treat a low value as "the configured rate was not
   actually offered", then check Metrics to see why.
+- Above roughly 1000 requests per second the generator sends small
+  back-to-back bursts about once per millisecond rather than evenly spaced
+  requests; the average rate still matches `configured_rate`. A single burst
+  sends at most the in-flight bound (1000 requests). A send dropped because
+  the bound was full is not logged or reported anywhere else: it shows up only
+  as `achieved_rate` falling below `configured_rate`.
 - It is `0` if the stage was cut short by an interrupt, or if reading the
   status endpoint failed (the failure is logged to stderr). Zero does not
   always mean the generator fired nothing.

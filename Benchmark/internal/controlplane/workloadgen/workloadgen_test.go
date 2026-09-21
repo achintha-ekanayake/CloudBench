@@ -3,6 +3,8 @@ package workloadgen
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -420,6 +422,18 @@ func TestGenerator_SetRateExtremeValuesDoNotCrashTicker(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			if got := g.State(); got != StateRunning {
 				t.Fatalf("State() after SetRate(%v) = %q, want %q (generator survived)", tc.rate, got, StateRunning)
+			}
+
+			// A rate this low must saturate the interval, not overflow it
+			// into something the pacer reads as "fire constantly". Once
+			// requests already in flight from before the SetRate call have
+			// landed (the 50ms above), the target must see nothing more.
+			if tc.rate == 1e-15 {
+				settled := count()
+				time.Sleep(100 * time.Millisecond)
+				if got := count(); got != settled {
+					t.Fatalf("target saw %d more requests at SetRate(%v), want 0 -- the generator is flooding instead of effectively never firing", got-settled, tc.rate)
+				}
 			}
 		})
 	}
@@ -945,5 +959,453 @@ func TestGenerator_AchievedRateFreezesAfterStop(t *testing.T) {
 	second := g.AchievedRate()
 	if second != first {
 		t.Fatalf("AchievedRate() = %v after waiting past Stop(), want it unchanged from %v (the window must freeze at Stop(), not keep decaying)", second, first)
+	}
+}
+
+// -- clock-based pacer --
+
+// TestGenerator_ReachesRequestedRateAboveTickerCeiling checks that rates
+// above what a Go time.Ticker can deliver (about 1000 ticks/s regardless of
+// the interval asked for) are still reached: against a fast local target,
+// 3000 and 6000 req/s must both achieve at least 85% of the target. Each
+// rate runs on its own Generator for ~2s, so the achieved-rate window (reset
+// by SetRate) covers a steady state rather than a blend of rates.
+func TestGenerator_ReachesRequestedRateAboveTickerCeiling(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs ~2s per rate")
+	}
+	for _, rate := range []float64{3000, 6000} {
+		rate := rate
+		t.Run(fmt.Sprintf("%.0f_per_second", rate), func(t *testing.T) {
+			srv, count := countingServer(t)
+			g := newTestGenerator(t, srv.URL)
+
+			g.Start()
+			defer g.Stop()
+			if err := g.SetRate(rate); err != nil {
+				t.Fatalf("SetRate(%v) error = %v, want nil", rate, err)
+			}
+			time.Sleep(2 * time.Second)
+
+			achieved := g.AchievedRate()
+			if want := 0.85 * rate; achieved < want {
+				t.Fatalf("AchievedRate() = %.0f at a target of %.0f, want >= %.0f (85%% of target) -- the pacer is limited by timer ticks instead of the clock", achieved, rate, want)
+			}
+			if got := g.TargetRate(); got != rate {
+				t.Fatalf("TargetRate() = %v, want %v", got, rate)
+			}
+			// The target itself must have seen roughly what the generator
+			// claims it sent (some requests are still in flight, so this is a
+			// loose lower bound, not an equality).
+			if seen, want := float64(count())/2, 0.7*rate; seen < want {
+				t.Fatalf("target saw %.0f req/s, want >= %.0f -- AchievedRate() must reflect requests genuinely sent", seen, want)
+			}
+		})
+	}
+}
+
+// TestGenerator_HoldsRateBelowOldCeiling pins that the new pacer does not
+// overshoot at a rate the per-tick loop already handled: 100 req/s for ~1s
+// must land close to 100, neither short nor bursting well above it.
+func TestGenerator_HoldsRateBelowOldCeiling(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs ~1s")
+	}
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+	if err := g.SetRate(100); err != nil {
+		t.Fatalf("SetRate(100) error = %v, want nil", err)
+	}
+	time.Sleep(time.Second)
+
+	achieved := g.AchievedRate()
+	if achieved < 80 || achieved > 120 {
+		t.Fatalf("AchievedRate() = %.1f at a target of 100, want within [80, 120]", achieved)
+	}
+	if got := count(); got < 70 || got > 125 {
+		t.Fatalf("target saw %d requests in ~1s at 100/s, want within [70, 125]", got)
+	}
+}
+
+// blockedServer returns an httptest.Server whose handler holds every request
+// until the returned release func is called (safe to call more than once),
+// plus a snapshot of how many handler invocations have started. release is
+// also registered with t.Cleanup ahead of srv.Close so a failing test cannot
+// hang Close() on parked handlers.
+func blockedServer(t *testing.T) (srv *httptest.Server, started func() int64, release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	var n atomic.Int64
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		<-gate
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(release) // LIFO: runs before srv.Close
+	return srv, n.Load, release
+}
+
+// TestGenerator_SaturatedBoundDropsDueSendsAtHighRate covers the "saturated
+// bound" I/O row at a rate the clock-based pacer really can over-issue
+// (5000/s against a bound of 5): every due send beyond the free slots is
+// dropped -- never queued, never counted as achieved -- so the target sees
+// exactly the bound, firedCount stops at the bound, and nothing is dispatched
+// later when the held requests finish.
+func TestGenerator_SaturatedBoundDropsDueSendsAtHighRate(t *testing.T) {
+	orig := maxInFlightRequests
+	const bound = 5
+	maxInFlightRequests = bound
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	srv, started, release := blockedServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop() // Stop is idempotent; this covers an early t.Fatalf
+	if err := g.SetRate(5000); err != nil {
+		t.Fatalf("SetRate(5000) error = %v, want nil", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	if got := started(); got != bound {
+		t.Fatalf("target saw %d requests while saturated, want exactly %d (the in-flight bound)", got, bound)
+	}
+	g.mu.Lock()
+	fired := g.firedCount
+	g.mu.Unlock()
+	if fired != bound {
+		t.Fatalf("firedCount = %d while saturated, want %d -- a dropped send must not count as fired", fired, bound)
+	}
+	if achieved, target := g.AchievedRate(), g.TargetRate(); achieved >= target {
+		t.Fatalf("AchievedRate() = %v, want it below TargetRate() = %v while saturated", achieved, target)
+	}
+
+	// Release the held requests while the generator is still running: the
+	// slots become reusable, and over the next ~20ms the target must not see
+	// more requests than a generous multiple of the paced rate allows.
+	before := started()
+	release()
+	time.Sleep(20 * time.Millisecond)
+	g.Stop()
+	after := started()
+	if after-before > 5000*30/1000+5*bound {
+		t.Fatalf("%d requests started in the ~20ms after release at 5000/s, want no more than about 5000/s plus one in-flight batch", after-before)
+	}
+}
+
+// TestGenerator_SlowRateToFastRateTakesEffectPromptly covers the "very slow
+// to fast" I/O row: SetRate(0.0001) leaves a ~10000s interval, and a
+// following SetRate(1000) must take effect within about one bounded wake
+// period (100ms), not after the old interval.
+func TestGenerator_SlowRateToFastRateTakesEffectPromptly(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+	if err := g.SetRate(0.0001); err != nil {
+		t.Fatalf("SetRate(0.0001) error = %v, want nil", err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := count(); got != 0 {
+		t.Fatalf("count = %d at a rate of 0.0001/s, want 0", got)
+	}
+
+	if err := g.SetRate(1000); err != nil {
+		t.Fatalf("SetRate(1000) error = %v, want nil", err)
+	}
+	waitForCount(t, count, 50, time.Second)
+}
+
+// TestGenerator_ExtremeHighRateStaysWithinInFlightBound covers the "extreme
+// high rate" I/O row: SetRate(2e9) is accepted, and against a target that
+// never answers the sends per wake-up (and in total) are capped by the
+// in-flight bound -- the bound protects the generator, the rate stays
+// unbounded.
+func TestGenerator_ExtremeHighRateStaysWithinInFlightBound(t *testing.T) {
+	orig := maxInFlightRequests
+	const bound = 7
+	maxInFlightRequests = bound
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	srv, started, _ := blockedServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+	if err := g.SetRate(2e9); err != nil {
+		t.Fatalf("SetRate(2e9) error = %v, want nil", err)
+	}
+	// The first wake-up can be up to ~100ms away, and the requests it sends
+	// still have to reach the handler; wait for them, then give any request
+	// beyond the bound a chance to (wrongly) show up.
+	waitForCount(t, started, bound, time.Second)
+	time.Sleep(50 * time.Millisecond)
+
+	if got := started(); got != bound {
+		t.Fatalf("target saw %d requests at 2e9/s against a blocked target, want exactly %d", got, bound)
+	}
+	g.mu.Lock()
+	fired := g.firedCount
+	g.mu.Unlock()
+	if fired != bound {
+		t.Fatalf("firedCount = %d, want %d", fired, bound)
+	}
+	if got := g.TargetRate(); got != 2e9 {
+		t.Fatalf("TargetRate() = %v, want 2e9", got)
+	}
+}
+
+// TestGenerator_StopFreezesFiredCount checks that once Stop() has returned,
+// firedCount (and so AchievedRate()) no longer changes, even though the
+// generator was firing multi-request batches right up to the Stop() call.
+// The running gate inside addFired is what keeps a wake-up that raced Stop()
+// from counting after windowEnd froze; TestGenerator_AddFiredOnlyWhileRunning
+// pins that gate directly.
+func TestGenerator_StopFreezesFiredCount(t *testing.T) {
+	srv, _ := countingServer(t)
+	for i := 0; i < 20; i++ {
+		g := newTestGenerator(t, srv.URL)
+		g.interval = 200 * time.Microsecond
+		g.Start()
+		defer g.Stop() // Stop is idempotent; this covers an early t.Fatalf
+
+		// Wait until batches have actually been counted, so Stop() lands
+		// while the generator is genuinely firing.
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			g.mu.Lock()
+			n := g.firedCount
+			g.mu.Unlock()
+			if n > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("iteration %d: firedCount still 0 after 2s", i)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		g.Stop()
+
+		g.mu.Lock()
+		first := g.firedCount
+		g.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+		g.mu.Lock()
+		second := g.firedCount
+		g.mu.Unlock()
+		if first != second {
+			t.Fatalf("iteration %d: firedCount grew after Stop() (%d -> %d)", i, first, second)
+		}
+	}
+}
+
+// TestGenerator_AddFiredOnlyWhileRunning pins the gate that keeps a wake-up
+// which raced Stop() from growing firedCount after windowEnd froze: addFired
+// adds nothing while g.running is false and adds n while it is true.
+func TestGenerator_AddFiredOnlyWhileRunning(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	gen := make(chan struct{})
+
+	g.addFired(gen, 5) // not running
+	g.mu.Lock()
+	got := g.firedCount
+	g.mu.Unlock()
+	if got != 0 {
+		t.Fatalf("firedCount = %d after addFired(5) while stopped, want 0", got)
+	}
+
+	g.mu.Lock()
+	g.running = true
+	g.stop = gen
+	g.mu.Unlock()
+	g.addFired(gen, 5)
+	g.addFired(gen, 3)
+	g.mu.Lock()
+	got = g.firedCount
+	g.running = false
+	g.stop = nil
+	g.mu.Unlock()
+	if got != 8 {
+		t.Fatalf("firedCount = %d after addFired(5) and addFired(3) while running, want 8", got)
+	}
+}
+
+// TestGenerator_AddFiredIgnoresAStaleGeneration covers the Stop()-then-
+// Start() window: Stop() releases mu before waiting for run() to exit, so a
+// new generation can already be running while the old run() is still
+// finishing a batch. That stale batch must not be credited to the new
+// generation's firedCount, which would push AchievedRate() above the target.
+func TestGenerator_AddFiredIgnoresAStaleGeneration(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+	oldGen := make(chan struct{})
+	newGen := make(chan struct{})
+
+	g.mu.Lock()
+	g.running = true
+	g.stop = newGen
+	g.mu.Unlock()
+
+	g.addFired(oldGen, 500) // the previous generation's straggling batch
+	g.addFired(newGen, 3)   // the current generation's own batch
+
+	g.mu.Lock()
+	got := g.firedCount
+	g.running = false
+	g.stop = nil
+	g.mu.Unlock()
+	if got != 3 {
+		t.Fatalf("firedCount = %d, want 3 -- a batch from the previous generation must not be credited to the new one", got)
+	}
+}
+
+// TestRateToInterval covers rateToInterval's saturation: a rate so low that
+// 1s/rate exceeds time.Duration's range must saturate to the maximum
+// duration (never overflow to a negative or tiny value the pacer would read
+// as "fire constantly"), while ordinary and very high rates are unchanged.
+func TestRateToInterval(t *testing.T) {
+	const maxDuration = time.Duration(math.MaxInt64)
+	for _, tc := range []struct {
+		name string
+		rate float64
+		want time.Duration
+	}{
+		{"one per second", 1, time.Second},
+		{"one thousand per second", 1000, time.Millisecond},
+		{"truncates below 1ns", 2e9, 0},
+		{"overflows int64 nanoseconds", 1e-15, maxDuration},
+		{"smallest normal float", math.SmallestNonzeroFloat64, maxDuration},
+		{"just past the boundary", 1e9 / 9.3e18, maxDuration},
+	} {
+		if got := rateToInterval(tc.rate); got != tc.want {
+			t.Errorf("%s: rateToInterval(%v) = %v, want %v", tc.name, tc.rate, got, tc.want)
+		}
+	}
+}
+
+// TestGenerator_StallProducesOneBoundedCatchUpBatch covers the "stall" I/O
+// row: if the pacing loop is held up (here by holding g.mu, which every
+// wake-up needs), the sends that fell due meanwhile are not all dispatched
+// afterwards. One catch-up batch, capped at the in-flight capacity, fires
+// and the rest is dropped -- no unbounded burst.
+func TestGenerator_StallProducesOneBoundedCatchUpBatch(t *testing.T) {
+	orig := maxInFlightRequests
+	const bound = 50
+	maxInFlightRequests = bound
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	// An in-process transport that answers instantly, so in-flight slots free
+	// up immediately: a pacer that kept a backlog would then be limited only
+	// by its own logic, not by how fast a real server can accept connections.
+	var sent atomic.Int64
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+	g.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		sent.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})}
+	// 5000/s, set directly so the loop wakes every ~1ms from the start and
+	// has a real epoch established before the stall, instead of a SetRate
+	// that is only noticed at the first ~100ms wake-up.
+	g.interval = 200 * time.Microsecond
+
+	g.Start()
+	defer g.Stop()
+	waitForCount(t, sent.Load, 1, 2*time.Second)
+
+	// ~300ms at 5000/s is ~1500 sends that fall due while the loop is stuck.
+	g.mu.Lock()
+	time.Sleep(300 * time.Millisecond)
+	g.mu.Unlock()
+
+	before := sent.Load()
+	time.Sleep(40 * time.Millisecond)
+	delta := sent.Load() - before
+
+	// Correct behavior: one batch of at most `bound` (50) plus ordinary
+	// pacing for ~40ms (~200 sends at 5000/s), so roughly 250. Carrying the
+	// dropped ~1500 forward as a backlog would keep firing a full batch on
+	// every wake-up, roughly 1500 in this window.
+	if delta > 600 {
+		t.Fatalf("%d requests in the ~40ms after a 300ms stall at 5000/s, want a bounded catch-up plus ordinary pacing (<= 600, expected ~250); a carried-forward backlog would be ~1500", delta)
+	}
+}
+
+// roundTripFunc adapts a function to http.RoundTripper.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestGenerator_FastToSlowRateChangeResumesAtNewRate covers the other
+// direction of the "rate change" row: after running fast, a SetRate to a
+// much slower rate must resume at that slower rate promptly. If the pacer's
+// issued count were not reset with the epoch, the large count issued at the
+// old rate would exceed what the new, slower interval says is due, and
+// nothing would fire for as long as it takes the clock to catch up.
+func TestGenerator_FastToSlowRateChangeResumesAtNewRate(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+	if err := g.SetRate(2000); err != nil {
+		t.Fatalf("SetRate(2000) error = %v, want nil", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	if err := g.SetRate(50); err != nil {
+		t.Fatalf("SetRate(50) error = %v, want nil", err)
+	}
+	time.Sleep(50 * time.Millisecond) // let sends already in flight land
+	settled := count()
+	waitForCount(t, count, settled+5, time.Second)
+}
+
+// TestGenerator_RateChangeRestartsPacerEpoch checks that a SetRate after a
+// long run is paced against a fresh epoch. The generator runs at the default
+// 1s interval for 500ms, then SetRate(20) (50ms interval): if the pacer kept
+// its old epoch, the ~600ms elapsed would make ~12 requests due at once at
+// the new interval, so the count 150ms later would be well above the handful
+// (about 1-3) that fresh pacing produces.
+func TestGenerator_RateChangeRestartsPacerEpoch(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+	time.Sleep(500 * time.Millisecond)
+	if err := g.SetRate(20); err != nil {
+		t.Fatalf("SetRate(20) error = %v, want nil", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	if got := count(); got > 5 {
+		t.Fatalf("count = %d, 150ms after SetRate(20) following a 500ms run, want <= 5 (a stale epoch would dump ~12 at once)", got)
+	}
+}
+
+// TestWakePeriod pins the clamp of the wake period to [1ms, 100ms]: the
+// floor is what stops the loop busy-spinning at extreme rates, the ceiling is
+// what lets a SetRate from a very slow rate take effect promptly.
+func TestWakePeriod(t *testing.T) {
+	for _, tc := range []struct {
+		in, want time.Duration
+	}{
+		{0, time.Millisecond},
+		{time.Nanosecond, time.Millisecond},
+		{time.Millisecond, time.Millisecond},
+		{5 * time.Millisecond, 5 * time.Millisecond},
+		{100 * time.Millisecond, 100 * time.Millisecond},
+		{time.Hour, 100 * time.Millisecond},
+	} {
+		if got := wakePeriod(tc.in); got != tc.want {
+			t.Errorf("wakePeriod(%v) = %v, want %v", tc.in, got, tc.want)
+		}
 	}
 }
