@@ -103,8 +103,19 @@ type Generator struct {
 	// in this package still substitute a much shorter value directly
 	// (a white-box field write, same package) before calling Start.
 	interval time.Duration
-	running  bool
-	stop     chan struct{}
+	// targetRate is the raw rate (requests/second) SetRate() was last
+	// called with (or defaultRate's own equivalent rate before the first
+	// call), stored alongside interval rather than derived back from it
+	// (review finding, this story): rateToInterval's own doc comment
+	// already documents that an extreme rate truncates interval to 0 or
+	// overflows it negative, and deriving TargetRate() from interval would
+	// then collapse a legitimately-configured extreme rate to a reported
+	// 0 -- indistinguishable from "nothing configured yet" and directly
+	// contradicting AD-23's own no-upper-bound guarantee. Storing the
+	// original value sidesteps that lossy round-trip entirely.
+	targetRate float64
+	running    bool
+	stop       chan struct{}
 	// wg tracks the single in-flight run() goroutine for the *current*
 	// Start/Stop generation, so Stop() can wait for it to actually exit
 	// before returning -- otherwise a tick already selected just before
@@ -121,6 +132,23 @@ type Generator struct {
 	// impossible: Add and a given Wait call are never on the same object
 	// across two different generations.
 	wg *sync.WaitGroup
+	// firedCount, windowStart, and windowEnd back AchievedRate() (this
+	// story, CAP-3): firedCount counts ticks that actually acquired an
+	// inFlight slot and fired -- a tick CAP-2's bound drops never
+	// increments it. windowStart resets to time.Now() (and firedCount to
+	// 0) on every Start() and every successful SetRate(), so
+	// AchievedRate() always measures "since the currently configured rate
+	// took effect," never a blended average across earlier, different
+	// rates -- see AchievedRate's own doc comment for why that matters.
+	// windowEnd is the zero value while running (AchievedRate uses
+	// time.Now() as the window's end); Stop() sets it once, freezing the
+	// window there, so a caller reading AchievedRate() long after a stop
+	// sees the run's actual last measurement, not a rate that keeps
+	// decaying toward zero as wall-clock time passes with nothing new
+	// fired.
+	firedCount  int64
+	windowStart time.Time
+	windowEnd   time.Time
 }
 
 // New builds a Generator targeting frontendAddr (cmd/control-plane/
@@ -155,6 +183,7 @@ func New(frontendAddr string) (*Generator, error) {
 		frontendAddr: trimmed,
 		client:       &http.Client{Transport: transport, Timeout: requestTimeout},
 		interval:     defaultRate,
+		targetRate:   1 / defaultRate.Seconds(),
 	}, nil
 }
 
@@ -188,6 +217,14 @@ func (g *Generator) Start() {
 	wg := &sync.WaitGroup{}
 	wg.Add(1)
 	g.wg = wg
+	// Fresh achieved-rate measurement window for this generation (this
+	// story) -- see the struct field comments for why both Start() and
+	// SetRate() reset it, and why windowEnd is cleared back to the zero
+	// value here (a stale windowEnd left over from a previous Stop() must
+	// never freeze this new generation's own window).
+	g.firedCount = 0
+	g.windowStart = time.Now()
+	g.windowEnd = time.Time{}
 	// inFlight is allocated fresh per generation, exactly like wg above
 	// (never a single long-lived channel reused across Start/Stop cycles):
 	// Stop() only waits for run() itself to exit, never for outstanding
@@ -228,6 +265,11 @@ func (g *Generator) Stop() {
 	g.stop = nil
 	wg := g.wg
 	g.wg = nil
+	// Freezes the achieved-rate window's end at the moment of stopping
+	// (this story) -- see the struct field comment on windowEnd for why
+	// AchievedRate() must not keep measuring elapsed time against a
+	// generator that has already stopped firing.
+	g.windowEnd = time.Now()
 	g.mu.Unlock()
 
 	wg.Wait()
@@ -240,7 +282,14 @@ func (g *Generator) Stop() {
 func (g *Generator) State() State {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.stateLocked()
+}
 
+// stateLocked is State()'s own body, factored out so Status() below can
+// read state and both rates as one atomic snapshot under a single
+// mu.Lock() -- sync.Mutex isn't reentrant, so State() itself can't be
+// called while already holding mu.
+func (g *Generator) stateLocked() State {
 	if g.running {
 		return StateRunning
 	}
@@ -276,7 +325,88 @@ func (g *Generator) SetRate(ratePerSecond float64) error {
 	}
 
 	g.interval = rateToInterval(ratePerSecond)
+	g.targetRate = ratePerSecond
+	// A successful rate change starts a fresh achieved-rate measurement
+	// window too (this story) -- AchievedRate() must measure against the
+	// rate that is actually in effect now, not blend in ticks fired under
+	// whatever rate was configured before this call.
+	g.firedCount = 0
+	g.windowStart = time.Now()
 	return nil
+}
+
+// TargetRate reports the generator's currently configured target rate
+// (requests/second) -- the inverse of g.interval, the same value the last
+// successful SetRate() call was given (or defaultRate's own equivalent
+// rate if SetRate has never been called). Reads correctly whether running
+// or stopped -- it reports what rate is configured, independent of
+// whether the generator is currently acting on it. Complements
+// AchievedRate: a caller compares the two to tell target-service-slowness
+// apart from the generator itself being the bottleneck (CAP-3).
+func (g *Generator) TargetRate() float64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.targetRate
+}
+
+// AchievedRate reports the generator's actually-achieved request rate, in
+// requests/second, since its measurement window last reset (Start() or
+// the most recent successful SetRate() call, per the struct field
+// comments) -- the count of ticks that actually acquired an inFlight slot
+// and fired, divided by the window's elapsed duration. A tick CAP-2's
+// concurrency bound dropped never counts as achieved, which is exactly
+// what makes this useful: AchievedRate() measurably below TargetRate()
+// means the generator's own capacity, not the target service, is limiting
+// the offered load -- distinct from Metrics reporting low served
+// throughput while AchievedRate() ≈ TargetRate(), which instead means the
+// target itself is slow or failing (CAP-3, spec-load-profile-driver
+// SPEC.md). The window's end is time.Now() while running, or the frozen
+// windowEnd Stop() recorded once stopped -- so a stopped generator
+// reports its last real measurement, not a rate that keeps decaying
+// toward zero as wall-clock time passes with nothing new fired. Returns 0
+// before any window has had a chance to elapse.
+//
+// Caveat (review finding, this story): a read taken very soon after
+// Start()/SetRate() -- before more than a tick or two has had a chance to
+// fire -- divides by a very small elapsed denominator and can read noisy,
+// even transiently *above* TargetRate() on a single early tick. This is
+// an inherent property of any windowed rate measured over a short elapsed
+// time, not a defect; it settles toward a representative value as the
+// window accumulates more ticks. Reads meant to detect real, sustained
+// CAP-2 saturation should allow the window a reasonable number of ticks
+// to elapse first, the same way this package's own saturation test does.
+func (g *Generator) AchievedRate() float64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.achievedRateLocked()
+}
+
+// achievedRateLocked is AchievedRate()'s own body, factored out for the
+// same reentrancy reason as stateLocked above.
+func (g *Generator) achievedRateLocked() float64 {
+	end := time.Now()
+	if !g.running {
+		end = g.windowEnd
+	}
+	elapsed := end.Sub(g.windowStart).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return float64(g.firedCount) / elapsed
+}
+
+// Status reports State(), TargetRate(), and AchievedRate() together as
+// one atomic snapshot under a single mu.Lock() (review finding, this
+// story): calling the three methods separately can interleave with a
+// concurrent SetRate()/Stop() between calls, producing a combination that
+// was never a real, coherent state at any single instant (e.g. a
+// just-stopped state paired with an achieved rate from a window a
+// concurrent SetRate() had already reset). GET /api/workload/status uses
+// this instead of the three individual methods for exactly that reason.
+func (g *Generator) Status() (state State, targetRate, achievedRate float64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.stateLocked(), g.targetRate, g.achievedRateLocked()
 }
 
 // rateToInterval converts a requested requests-per-second rate into the
@@ -360,13 +490,17 @@ func (g *Generator) run(stop <-chan struct{}, wg *sync.WaitGroup, inFlight chan 
 		case <-ticker.C:
 			select {
 			case inFlight <- struct{}{}:
+				g.mu.Lock()
+				g.firedCount++
+				g.mu.Unlock()
 				go func() {
 					defer func() { <-inFlight }()
 					g.fireRequest()
 				}()
 			default:
 				// Saturated: this tick's request is dropped, not queued or
-				// retried (this story's Always/Never sections).
+				// retried (this story's Always/Never sections) -- and does
+				// not count toward AchievedRate() (CAP-3's own definition).
 			}
 
 			g.mu.Lock()

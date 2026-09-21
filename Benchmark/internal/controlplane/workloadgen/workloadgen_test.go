@@ -401,6 +401,16 @@ func TestGenerator_SetRateExtremeValuesDoNotCrashTicker(t *testing.T) {
 			if err := g.SetRate(tc.rate); err != nil {
 				t.Fatalf("SetRate(%v) error = %v, want nil (no upper/lower bound on the accepted rate)", tc.rate, err)
 			}
+			// TargetRate() must report the exact configured extreme value,
+			// never 0 (review finding, this story): deriving it back from
+			// g.interval would collapse both of this table's cases to a
+			// reported 0 -- rateToInterval's own doc comment documents that
+			// 2e9 truncates the interval to <=1ns and 1e-15 overflows it --
+			// indistinguishable from "nothing configured yet." Storing the
+			// raw rate directly (g.targetRate) sidesteps that entirely.
+			if got := g.TargetRate(); got != tc.rate {
+				t.Fatalf("TargetRate() after SetRate(%v) = %v, want %v (the exact configured value, not a lossy round-trip through interval)", tc.rate, got, tc.rate)
+			}
 
 			// Give run()'s poll loop a chance to observe the new interval
 			// and call ticker.Reset -- a panic there would crash this
@@ -743,5 +753,197 @@ func TestGenerator_RateSurvivesStopStartCycle(t *testing.T) {
 	want := rateToInterval(1.0 / (2 * testRate).Seconds())
 	if got != want {
 		t.Fatalf("interval after Stop()/Start() = %s, want %s (the rate configured before Stop() should survive the restart, not reset to defaultRate)", got, want)
+	}
+}
+
+// -- CAP-3: TargetRate()/AchievedRate() (this story) --
+
+// TestGenerator_TargetRateReflectsConfiguredRate covers TargetRate()'s own
+// contract: it reports whatever rate is currently configured (defaultRate
+// initially, then whatever SetRate() was last called with), readable
+// whether running or stopped.
+func TestGenerator_TargetRateReflectsConfiguredRate(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	if got, want := g.TargetRate(), 1/defaultRate.Seconds(); got != want {
+		t.Fatalf("TargetRate() before any SetRate = %v, want %v (defaultRate's own equivalent rate)", got, want)
+	}
+
+	g.Start()
+	defer g.Stop()
+	if err := g.SetRate(250); err != nil {
+		t.Fatalf("SetRate(250) error = %v, want nil", err)
+	}
+	if got := g.TargetRate(); got != 250 {
+		t.Fatalf("TargetRate() after SetRate(250) = %v, want 250", got)
+	}
+}
+
+// TestGenerator_AchievedRateZeroBeforeAnyFire covers AchievedRate()'s own
+// zero-value contract: a Generator that has never been started has no
+// measurement window yet, so it must report 0, not a division artifact.
+func TestGenerator_AchievedRateZeroBeforeAnyFire(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	if got := g.AchievedRate(); got != 0 {
+		t.Fatalf("AchievedRate() before Start() = %v, want 0", got)
+	}
+}
+
+// TestGenerator_AchievedRateZeroAfterStopWithoutEverStarting covers a
+// combination distinct from the never-started case above: Stop() called
+// on a Generator that was never started at all is Stop()'s own documented
+// no-op (TestGenerator_StopWhileStoppedIsNoop already covers State()'s
+// side of this), but that no-op path returns before touching windowEnd --
+// this proves AchievedRate() still correctly reports 0 rather than a
+// division artifact from windowEnd's zero value being compared against
+// windowStart's own zero value (review finding, this story).
+func TestGenerator_AchievedRateZeroAfterStopWithoutEverStarting(t *testing.T) {
+	g := newTestGenerator(t, "http://frontend.invalid:8080")
+
+	g.Stop() // never started: Stop()'s own no-op path
+
+	if got := g.AchievedRate(); got != 0 {
+		t.Fatalf("AchievedRate() after Stop() without ever starting = %v, want 0", got)
+	}
+	if got, want := g.TargetRate(), 1/defaultRate.Seconds(); got != want {
+		t.Fatalf("TargetRate() after Stop() without ever starting = %v, want %v (defaultRate's own equivalent rate, untouched)", got, want)
+	}
+}
+
+// TestGenerator_AchievedRateTracksFiredTicksAgainstHealthyTarget covers
+// the "healthy target" side of CAP-3's own contrast: against a fast
+// server with no concurrency saturation, AchievedRate() should climb
+// above zero and stay in the same ballpark as TargetRate() -- not an
+// exact-equality assertion (timing-sensitive), just proof the counter is
+// live and roughly tracking reality rather than staying pinned at 0 or
+// wildly exceeding the configured rate.
+func TestGenerator_AchievedRateTracksFiredTicksAgainstHealthyTarget(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+	// g.targetRate must track g.interval's own white-box override here --
+	// New's own defaultRate-derived value would otherwise leave TargetRate()
+	// stale/inconsistent with the interval run() actually ticks at, since
+	// targetRate is no longer derived back from interval (this story's own
+	// review finding fix).
+	g.targetRate = 1 / testRate.Seconds()
+
+	g.Start()
+	defer g.Stop()
+	waitForCount(t, count, 20, 2*time.Second)
+
+	got := g.AchievedRate()
+	target := g.TargetRate()
+	if got <= 0 {
+		t.Fatalf("AchievedRate() = %v, want > 0 after firing against a healthy target", got)
+	}
+	if got > target*1.5 {
+		t.Fatalf("AchievedRate() = %v, want it not to meaningfully exceed TargetRate() = %v", got, target)
+	}
+}
+
+// TestGenerator_AchievedRateBelowTargetWhenSaturated is this story's own
+// regression test for CAP-3's stated success criterion: once CAP-2's
+// concurrency bound (Story 1) is saturated, AchievedRate() must read
+// visibly below TargetRate() -- the whole point of the two-number
+// contrast. Mirrors TestGenerator_BoundsConcurrentInFlightRequests'
+// blocked-target technique: override maxInFlightRequests small, drive a
+// fast tick rate against a target that never responds, so almost every
+// tick past the first few is dropped by the bound rather than fired.
+func TestGenerator_AchievedRateBelowTargetWhenSaturated(t *testing.T) {
+	orig := maxInFlightRequests
+	maxInFlightRequests = 2
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	// Registered after srv's own t.Cleanup(srv.Close) above, so LIFO
+	// ordering runs this one FIRST: release must be closed before
+	// srv.Close() ever runs, or Close() would block forever waiting for
+	// the handlers still parked on <-release to finish (the exact
+	// t.Cleanup-ordering hang Story 2's own review caught).
+	t.Cleanup(func() { close(release) })
+
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+	// See TestGenerator_AchievedRateTracksFiredTicksAgainstHealthyTarget's
+	// own comment: g.targetRate must track this white-box interval override.
+	g.targetRate = 1 / testRate.Seconds()
+
+	g.Start()
+	defer g.Stop()
+	// Let many ticks fire while every handler invocation stays blocked --
+	// far more ticks than the tiny bound can ever actually fire.
+	time.Sleep(50 * testRate)
+
+	achieved := g.AchievedRate()
+	target := g.TargetRate()
+	if achieved >= target {
+		t.Fatalf("AchievedRate() = %v, want it measurably below TargetRate() = %v once the concurrency bound is saturated", achieved, target)
+	}
+}
+
+// TestGenerator_AchievedRateResetsOnSetRate covers this story's own
+// windowing decision: a successful SetRate() call must reset the
+// measurement window (firedCount back to 0), not blend ticks fired under
+// the previous rate into the new window's average -- asserted as a
+// white-box check on firedCount itself (same package), which SetRate()
+// resets synchronously under mu before returning, avoiding any timing
+// dependence on ticks actually having fired yet.
+func TestGenerator_AchievedRateResetsOnSetRate(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+
+	g.Start()
+	defer g.Stop()
+	waitForCount(t, count, 5, 2*time.Second)
+
+	g.mu.Lock()
+	firedBefore := g.firedCount
+	g.mu.Unlock()
+	if firedBefore == 0 {
+		t.Fatal("firedCount = 0 before SetRate, want > 0 -- test setup issue: no ticks fired yet")
+	}
+
+	if err := g.SetRate(500); err != nil {
+		t.Fatalf("SetRate(500) error = %v, want nil", err)
+	}
+
+	g.mu.Lock()
+	firedAfter := g.firedCount
+	g.mu.Unlock()
+	if firedAfter != 0 {
+		t.Fatalf("firedCount immediately after SetRate = %d, want 0 (the measurement window must reset, not carry over ticks fired under the previous rate)", firedAfter)
+	}
+}
+
+// TestGenerator_AchievedRateFreezesAfterStop covers windowEnd's own
+// purpose: once Stop() returns, AchievedRate() must report the run's last
+// real measurement, not a value that keeps decaying toward zero as
+// wall-clock time passes with the generator no longer firing anything.
+func TestGenerator_AchievedRateFreezesAfterStop(t *testing.T) {
+	srv, count := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+
+	g.Start()
+	waitForCount(t, count, 5, 2*time.Second)
+	g.Stop()
+
+	first := g.AchievedRate()
+	if first <= 0 {
+		t.Fatalf("AchievedRate() immediately after Stop() = %v, want > 0", first)
+	}
+
+	time.Sleep(20 * testRate)
+	second := g.AchievedRate()
+	if second != first {
+		t.Fatalf("AchievedRate() = %v after waiting past Stop(), want it unchanged from %v (the window must freeze at Stop(), not keep decaying)", second, first)
 	}
 }
