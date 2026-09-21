@@ -157,10 +157,14 @@ func servedThroughputQuery(service string) string {
 
 // errorRateQuery builds the error-rate PromQL pattern for service: 1 minus
 // served/offered, a 0-1 fraction per the spec's Always section (never a
-// percentage).
+// percentage). Floored at 0: offered is counted when a request starts and
+// served when it completes successfully, so requests that started before
+// the window and finished inside it can push served above offered (in-flight
+// requests draining after load falls or stops), and the bare ratio would
+// report a negative error rate.
 func errorRateQuery(service string) string {
 	return fmt.Sprintf(
-		"1 - (sum(rate(cloudbench_requests_served_total{service=%q}[%s])) / sum(rate(cloudbench_requests_offered_total{service=%q}[%s])))",
+		"clamp_min(1 - (sum(rate(cloudbench_requests_served_total{service=%q}[%s])) / sum(rate(cloudbench_requests_offered_total{service=%q}[%s]))), 0)",
 		service, window, service, window,
 	)
 }
