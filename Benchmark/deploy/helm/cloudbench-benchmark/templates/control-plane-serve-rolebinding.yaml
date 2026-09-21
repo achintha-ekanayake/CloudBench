@@ -1,0 +1,17 @@
+# Binds control-plane-serve-role.yaml's Role to control-plane's own
+# ServiceAccount (control-plane-serviceaccount.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: control-plane-serve
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: control-plane
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: control-plane-serve
+subjects:
+  - kind: ServiceAccount
+    name: control-plane
+    namespace: {{ .Release.Namespace }}
