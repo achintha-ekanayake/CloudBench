@@ -201,3 +201,28 @@ func TestNewClient_BuildsWithoutNetworkCall(t *testing.T) {
 		t.Fatal("NewClient() returned a nil *Client")
 	}
 }
+
+// TestErrorRateQuery_IsFlooredAtZero pins that the error-rate expression
+// cannot go negative. offered_total counts a request when it starts and
+// served_total when it completes successfully, so a request that started
+// before the window and completed inside it raises served without raising
+// offered; while in-flight requests drain (load falling, recovery, a
+// stopped generator) served exceeds offered and a bare 1 - served/offered
+// is below zero. An error rate is a 0-1 fraction, never negative.
+func TestErrorRateQuery_IsFlooredAtZero(t *testing.T) {
+	q := errorRateQuery("frontend")
+
+	if !strings.HasPrefix(q, "clamp_min(") || !strings.HasSuffix(q, ", 0)") {
+		t.Fatalf("errorRateQuery() = %q, want the whole expression wrapped in clamp_min(..., 0)", q)
+	}
+	if !strings.Contains(q, "1 - (") {
+		t.Fatalf("errorRateQuery() = %q, want it to still compute 1 - served/offered", q)
+	}
+	// A string-shape check cannot tell whether the PromQL parses; balanced
+	// parentheses is the cheap way to catch the mistake it would otherwise
+	// miss (an unbalanced clamp_min was rejected by Prometheus as a parse
+	// error while every other assertion here still passed).
+	if opens, closes := strings.Count(q, "("), strings.Count(q, ")"); opens != closes {
+		t.Fatalf("errorRateQuery() = %q has %d '(' and %d ')', want them balanced", q, opens, closes)
+	}
+}

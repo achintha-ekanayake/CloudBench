@@ -53,7 +53,7 @@ baseline_commit: '0b002076e01a710386663002417ffaf1a34feb40'
   - p50/p95/p99: `histogram_quantile(0.50, sum by (le) (rate(cloudbench_request_duration_seconds_bucket{service="<id>"}[10s]))) * 1000` (×1000 = s→ms; repeat at 0.95/0.99).
   - offered rate: `sum(rate(cloudbench_requests_offered_total{service="<id>"}[10s]))`.
   - served throughput: `sum(rate(cloudbench_requests_served_total{service="<id>"}[10s]))`.
-  - error rate: `1 - (sum(rate(cloudbench_requests_served_total{service="<id>"}[10s])) / sum(rate(cloudbench_requests_offered_total{service="<id>"}[10s])))`.
+  - error rate: `clamp_min(1 - (sum(rate(cloudbench_requests_served_total{service="<id>"}[10s])) / sum(rate(cloudbench_requests_offered_total{service="<id>"}[10s]))), 0)` (floored at 0: offered counts at request start and served at completion, so draining in-flight requests can push served above offered and the bare ratio negative).
   - `v1API.Query(ctx, promql, time.Now())` per query (instant query, range-vector arg); result is a `model.Vector` — take `[0].Value` if `len == 1`, else/NaN → `0`.
 - `internal/controlplane/api/metrics.go` (new) — two single-purpose handlers, `NewListServicesHandler(getMetadata)`/`NewGetMetricsHandler(getMetadata, metricsClient)`, following `api/metadata.go`/`status.go`'s `NewXHandler`/`newXHandler(..., injectableFn)` seam (no existing precedent for one capability/two endpoints — matches their one-handler-one-endpoint shape).
 - `internal/controlplane/k8sclient/errors.go` — add `NewUnknownMetricsTargetError(serviceID string)` (404, `unknown_metrics_target`) and `NewMetricsQueryError(detail string)` (502, `metrics_query_failed`) — new constructors; don't touch `NewUnknownServiceError` (message text pinned by Story 2.2's tests).
