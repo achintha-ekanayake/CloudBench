@@ -10,7 +10,7 @@ sources: ["../../brainstorming/brainstorm-cloudbench-load-generator-design-2026-
 
 ## Why
 
-CloudBench's Reference Benchmark can only drive load at a single constant rate today (`workloadgen.Generator`, Workload's `start`/`stop`/`set_rate`/`get_status`): there is no way to describe or run a load profile — a ramp, a hold, a spike, any pattern over time — without an operator manually re-calling `set_rate` at the right moments. Separately, the generator's own request-firing has no bound on concurrency, so an extreme configured rate against a slow or unresponsive target can grow unboundedly (an epic-5-retrospective finding, still open). And it cannot deliver the rate it is given: it fires one request per timer tick, and measured on 2026-09-21 a Go ticker delivers ~1000 ticks/s regardless of target, so against a live cluster targets of 1000/3000/6000 req/s achieved 954/2351/3699 — confirmed independently by `frontend`'s own offered rate, so the requests were genuinely never sent. This is a gap to close for anyone — a human operator today, the not-yet-built Evaluator tomorrow — who needs the benchmark to run a real capacity-testing load pattern rather than a flat line.
+CloudBench's Reference Benchmark can only drive load at a single constant rate today (`workloadgen.Generator`, Workload's `start`/`stop`/`set_rate`/`get_status`): there is no way to describe or run a load profile — a ramp, a hold, a spike, any pattern over time — without an operator manually re-calling `set_rate` at the right moments. Separately, the generator's own request-firing has no bound on concurrency, so an extreme configured rate against a slow or unresponsive target can grow unboundedly (an epic-5-retrospective finding, still open). Both hops' HTTP clients also keep only two idle connections per host (a binding AD-3 rule), so above ~1000 req/s nearly every request opens a fresh connection; measured live at 3000 req/s, each client pod exhausted its ephemeral-port pool within ~20s and the whole path collapsed. And the generator cannot deliver the rate it is given: it fires one request per timer tick, and measured on 2026-09-21 a Go ticker delivers ~1000 ticks/s regardless of target, so against a live cluster targets of 1000/3000/6000 req/s achieved 954/2351/3699 — confirmed independently by `frontend`'s own offered rate, so the requests were genuinely never sent. This is a gap to close for anyone — a human operator today, the not-yet-built Evaluator tomorrow — who needs the benchmark to run a real capacity-testing load pattern rather than a flat line.
 
 ## Capabilities
 
@@ -42,10 +42,15 @@ CloudBench's Reference Benchmark can only drive load at a single constant rate t
   - **intent:** `workloadgen.Generator` offers the rate `SetRate` was given whenever the target and its own in-flight bound allow, instead of being limited by how many timer ticks the operating system delivers.
   - **success:** Against a fast local target at 3000/s and 6000/s, `AchievedRate` is at least 85% of the target; when the in-flight bound saturates, achieved still falls below target and is reported as such (CAP-2 and CAP-3 behavior preserved).
 
+- **CAP-8** *(depends on CAP-7)*
+  - **intent:** Generated and inter-service HTTP traffic reuses connections instead of dialing one per request, while every connection is retired within a bounded lifetime so Kubernetes' per-connection load balancing still reaches newly scaled pods within a few seconds.
+  - **success:** Against a local server at a sustained multi-thousand req/s through each high-rate client (the generator's and `frontend`'s downstream client), new connections stay at or below 5% of requests, and no connection carries a new request later than the configured lifetime (5s) plus a small tolerance after it was dialed. On a live cluster, 3000 req/s sustained for 60s keeps achieved at or above 95% of target with per-pod `TIME_WAIT` far below the ~28k ephemeral-port range.
+
 ## Constraints
 
 - The profile runner is a pure client of the existing Workload HTTP API (`start`/`set_rate`/`stop`/`status`) — it must never bypass `set_rate` to drive `frontend` directly, and must never reach into `workloadgen` internals. (Rules out pointing an off-the-shelf tool like k6/Locust/Vegeta straight at `frontend`, a design explicitly considered and rejected.)
 - CAP-2's concurrency bound must never narrow the rate `SetRate` accepts or reject a high rate — AD-13/AD-23's existing "no upper bound on offered rate" rule is non-negotiable; the fix bounds the generator's own resource usage, never the caller-visible rate contract.
+- AD-3's purpose stays binding: after a scale event, new pods must receive traffic within the connection-lifetime window (5s). Bounding idle connections alone (raising `MaxIdleConnsPerHost` with no lifetime bound) is ruled out by measurement: after scaling `frontend` 1→3 under load, per-pod rates were 368/448/387 req/s with the old limit and 555/408/239 with a raised one.
 - Pacing is open-loop: the generator never delays a send because of an earlier response. CAP-2's bound may drop a send, never queue or delay it. (Rules out a closed-loop pacer, which would hide target slowness by lowering the offered load.)
 
 ## Non-goals
@@ -54,11 +59,12 @@ CloudBench's Reference Benchmark can only drive load at a single constant rate t
 - Bypassing the Workload HTTP API to drive `frontend` directly with an off-the-shelf load-testing tool (see Constraints).
 - A Locust-style live mid-run steering UI (changing a running profile without restarting it) — deferred.
 - CAP-5's results dump re-implementing latency/error-rate/throughput capture — that stays Metrics' job; CAP-5 only indexes stage timing and rate against it.
-- Changing the generator's HTTP connection reuse (`MaxIdleConnsPerHost`, AD-3 recycling) — out of scope for CAP-7 unless measurement after the new pacer lands shows it is the next limit.
+- Changing the generator's HTTP connection reuse (`MaxIdleConnsPerHost`, AD-3 recycling) — out of scope for CAP-7; measurement then showed it is the next limit, and CAP-8 covers it.
+- CAP-8 does not tune the kernel (ephemeral port range, `tcp_tw_reuse`), does not move to HTTP/2, and does not change the low-rate clients (`faultinject`'s fault-daemon client, the external profile-runner, `metricsquery`).
 
 ## Success signal
 
-An operator can hand the profile runner a multi-stage load profile (e.g., ramp 10→200 req/s over 5 minutes, hold, ramp down) and walk away: the benchmark's offered rate visibly follows that shape end to end in its own Metrics, purely through calls the Workload interface already exposes — and doing so at an extreme stage rate does not cause the control-plane process's own resource usage to grow unboundedly. Each stage's offered rate matches its configured rate up to the generator's own bound.
+An operator can hand the profile runner a multi-stage load profile (e.g., ramp 10→200 req/s over 5 minutes, hold, ramp down) and walk away: the benchmark's offered rate visibly follows that shape end to end in its own Metrics, purely through calls the Workload interface already exposes — and doing so at an extreme stage rate does not cause the control-plane process's own resource usage to grow unboundedly. Each stage's offered rate matches its configured rate up to the generator's own bound, and it stays matched under sustained load rather than degrading as connections churn.
 
 ## Assumptions
 
