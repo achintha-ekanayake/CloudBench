@@ -64,7 +64,10 @@ API:
   throughput (the last two are deliberately distinct — see the Standard §3.2),
   plus CPU/memory/replica counts.
 - **Workload** — starts, stops, and adjusts the rate of traffic driven at the
-  system.
+  system, and reports both the configured target rate and the rate actually
+  achieved, so a slow target can be told apart from a saturated generator. The
+  generator bounds its own in-flight requests, but never narrows the rate a
+  caller may ask for.
 - **Lifecycle** — installs, deploys, scales, and tears the benchmark down.
 - **Fault** — injects and clears controlled faults at a named service, for
   studying degraded behavior.
@@ -72,6 +75,34 @@ API:
 The full behavioral contract for each — what "conforming" actually means — is
 in [the Standard](../docs/01-standard.md); this walkthrough only sketches the
 shape.
+
+## Driving load over time: the profile runner
+
+The Workload interface holds one rate at a time. Running a real load shape
+(a ramp, a hold, a spike) means calling `set_rate` at the right moments, and
+`cmd/profile-runner` does that so an operator does not have to.
+
+It sits outside the system: a separate CLI, run against a reachable control
+plane, that is never deployed into the cluster and is not one of the five
+interfaces. It is a plain HTTP client of the Workload API and never bypasses
+it to hit `frontend` directly, so a load profile exercises exactly the path
+any other Workload caller would. It is a small prototype of the future
+Evaluator's load-ramp driver.
+
+```mermaid
+flowchart LR
+    Profiles["profile YAML file(s)"] --> PR[profile-runner]
+    PR -->|start / set_rate per stage / stop / status| API["Control plane\nWorkload API"]
+    PR --> Out["results JSON\n(stage timing + configured vs achieved rate)"]
+```
+
+Profiles are declarative YAML. Named ramp, hold, and spike entries are
+expanded by the runner into plain `{rate, duration}` stages before any call is
+made, so the API only ever sees `set_rate`. Several profile files can be
+chained into one continuous run. The results file records each stage's
+timing and rates so it can be lined up against Metrics afterward; it holds no
+latency or error data of its own. Usage, the profile format, and the results
+format are in the [README](README.md#driving-a-load-profile).
 
 ## Why four services, this shape
 
