@@ -993,7 +993,7 @@ func TestValidateProfile_RampInvalid(t *testing.T) {
 }
 
 // TestValidateProfile_HoldAndSpikeInvalid covers hold's and spike's shared
-// validation (parseNamedStage): rate must be > 0 and duration must parse
+// validation (parseRateDuration): rate must be > 0 and duration must parse
 // to a value > 0, for each of the two primitive names.
 func TestValidateProfile_HoldAndSpikeInvalid(t *testing.T) {
 	bad := []struct {
@@ -1129,11 +1129,97 @@ func TestRun_CanonicalRampHoldRampScenarioMatchesHandWrittenStages(t *testing.T)
 		return rates
 	}
 
+	// The parsed stage sequences themselves (rate AND duration) must match,
+	// not just the rates sent -- a wrong duration split in ramp expansion
+	// would otherwise pass unnoticed (review finding, Story 6).
+	parseStages := func(t *testing.T, yamlContent string) []parsedStage {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "profile.yaml")
+		if err := os.WriteFile(path, []byte(yamlContent), 0o644); err != nil {
+			t.Fatalf("write profile: %v", err)
+		}
+		profile, err := loadProfile(path)
+		if err != nil {
+			t.Fatalf("loadProfile() error = %v", err)
+		}
+		stages, err := validateProfile(profile)
+		if err != nil {
+			t.Fatalf("validateProfile() error = %v", err)
+		}
+		return stages
+	}
+	if got, want := parseStages(t, primitiveYAML), parseStages(t, handWrittenYAML); !reflect.DeepEqual(got, want) {
+		t.Fatalf("primitive-expressed profile parsed to %+v, want the identical stages (rate and duration) of the hand-written profile: %+v", got, want)
+	}
+
 	primitiveRates := runAndCollectRates(t, primitiveYAML)
 	handWrittenRates := runAndCollectRates(t, handWrittenYAML)
 
 	if !reflect.DeepEqual(primitiveRates, handWrittenRates) {
 		t.Fatalf("primitive-expressed profile produced rates %v, want the identical sequence the hand-written raw profile produced: %v", primitiveRates, handWrittenRates)
+	}
+}
+
+// TestLoadProfile_RejectsUnknownKeys covers strict YAML decoding: a
+// misspelled key (here "step" for a ramp's optional "steps") must be
+// rejected rather than silently ignored, which would quietly run a
+// different schedule than the author wrote.
+func TestLoadProfile_RejectsUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.yaml")
+	content := "stages:\n  - ramp:\n      from: 5\n      to: 10\n      duration: 5s\n      step: 3\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	if _, err := loadProfile(path); err == nil {
+		t.Fatal("loadProfile() error = nil, want non-nil for an unknown key")
+	}
+}
+
+// TestValidateProfile_RampEndpointsAreExact covers the documented
+// guarantee that a ramp's first sub-stage is exactly "from" and its last
+// exactly "to", including fractional endpoints where floating-point
+// interpolation alone can land one ulp off.
+func TestValidateProfile_RampEndpointsAreExact(t *testing.T) {
+	for steps := 2; steps <= 21; steps++ {
+		for _, to := range []float64{4.3, 0.7, 7.7, 12.9, 33.3} {
+			got, err := validateProfile(Profile{Stages: []Stage{{Ramp: &RampStage{From: 1.1, To: to, Duration: "1h", Steps: steps}}}})
+			if err != nil {
+				t.Fatalf("steps=%d to=%v: validateProfile() error = %v", steps, to, err)
+			}
+			if got[0].Rate != 1.1 || got[len(got)-1].Rate != to {
+				t.Fatalf("steps=%d to=%v: first/last rates = %v/%v, want exactly 1.1/%v", steps, to, got[0].Rate, got[len(got)-1].Rate, to)
+			}
+		}
+	}
+}
+
+// TestRun_ProfileFilePositionCountsEntriesNotExpandedStages covers the
+// "starts at overall stage N" error position: file A's single ramp entry
+// expands to many stages, but the operator's frame of reference is file
+// entries, so the second file must be reported as starting at overall
+// stage 2, not at expanded stage 11.
+func TestRun_ProfileFilePositionCountsEntriesNotExpandedStages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected HTTP call to %s %s -- a malformed profile file must be caught before any HTTP call", r.Method, r.URL.Path)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.yaml")
+	pathB := filepath.Join(dir, "b.yaml")
+	if err := os.WriteFile(pathA, []byte("stages:\n  - ramp:\n      from: 1\n      to: 10\n      duration: 1s\n"), 0o644); err != nil {
+		t.Fatalf("write profile A: %v", err)
+	}
+	if err := os.WriteFile(pathB, []byte("stages:\n  - rate: -1\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile B: %v", err)
+	}
+
+	err := run([]string{"--control-plane-addr", srv.URL, "--profile", pathA, "--profile", pathB})
+	if err == nil {
+		t.Fatal("run() error = nil, want non-nil for a malformed second profile file")
+	}
+	if !strings.Contains(err.Error(), "overall stage 2)") {
+		t.Fatalf("run() error = %q, want it to report the second file as starting at overall stage 2 (one entry in file A), not the expanded stage count", err.Error())
 	}
 }
 

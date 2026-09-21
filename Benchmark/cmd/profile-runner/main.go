@@ -135,6 +135,7 @@ func run(args []string) error {
 	// itself has no notion of "files" at all, only one ordered stage list
 	// (Story 3/CAP-6's own Design Notes).
 	var stages []parsedStage
+	entriesBefore := 0
 	for _, path := range profilePaths {
 		profile, err := loadProfile(path)
 		if err != nil {
@@ -147,9 +148,14 @@ func run(args []string) error {
 			// starting position in the overall chained sequence, so a
 			// failure in, say, the third file doesn't require the operator
 			// to manually add up every earlier file's stage count to find
-			// it in the full run (review finding, Story 3).
-			return fmt.Errorf("profile %q (starts at overall stage %d): %w", path, len(stages)+1, err)
+			// it in the full run (review finding, Story 3). Counted in
+			// profile *entries*, not expanded stages: validateProfile's own
+			// "stage N" numbers entries too, and a ramp entry expands to
+			// many stages that appear nowhere in any file (review finding,
+			// Story 6).
+			return fmt.Errorf("profile %q (starts at overall stage %d): %w", path, entriesBefore+1, err)
 		}
+		entriesBefore += len(profile.Stages)
 		stages = append(stages, fileStages...)
 	}
 
@@ -304,8 +310,12 @@ func loadProfile(path string) (Profile, error) {
 		return Profile{}, fmt.Errorf("read profile %q: %w", path, err)
 	}
 
+	// Strict, so a misspelled key (e.g. "step" for a ramp's optional
+	// "steps") is rejected rather than silently ignored and quietly
+	// running a different schedule than the author wrote (review finding,
+	// Story 6).
 	var profile Profile
-	if err := yaml.Unmarshal(raw, &profile); err != nil {
+	if err := yaml.UnmarshalStrict(raw, &profile); err != nil {
 		return Profile{}, fmt.Errorf("parse profile %q: %w", path, err)
 	}
 	return profile, nil
@@ -345,7 +355,7 @@ func validateProfile(p Profile) ([]parsedStage, error) {
 		}
 		switch {
 		case shapes == 0:
-			return nil, fmt.Errorf("stage %d: specify a raw {rate, duration}, or exactly one of ramp/hold/spike", i+1)
+			return nil, fmt.Errorf("stage %d: specify a raw {rate > 0, duration}, or exactly one of ramp/hold/spike", i+1)
 		case shapes > 1:
 			return nil, fmt.Errorf("stage %d: specify only one of a raw {rate, duration}, ramp, hold, or spike -- not more than one", i+1)
 		}
@@ -357,50 +367,45 @@ func validateProfile(p Profile) ([]parsedStage, error) {
 				return nil, fmt.Errorf("stage %d: %w", i+1, err)
 			}
 			stages = append(stages, expanded...)
-		case s.Hold != nil:
-			parsed, err := parseNamedStage("hold", s.Hold)
-			if err != nil {
-				return nil, fmt.Errorf("stage %d: %w", i+1, err)
+		case s.Hold != nil || s.Spike != nil:
+			// hold and spike are identical in shape and behavior; at most
+			// one is set here (the shapes check above rejects both).
+			name, named := "hold", s.Hold
+			if named == nil {
+				name, named = "spike", s.Spike
 			}
-			stages = append(stages, parsed)
-		case s.Spike != nil:
-			parsed, err := parseNamedStage("spike", s.Spike)
+			parsed, err := parseRateDuration(named.Rate, named.Duration)
 			if err != nil {
-				return nil, fmt.Errorf("stage %d: %w", i+1, err)
+				return nil, fmt.Errorf("stage %d: %s: %w", i+1, name, err)
 			}
 			stages = append(stages, parsed)
 		default:
-			if s.Rate <= 0 {
-				return nil, fmt.Errorf("stage %d: rate %v must be > 0", i+1, s.Rate)
-			}
-			dur, err := time.ParseDuration(s.Duration)
+			parsed, err := parseRateDuration(s.Rate, s.Duration)
 			if err != nil {
-				return nil, fmt.Errorf("stage %d: duration %q is not a valid duration: %w", i+1, s.Duration, err)
+				return nil, fmt.Errorf("stage %d: %w", i+1, err)
 			}
-			if dur <= 0 {
-				return nil, fmt.Errorf("stage %d: duration %q must be > 0", i+1, s.Duration)
-			}
-			stages = append(stages, parsedStage{Rate: s.Rate, Duration: dur})
+			stages = append(stages, parsed)
 		}
 	}
 	return stages, nil
 }
 
-// parseNamedStage validates and parses a hold or spike primitive -- name
-// is only used to name the primitive in an error message, since hold and
-// spike are otherwise structurally and behaviorally identical.
-func parseNamedStage(name string, s *NamedStage) (parsedStage, error) {
-	if s.Rate <= 0 {
-		return parsedStage{}, fmt.Errorf("%s: rate %v must be > 0", name, s.Rate)
+// parseRateDuration validates and parses one {rate, duration} pair -- the
+// rule shared by a raw stage, hold, and spike: rate > 0 and duration
+// parsing via time.ParseDuration to a value > 0. Callers prefix the
+// returned error with the stage/primitive it belongs to.
+func parseRateDuration(rate float64, duration string) (parsedStage, error) {
+	if rate <= 0 {
+		return parsedStage{}, fmt.Errorf("rate %v must be > 0", rate)
 	}
-	dur, err := time.ParseDuration(s.Duration)
+	dur, err := time.ParseDuration(duration)
 	if err != nil {
-		return parsedStage{}, fmt.Errorf("%s: duration %q is not a valid duration: %w", name, s.Duration, err)
+		return parsedStage{}, fmt.Errorf("duration %q is not a valid duration: %w", duration, err)
 	}
 	if dur <= 0 {
-		return parsedStage{}, fmt.Errorf("%s: duration %q must be > 0", name, s.Duration)
+		return parsedStage{}, fmt.Errorf("duration %q must be > 0", duration)
 	}
-	return parsedStage{Rate: s.Rate, Duration: dur}, nil
+	return parsedStage{Rate: rate, Duration: dur}, nil
 }
 
 // expandRamp validates a ramp primitive and expands it into Steps (or
@@ -456,6 +461,12 @@ func expandRamp(r *RampStage) ([]parsedStage, error) {
 		}
 		allocated += d
 		rate := r.From + (r.To-r.From)*float64(i)/float64(steps-1)
+		if i == steps-1 {
+			// Floating-point interpolation can land one ulp off To; the
+			// last sub-stage is documented as exactly To, so pin it (review
+			// finding, Story 6).
+			rate = r.To
+		}
 		sub[i] = parsedStage{Rate: rate, Duration: d}
 	}
 	return sub, nil
