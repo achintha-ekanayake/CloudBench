@@ -1,9 +1,12 @@
 // Command profile-runner is a standalone CLI that drives a declared
-// multi-stage load profile (a sequence of {rate, duration} stages) against
-// an already-deployed benchmark's control-plane, purely through the
-// existing Workload HTTP API: one POST /api/workload/start, then one POST
-// /api/workload/rate per stage (sleeping for that stage's duration in
-// between), then one POST /api/workload/stop. It is a pure HTTP client of
+// multi-stage load profile (a sequence of {rate, duration} stages), read
+// from one or more YAML files chained in the given order (repeat --profile
+// for more than one, Story 3/CAP-6), against an already-deployed
+// benchmark's control-plane, purely through the existing Workload HTTP
+// API: one POST /api/workload/start, then one POST /api/workload/rate per
+// stage across every file in order (sleeping for that stage's duration in
+// between), then one POST /api/workload/stop -- so chaining several files
+// is seamless, with no restart in between. It is a pure HTTP client of
 // the control-plane -- it never imports workloadgen, k8sclient, or any
 // other control-plane-internal package (spec-load-profile-driver
 // Story 2's Constraints) -- so it declares its own minimal copies of the
@@ -66,15 +69,16 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("profile-runner", flag.ContinueOnError)
 	controlPlaneAddr := fs.String("control-plane-addr", "http://localhost:8080", "base URL of the control-plane's HTTP API (the Workload interface's start/set_rate/stop endpoints)")
-	profilePath := fs.String("profile", "", "path to a YAML load-profile file (required; {stages: [{rate: <number>, duration: <duration string>}, ...]})")
+	var profilePaths profileFlagValue
+	fs.Var(&profilePaths, "profile", "path to a YAML load-profile file; repeat --profile for multiple files, chained in the given order with no restart in between (required at least once; {stages: [{rate: <number>, duration: <duration string>}, ...]})")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
 	}
-	if *profilePath == "" {
-		return errors.New("--profile is required")
+	if len(profilePaths) == 0 {
+		return errors.New("--profile is required (may be repeated for multiple files)")
 	}
 
 	// Mirrors workloadgen.New's own URL validation (internal/controlplane/
@@ -93,21 +97,40 @@ func run(args []string) error {
 		return fmt.Errorf("--control-plane-addr %q: must be an absolute URL with scheme and host", *controlPlaneAddr)
 	}
 
-	// Stage validation happens entirely client-side, before any HTTP call
-	// is made (mirrors k8sclient.ScaleWith's own validate-before-any-
-	// cluster-call ordering) -- a malformed profile file must never reach
-	// even the start() call.
-	profile, err := loadProfile(*profilePath)
-	if err != nil {
-		return err
-	}
-	stages, err := validateProfile(profile)
-	if err != nil {
-		return err
-	}
-
+	// Installed before the load/validate loop below (review finding,
+	// Story 3): loading/parsing each chained file is local, fast work, but
+	// there is no reason to leave even that brief window unable to observe
+	// an interrupt, and installing it here costs nothing.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Every file's stages are loaded and validated entirely client-side,
+	// before any HTTP call is made (mirrors k8sclient.ScaleWith's own
+	// validate-before-any-cluster-call ordering) -- a malformed profile
+	// file, wherever it sits in the chain, must never reach even the
+	// start() call. Concatenating each file's own validated stage sequence
+	// in command-line order, then handing the combined sequence to
+	// runProfile unmodified, is what makes chaining seamless: runProfile
+	// itself has no notion of "files" at all, only one ordered stage list
+	// (Story 3/CAP-6's own Design Notes).
+	var stages []parsedStage
+	for _, path := range profilePaths {
+		profile, err := loadProfile(path)
+		if err != nil {
+			return err
+		}
+		fileStages, err := validateProfile(profile)
+		if err != nil {
+			// Names both the offending file (validateProfile's own "stage
+			// N" is only relative to that one file) and this file's
+			// starting position in the overall chained sequence, so a
+			// failure in, say, the third file doesn't require the operator
+			// to manually add up every earlier file's stage count to find
+			// it in the full run (review finding, Story 3).
+			return fmt.Errorf("profile %q (starts at overall stage %d): %w", path, len(stages)+1, err)
+		}
+		stages = append(stages, fileStages...)
+	}
 
 	client := &http.Client{Timeout: httpClientTimeout}
 
@@ -115,17 +138,34 @@ func run(args []string) error {
 		return err
 	}
 
-	fmt.Printf("profile-runner: completed %d stage(s) against %s\n", len(stages), baseURL)
+	fmt.Printf("profile-runner: completed %d stage(s) across %d profile file(s) against %s\n", len(stages), len(profilePaths), baseURL)
+	return nil
+}
+
+// profileFlagValue collects one or more --profile occurrences, in the
+// order given on the command line -- flag.Value's Set is called once per
+// occurrence, the standard library's own documented pattern for a
+// repeatable flag (Story 3/CAP-6).
+type profileFlagValue []string
+
+func (p *profileFlagValue) String() string {
+	return strings.Join(*p, ",")
+}
+
+func (p *profileFlagValue) Set(value string) error {
+	*p = append(*p, value)
 	return nil
 }
 
 // Stage is one {rate, duration} step in a Profile's flat stages array --
-// this story's only supported profile format: no named ramp/hold/spike
-// primitives (CAP-4) and no multi-file chaining (CAP-6), both separate,
-// later stories per the spec's Never section. Duration is the raw
-// time.ParseDuration-compatible string as authored in the file (e.g.
-// "30s", "2m"); validateProfile below is what turns it into a real
-// time.Duration.
+// this remains the only supported per-file stage format: no named
+// ramp/hold/spike primitives (CAP-4), a separate, later story per the
+// spec's Never section. (Multi-file chaining, CAP-6, is now supported --
+// see profileFlagValue and run's own loop over profilePaths below --
+// achieved by concatenating each file's own Stage list, not by changing
+// this type.) Duration is the raw time.ParseDuration-compatible string as
+// authored in the file (e.g. "30s", "2m"); validateProfile below is what
+// turns it into a real time.Duration.
 type Stage struct {
 	Rate     float64 `json:"rate"`
 	Duration string  `json:"duration"`
