@@ -39,14 +39,22 @@ type workloadRateSetter interface {
 	SetRate(ratePerSecond float64) error
 }
 
-// workloadStater is NewWorkloadStatusHandler's analogous seam for
-// Workload's get_status(). It is a separate, narrower interface from
+// workloadStatusReporter is NewWorkloadStatusHandler's own seam for
+// Workload's get_status(). It is a separate interface from
 // workloadStarter/workloadStopper -- rather than one interface bundling
-// all three methods -- so each handler is only ever given the one
-// capability it actually needs (Start/Stop never need to read State to
-// render their own response; see writeWorkloadState below).
-type workloadStater interface {
-	State() workloadgen.State
+// every method -- so each handler is only ever given the capability it
+// actually needs (Start/Stop never need to read state/rates to render
+// their own response; see writeWorkloadState below). Its single Status()
+// method (rather than three separate State()/TargetRate()/AchievedRate()
+// calls) is deliberate (review finding, spec-load-profile-driver CAP-3
+// Story 4): three independently-locked calls could interleave with a
+// concurrent SetRate()/Stop() and render a combination -- e.g. a
+// just-stopped state paired with an achieved rate from an already-reset
+// window -- that was never a real, coherent snapshot at any one instant.
+// *workloadgen.Generator's own Status() reads all three atomically under
+// one lock for exactly this reason.
+type workloadStatusReporter interface {
+	Status() (state workloadgen.State, targetRate, achievedRate float64)
 }
 
 // workloadStateResponse is start/stop/status's shared response shape:
@@ -61,14 +69,30 @@ type workloadStateResponse struct {
 	State workloadgen.State `json:"state"`
 }
 
+// workloadStatusResponse is get_status()'s own, distinct response shape:
+// {"state":"running"|"stopped","target_rate":<number>,"achieved_rate":<number>}
+// -- both rates in requests/second -- additive alongside
+// workloadStateResponse's simpler shape (start/stop never render rates,
+// so they keep using workloadStateResponse/writeWorkloadState unchanged).
+// target_rate/achieved_rate let a caller tell target-service-slowness
+// apart from the generator itself being the bottleneck (CAP-3,
+// spec-load-profile-driver SPEC.md): achieved measurably below target
+// means CAP-2's own concurrency bound is saturated, not that the target
+// is failing to keep up.
+type workloadStatusResponse struct {
+	State        workloadgen.State `json:"state"`
+	TargetRate   float64           `json:"target_rate"`
+	AchievedRate float64           `json:"achieved_rate"`
+}
+
 // NewStartWorkloadHandler returns an http.Handler serving
 // POST /api/workload/start: Workload's start(). Start() on the underlying
 // Generator is itself idempotent (workloadgen.Generator's own guarantee:
 // calling it while already running spins up no second request loop), so
 // this handler always renders the literal post-condition state --
 // running -- rather than querying State() separately; it is deliberately
-// never given a workloadStater (see workloadStater's own doc comment
-// above).
+// never given a workloadStatusReporter (see workloadStatusReporter's own
+// doc comment above).
 func NewStartWorkloadHandler(gen workloadStarter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -104,8 +128,11 @@ func NewStopWorkloadHandler(gen workloadStopper) http.Handler {
 // GET /api/workload/status: Workload's get_status(). Unlike start/stop,
 // this renders the generator's real current State() directly -- it has
 // no post-condition of its own to assert, so there is nothing to render
-// except whatever State() actually reports right now.
-func NewWorkloadStatusHandler(gen workloadStater) http.Handler {
+// except whatever State()/TargetRate()/AchievedRate() actually report
+// right now. Uses its own workloadStatusResponse/writeWorkloadStatus
+// (not the shared workloadStateResponse/writeWorkloadState start/stop
+// use) since status is the one endpoint that also renders rates (CAP-3).
+func NewWorkloadStatusHandler(gen workloadStatusReporter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
@@ -113,7 +140,12 @@ func NewWorkloadStatusHandler(gen workloadStater) http.Handler {
 			return
 		}
 
-		writeWorkloadState(w, gen.State(), "status")
+		state, targetRate, achievedRate := gen.Status()
+		writeWorkloadStatus(w, workloadStatusResponse{
+			State:        state,
+			TargetRate:   targetRate,
+			AchievedRate: achievedRate,
+		})
 	})
 }
 
@@ -223,5 +255,16 @@ func writeWorkloadState(w http.ResponseWriter, state workloadgen.State, op strin
 	w.WriteHeader(http.StatusOK)
 	if encErr := json.NewEncoder(w).Encode(workloadStateResponse{State: state}); encErr != nil {
 		log.Printf("api: workload: %s: failed to encode response: %v", op, encErr)
+	}
+}
+
+// writeWorkloadStatus renders resp as get_status()'s own 200 JSON envelope
+// -- status's analogue of writeWorkloadState above, kept separate since
+// its response shape (state + rates) differs from start/stop's.
+func writeWorkloadStatus(w http.ResponseWriter, resp workloadStatusResponse) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if encErr := json.NewEncoder(w).Encode(resp); encErr != nil {
+		log.Printf("api: workload: status: failed to encode response: %v", encErr)
 	}
 }

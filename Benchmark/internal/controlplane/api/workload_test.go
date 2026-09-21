@@ -30,17 +30,30 @@ type fakeWorkloadStopper struct {
 
 func (f *fakeWorkloadStopper) Stop() { f.calls++ }
 
-// fakeWorkloadStater implements workloadStater against a caller-set
-// state, for NewWorkloadStatusHandler.
-type fakeWorkloadStater struct {
-	state workloadgen.State
+// fakeWorkloadStatusReporter implements workloadStatusReporter against
+// caller-set state/rates, for NewWorkloadStatusHandler.
+type fakeWorkloadStatusReporter struct {
+	state        workloadgen.State
+	targetRate   float64
+	achievedRate float64
 }
 
-func (f *fakeWorkloadStater) State() workloadgen.State { return f.state }
+func (f *fakeWorkloadStatusReporter) Status() (workloadgen.State, float64, float64) {
+	return f.state, f.targetRate, f.achievedRate
+}
 
 func decodeWorkloadState(t *testing.T, rec *httptest.ResponseRecorder) workloadStateResponse {
 	t.Helper()
 	var body workloadStateResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body
+}
+
+func decodeWorkloadStatus(t *testing.T, rec *httptest.ResponseRecorder) workloadStatusResponse {
+	t.Helper()
+	var body workloadStatusResponse
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -151,7 +164,7 @@ func TestNewStopWorkloadHandler_RejectsNonPost(t *testing.T) {
 // query" I/O Matrix row for both real states: get_status() reports the
 // generator's real current state, never a derived label.
 func TestNewWorkloadStatusHandler_ReportsRunning(t *testing.T) {
-	fake := &fakeWorkloadStater{state: workloadgen.StateRunning}
+	fake := &fakeWorkloadStatusReporter{state: workloadgen.StateRunning}
 	handler := NewWorkloadStatusHandler(fake)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/workload/status", nil)
@@ -161,13 +174,13 @@ func TestNewWorkloadStatusHandler_ReportsRunning(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if body := decodeWorkloadState(t, rec); body.State != workloadgen.StateRunning {
+	if body := decodeWorkloadStatus(t, rec); body.State != workloadgen.StateRunning {
 		t.Fatalf("state = %q, want %q", body.State, workloadgen.StateRunning)
 	}
 }
 
 func TestNewWorkloadStatusHandler_ReportsStopped(t *testing.T) {
-	fake := &fakeWorkloadStater{state: workloadgen.StateStopped}
+	fake := &fakeWorkloadStatusReporter{state: workloadgen.StateStopped}
 	handler := NewWorkloadStatusHandler(fake)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/workload/status", nil)
@@ -177,13 +190,34 @@ func TestNewWorkloadStatusHandler_ReportsStopped(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if body := decodeWorkloadState(t, rec); body.State != workloadgen.StateStopped {
+	if body := decodeWorkloadStatus(t, rec); body.State != workloadgen.StateStopped {
 		t.Fatalf("state = %q, want %q", body.State, workloadgen.StateStopped)
 	}
 }
 
+// TestNewWorkloadStatusHandler_ReportsTargetAndAchievedRate covers CAP-3
+// (spec-load-profile-driver SPEC.md): status() renders both rates
+// alongside state, exactly as the underlying Generator reports them --
+// the handler itself does no computation, just forwards both values.
+func TestNewWorkloadStatusHandler_ReportsTargetAndAchievedRate(t *testing.T) {
+	fake := &fakeWorkloadStatusReporter{state: workloadgen.StateRunning, targetRate: 100, achievedRate: 37.5}
+	handler := NewWorkloadStatusHandler(fake)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workload/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	body := decodeWorkloadStatus(t, rec)
+	if body.TargetRate != 100 {
+		t.Errorf("target_rate = %v, want 100", body.TargetRate)
+	}
+	if body.AchievedRate != 37.5 {
+		t.Errorf("achieved_rate = %v, want 37.5", body.AchievedRate)
+	}
+}
+
 func TestNewWorkloadStatusHandler_RejectsNonGet(t *testing.T) {
-	fake := &fakeWorkloadStater{state: workloadgen.StateRunning}
+	fake := &fakeWorkloadStatusReporter{state: workloadgen.StateRunning}
 	handler := NewWorkloadStatusHandler(fake)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/workload/status", nil)
