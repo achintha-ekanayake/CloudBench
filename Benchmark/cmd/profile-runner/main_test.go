@@ -583,6 +583,150 @@ func TestRun_NoResultsArtifactWrittenWhenStartFails(t *testing.T) {
 	}
 }
 
+// TestRunProfile_TruncatedStartResponseBodyStillCallsStop covers a 2xx
+// start() response whose body read fails (review finding, PR #2): the
+// already-successful status code must still count as success, and the
+// tail's guaranteed stop() call must still be reached -- previously a
+// truncated-but-2xx response turned into a reported "start: read response
+// body: ..." failure that returned before ever calling stop(), leaving the
+// generator running with no stop attempted.
+func TestRunProfile_TruncatedStartResponseBodyStillCallsStop(t *testing.T) {
+	var mu sync.Mutex
+	var stopCalled bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/workload/start":
+			// A Content-Length that overstates the actual body causes the
+			// client's body read to fail with io.ErrUnexpectedEOF even
+			// though the status line/headers already reported success --
+			// the exact "2xx but the body read fails" condition.
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/rate", "/api/workload/status":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running","achieved_rate":9.5}`))
+		case "/api/workload/stop":
+			mu.Lock()
+			stopCalled = true
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"stopped"}`))
+		default:
+			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
+
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	if err != nil {
+		t.Fatalf("runProfile() error = %v, want nil (a truncated-but-2xx start() response must not abort the run)", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("got %d stage results, want 1", len(results))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !stopCalled {
+		t.Fatal("stop() was never called -- a truncated start() response body must not skip the guaranteed stop() call")
+	}
+}
+
+// TestRunProfile_InterruptDuringStatusSampleIsNotDelayed covers a
+// SIGINT/SIGTERM (ctx cancellation) arriving while a per-stage achieved-rate
+// sample is already in flight (review finding, PR #2): the sample's own
+// context must be derived from ctx, not context.Background(), so the
+// in-flight GET /api/workload/status call is aborted immediately rather
+// than blocking runProfile from reaching stop() for up to
+// statusSampleTimeout (10s). This targets a different window than
+// TestRunProfile_InterruptedMidProfile: here the stage's wait has already
+// completed normally, and the interrupt lands during the sample itself.
+func TestRunProfile_InterruptDuringStatusSampleIsNotDelayed(t *testing.T) {
+	var mu sync.Mutex
+	var statusCalled bool
+	statusHandlerEntered := make(chan struct{}, 1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/workload/start", "/api/workload/rate", "/api/workload/stop":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/status":
+			mu.Lock()
+			statusCalled = true
+			mu.Unlock()
+			select {
+			case statusHandlerEntered <- struct{}{}:
+			default:
+			}
+			// Hangs until the client cancels (proving cancellation, not a
+			// timer, ended the wait) or a generous safety cap, simulating
+			// an unresponsive control-plane during the sample -- the same
+			// condition that would plausibly prompt an operator to
+			// interrupt in the first place.
+			select {
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"achieved_rate":1}`))
+			}
+		default:
+			t.Errorf("unexpected request to undocumented path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stages := []parsedStage{{Rate: 10, Duration: 5 * time.Millisecond}}
+
+	type outcome struct {
+		results []stageResult
+		err     error
+	}
+	done := make(chan outcome, 1)
+	start := time.Now()
+	go func() {
+		results, err := runProfile(ctx, srv.Client(), srv.URL, stages)
+		done <- outcome{results: results, err: err}
+	}()
+
+	select {
+	case <-statusHandlerEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("status handler was never entered -- test setup did not reach the intended window")
+	}
+	cancel()
+
+	var got outcome
+	select {
+	case got = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("runProfile() did not return within 3s of ctx being canceled during an in-flight status sample")
+	}
+	if got.err != nil {
+		t.Fatalf("runProfile() error = %v, want nil after an interrupt", got.err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("runProfile() took %v to return, want well under statusSampleTimeout (10s) -- an interrupt during an in-flight status sample must cancel it promptly, not block until the timeout", elapsed)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !statusCalled {
+		t.Fatal("status handler was never called, want the test to actually exercise an in-flight sample")
+	}
+}
+
 // TestRunProfile_FailedAchievedRateSampleDoesNotFailStage covers the
 // best-effort GET /api/workload/status sample failing (a non-2xx status):
 // the run must still succeed, the stage must still get a results-dump

@@ -63,10 +63,14 @@ const httpClientTimeout = 30 * time.Second
 const stopCallTimeout = 10 * time.Second
 
 // statusSampleTimeout bounds each per-stage GET /api/workload/status call
-// (Story 5/CAP-5). Mirrors stopCallTimeout's own reasoning: it is issued
-// against a fresh context.Background(), never a stage's own (possibly
-// already-canceled-by-SIGINT/SIGTERM) ctx -- an interrupted run must still
-// be able to sample the interrupted stage's achieved rate before stop().
+// (Story 5/CAP-5) on top of whatever runProfile's own ctx already allows.
+// The sample is derived from ctx itself (not context.Background(), unlike
+// stopCtx/stopCallTimeout below) and is only ever attempted once a stage's
+// wait completes without being interrupted -- see the "Skipped entirely on
+// interrupt" comment in runProfile. Deriving from ctx means a
+// SIGINT/SIGTERM arriving while a sample is already in flight cancels it
+// immediately, rather than leaving runProfile unable to reach the tail's
+// stop() call for up to this duration (review finding, PR #2).
 const statusSampleTimeout = 10 * time.Second
 
 func main() {
@@ -444,7 +448,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 			// below with AchievedRate left at its zero value.
 			var achieved float64
 			if !interrupted {
-				sampleCtx, sampleCancel := context.WithTimeout(context.Background(), statusSampleTimeout)
+				sampleCtx, sampleCancel := context.WithTimeout(ctx, statusSampleTimeout)
 				var sampleErr error
 				achieved, sampleErr = getWorkloadAchievedRate(sampleCtx, client, baseURL)
 				sampleCancel()
@@ -535,10 +539,17 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		respBody, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
+		// A body-read failure here does not invalidate the
+		// already-successful status code (review finding, PR #2):
+		// start/rate/stop never look at the body at all, and
+		// getWorkloadAchievedRate -- the one caller that does -- already
+		// treats an empty/malformed body as its own best-effort, non-fatal
+		// failure via its own json.Unmarshal error path. Failing the call
+		// itself on a truncated read would instead turn an
+		// already-succeeded start()/set_rate()/stop() into a reported
+		// failure -- for start() specifically, aborting before the tail's
+		// guaranteed stop() call is ever reached.
+		respBody, _ := io.ReadAll(resp.Body)
 		return respBody, nil
 	}
 
