@@ -58,7 +58,7 @@ context:
 
 ## Implementation Notes
 
-Live check (kind-cloudbench, 2026-10-13): `lifecycle deploy` could not upgrade the existing release (server-side-apply conflicts with field manager `cp` on Secrets and StatefulSets, unrelated to this change), so the chart's rendered resources were verified by unit tests only. The HPA behaviour was checked by applying the same figures to `frontend` with `kubectl set resources` plus a temporary HPA (CPU 50%): `<unknown>` for the first minutes (HPA ignores a freshly restarted pod during its CPU initialization window), then a numeric utilisation (0%, idle). HPA deleted and `frontend` resources reverted afterwards; replicas unchanged at 1. No generator load was run, so the value shown is idle utilisation.
+Live check (kind-cloudbench, 2026-10-13), full: the first attempt could not upgrade the old release (server-side-apply conflicts with field manager `cp` on Secrets and StatefulSets), so the release was torn down and reinstalled from the chart (`lifecycle teardown`, `install`, `deploy`; images reused, the fault-daemon image rebuild failed on `apt-get`, unrelated). Rendered resources on all four Deployments matched the defaults. `lifecycle scale frontend 2` then `lifecycle deploy` (upgrade) kept replicas at 2. A temporary HPA (CPU 50%, min=max=2) on `frontend` reported `<unknown>` while pods were fresh, then 18% under a 200 req/s profile-runner hold (achieved 199.5), matching `kubectl top` (about 48m of a 250m request). HPA deleted, `frontend` scaled back to 1.
 
 ## Spec Change Log
 
