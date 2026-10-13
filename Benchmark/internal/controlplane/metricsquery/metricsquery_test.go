@@ -226,3 +226,81 @@ func TestErrorRateQuery_IsFlooredAtZero(t *testing.T) {
 		t.Fatalf("errorRateQuery() = %q has %d '(' and %d ')', want them balanced", q, opens, closes)
 	}
 }
+
+func podVector(rates map[string]float64) model.Vector {
+	var v model.Vector
+	for pod, r := range rates {
+		v = append(v, &model.Sample{Metric: model.Metric{"pod": model.LabelValue(pod)}, Value: model.SampleValue(r)})
+	}
+	return v
+}
+
+// TestClient_PodRates_PerPodMaps covers the per-pod read: one rate per pod
+// for offered and served, sorted by pod name via Pods(); a pod with only an
+// offered series (just started, nothing served yet) still appears.
+func TestClient_PodRates_PerPodMaps(t *testing.T) {
+	fake := &fakeQueryAPI{
+		queryFunc: func(ctx context.Context, query string, ts time.Time, opts ...v1.Option) (model.Value, v1.Warnings, error) {
+			if !strings.Contains(query, "sum by (pod)") || !strings.Contains(query, `service="frontend"`) || !strings.Contains(query, "[10s]") {
+				t.Fatalf("unexpected query: %s", query)
+			}
+			if strings.Contains(query, "requests_offered_total") {
+				return podVector(map[string]float64{"frontend-b": 5, "frontend-a": 10, "frontend-c": 0}), nil, nil
+			}
+			return podVector(map[string]float64{"frontend-b": 5, "frontend-a": 9}), nil, nil
+		},
+	}
+	client := &Client{api: fake}
+
+	got, err := client.PodRates(context.Background(), "frontend")
+	if err != nil {
+		t.Fatalf("PodRates() error = %v", err)
+	}
+	if got.Offered["frontend-a"] != 10 || got.Served["frontend-a"] != 9 || got.Offered["frontend-b"] != 5 {
+		t.Fatalf("PodRates() = %+v", got)
+	}
+	if v, ok := got.Served["frontend-c"]; !ok || v != 0 {
+		t.Errorf("frontend-c served = %v (present=%v), want zero-filled 0", v, ok)
+	}
+	if pods := got.Pods(); strings.Join(pods, ",") != "frontend-a,frontend-b,frontend-c" {
+		t.Errorf("Pods() = %v, want sorted a,b,c", pods)
+	}
+}
+
+// TestClient_PodRates_NoSamplesAndBadValues covers an empty vector (no
+// pods yet) and NaN / pod-less samples being dropped rather than erroring.
+func TestClient_PodRates_NoSamplesAndBadValues(t *testing.T) {
+	fake := &fakeQueryAPI{
+		queryFunc: func(ctx context.Context, query string, ts time.Time, opts ...v1.Option) (model.Value, v1.Warnings, error) {
+			if strings.Contains(query, "requests_offered_total") {
+				return model.Vector{}, nil, nil
+			}
+			return model.Vector{
+				{Metric: model.Metric{"pod": "p1"}, Value: model.SampleValue(math.NaN())},
+				{Metric: model.Metric{}, Value: 3},
+			}, nil, nil
+		},
+	}
+	got, err := (&Client{api: fake}).PodRates(context.Background(), "catalog")
+	if err != nil {
+		t.Fatalf("PodRates() error = %v", err)
+	}
+	if len(got.Offered) != 0 || len(got.Served) != 0 || len(got.Pods()) != 0 {
+		t.Fatalf("PodRates() = %+v, want empty", got)
+	}
+}
+
+// TestClient_PodRates_QueryErrorPropagates covers Prometheus being
+// unreachable: the error is wrapped and returned, as in Metrics.
+func TestClient_PodRates_QueryErrorPropagates(t *testing.T) {
+	boom := errors.New("connection refused")
+	fake := &fakeQueryAPI{
+		queryFunc: func(ctx context.Context, query string, ts time.Time, opts ...v1.Option) (model.Value, v1.Warnings, error) {
+			return nil, nil, boom
+		},
+	}
+	_, err := (&Client{api: fake}).PodRates(context.Background(), "orders")
+	if !errors.Is(err, boom) {
+		t.Fatalf("PodRates() error = %v, want wrapping %v", err, boom)
+	}
+}

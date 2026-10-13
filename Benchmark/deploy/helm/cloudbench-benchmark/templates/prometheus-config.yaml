@@ -1,15 +1,17 @@
-# Prometheus's own static scrape config (AD-4, AD-11 minimalism): a plain
-# ConfigMap mounted into prometheus.yaml's Deployment, listing the four
-# domain services' bare Service DNS names/ports directly. No
-# prometheus-operator/ServiceMonitor CRDs here -- this chart has no operator
-# pattern anywhere else, and Story 4.1 only needs Prometheus to actually be
-# scraping these `/metrics` endpoints, not a dynamically discovered target
-# list (that's out of scope for this story).
+# Prometheus's scrape config (AD-4, AD-11 minimalism): a plain ConfigMap
+# mounted into prometheus-deployment.yaml, using Kubernetes pod discovery
+# (role: pod, this namespace only) so every domain pod is scraped on its own
+# with a `pod` label. A static ClusterIP target read whichever single pod
+# answered and under-read any service above one replica. No
+# prometheus-operator/ServiceMonitor CRDs -- this chart has no operator
+# pattern anywhere else.
 #
 # job_name is the bare service name ("frontend"/"catalog"/"checkout"/
-# "orders") with no prefix, matching this story's own acceptance criterion
-# that Prometheus's `up{job=~"frontend|catalog|checkout|orders"}` series
-# reads 1 for all four once the chart is deployed.
+# "orders") with no prefix, so `up{job=~"frontend|catalog|checkout|orders"}`
+# reads 1 per pod. Pods are kept when app.kubernetes.io/name equals the
+# service, the container port is named "http" and the phase is Running
+# (Ready or not; the Service routes only to Ready pods, so a not-Ready pod
+# just reports a zero rate).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,14 +33,70 @@ data:
 
     scrape_configs:
       - job_name: frontend
-        static_configs:
-          - targets: ["frontend:{{ .Values.frontend.port }}"]
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["{{ .Release.Namespace }}"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: frontend
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
       - job_name: catalog
-        static_configs:
-          - targets: ["catalog:{{ .Values.catalog.port }}"]
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["{{ .Release.Namespace }}"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: catalog
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
       - job_name: checkout
-        static_configs:
-          - targets: ["checkout:{{ .Values.checkout.port }}"]
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["{{ .Release.Namespace }}"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: checkout
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
       - job_name: orders
-        static_configs:
-          - targets: ["orders:{{ .Values.orders.port }}"]
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["{{ .Release.Namespace }}"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: orders
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod

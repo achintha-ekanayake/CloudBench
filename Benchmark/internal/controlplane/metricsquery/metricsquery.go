@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/prometheus/client_golang/api"
@@ -127,6 +128,98 @@ func (c *Client) Metrics(ctx context.Context, service string) (Metrics, error) {
 		OfferedRate:      offeredRate,
 		ServedThroughput: servedThroughput,
 	}, nil
+}
+
+// PodRates is the per-pod view of offered and served request rates for one
+// service, in requests/second over the same 10s window as Metrics. It is a
+// Go-only read (no HTTP endpoint): operators see the same split through the
+// `pod` label in Prometheus. Every pod seen in either query appears in both
+// maps, zero-filled where it has no series yet (AD-4 cold-start rule).
+type PodRates struct {
+	Offered map[string]float64
+	Served  map[string]float64
+}
+
+// Pods returns every pod name present in either map, sorted.
+func (r PodRates) Pods() []string {
+	seen := make(map[string]struct{}, len(r.Offered)+len(r.Served))
+	for p := range r.Offered {
+		seen[p] = struct{}{}
+	}
+	for p := range r.Served {
+		seen[p] = struct{}{}
+	}
+	pods := make([]string, 0, len(seen))
+	for p := range seen {
+		pods = append(pods, p)
+	}
+	sort.Strings(pods)
+	return pods
+}
+
+// PodRates runs the per-pod offered and served rate queries for service.
+// Series for pods that no longer exist fall out of the 10s window on their
+// own, so removed pods are not reported once their samples age out.
+func (c *Client) PodRates(ctx context.Context, service string) (PodRates, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+
+	// One instant for both queries so offered and served are comparable.
+	ts := time.Now()
+	offered, err := c.podVectorQuery(ctx, offeredRatePerPodQuery(service), ts)
+	if err != nil {
+		return PodRates{}, err
+	}
+	served, err := c.podVectorQuery(ctx, servedThroughputPerPodQuery(service), ts)
+	if err != nil {
+		return PodRates{}, err
+	}
+	for pod := range offered {
+		if _, ok := served[pod]; !ok {
+			served[pod] = 0
+		}
+	}
+	for pod := range served {
+		if _, ok := offered[pod]; !ok {
+			offered[pod] = 0
+		}
+	}
+	return PodRates{Offered: offered, Served: served}, nil
+}
+
+// offeredRatePerPodQuery is offeredRateQuery split by the `pod` label that
+// Prometheus's pod discovery attaches to every scraped series.
+func offeredRatePerPodQuery(service string) string {
+	return fmt.Sprintf("sum by (pod) (rate(cloudbench_requests_offered_total{service=%q}[%s]))", service, window)
+}
+
+// servedThroughputPerPodQuery is servedThroughputQuery split by pod.
+func servedThroughputPerPodQuery(service string) string {
+	return fmt.Sprintf("sum by (pod) (rate(cloudbench_requests_served_total{service=%q}[%s]))", service, window)
+}
+
+// podVectorQuery runs promql as an instant query and maps each sample's
+// `pod` label to its value. NaN/Inf samples and samples without a pod label
+// are dropped, consistent with scalarQuery's treatment of no data.
+func (c *Client) podVectorQuery(ctx context.Context, promql string, ts time.Time) (map[string]float64, error) {
+	value, _, err := c.api.Query(ctx, promql, ts)
+	if err != nil {
+		return nil, fmt.Errorf("metricsquery: query %q: %w", promql, err)
+	}
+	out := map[string]float64{}
+	vector, ok := value.(model.Vector)
+	if !ok {
+		return out, nil
+	}
+	for _, sample := range vector {
+		pod := string(sample.Metric["pod"])
+		f := float64(sample.Value)
+		if pod == "" || math.IsNaN(f) || math.IsInf(f, 0) {
+			continue
+		}
+		out[pod] = f
+	}
+	return out, nil
 }
 
 // quantileQuery builds the p50/p95/p99 PromQL pattern for service at

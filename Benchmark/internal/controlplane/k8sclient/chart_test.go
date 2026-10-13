@@ -108,6 +108,10 @@ func TestLoadEmbeddedChart_RendersWithoutError(t *testing.T) {
 		"prometheus-deployment.yaml",
 		"prometheus-service.yaml",
 		"prometheus-config.yaml",
+		// Per-pod scrape discovery: Prometheus's own identity and pods grant.
+		"prometheus-serviceaccount.yaml",
+		"prometheus-role.yaml",
+		"prometheus-rolebinding.yaml",
 		// Story 4.3: metrics-server + its RBAC/APIService (AD-1, AD-17) --
 		// the first component in this chart needing any RBAC.
 		"metrics-server-serviceaccount.yaml",
@@ -857,6 +861,18 @@ type prometheusScrapeConfig struct {
 		StaticConfigs []struct {
 			Targets []string `json:"targets"`
 		} `json:"static_configs"`
+		KubernetesSDConfigs []struct {
+			Role       string `json:"role"`
+			Namespaces struct {
+				Names []string `json:"names"`
+			} `json:"namespaces"`
+		} `json:"kubernetes_sd_configs"`
+		RelabelConfigs []struct {
+			SourceLabels []string `json:"source_labels"`
+			Regex        string   `json:"regex"`
+			Action       string   `json:"action"`
+			TargetLabel  string   `json:"target_label"`
+		} `json:"relabel_configs"`
 	} `json:"scrape_configs"`
 }
 
@@ -896,23 +912,176 @@ func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
 		t.Errorf("global.scrape_interval = %q, want %q (Story 4.2's 10s query window needs >=2 samples per window)", cfg.Global.ScrapeInterval, "5s")
 	}
 
-	wantTargets := map[string]string{
-		"frontend": "frontend:8080",
-		"catalog":  "catalog:8080",
-		"checkout": "checkout:8080",
-		"orders":   "orders:8080",
-	}
-	gotTargets := map[string]string{}
+	wantJobs := []string{"frontend", "catalog", "checkout", "orders"}
+	gotJobs := map[string]bool{}
 	for _, sc := range cfg.ScrapeConfigs {
-		if len(sc.StaticConfigs) != 1 || len(sc.StaticConfigs[0].Targets) != 1 {
-			t.Errorf("job %q: static_configs/targets = %+v, want exactly one target", sc.JobName, sc.StaticConfigs)
+		gotJobs[sc.JobName] = true
+		if len(sc.StaticConfigs) != 0 {
+			t.Errorf("job %q: static_configs = %+v, want none (pod discovery only)", sc.JobName, sc.StaticConfigs)
+		}
+		if len(sc.KubernetesSDConfigs) != 1 || sc.KubernetesSDConfigs[0].Role != "pod" {
+			t.Errorf("job %q: kubernetes_sd_configs = %+v, want exactly one role=pod", sc.JobName, sc.KubernetesSDConfigs)
 			continue
 		}
-		gotTargets[sc.JobName] = sc.StaticConfigs[0].Targets[0]
+		if names := sc.KubernetesSDConfigs[0].Namespaces.Names; len(names) != 1 || names[0] != Namespace {
+			t.Errorf("job %q: discovery namespaces = %v, want [%s] only", sc.JobName, names, Namespace)
+		}
+		keeps := map[string]string{}
+		keepCount := 0
+		podLabelFromName := false
+		for _, rc := range sc.RelabelConfigs {
+			if rc.Action == "keep" && len(rc.SourceLabels) == 1 {
+				keeps[rc.SourceLabels[0]] = rc.Regex
+			}
+			if rc.Action == "keep" {
+				keepCount++
+			}
+			if rc.TargetLabel == "pod" && len(rc.SourceLabels) == 1 && rc.SourceLabels[0] == "__meta_kubernetes_pod_name" {
+				podLabelFromName = true
+			}
+		}
+		wantKeeps := map[string]string{
+			"__meta_kubernetes_pod_label_app_kubernetes_io_name": sc.JobName,
+			"__meta_kubernetes_pod_container_port_name":          "http",
+			"__meta_kubernetes_pod_phase":                        "Running",
+		}
+		if !reflect.DeepEqual(keeps, wantKeeps) {
+			t.Errorf("job %q: keep rules = %+v, want %+v", sc.JobName, keeps, wantKeeps)
+		}
+		if keepCount != len(wantKeeps) {
+			t.Errorf("job %q: %d keep rules, want exactly %d (no duplicates)", sc.JobName, keepCount, len(wantKeeps))
+		}
+		if !podLabelFromName {
+			t.Errorf("job %q: no relabel of __meta_kubernetes_pod_name into the pod label", sc.JobName)
+		}
 	}
-	if !reflect.DeepEqual(gotTargets, wantTargets) {
-		t.Errorf("scrape_configs job->target = %+v, want %+v (each service scraped under its own job_name, at its own host:port)", gotTargets, wantTargets)
+	for _, j := range wantJobs {
+		if !gotJobs[j] {
+			t.Errorf("missing scrape job %q", j)
+		}
 	}
+	if len(cfg.ScrapeConfigs) != len(wantJobs) {
+		t.Errorf("scrape_configs has %d jobs, want %d", len(cfg.ScrapeConfigs), len(wantJobs))
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusKeepRulesMatchDeployments ties the scrape
+// keep rules to the domain Deployments: each pod template must carry
+// app.kubernetes.io/name equal to the job name and a container port named
+// "http", or discovery silently finds zero targets for that job.
+func TestLoadEmbeddedChart_PrometheusKeepRulesMatchDeployments(t *testing.T) {
+	rendered := renderChart(t)
+	for _, svc := range []string{"frontend", "catalog", "checkout", "orders"} {
+		var dep struct {
+			Spec struct {
+				Template struct {
+					Metadata struct {
+						Labels map[string]string `json:"labels"`
+					} `json:"metadata"`
+					Spec struct {
+						Containers []struct {
+							Ports []struct {
+								Name string `json:"name"`
+							} `json:"ports"`
+						} `json:"containers"`
+					} `json:"spec"`
+				} `json:"template"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, svc+"-deployment.yaml")), &dep); err != nil {
+			t.Fatalf("unmarshal %s-deployment.yaml: %v", svc, err)
+		}
+		if got := dep.Spec.Template.Metadata.Labels["app.kubernetes.io/name"]; got != svc {
+			t.Errorf("%s: pod label app.kubernetes.io/name = %q, want %q", svc, got, svc)
+		}
+		httpPorts := 0
+		for _, c := range dep.Spec.Template.Spec.Containers {
+			for _, port := range c.Ports {
+				if port.Name == "http" {
+					httpPorts++
+				}
+			}
+		}
+		if httpPorts != 1 {
+			t.Errorf("%s: %d container ports named http, want exactly 1 (one target per pod)", svc, httpPorts)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusPodDiscoveryRBAC guards that Prometheus
+// runs under its own ServiceAccount, bound to a namespaced Role limited to
+// reading pods (no ClusterRole).
+func TestLoadEmbeddedChart_PrometheusPodDiscoveryRBAC(t *testing.T) {
+	rendered := renderChart(t)
+
+	var dep deploymentServiceAccountShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-deployment.yaml")), &dep); err != nil {
+		t.Fatalf("unmarshal prometheus-deployment.yaml: %v", err)
+	}
+	if dep.Spec.Template.Spec.ServiceAccountName != "prometheus" {
+		t.Errorf("serviceAccountName = %q, want prometheus", dep.Spec.Template.Spec.ServiceAccountName)
+	}
+
+	var binding rbacSubjectShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-rolebinding.yaml")), &binding); err != nil {
+		t.Fatalf("unmarshal prometheus-rolebinding.yaml: %v", err)
+	}
+	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != "prometheus" {
+		t.Errorf("roleRef = %+v, want {Kind:Role Name:prometheus}", binding.RoleRef)
+	}
+	if len(binding.Subjects) != 1 || binding.Subjects[0].Kind != "ServiceAccount" || binding.Subjects[0].Name != "prometheus" || binding.Subjects[0].Namespace != Namespace {
+		t.Errorf("subjects = %+v, want one ServiceAccount prometheus in %s", binding.Subjects, Namespace)
+	}
+
+	var sa struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-serviceaccount.yaml")), &sa); err != nil {
+		t.Fatalf("unmarshal prometheus-serviceaccount.yaml: %v", err)
+	}
+	if sa.Metadata.Name != "prometheus" {
+		t.Errorf("ServiceAccount name = %q, want prometheus", sa.Metadata.Name)
+	}
+
+	var role struct {
+		Kind     string `json:"kind"`
+		Metadata struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+		Rules []struct {
+			APIGroups []string `json:"apiGroups"`
+			Resources []string `json:"resources"`
+			Verbs     []string `json:"verbs"`
+		} `json:"rules"`
+	}
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-role.yaml")), &role); err != nil {
+		t.Fatalf("unmarshal prometheus-role.yaml: %v", err)
+	}
+	if role.Kind != "Role" || role.Metadata.Name != binding.RoleRef.Name || role.Metadata.Namespace != Namespace {
+		t.Errorf("role = %+v, want namespaced Role %q in %s", role, binding.RoleRef.Name, Namespace)
+	}
+	if len(role.Rules) != 1 {
+		t.Fatalf("rules = %+v, want exactly one (pods only)", role.Rules)
+	}
+	r := role.Rules[0]
+	if !reflect.DeepEqual(r.APIGroups, []string{""}) || !reflect.DeepEqual(r.Resources, []string{"pods"}) || !reflect.DeepEqual(r.Verbs, []string{"get", "list", "watch"}) {
+		t.Errorf("rule = %+v, want core/pods get,list,watch", r)
+	}
+}
+
+// deploymentServiceAccountShape pulls serviceAccountName out of a rendered
+// Deployment.
+type deploymentServiceAccountShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				ServiceAccountName string `json:"serviceAccountName"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
 }
 
 // metricsServerDeploymentShape is the minimal shape needed to pull

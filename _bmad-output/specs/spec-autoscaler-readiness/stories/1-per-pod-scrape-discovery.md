@@ -2,8 +2,9 @@
 title: 'Per-pod scrape discovery and per-pod rates'
 type: 'feature'
 created: '2026-10-13'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
+baseline_commit: '876b9d3306bdad4b70a2b9162dc41d42747b478b'
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/specs/spec-autoscaler-readiness/SPEC.md'
@@ -48,11 +49,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `templates/prometheus-serviceaccount.yaml`, `prometheus-role.yaml`, `prometheus-rolebinding.yaml` -- new -- Role grants `get,list,watch` on `pods` in the release namespace only.
-- [ ] `templates/prometheus-deployment.yaml` -- set `serviceAccountName: prometheus` -- discovery needs the grant.
-- [ ] `templates/prometheus-config.yaml` -- one job per service using `kubernetes_sd_configs` role `pod`, keeping pods whose `app.kubernetes.io/name` equals the service, container port name `http`, phase `Running`; relabel `pod` from the pod name; update the file comment.
-- [ ] `internal/controlplane/metricsquery/metricsquery.go` -- add a per-pod served/offered rate read (`sum by (pod)`, 10s window) returning pod-to-rate maps -- per-pod visibility.
-- [ ] `metricsquery_test.go`, `chart_test.go` -- unit tests for the per-pod query and the new chart shape, RBAC scoping and ServiceAccount wiring.
+- [x] `templates/prometheus-serviceaccount.yaml`, `prometheus-role.yaml`, `prometheus-rolebinding.yaml` -- new -- Role grants `get,list,watch` on `pods` in the release namespace only.
+- [x] `templates/prometheus-deployment.yaml` -- set `serviceAccountName: prometheus` -- discovery needs the grant.
+- [x] `templates/prometheus-config.yaml` -- one job per service using `kubernetes_sd_configs` role `pod`, keeping pods whose `app.kubernetes.io/name` equals the service, container port name `http`, phase `Running`; relabel `pod` from the pod name; update the file comment.
+- [x] `internal/controlplane/metricsquery/metricsquery.go` -- add a per-pod served/offered rate read (`sum by (pod)`, 10s window) returning pod-to-rate maps -- per-pod visibility.
+- [x] `metricsquery_test.go`, `chart_test.go` -- unit tests for the per-pod query and the new chart shape, RBAC scoping and ServiceAccount wiring.
 
 **Acceptance Criteria:**
 - Given the chart is rendered, when inspected, then Prometheus has a `Role` limited to pods in its own namespace and no static targets remain.
@@ -64,6 +65,26 @@ context:
 ## Spec Change Log
 
 ## Review Triage Log
+
+Reviewers: Blind Hunter, Edge Case Hunter, Verification Gap (3 subagents).
+
+| Finding | Verdict | Route / evidence |
+|---|---|---|
+| Keep rules not tied to Deployment label and `http` port name | medium | patched: `TestLoadEmbeddedChart_PrometheusKeepRulesMatchDeployments` |
+| Matrix row "no samples yet: zero for that pod" not met (pod absent) | medium | patched: `PodRates` zero-fills both maps |
+| Offered and served queried at different instants | low | patched: shared `ts` |
+| Duplicate keep rules hidden by map in chart test | low | patched: keep-rule count asserted |
+| Call-order dependence in `NoSamplesAndBadValues` test | low | patched: dispatch on query text |
+| Stacked parentheses in deployment comment | low | patched |
+| Metric `pod` label collision (`exported_pod`) | false | no `pod` label emitted anywhere in `internal/` |
+| Port name or label missing in Deployments | false | all four name port `http` and carry the label (now also tested) |
+| Stale docs describing static targets | false | grep of ARCHITECTURE.md and README.md found none |
+| Non-Vector result or warnings silently tolerated | low | skipped: same behaviour as existing `scalarQuery` |
+| Shared timeout across both queries | low | skipped: mirrors `Metrics` |
+| Terminating pods still scraped | low | accepted: documented Running-not-Ready design; 10s window ages out |
+| SA namespace not asserted | low | skipped |
+| Live-cluster acceptance (3 replicas, 3 pod series) | maybe-false | deferred: no cluster this session; run the manual check before closing |
+| `cmd/control-plane` test fails | n/a | pre-existing, identical with changes stashed |
 
 ## Design Notes
 

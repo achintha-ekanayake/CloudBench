@@ -1,6 +1,6 @@
 # Literal Deployment/Service name "prometheus" (AD-20) -- see
 # control-plane-deployment.yaml for why no fullname prefixing is used.
-# Minimal static-scrape Prometheus (AD-4, AD-11): a plain Deployment, no
+# Minimal pod-discovery Prometheus (AD-4, AD-11): a plain Deployment, no
 # prometheus-operator/ServiceMonitor CRDs -- this chart has no operator
 # pattern anywhere else. Its config is mounted from prometheus-config.yaml's
 # ConfigMap; no persistent storage is provisioned for its TSDB (AD-11
@@ -29,6 +29,9 @@ spec:
       labels:
         app.kubernetes.io/name: prometheus
     spec:
+      # Pod discovery (prometheus-config.yaml) needs the pods grant bound to
+      # this ServiceAccount (prometheus-role.yaml).
+      serviceAccountName: prometheus
       # The official prom/prometheus image already runs as its own "nobody"
       # user (uid/gid 65534) -- see catalog-deployment.yaml's comment for
       # why runAsNonRoot needs this pinned explicitly (Kubernetes can't
