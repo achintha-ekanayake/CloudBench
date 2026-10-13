@@ -14,6 +14,12 @@ frontend:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
+  # Default figures are metadata.yaml's declared resources for frontend, as a
+  # visible placeholder (request equals limit). Replace with measured values
+  # after the first capacity run; requests drive an HPA's CPU utilisation.
+  resources:
+    requests: {cpu: 250m, memory: 128Mi}
+    limits: {cpu: 250m, memory: 128Mi}
 
 catalog:
   image:
@@ -21,6 +27,12 @@ catalog:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
+  # Default figures are metadata.yaml's declared resources for catalog, as a
+  # visible placeholder (request equals limit). Replace with measured values
+  # after the first capacity run; requests drive an HPA's CPU utilisation.
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: 250m, memory: 256Mi}
 
 checkout:
   image:
@@ -28,6 +40,12 @@ checkout:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
+  # Default figures are metadata.yaml's declared resources for checkout, as a
+  # visible placeholder (request equals limit). Replace with measured values
+  # after the first capacity run; requests drive an HPA's CPU utilisation.
+  resources:
+    requests: {cpu: 250m, memory: 128Mi}
+    limits: {cpu: 250m, memory: 128Mi}
 
 orders:
   image:
@@ -35,6 +53,12 @@ orders:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
+  # Default figures are metadata.yaml's declared resources for orders, as a
+  # visible placeholder (request equals limit). Replace with measured values
+  # after the first capacity run; requests drive an HPA's CPU utilisation.
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: 250m, memory: 256Mi}
 
 # postgresCatalog/postgresOrders: one Postgres instance per owning service
 # (AD-8) -- catalog and orders each own their own database, no cross-

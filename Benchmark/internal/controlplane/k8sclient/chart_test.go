@@ -1,6 +1,7 @@
 package k8sclient
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +19,13 @@ import (
 // to render.
 func renderChart(t *testing.T) map[string]string {
 	t.Helper()
+	return renderChartWithValues(t, nil)
+}
+
+// renderChartWithValues renders the embedded chart after letting mutate
+// edit the chart's default values in place (nil mutate = pure defaults).
+func renderChartWithValues(t *testing.T, mutate func(vals map[string]any)) map[string]string {
+	t.Helper()
 
 	chrt, err := loadEmbeddedChart()
 	if err != nil {
@@ -25,6 +33,10 @@ func renderChart(t *testing.T) map[string]string {
 	}
 	if chrt.Metadata == nil || chrt.Metadata.Name != "cloudbench-benchmark" {
 		t.Fatalf("chart metadata = %+v, want name %q", chrt.Metadata, "cloudbench-benchmark")
+	}
+
+	if mutate != nil {
+		mutate(chrt.Values)
 	}
 
 	renderValues, err := chartutil.ToRenderValues(chrt, chrt.Values, common.ReleaseOptions{
@@ -548,6 +560,108 @@ func TestLoadEmbeddedChart_DomainServiceDeploymentsOmitReplicas(t *testing.T) {
 		}
 		if strings.Contains(content, "replicas:") {
 			t.Errorf("%s: rendered manifest unexpectedly contains a literal \"replicas:\" key:\n%s", fileSuffix, content)
+		}
+	}
+}
+
+// domainResourcesShape is the minimal shape needed to read a domain
+// Deployment's first container's resources.
+type domainResourcesShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Resources struct {
+						Requests map[string]string `json:"requests"`
+						Limits   map[string]string `json:"limits"`
+					} `json:"resources"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+func domainResources(t *testing.T, rendered map[string]string, service string) (requests, limits map[string]string) {
+	t.Helper()
+	var dep domainResourcesShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "/"+service+"-deployment.yaml")), &dep); err != nil {
+		t.Fatalf("unmarshal %s deployment: %v", service, err)
+	}
+	if len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("%s: %d containers, want 1", service, len(dep.Spec.Template.Spec.Containers))
+	}
+	r := dep.Spec.Template.Spec.Containers[0].Resources
+	return r.Requests, r.Limits
+}
+
+// TestLoadEmbeddedChart_DomainServiceResourcesMatchMetadata pins each domain
+// Deployment's default CPU/memory requests and limits to the figures its
+// metadata.yaml entry declares (Story 2, CAP-6), so the two cannot drift
+// silently; a CPU-utilisation HPA needs a CPU request to report anything.
+func TestLoadEmbeddedChart_DomainServiceResourcesMatchMetadata(t *testing.T) {
+	rendered := renderChart(t)
+
+	var cm metadataConfigMapShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "metadata-configmap.yaml")), &cm); err != nil {
+		t.Fatalf("unmarshal metadata-configmap.yaml: %v", err)
+	}
+	var doc Metadata
+	if err := yaml.Unmarshal([]byte(cm.Data["metadata.yaml"]), &doc); err != nil {
+		t.Fatalf("unmarshal embedded metadata.yaml: %v", err)
+	}
+
+	checked := 0
+	for _, svc := range doc.Services {
+		if svc.Resources == nil {
+			continue
+		}
+		requests, limits := domainResources(t, rendered, svc.Name)
+		wantCPU := fmt.Sprintf("%dm", svc.Resources.CPUMillicores)
+		wantMem := fmt.Sprintf("%dMi", svc.Resources.MemoryMiB)
+		for label, got := range map[string]map[string]string{"requests": requests, "limits": limits} {
+			if len(got) != 2 || got["cpu"] != wantCPU || got["memory"] != wantMem {
+				t.Errorf("%s %s = %v, want cpu %s memory %s (metadata.yaml)", svc.Name, label, got, wantCPU, wantMem)
+			}
+		}
+		checked++
+	}
+	if checked != 4 {
+		t.Errorf("checked %d domain services, want 4", checked)
+	}
+}
+
+// TestLoadEmbeddedChart_DomainServiceResourcesOverride verifies, for each
+// domain service, that overriding its own requests and limits changes only
+// that service's Deployment -- so a template reading another service's
+// values block (identical defaults would hide it) fails here.
+func TestLoadEmbeddedChart_DomainServiceResourcesOverride(t *testing.T) {
+	services := []string{"frontend", "catalog", "checkout", "orders"}
+	base := renderChart(t)
+
+	for _, target := range services {
+		rendered := renderChartWithValues(t, func(vals map[string]any) {
+			svc, ok := vals[target].(map[string]any)
+			if !ok {
+				t.Fatalf("values[%q] is %T, want map", target, vals[target])
+			}
+			res, ok := svc["resources"].(map[string]any)
+			if !ok {
+				t.Fatalf("values[%q].resources is %T, want map", target, svc["resources"])
+			}
+			res["requests"] = map[string]any{"cpu": "111m", "memory": "111Mi"}
+			res["limits"] = map[string]any{"cpu": "222m", "memory": "222Mi"}
+		})
+
+		for _, svc := range services {
+			gotReq, gotLim := domainResources(t, rendered, svc)
+			wantReq, wantLim := domainResources(t, base, svc)
+			if svc == target {
+				wantReq = map[string]string{"cpu": "111m", "memory": "111Mi"}
+				wantLim = map[string]string{"cpu": "222m", "memory": "222Mi"}
+			}
+			if !reflect.DeepEqual(gotReq, wantReq) || !reflect.DeepEqual(gotLim, wantLim) {
+				t.Errorf("override %s: %s requests/limits = %v/%v, want %v/%v", target, svc, gotReq, gotLim, wantReq, wantLim)
+			}
 		}
 	}
 }

@@ -36,6 +36,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.frontend.port }}
