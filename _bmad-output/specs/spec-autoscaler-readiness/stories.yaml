@@ -1,0 +1,135 @@
+- id: "1"
+  title: Per-pod scrape discovery and per-pod rates
+  description: >-
+    Replaces Prometheus static_configs with per-pod discovery and makes Metrics
+    report per-pod and per-service summed served/offered rates (SPEC.md CAP-1).
+    Blocks Stories 3, 4 and 5.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    prometheus-config.yaml currently scrapes one ClusterIP per service; commit
+    1137163 measured the resulting under-read above one replica. Keep AD-4
+    metric names and the AD-15 10s window, and do not break get_metrics. The
+    Prometheus ServiceAccount will need RBAC to list pods. Verify live: scale
+    a service to 3 and compare summed served rate with the generator's
+    achieved rate.
+
+- id: "2"
+  title: CPU requests and limits on domain Deployments
+  description: >-
+    Adds Helm-valued CPU requests and limits to frontend, catalog, checkout and
+    orders so an HPA CPU baseline works (SPEC.md CAP-6).
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Defaults come from metadata.yaml (250m CPU, 128-256 MiB) as a visible
+    Helm default, to be replaced by measured values later. Keep replicas
+    omitted on these four Deployments. Verify an HPA on frontend reports a
+    utilisation value.
+
+- id: "3"
+  title: Prometheus limits, allowlist, retention, scrape interval
+  description: >-
+    Makes Prometheus CPU/memory bounds, series allowlist, retention and scrape
+    interval Helm values, with monitoring pods' CPU and memory readable
+    (SPEC.md CAP-7). Depends on Story 1.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The scrape interval must keep at least 2 samples inside the 10s window
+    (5s today). The allowlist must not drop any series metricsquery or Story
+    1's per-pod rates read; test by diffing series before and after. Read the
+    monitoring pods' usage through the existing AD-17 resource-usage path.
+
+- id: "4"
+  title: Warm-up dial with logs
+  description: >-
+    Adds a Helm-configurable startup delay and warm-up ramp (time and/or
+    request count) to the domain services, off by default, with structured
+    logs (SPEC.md CAP-2). Depends on Story 1 for per-pod verification.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Propose the mechanism in Design Notes (admission-rate ramp or decaying
+    per-request cost, optional startup CPU burn). The ramp is a table of
+    points the dial interpolates, not a formula. AD-4 metric semantics must
+    not change; with the dial off, behaviour is byte-for-byte today's. Run
+    go test -race. No default preset values here; presets come from Story 7.
+
+- id: "5"
+  title: G3 scale-out delay tool with HTML report
+  description: >-
+    Builds the per-pod timestamp recorder (created, scheduled, started, Ready,
+    warmed) with JSONL output and a self-contained HTML timeline report
+    (SPEC.md CAP-3). Depends on Stories 1 and 4.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Warmed is judged on p95 latency and served-rate-per-CPU against the median
+    warm pod, with epsilon and window as config and no defaults; keep the raw
+    per-pod series (seconds since start and request count) so thresholds
+    re-apply offline. Pod-level only. The report is one HTML file, no server.
+    The tool must also work against a single pod of any runtime, since
+    Story 7 uses it for calibration.
+
+- id: "6"
+  title: Port catalog to Java Spring Boot, Node and Python
+  description: >-
+    Writes Java Spring Boot, Node and Python versions of the catalog service
+    doing the same JSON plus Postgres work, as calibration subjects (SPEC.md
+    CAP-8). Plain HTTP/JSON, same endpoints as the Go original.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Lives outside the Reference Benchmark's production path (a calibration
+    directory), not wired into the Helm chart's default install. Same
+    endpoints, payloads and metrics names as the Go catalog (AD-4) so the
+    existing generator and per-pod discovery work unchanged. Python is the
+    no-JIT control.
+
+- id: "7"
+  title: Calibration runs, presets and dial overlay
+  description: >-
+    Measures the four catalog runtimes with the Story 5 tool, turns the
+    results into named presets, and overlays the dial's curve on the measured
+    curve (SPEC.md CAP-8). Depends on Stories 4, 5 and 6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Run a pilot first and choose the repeat count from the observed spread;
+    do not fix it in advance. Record time and request count; each preset
+    declares which drives its ramp and names the runs that produced it. Same
+    load, image-cache state and node conditions across runtimes; kind node
+    image pinned. Needs a live cluster, so a human reviews the measured
+    curves before anything relies on the presets.
+
+- id: "8"
+  title: Autoscaler-owned flag
+  description: >-
+    Adds a CLI command that sets and clears an autoscaler-owned marker on the
+    cluster; while set, Lifecycle.scale returns the existing 409 error
+    (SPEC.md CAP-5).
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    scale() is CLI-only (AD-2 exception), so the guard goes in the CLI and
+    k8sclient/scale.go, not an HTTP handler. The marker lives on the cluster
+    so it survives a control-plane restart. Show the flag in lifecycle
+    status. Reuse the existing 409 error shape.
+
+- id: "9"
+  title: Episode reset to a warm baseline
+  description: >-
+    Adds a reset that scales to N, waits until ready and warmed, clears the
+    NATS backlog and starts a new episode id; refused while a run is active
+    (SPEC.md CAP-4). Depends on Stories 5 and 8.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Reuse Story 5's warmed judgement for the wait step. Two consecutive
+    resets must leave the same observable state. Decide in Design Notes how
+    "a run is active" is detected, using the Story 8 flag.
+
+- id: "10"
+  title: Trace replay check
+  description: >-
+    Replays a long synthetic trace of thousands of stages through the profile
+    runner and set_rate and reports timing error, rate-change latency and the
+    achieved-rate series (SPEC.md CAP-9).
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    A check, not a feature: build nothing if it holds and fix only what fails.
+    Remember each set_rate resets the achieved-rate window. No seeding. Keep
+    open-loop pacing and never narrow what set_rate accepts (AD-23).
