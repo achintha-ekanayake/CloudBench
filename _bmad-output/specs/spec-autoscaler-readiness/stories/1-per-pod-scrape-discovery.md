@@ -83,7 +83,7 @@ Reviewers: Blind Hunter, Edge Case Hunter, Verification Gap (3 subagents).
 | Shared timeout across both queries | low | skipped: mirrors `Metrics` |
 | Terminating pods still scraped | low | accepted: documented Running-not-Ready design; 10s window ages out |
 | SA namespace not asserted | low | skipped |
-| Live-cluster acceptance (3 replicas, 3 pod series) | maybe-false | deferred: no cluster this session; run the manual check before closing |
+| Live-cluster acceptance (3 replicas, 3 pod series) | resolved | ran on kind after teardown and clean redeploy (2026-10-13): `up` = 1 for all 3 frontend pods, 3 `pod` series, summed served rate averaged 60.0 req/s over 20 samples (100s) against the generator's achieved 59.97 req/s; single 10s samples scatter 48-83 (bursty pacing), so use a mean. A first in-place `lifecycle deploy` upgrade failed on server-side-apply field-manager conflicts with the pre-existing release (unrelated to this chart change) |
 | `cmd/control-plane` test fails | n/a | pre-existing, identical with changes stashed |
 
 ## Design Notes
