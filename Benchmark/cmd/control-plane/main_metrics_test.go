@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -98,6 +99,10 @@ func TestRunServeWith_ResourceUsageRouteReturns404ForUnknownService(t *testing.T
 // /api/metrics/{service}/resources. A swap of the two registrations would
 // fail this test.
 func TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers(t *testing.T) {
+	// Pin a missing kubeconfig so the resource-usage route fails the same way
+	// on a machine that has a reachable cluster in ~/.kube/config.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen: %v", err)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cloudbench/internal/controlplane/k8sclient"
+	"cloudbench/internal/httpclient"
 )
 
 // httpUnreachableAddr returns "http://<addr>" for a TCP address that is
@@ -477,39 +478,49 @@ func TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock(t *testing.T) {
 	}
 }
 
-// TestNew_ConfiguresAD3ConnectionRecycling pins New's http.Client's
-// *http.Transport connection-recycling settings to AD-3's exact values --
-// MaxIdleConnsPerHost=2 and IdleConnTimeout=5s -- mirroring cmd/frontend/
-// main.go's own newDownstreamClient exactly (Story 5.3). No existing test
-// (in this package or cmd/frontend) previously asserted these exact
-// values directly against the constructed *http.Transport, so an
-// accidental future change would go uncaught without this test.
+// TestNew_ConfiguresAD3ConnectionRecycling pins New's http.Client to the
+// shared internal/httpclient implementation with AD-3's amended values
+// (SPEC.md CAP-8): a short connection lifetime, a short IdleConnTimeout, an
+// unlimited total idle pool, and a per-host idle pool sized to the
+// generator's in-flight cap (well above the old rule's 2, which forced a dial
+// per request under load). No other test asserts these exact values against
+// the constructed transport, so an accidental future change would otherwise
+// go uncaught.
 func TestNew_ConfiguresAD3ConnectionRecycling(t *testing.T) {
 	g := newTestGenerator(t, "http://frontend.invalid:8080")
 
-	transport, ok := g.client.Transport.(*http.Transport)
+	transport, ok := g.client.Transport.(*httpclient.Transport)
 	if !ok {
-		t.Fatalf("client.Transport = %T, want *http.Transport", g.client.Transport)
+		t.Fatalf("client.Transport = %T, want *httpclient.Transport", g.client.Transport)
 	}
-	if got := transport.MaxIdleConnsPerHost; got != 2 {
-		t.Errorf("MaxIdleConnsPerHost = %d, want 2 (AD-3)", got)
+	if got := transport.Lifetime(); got != httpclient.DefaultConnLifetime || got > 5*time.Second {
+		t.Errorf("connection lifetime = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultConnLifetime)
 	}
-	if got := transport.IdleConnTimeout; got != 5*time.Second {
-		t.Errorf("IdleConnTimeout = %s, want 5s (AD-3)", got)
+	if got := transport.Base.IdleConnTimeout; got != httpclient.DefaultIdleConnTimeout || got > 5*time.Second {
+		t.Errorf("IdleConnTimeout = %s, want %s and at most 5s (AD-3)", got, httpclient.DefaultIdleConnTimeout)
+	}
+	if got := transport.Base.MaxIdleConns; got != 0 {
+		t.Errorf("MaxIdleConns = %d, want 0 (unlimited)", got)
+	}
+	if got := transport.Base.MaxIdleConnsPerHost; got != inFlightCapacity() || got <= 2 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want the in-flight cap %d (> 2)", got, inFlightCapacity())
+	}
+	if got := g.client.Timeout; got != requestTimeout {
+		t.Errorf("client Timeout = %s, want %s", got, requestTimeout)
 	}
 }
 
 // TestGenerator_DialsFreshConnectionAfterIdleTimeout proves AD-3's
-// MaxIdleConnsPerHost/IdleConnTimeout settings actually cause a stale
+// pooled-connection and IdleConnTimeout settings actually cause a pooled
 // connection to be reused within the idle window, and then let go and a
 // fresh one dialed once that window elapses -- the client-side
 // prerequisite that lets Kubernetes' per-connection Service load
 // balancing route a new connection to a newly-scaled pod after a
 // scale-up (Story 5.3). TestNew_ConfiguresAD3ConnectionRecycling already
-// independently pins the real production IdleConnTimeout=5s value, so
+// independently pins the real production IdleConnTimeout value, so
 // this test's job is only to prove the eviction-then-redial *mechanism*:
-// it overrides the constructed *http.Transport's own IdleConnTimeout to a
-// short test-only value (the same white-box field-override pattern this
+// it overrides the shared client's underlying *http.Transport's own
+// IdleConnTimeout to a short test-only value (the same white-box field-override pattern this
 // file already uses for interval), wraps DialContext to count real dial
 // calls against a countingServer, fires a request, fires a second
 // request immediately after (proving reuse -- a client that never pools
@@ -522,10 +533,11 @@ func TestGenerator_DialsFreshConnectionAfterIdleTimeout(t *testing.T) {
 	srv, _ := countingServer(t)
 	g := newTestGenerator(t, srv.URL)
 
-	transport, ok := g.client.Transport.(*http.Transport)
+	shared, ok := g.client.Transport.(*httpclient.Transport)
 	if !ok {
-		t.Fatalf("client.Transport = %T, want *http.Transport", g.client.Transport)
+		t.Fatalf("client.Transport = %T, want *httpclient.Transport", g.client.Transport)
 	}
+	transport := shared.Base
 	const testIdleTimeout = 20 * time.Millisecond
 	transport.IdleConnTimeout = testIdleTimeout
 
