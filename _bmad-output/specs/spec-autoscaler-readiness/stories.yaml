@@ -29,14 +29,17 @@
   title: Prometheus limits, allowlist, retention, scrape interval
   description: >-
     Makes Prometheus CPU/memory bounds, series allowlist, retention and scrape
-    interval Helm values, with monitoring pods' CPU and memory readable
-    (SPEC.md CAP-7). Depends on Story 1.
+    interval Helm values (SPEC.md CAP-7, chart half only). Depends on Story 1.
+    Reading the monitoring pods' own CPU and memory was split out at planning
+    time into its own CLI-subcommand item in deferred-work.md, so CAP-7 is
+    only partly covered here.
   spec_checkpoint: true
   invoke_dev_with: >-
     The scrape interval must keep at least 2 samples inside the 10s window
     (5s today). The allowlist must not drop any series metricsquery or Story
-    1's per-pod rates read; test by diffing series before and after. Read the
-    monitoring pods' usage through the existing AD-17 resource-usage path.
+    1's per-pod rates read; test by diffing series before and after. Do not
+    add the monitoring pods' own resource read here -- that is the split-out
+    deferred-work item, not this story.
 
 - id: "4"
   title: Warm-up dial with logs

@@ -31,11 +31,16 @@ const queryTimeout = 5 * time.Second
 
 // window is the fixed PromQL range every query in Metrics uses. Per the
 // spec's Always section, all 6 values come from one 10s window, aggregated
-// across route/replicas -- per-service, not per-route. It must stay
-// comfortably above 2x the chart's Prometheus scrape_interval (deploy/helm/
-// cloudbench-benchmark/templates/prometheus-config.yaml, 5s as of this
-// story) for rate()/histogram_quantile to see at least 2 samples; see that
-// file's own comment for the full reasoning.
+// across route/replicas -- per-service, not per-route. It must stay at or
+// above 2x the chart's Prometheus scrape interval for rate()/
+// histogram_quantile to see at least 2 samples. That relationship is now
+// enforced from the other side rather than left to coincide: the scrape
+// interval is a Helm value (prometheus.scrapeIntervalSeconds) whose
+// template refuses to render above this window's half (deploy/helm/
+// cloudbench-benchmark/templates/prometheus-config.yaml), so raising the
+// interval past the ceiling fails a deploy instead of silently returning
+// no data. Shrinking window here is the one direction that guard cannot
+// see, which is what TestWindow_Is10Seconds pins.
 const window = "10s"
 
 // Metrics is get_metrics(service_id)'s result: RED values for one domain

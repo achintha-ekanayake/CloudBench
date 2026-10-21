@@ -113,17 +113,91 @@ nats:
   port: 4222
   storage: 1Gi
 
-# prometheus: minimal static-scrape Prometheus (AD-4, AD-11) that scrapes
-# the four domain services' `/metrics` endpoints, per prometheus.yaml/
-# prometheus-config.yaml. No metrics-server here (Story 4.1 only) and no
+# prometheus: minimal Prometheus (AD-4, AD-11) that scrapes every domain pod
+# individually via Kubernetes pod discovery (Story 1), per
+# prometheus-config.yaml. metrics-server is a separate component with its own
+# `metricsServer:` block below (AD-17 is a separate data path from AD-4). No
 # persistent storage (AD-11 minimalism). Image version pinned to the Stack
 # table (prometheus:v3.14.0).
+#
+# Every bound on Prometheus is a value here rather than a literal in a
+# template, because Prometheus shares one machine with the application it
+# measures (AD-11) and an operator has to be able to see and change what it
+# is allowed to consume.
 prometheus:
   image:
     repository: prom/prometheus
     tag: "v3.14.0"
     pullPolicy: IfNotPresent
   port: 9090
+  # A marked placeholder, not a measured figure (request equals limit, the
+  # same shape the four domain services use above). Replace after the first
+  # capacity run: the only observation so far is 4m CPU / 31Mi, taken on the
+  # kind cluster (2026-10-21) scraping 6 pods at 5s while frontend served
+  # 200 req/s at 3 replicas -- a single light load point, not a capacity
+  # run, and nothing has measured what Prometheus needs under a real one.
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  # TSDB retention, bounded by time only (--storage.tsdb.retention.time); no
+  # size cap, per this chart's AD-11 minimalism. With no persistent volume
+  # the TSDB is discarded whenever the pod rolls, so this bounds growth
+  # within one pod's life, not across restarts. get_metrics only ever reads
+  # a 10s window (internal/controlplane/metricsquery), so an hour is already
+  # far more history than anything in the benchmark queries.
+  #
+  # It is an upper bound on what Prometheus keeps, not an exact one:
+  # retention is enforced by deleting whole blocks, and the head block
+  # covers at least 2h, so a value below that cannot be honoured literally
+  # and effective retention sits nearer 2-3h. Treat anything under 2h as
+  # "as little as Prometheus will keep". The value must be a Prometheus
+  # duration (e.g. 1h, 30m); prometheus-config.yaml fails the render
+  # otherwise, since Prometheus's own flag parser would only reject it
+  # after the pod had already rolled.
+  retentionTime: 1h
+  # Seconds between scrapes, an integer rather than a duration string so
+  # prometheus-config.yaml can compare it against its ceiling (Helm has no
+  # duration parser). The ceiling is 5: metricsquery's window is 10s and
+  # rate()/histogram_quantile need at least 2 samples inside it, so anything
+  # coarser than window/2 silently returns no data. prometheus-config.yaml
+  # fails the render outside 1..5, and on a non-integer, rather than
+  # clamping -- write 5, not "5s".
+  #
+  # The lower bound is not just "a scrape interval has to be at least a
+  # second": no scrape_timeout is set here, and Prometheus collapses the
+  # timeout down to the interval whenever the default (10s, capped at the
+  # interval) would exceed it. At 1s against 6 or more pods, a scrape that
+  # takes longer than a second is a failed scrape -- `up` goes to 0 for
+  # that pod and its samples go missing from the 10s window, which is the
+  # opposite of what a finer interval was meant to buy. Prefer 2-5 unless
+  # a measurement says otherwise.
+  scrapeIntervalSeconds: 5
+  # The only series ingested from a scrape (a per-job metric_relabel_configs
+  # `keep` on __name__). This is exactly metricsquery's read set -- the two
+  # RED counters and the duration histogram's `_bucket` series, which
+  # histogram_quantile needs; `_sum`/`_count` are never read and the regex is
+  # anchored by Prometheus, so they are dropped. Adding a query to
+  # metricsquery means adding its series here, or it reads nothing. `up` and
+  # the `scrape_*` series are synthetic, added per target rather than
+  # scraped, so they are not filtered by this list and `up{job=~"frontend|
+  # catalog|checkout|orders"}` still reads 1 per pod.
+  #
+  # The list is a floor, not a ceiling: the rule it implements is to keep
+  # the series the benchmark and its consumers need (DRAKE AD-22,
+  # docs/drake/ARCHITECTURE-SPINE.md), so a series a consumer such as DRAKE
+  # needs belongs here too. It is only metricsquery's read set today
+  # because nothing else reads Prometheus yet. Adding one means adding it
+  # here and widening chart_test.go's
+  # TestLoadEmbeddedChart_PrometheusAllowlistCoversMetricsquery, which
+  # currently rejects any name metricsquery does not read -- that assertion
+  # exists to stop the bound drifting wider by accident, not to forbid a
+  # deliberate addition. Entries must be literal metric names;
+  # prometheus-config.yaml rejects a pattern, since the entries become one
+  # anchored regex and `.*` there would undo the whole bound.
+  metricAllowlist:
+    - cloudbench_requests_offered_total
+    - cloudbench_requests_served_total
+    - cloudbench_request_duration_seconds_bucket
 
 # metricsServer: the chart's own metrics-server install (Story 4.3, AD-1/
 # AD-17), backing get_resource_usage()'s CPU/memory/replica reads via

@@ -12,6 +12,59 @@
 # service, the container port is named "http" and the phase is Running
 # (Ready or not; the Service routes only to Ready pods, so a not-Ready pod
 # just reports a zero rate).
+#
+# Three bounds come from values.yaml rather than being literals: the scrape
+# interval and the series allowlist, both used below, and retentionTime,
+# which prometheus-deployment.yaml turns into a flag. All three are checked
+# here, in one place, so there is exactly one file to read to see what an
+# operator is allowed to set -- and because retentionTime's only other
+# symptom is a CrashLoopBackOff after the rollout, when Prometheus's own
+# flag parser rejects it with nothing having warned at render time.
+#
+# Each guard fails the render rather than correcting the value. Every one of
+# them guards a setting whose wrong value is silent: a too-coarse interval,
+# an allowlist that keeps the wrong things, or a retention string Prometheus
+# cannot parse all leave get_metrics reading zeros, with no error anywhere
+# near the cause. Note that Helm reports a `fail` against whichever template
+# was being rendered when it fired, which for these is often
+# prometheus-deployment.yaml's checksum/config include rather than this
+# file, so each message names this file explicitly.
+{{- $cfgFile := "templates/prometheus-config.yaml" }}
+
+{{- /* scrape interval: a whole number of seconds, 1..5 (metricsquery's window/2). */}}
+{{- $rawInterval := .Values.prometheus.scrapeIntervalSeconds }}
+{{- $interval := int $rawInterval }}
+{{- if ne (toString $rawInterval) (toString $interval) }}
+{{- fail (printf "%s: prometheus.scrapeIntervalSeconds = %v is not a whole number of seconds (it casts to %d). Give a bare integer count of seconds, not a duration string and not a fraction -- unlike retentionTime beside it, this one knob is an integer precisely so this template can compare it against the ceiling that metricsquery's 10s window imposes." $cfgFile $rawInterval $interval) }}
+{{- end }}
+{{- if or (lt $interval 1) (gt $interval 5) }}
+{{- fail (printf "%s: prometheus.scrapeIntervalSeconds = %v must be 1..5. get_metrics queries a rolling 10s window with rate()/histogram_quantile (internal/controlplane/metricsquery, window = 10s), which need at least 2 samples inside that window, so the interval cannot exceed half the window (5s); and it must be at least 1s to be a scrape interval at all." $cfgFile $rawInterval) }}
+{{- end }}
+
+{{- /* allowlist: exactly literal metric names, and every series metricsquery reads. */}}
+{{- $readSeries := list "cloudbench_requests_offered_total" "cloudbench_requests_served_total" "cloudbench_request_duration_seconds_bucket" }}
+{{- $names := .Values.prometheus.metricAllowlist | default (list) }}
+{{- if not $names }}
+{{- fail (printf "%s: prometheus.metricAllowlist is empty: it must list every series metricsquery reads (%s) or get_metrics reads nothing." $cfgFile (join ", " $readSeries)) }}
+{{- end }}
+{{- range $names }}
+{{- $name := toString . }}
+{{- if not (regexMatch "^[a-zA-Z_:][a-zA-Z0-9_:]*$" $name) }}
+{{- fail (printf "%s: prometheus.metricAllowlist entry %q is not a literal metric name (it must match ^[a-zA-Z_:][a-zA-Z0-9_:]*$). The entries are joined into one anchored `keep` regex, so a pattern here is not a convenience -- `.*` or `cloudbench_.*|go_.*` would restore the unbounded ingestion this allowlist exists to bound, and an empty entry makes the regex match nothing at all. List the names one per entry." $cfgFile $name) }}
+{{- end }}
+{{- end }}
+{{- range $readSeries }}
+{{- if not (has . $names) }}
+{{- fail (printf "%s: prometheus.metricAllowlist does not contain %q, which internal/controlplane/metricsquery reads. Dropping it makes get_metrics return zeros for that value against a live cluster, with nothing failing. The allowlist may be extended, but it cannot be narrowed below metricsquery's read set (%s)." $cfgFile . (join ", " $readSeries)) }}
+{{- end }}
+{{- end }}
+{{- $allowlist := join "|" $names }}
+
+{{- /* retention: a duration Prometheus's own flag parser accepts. */}}
+{{- $retention := toString .Values.prometheus.retentionTime }}
+{{- if not (regexMatch "^[0-9]+(ms|s|m|h|d|w|y)$" $retention) }}
+{{- fail (printf "%s: prometheus.retentionTime = %q is not a Prometheus duration (it must match ^[0-9]+(ms|s|m|h|d|w|y)$, e.g. 1h or 30m). prometheus-deployment.yaml passes it straight to --storage.tsdb.retention.time, where a bare number or an unparseable string makes Prometheus exit on flag parse -- so the only symptom is a CrashLoopBackOff after the rollout, long after the value was set." $cfgFile $retention) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -22,14 +75,15 @@ metadata:
 data:
   prometheus.yml: |
     global:
-      # 5s, not 15s (Story 4.1's original value): Story 4.2's get_metrics()
+      # From .Values.prometheus.scrapeIntervalSeconds, guarded above to
+      # 1..5s. Default 5s, not 15s (Story 4.1's original value): get_metrics
       # queries a rolling 10s window via rate()/histogram_quantile, both of
       # which need at least 2 samples inside that window to compute
       # anything -- at 15s a 10s window almost never has 2. 5s guarantees
       # ~2 samples in the worst case and ~3 typically, without scraping so
       # aggressively it meaningfully loads these 4 low-traffic demo
       # services (internal/controlplane/metricsquery's own Design Notes).
-      scrape_interval: 5s
+      scrape_interval: {{ $interval }}s
 
     scrape_configs:
       - job_name: frontend
@@ -49,6 +103,16 @@ data:
             action: keep
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+        # Ingestion allowlist (.Values.prometheus.metricAllowlist): keep only
+        # the series get_metrics reads and drop everything else each pod's
+        # /metrics emits (go_*, process_*, promhttp_*, and the duration
+        # histogram's _sum/_count -- Prometheus anchors a relabel regex, so
+        # only the exact names below match). Applies to scraped samples
+        # only, so `up` and the scrape_* series are unaffected.
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: {{ $allowlist | quote }}
+            action: keep
       - job_name: catalog
         kubernetes_sd_configs:
           - role: pod
@@ -66,6 +130,11 @@ data:
             action: keep
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+        # Same ingestion allowlist as the frontend job above.
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: {{ $allowlist | quote }}
+            action: keep
       - job_name: checkout
         kubernetes_sd_configs:
           - role: pod
@@ -83,6 +152,11 @@ data:
             action: keep
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+        # Same ingestion allowlist as the frontend job above.
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: {{ $allowlist | quote }}
+            action: keep
       - job_name: orders
         kubernetes_sd_configs:
           - role: pod
@@ -100,3 +174,8 @@ data:
             action: keep
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+        # Same ingestion allowlist as the frontend job above.
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: {{ $allowlist | quote }}
+            action: keep

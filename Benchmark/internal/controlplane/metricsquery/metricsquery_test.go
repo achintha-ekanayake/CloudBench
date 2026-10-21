@@ -177,12 +177,14 @@ func TestScalarQuery_NonVectorResultMapsToZero(t *testing.T) {
 	}
 }
 
-// TestWindow_Is10Seconds pins window's value: it must stay comfortably
-// above 2x whatever the chart's Prometheus scrape_interval is (currently
-// 5s, pinned separately in chart_test.go) for rate()/histogram_quantile to
-// see at least 2 samples. A silent change to either value without the
-// other would reintroduce the under-sampling bug window's own doc comment
-// describes.
+// TestWindow_Is10Seconds pins window's value: it must stay at or above 2x
+// whatever the chart's Prometheus scrape interval is for rate()/
+// histogram_quantile to see at least 2 samples. The chart now guards its
+// own side of that relationship -- prometheus-config.yaml fails to render
+// a scrape interval above half this window (chart_test.go pins both the
+// default and the failure) -- but it hard-codes the 5s ceiling that half
+// of 10s implies, so shrinking window here would quietly make that
+// ceiling too coarse. This test is the other half of the guard.
 func TestWindow_Is10Seconds(t *testing.T) {
 	if window != "10s" {
 		t.Fatalf("window = %q, want %q", window, "10s")
