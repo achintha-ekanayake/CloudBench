@@ -1,0 +1,65 @@
+---
+inputDocuments: [_bmad-output/specs/spec-autoscaler-readiness/SPEC.md, _bmad-output/specs/spec-autoscaler-readiness/stories.yaml]
+---
+
+# Autoscaler Readiness - Epic Breakdown
+
+Derived view of `stories.yaml`, which stays the source of truth for this spec's
+stories. It exists so `bmad-sprint-planning` can fold this spec into
+`sprint-status.yaml`: that file's key grammar is epic-numbered
+(`epic-N`, `N-M-slug`), so each follow-up spec is tracked as one epic continuing
+the Reference Benchmark's 1-6. Spec story `N` is sprint-status story `8.N`;
+commit subjects for this spec say `(Story N, spec-autoscaler-readiness)`.
+Regenerate `sprint-status.yaml` by passing this file alongside
+`_bmad-output/planning-artifacts/epics.md`; keep this file in step with
+`stories.yaml` whenever stories are added, renamed or renumbered.
+
+## Epic 8: Autoscaler Readiness
+
+Make the Reference Benchmark measurable and controllable enough to serve as an
+autoscaler's test application: per-pod metrics, CPU requests so a CPU baseline
+works, bounded monitoring, a warm-up dial, a scale-out delay instrument,
+calibration subjects and presets, an autoscaler-owned flag, episode reset and a
+trace replay check. Tracked as a follow-up spec
+(`_bmad-output/specs/spec-autoscaler-readiness/SPEC.md`), not part of the
+Reference Benchmark's original six epics.
+
+### Story 8.1: Per-pod scrape discovery and per-pod rates
+
+Replaces Prometheus `static_configs` with per-pod discovery and makes Metrics report per-pod and per-service summed served/offered rates (SPEC.md CAP-1). Blocks Stories 8.3, 8.4 and 8.5.
+
+### Story 8.2: CPU requests and limits on domain Deployments
+
+Adds Helm-valued CPU requests and limits to `frontend`, `catalog`, `checkout` and `orders` so an HPA CPU baseline works (SPEC.md CAP-6).
+
+### Story 8.3: Prometheus limits, allowlist, retention, scrape interval
+
+Makes Prometheus CPU/memory bounds, series allowlist, retention and scrape interval Helm values (SPEC.md CAP-7, chart half only). Reading the monitoring pods' own CPU and memory was split out at planning time into its own CLI-subcommand item in `deferred-work.md`, so CAP-7 is only partly covered here.
+
+### Story 8.4: Warm-up dial with logs
+
+Adds a Helm-configurable startup delay and warm-up ramp (time and/or request count) to the domain services, off by default, with structured logs (SPEC.md CAP-2). Depends on Story 8.1 for per-pod verification.
+
+### Story 8.5: G3 scale-out delay tool with HTML report
+
+Builds the per-pod timestamp recorder (created, scheduled, started, Ready, warmed) with JSONL output and a self-contained HTML timeline report (SPEC.md CAP-3). Depends on Stories 8.1 and 8.4.
+
+### Story 8.6: Port catalog to Java Spring Boot, Node and Python
+
+Writes Java Spring Boot, Node and Python versions of the `catalog` service doing the same JSON plus Postgres work, as calibration subjects (SPEC.md CAP-8). Lives outside the Reference Benchmark's production path.
+
+### Story 8.7: Calibration runs, presets and dial overlay
+
+Measures the four `catalog` runtimes with the Story 8.5 tool, turns the results into named presets, and overlays the dial's curve on the measured curve (SPEC.md CAP-8). Depends on Stories 8.4, 8.5 and 8.6; needs a live cluster and a human review of the measured curves.
+
+### Story 8.8: Autoscaler-owned flag
+
+Adds a CLI command that sets and clears an autoscaler-owned marker on the cluster; while set, `Lifecycle.scale` returns the existing 409 error (SPEC.md CAP-5).
+
+### Story 8.9: Episode reset to a warm baseline
+
+Adds a reset that scales to N, waits until ready and warmed, clears the NATS backlog and starts a new episode id; refused while a run is active (SPEC.md CAP-4). Depends on Stories 8.5 and 8.8.
+
+### Story 8.10: Trace replay check
+
+Replays a long synthetic trace of thousands of stages through the profile runner and `set_rate` and reports timing error, rate-change latency and the achieved-rate series (SPEC.md CAP-9). A check, not a feature.

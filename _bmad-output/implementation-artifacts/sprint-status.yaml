@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 09-19-2026 21:50
+last_updated: 10-22-2026 00:32
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -72,6 +72,30 @@ development_status:
   6-2-clear-a-fault: done
   6-3-check-fault-status: done
   epic-6-retrospective: done
+
+  epic-7: done
+  7-1-bound-the-generator-s-concurrency: done
+  7-2-external-profile-runner-single-file: done
+  7-3-multi-file-profile-chaining: done
+  7-4-self-reported-achieved-vs-target-rate: done
+  7-5-profile-correlated-results-dump: done
+  7-6-named-ramp-hold-spike-profile-primitives: done
+  7-7-clock-based-pacer-so-the-generator-reaches-the-requested-rat: done
+  7-8-bound-connection-lifetime-instead-of-idle-count-on-both-high: done
+  epic-7-retrospective: optional
+
+  epic-8: in-progress
+  8-1-per-pod-scrape-discovery-and-per-pod-rates: done
+  8-2-cpu-requests-and-limits-on-domain-deployments: done
+  8-3-prometheus-limits-allowlist-retention-scrape-interval: done
+  8-4-warm-up-dial-with-logs: backlog
+  8-5-g3-scale-out-delay-tool-with-html-report: backlog
+  8-6-port-catalog-to-java-spring-boot-node-and-python: backlog
+  8-7-calibration-runs-presets-and-dial-overlay: backlog
+  8-8-autoscaler-owned-flag: backlog
+  8-9-episode-reset-to-a-warm-baseline: backlog
+  8-10-trace-replay-check: backlog
+  epic-8-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
     epic: 2
