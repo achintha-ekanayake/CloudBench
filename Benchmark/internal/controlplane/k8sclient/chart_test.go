@@ -1,8 +1,13 @@
 package k8sclient
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +58,40 @@ func renderChartWithValues(t *testing.T, mutate func(vals map[string]any)) map[s
 		t.Fatalf("engine.Render() error = %v, want nil", err)
 	}
 	return rendered
+}
+
+// renderChartExpectingError renders the embedded chart after mutate edits
+// its values, and returns the render error instead of failing the test --
+// the counterpart to renderChartWithValues, for the templates that
+// deliberately refuse to render on an out-of-range value (Story 3's
+// prometheus.scrapeIntervalSeconds guard). It fails the test only if the
+// render unexpectedly succeeds, since a guard that silently renders is the
+// bug being tested for.
+func renderChartExpectingError(t *testing.T, mutate func(vals map[string]any)) error {
+	t.Helper()
+
+	chrt, err := loadEmbeddedChart()
+	if err != nil {
+		t.Fatalf("loadEmbeddedChart() error = %v, want nil", err)
+	}
+	mutate(chrt.Values)
+
+	renderValues, err := chartutil.ToRenderValues(chrt, chrt.Values, common.ReleaseOptions{
+		Name:      ReleaseName,
+		Namespace: Namespace,
+		IsInstall: true,
+	}, nil)
+	if err != nil {
+		// ToRenderValues itself only coalesces values; a guard implemented
+		// with `fail` surfaces from engine.Render below, not here.
+		t.Fatalf("ToRenderValues() error = %v, want nil", err)
+	}
+
+	if _, err := engine.Render(chrt, renderValues); err != nil {
+		return err
+	}
+	t.Fatal("engine.Render() error = nil, want a render failure")
+	return nil
 }
 
 // findRenderedFile returns the content of the one rendered file whose name
@@ -987,7 +1026,45 @@ type prometheusScrapeConfig struct {
 			Action       string   `json:"action"`
 			TargetLabel  string   `json:"target_label"`
 		} `json:"relabel_configs"`
+		// Story 3's ingestion allowlist: a per-job keep on __name__,
+		// structurally the same schema as relabel_configs but applied to
+		// scraped samples rather than discovered targets.
+		MetricRelabelConfigs []struct {
+			SourceLabels []string `json:"source_labels"`
+			Regex        string   `json:"regex"`
+			Action       string   `json:"action"`
+		} `json:"metric_relabel_configs"`
 	} `json:"scrape_configs"`
+}
+
+// prometheusAllowlist is the set of metric names Story 3's allowlist keeps,
+// as values.yaml declares them -- exactly metricsquery's read set.
+// TestLoadEmbeddedChart_PrometheusAllowlistCoversMetricsquery derives the
+// read set from metricsquery's own source rather than trusting this list.
+var prometheusAllowlist = []string{
+	"cloudbench_requests_offered_total",
+	"cloudbench_requests_served_total",
+	"cloudbench_request_duration_seconds_bucket",
+}
+
+// promConfigYAML pulls the embedded prometheus.yml out of the rendered
+// prometheus-config.yaml ConfigMap and parses it into the shape above.
+func promConfigYAML(t *testing.T, rendered map[string]string) prometheusScrapeConfig {
+	t.Helper()
+
+	var cm prometheusConfigMapShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-config.yaml")), &cm); err != nil {
+		t.Fatalf("unmarshal prometheus-config.yaml: %v", err)
+	}
+	raw, ok := cm.Data["prometheus.yml"]
+	if !ok {
+		t.Fatal(`ConfigMap data has no "prometheus.yml" key`)
+	}
+	var cfg prometheusScrapeConfig
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatalf("unmarshal embedded prometheus.yml: %v", err)
+	}
+	return cfg
 }
 
 // TestLoadEmbeddedChart_PrometheusScrapeConfig closes the exact gap this
@@ -998,30 +1075,15 @@ type prometheusScrapeConfig struct {
 // test, silently breaking per-service metric attribution in a live
 // Prometheus.
 func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
-	rendered := renderChart(t)
-	content := findRenderedFile(t, rendered, "prometheus-config.yaml")
-
-	var cm prometheusConfigMapShape
-	if err := yaml.Unmarshal([]byte(content), &cm); err != nil {
-		t.Fatalf("unmarshal prometheus-config.yaml: %v", err)
-	}
-
-	raw, ok := cm.Data["prometheus.yml"]
-	if !ok {
-		t.Fatal(`ConfigMap data has no "prometheus.yml" key`)
-	}
-
-	var cfg prometheusScrapeConfig
-	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
-		t.Fatalf("unmarshal embedded prometheus.yml: %v", err)
-	}
+	cfg := promConfigYAML(t, renderChart(t))
 
 	// Story 4.2: global.scrape_interval must be 5s, not Story 4.1's
 	// original 15s -- get_metrics()'s 10s rate()/histogram_quantile window
 	// needs at least 2 samples inside it to compute anything, which 15s
-	// almost never provides. A regression back to 15s would silently break
-	// get_metrics() for real, so this is pinned here alongside the
-	// existing job/target assertions below.
+	// almost never provides. Story 3 moved the value into
+	// prometheus.scrapeIntervalSeconds behind a render-time ceiling, so
+	// this assertion now pins that the default still renders today's 5s
+	// (the guard only stops a coarser value, it does not pick one).
 	if cfg.Global.ScrapeInterval != "5s" {
 		t.Errorf("global.scrape_interval = %q, want %q (Story 4.2's 10s query window needs >=2 samples per window)", cfg.Global.ScrapeInterval, "5s")
 	}
@@ -1067,6 +1129,23 @@ func TestLoadEmbeddedChart_PrometheusScrapeConfig(t *testing.T) {
 		}
 		if !podLabelFromName {
 			t.Errorf("job %q: no relabel of __meta_kubernetes_pod_name into the pod label", sc.JobName)
+		}
+		// Story 3: every job carries the same ingestion allowlist -- one
+		// keep on __name__ listing exactly metricsquery's read set. A job
+		// missing it would ingest that service's whole /metrics output
+		// (go_*, process_*, promhttp_*), which is the contention this
+		// allowlist exists to bound; a job with a different regex would
+		// make one service's metrics silently unreadable.
+		if len(sc.MetricRelabelConfigs) != 1 {
+			t.Errorf("job %q: metric_relabel_configs = %+v, want exactly one keep on __name__", sc.JobName, sc.MetricRelabelConfigs)
+			continue
+		}
+		mrc := sc.MetricRelabelConfigs[0]
+		if mrc.Action != "keep" || !reflect.DeepEqual(mrc.SourceLabels, []string{"__name__"}) {
+			t.Errorf("job %q: metric_relabel_configs[0] = %+v, want action keep on [__name__]", sc.JobName, mrc)
+		}
+		if want := strings.Join(prometheusAllowlist, "|"); mrc.Regex != want {
+			t.Errorf("job %q: allowlist regex = %q, want %q", sc.JobName, mrc.Regex, want)
 		}
 	}
 	for _, j := range wantJobs {
@@ -1183,6 +1262,448 @@ func TestLoadEmbeddedChart_PrometheusPodDiscoveryRBAC(t *testing.T) {
 	r := role.Rules[0]
 	if !reflect.DeepEqual(r.APIGroups, []string{""}) || !reflect.DeepEqual(r.Resources, []string{"pods"}) || !reflect.DeepEqual(r.Verbs, []string{"get", "list", "watch"}) {
 		t.Errorf("rule = %+v, want core/pods get,list,watch", r)
+	}
+}
+
+// prometheusDeploymentShape is the minimal shape needed to check the three
+// things Story 3 renders from values onto Prometheus's own Deployment: the
+// container's resource requests/limits, its args (the retention flag), and
+// the pod template's checksum/config annotation.
+type prometheusDeploymentShape struct {
+	Spec struct {
+		Template struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+			Spec struct {
+				Containers []struct {
+					Args      []string `json:"args"`
+					Resources struct {
+						Requests map[string]string `json:"requests"`
+						Limits   map[string]string `json:"limits"`
+					} `json:"resources"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// prometheusDeployment parses the rendered prometheus-deployment.yaml and
+// returns its single container alongside the pod template's annotations.
+func prometheusDeployment(t *testing.T, rendered map[string]string) prometheusDeploymentShape {
+	t.Helper()
+
+	var dep prometheusDeploymentShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "prometheus-deployment.yaml")), &dep); err != nil {
+		t.Fatalf("unmarshal prometheus-deployment.yaml: %v", err)
+	}
+	if len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("prometheus containers = %d, want 1", len(dep.Spec.Template.Spec.Containers))
+	}
+	return dep
+}
+
+// TestLoadEmbeddedChart_PrometheusBoundsFromValues pins the three bounds
+// Story 3 puts on Prometheus (CAP-7): CPU/memory requests and limits, a
+// TSDB retention bound, and a scrape interval -- all rendered from
+// values.yaml rather than written into the template. Before this, Prometheus
+// ran with no resource bound and no retention bound at all on the same
+// single machine as the application it measures (AD-11), so its contention
+// was neither bounded nor visible. The figures are deliberately pinned
+// here: they are a marked placeholder (request equals limit, like the
+// domain services in Story 2) and a change to them should be a deliberate
+// edit with a measurement behind it, not a drive-by.
+func TestLoadEmbeddedChart_PrometheusBoundsFromValues(t *testing.T) {
+	dep := prometheusDeployment(t, renderChart(t))
+	c := dep.Spec.Template.Spec.Containers[0]
+
+	want := map[string]string{"cpu": "500m", "memory": "512Mi"}
+	for label, got := range map[string]map[string]string{"requests": c.Resources.Requests, "limits": c.Resources.Limits} {
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("prometheus %s = %v, want %v (values.yaml placeholder)", label, got, want)
+		}
+	}
+
+	// Time-only retention, per this chart's AD-11 minimalism -- no
+	// --storage.tsdb.retention.size, so a size flag appearing here is as
+	// much a regression as the time flag disappearing.
+	wantArgs := []string{
+		"--config.file=/etc/prometheus/prometheus.yml",
+		"--storage.tsdb.retention.time=1h",
+	}
+	if !reflect.DeepEqual(c.Args, wantArgs) {
+		t.Errorf("prometheus args = %v, want %v", c.Args, wantArgs)
+	}
+
+	// And the same three bounds must actually follow their values, not just
+	// happen to match the defaults -- a template with the figures hard-coded
+	// would pass every assertion above.
+	overridden := renderChartWithValues(t, func(vals map[string]any) {
+		prom := prometheusValues(t, vals)
+		prom["retentionTime"] = "15m"
+		prom["resources"] = map[string]any{
+			"requests": map[string]any{"cpu": "111m", "memory": "111Mi"},
+			"limits":   map[string]any{"cpu": "222m", "memory": "222Mi"},
+		}
+	})
+	oc := prometheusDeployment(t, overridden).Spec.Template.Spec.Containers[0]
+	if got := map[string]string{"cpu": "111m", "memory": "111Mi"}; !reflect.DeepEqual(oc.Resources.Requests, got) {
+		t.Errorf("overridden requests = %v, want %v", oc.Resources.Requests, got)
+	}
+	if got := map[string]string{"cpu": "222m", "memory": "222Mi"}; !reflect.DeepEqual(oc.Resources.Limits, got) {
+		t.Errorf("overridden limits = %v, want %v", oc.Resources.Limits, got)
+	}
+	if !slices.Contains(oc.Args, "--storage.tsdb.retention.time=15m") {
+		t.Errorf("overridden args = %v, want --storage.tsdb.retention.time=15m", oc.Args)
+	}
+}
+
+// prometheusValues returns the chart's prometheus values block, for a
+// renderChartWithValues mutator.
+func prometheusValues(t *testing.T, vals map[string]any) map[string]any {
+	t.Helper()
+	prom, ok := vals["prometheus"].(map[string]any)
+	if !ok {
+		t.Fatalf("values[\"prometheus\"] is %T, want map", vals["prometheus"])
+	}
+	return prom
+}
+
+// TestLoadEmbeddedChart_PrometheusResourcesOverrideIsIsolated guards the
+// blast radius of Prometheus's new resources block: overriding it must not
+// move the four domain services' own figures (Story 2). Their defaults are
+// different from Prometheus's, but a template reading the wrong values path
+// is exactly the mistake identical-looking resource blocks invite, and
+// nothing else in the suite would catch it.
+func TestLoadEmbeddedChart_PrometheusResourcesOverrideIsIsolated(t *testing.T) {
+	base := renderChart(t)
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		prom := prometheusValues(t, vals)
+		res, ok := prom["resources"].(map[string]any)
+		if !ok {
+			t.Fatalf("values[\"prometheus\"].resources is %T, want map", prom["resources"])
+		}
+		limits, ok := res["limits"].(map[string]any)
+		if !ok {
+			t.Fatalf("values[\"prometheus\"].resources.limits is %T, want map", res["limits"])
+		}
+		limits["cpu"] = "1"
+	})
+
+	if got := prometheusDeployment(t, rendered).Spec.Template.Spec.Containers[0].Resources.Limits["cpu"]; got != "1" {
+		t.Errorf("prometheus limits.cpu = %q, want %q", got, "1")
+	}
+	for _, svc := range []string{"frontend", "catalog", "checkout", "orders"} {
+		gotReq, gotLim := domainResources(t, rendered, svc)
+		wantReq, wantLim := domainResources(t, base, svc)
+		if !reflect.DeepEqual(gotReq, wantReq) || !reflect.DeepEqual(gotLim, wantLim) {
+			t.Errorf("%s requests/limits = %v/%v after a prometheus-only override, want %v/%v", svc, gotReq, gotLim, wantReq, wantLim)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusScrapeIntervalOverride proves the interval
+// really comes from values (the default-render assertion in
+// TestLoadEmbeddedChart_PrometheusScrapeConfig cannot distinguish a value
+// from a literal 5s) and that a finer interval is allowed -- the guard below
+// exists to stop a coarser one, not to freeze the value.
+func TestLoadEmbeddedChart_PrometheusScrapeIntervalOverride(t *testing.T) {
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		prometheusValues(t, vals)["scrapeIntervalSeconds"] = 3
+	})
+	if got := promConfigYAML(t, rendered).Global.ScrapeInterval; got != "3s" {
+		t.Errorf("global.scrape_interval = %q, want %q", got, "3s")
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusScrapeIntervalGuard is the point of Story
+// 3: the scrape interval is not a free choice. metricsquery queries a
+// rolling 10s window with rate()/histogram_quantile, which need at least 2
+// samples inside it, so an interval above half that window makes every RED
+// value read zero -- the exact bug Story 4.2 had to fix once already, and
+// which moving 5s out of the template into an operator-settable value would
+// otherwise make easy to reintroduce. The render must fail, loudly and
+// naming the window, rather than clamp: a silently clamped interval is
+// indistinguishable from a respected one.
+func TestLoadEmbeddedChart_PrometheusScrapeIntervalGuard(t *testing.T) {
+	cases := []struct {
+		name  string
+		value any
+	}{
+		{"above the window/2 ceiling", 15},
+		{"exactly 1 above the ceiling", 6},
+		{"not positive", 0},
+		{"negative", -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				prometheusValues(t, vals)["scrapeIntervalSeconds"] = tc.value
+			})
+			if !strings.Contains(err.Error(), "10s window") {
+				t.Errorf("render error = %v, want it to name the 10s window metricsquery queries", err)
+			}
+			if !strings.Contains(err.Error(), "scrapeIntervalSeconds") {
+				t.Errorf("render error = %v, want it to name the offending value", err)
+			}
+			// Helm reports a `fail` against whichever template was
+			// rendering when it fired, which for this guard is usually
+			// prometheus-deployment.yaml's checksum/config include -- a
+			// file with no guard in it. The message has to name the file
+			// that does, or the error sends the operator to the wrong one.
+			if !strings.Contains(err.Error(), "prometheus-config.yaml") {
+				t.Errorf("render error = %v, want it to name templates/prometheus-config.yaml, the file holding the guard", err)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusAllowlistOverride proves the allowlist is
+// genuinely rendered from values and reaches every job: a template with the
+// three names written into `regex:` passes every other assertion in this
+// file, since the default values are those same three names. The override
+// adds a fourth name and reorders the list, so a hard-coded regex, a
+// partially-updated set of jobs, or a template that sorted or rewrote the
+// entries all fail here.
+func TestLoadEmbeddedChart_PrometheusAllowlistOverride(t *testing.T) {
+	// Still a superset of metricsquery's read set, or the template's own
+	// guard (tested below) would reject it before this could assert
+	// anything.
+	want := []string{
+		"cloudbench_request_duration_seconds_bucket",
+		"cloudbench_requests_served_total",
+		"cloudbench_requests_offered_total",
+		"cloudbench_extra_series_total",
+	}
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		entries := make([]any, len(want))
+		for i, name := range want {
+			entries[i] = name
+		}
+		prometheusValues(t, vals)["metricAllowlist"] = entries
+	})
+
+	cfg := promConfigYAML(t, rendered)
+	if len(cfg.ScrapeConfigs) != 4 {
+		t.Fatalf("scrape_configs = %d jobs, want 4", len(cfg.ScrapeConfigs))
+	}
+	for _, sc := range cfg.ScrapeConfigs {
+		if len(sc.MetricRelabelConfigs) != 1 {
+			t.Errorf("job %q: metric_relabel_configs = %+v, want exactly one", sc.JobName, sc.MetricRelabelConfigs)
+			continue
+		}
+		if got, wantRegex := sc.MetricRelabelConfigs[0].Regex, strings.Join(want, "|"); got != wantRegex {
+			t.Errorf("job %q: allowlist regex = %q, want %q", sc.JobName, got, wantRegex)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusAllowlistGuard covers the ways an
+// allowlist can be set and still defeat its own purpose, each of which
+// renders cleanly without a guard. An empty list, or an empty entry, makes
+// the joined regex match no name at all (it is anchored), so every series
+// is dropped and get_metrics reads zeros. A pattern entry such as `.*` goes
+// the other way and restores exactly the unbounded ingestion the allowlist
+// exists to bound. Dropping one of metricsquery's own series is the quietest
+// of the three: five of the six RED values still read correctly.
+func TestLoadEmbeddedChart_PrometheusAllowlistGuard(t *testing.T) {
+	full := []string{
+		"cloudbench_requests_offered_total",
+		"cloudbench_requests_served_total",
+		"cloudbench_request_duration_seconds_bucket",
+	}
+	cases := []struct {
+		name  string
+		value []string
+	}{
+		{"empty list", nil},
+		{"empty entry", []string{"cloudbench_requests_offered_total", "cloudbench_requests_served_total", "cloudbench_request_duration_seconds_bucket", ""}},
+		{"match-everything pattern", []string{"cloudbench_requests_offered_total", "cloudbench_requests_served_total", "cloudbench_request_duration_seconds_bucket", ".*"}},
+		{"alternation pattern", []string{"cloudbench_requests_offered_total", "cloudbench_requests_served_total", "cloudbench_request_duration_seconds_bucket", "go_.*"}},
+		{"missing the histogram series", full[:2]},
+		{"missing the served counter", []string{full[0], full[2]}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				entries := make([]any, len(tc.value))
+				for i, name := range tc.value {
+					entries[i] = name
+				}
+				prometheusValues(t, vals)["metricAllowlist"] = entries
+			})
+			if !strings.Contains(err.Error(), "metricAllowlist") {
+				t.Errorf("render error = %v, want it to name metricAllowlist", err)
+			}
+			if !strings.Contains(err.Error(), "prometheus-config.yaml") {
+				t.Errorf("render error = %v, want it to name templates/prometheus-config.yaml, the file holding the guard", err)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusRetentionGuard covers retentionTime, whose
+// wrong value has no render-time symptom at all otherwise: the string goes
+// straight to --storage.tsdb.retention.time, Prometheus's flag parser
+// rejects it, and the pod CrashLoopBackOffs after a successful rollout --
+// which is why this value is validated at render time even though the flag
+// it feeds is rendered in prometheus-deployment.yaml, not in the file
+// holding the guard.
+func TestLoadEmbeddedChart_PrometheusRetentionGuard(t *testing.T) {
+	cases := []struct {
+		name  string
+		value any
+	}{
+		{"bare number as a string", "30"},
+		{"bare number", 30},
+		{"empty", ""},
+		{"unparseable", "bogus"},
+		{"unit without a count", "h"},
+		{"unknown unit", "1x"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				prometheusValues(t, vals)["retentionTime"] = tc.value
+			})
+			if !strings.Contains(err.Error(), "retentionTime") {
+				t.Errorf("render error = %v, want it to name retentionTime", err)
+			}
+			if !strings.Contains(err.Error(), "prometheus-config.yaml") {
+				t.Errorf("render error = %v, want it to name templates/prometheus-config.yaml, the file holding the guard", err)
+			}
+		})
+	}
+
+	// And a valid duration other than the default must still render, or the
+	// guard would be pinning the default rather than validating the value.
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		prometheusValues(t, vals)["retentionTime"] = "30m"
+	})
+	args := prometheusDeployment(t, rendered).Spec.Template.Spec.Containers[0].Args
+	if !slices.Contains(args, "--storage.tsdb.retention.time=30m") {
+		t.Errorf("prometheus args = %v, want --storage.tsdb.retention.time=30m", args)
+	}
+}
+
+// stripLineComments removes // comment text from Go source, leaving the
+// code. Deliberately crude -- it does not understand a // inside a string
+// literal, which neither metricsquery's queries nor any realistic addition
+// to them contains, and erring toward dropping too much would only ever
+// relax the check below rather than fail it spuriously.
+func stripLineComments(src string) string {
+	var b strings.Builder
+	for line := range strings.SplitSeq(src, "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// TestLoadEmbeddedChart_PrometheusAllowlistCoversMetricsquery is the
+// allowlist's own safety net, and deliberately does not trust
+// prometheusAllowlist: it reads every metric name metricsquery's own source
+// mentions and requires the chart to keep each one. metricsquery is the only
+// package that reads Prometheus, so its source is the complete read set --
+// an allowlist that dropped one of its series would leave get_metrics
+// returning zeros against a live cluster while every chart-render assertion
+// above still passed. The coupling runs the right way round: adding a query
+// to metricsquery fails this test until the series is allowlisted.
+func TestLoadEmbeddedChart_PrometheusAllowlistCoversMetricsquery(t *testing.T) {
+	dir := filepath.Join("..", "metricsquery")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s): %v", dir, err)
+	}
+	// Non-test sources only: a _test.go file names series it feeds to a
+	// fake, which Prometheus never scrapes.
+	namePattern := regexp.MustCompile(`cloudbench_[a-zA-Z0-9_]+`)
+	read := map[string]bool{}
+	scanned := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", e.Name(), err)
+		}
+		// Strip // comment text first: this package's own prose names
+		// these series (window's doc comment, the Design Notes), and a
+		// documentation-only edit there must not fail a chart test in
+		// another package. Only code -- the query format strings -- counts
+		// as a read.
+		for _, m := range namePattern.FindAllString(stripLineComments(string(src)), -1) {
+			read[m] = true
+		}
+		scanned++
+	}
+	if scanned == 0 {
+		t.Fatalf("scanned no metricsquery source files in %s -- the package moved, and this test is no longer checking anything", dir)
+	}
+	if len(read) == 0 {
+		t.Fatalf("found no cloudbench_* metric names in %s -- the queries moved, and this test is no longer checking anything", dir)
+	}
+
+	cfg := promConfigYAML(t, renderChart(t))
+	if len(cfg.ScrapeConfigs) == 0 {
+		t.Fatal("no scrape_configs rendered")
+	}
+	for _, sc := range cfg.ScrapeConfigs {
+		if len(sc.MetricRelabelConfigs) != 1 {
+			t.Fatalf("job %q: metric_relabel_configs = %+v, want exactly one", sc.JobName, sc.MetricRelabelConfigs)
+		}
+		kept := map[string]bool{}
+		for _, name := range strings.Split(sc.MetricRelabelConfigs[0].Regex, "|") {
+			kept[name] = true
+		}
+		for name := range read {
+			if !kept[name] {
+				t.Errorf("job %q: allowlist %q does not keep %q, which metricsquery reads", sc.JobName, sc.MetricRelabelConfigs[0].Regex, name)
+			}
+		}
+		// The allowlist is a bound, so it must not grow silently either:
+		// anything kept beyond metricsquery's read set is ingested series
+		// nothing queries.
+		for name := range kept {
+			if !read[name] {
+				t.Errorf("job %q: allowlist keeps %q, which metricsquery never reads", sc.JobName, name)
+			}
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_PrometheusConfigChecksumAnnotation guards the
+// silent-no-op this chart's Prometheus shipped with (deferred-work.md,
+// Story 4.1): Prometheus reads its config file once at startup and this
+// chart runs no config reloader, so a `helm upgrade` that changes only the
+// ConfigMap leaves the pod template byte-identical, nothing rolls, and the
+// new scrape interval or allowlist never takes effect. Now that both are
+// operator-settable values, a config change that doesn't reach Prometheus
+// is a value that lies. The annotation must be derived from the rendered
+// config, not just present: a constant would roll nothing.
+func TestLoadEmbeddedChart_PrometheusConfigChecksumAnnotation(t *testing.T) {
+	base := renderChart(t)
+	got := prometheusDeployment(t, base).Spec.Template.Metadata.Annotations["checksum/config"]
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(findRenderedFile(t, base, "prometheus-config.yaml"))))
+	if got != want {
+		t.Errorf("checksum/config = %q, want %q (sha256 of the rendered prometheus-config.yaml)", got, want)
+	}
+
+	// A config-only change must move it, which is the behaviour the
+	// annotation exists for.
+	changed := renderChartWithValues(t, func(vals map[string]any) {
+		prometheusValues(t, vals)["scrapeIntervalSeconds"] = 2
+	})
+	after := prometheusDeployment(t, changed).Spec.Template.Metadata.Annotations["checksum/config"]
+	if after == got {
+		t.Errorf("checksum/config = %q both before and after a scrape-config change, so a config-only upgrade would not roll the pod", got)
+	}
+	if wantAfter := fmt.Sprintf("%x", sha256.Sum256([]byte(findRenderedFile(t, changed, "prometheus-config.yaml")))); after != wantAfter {
+		t.Errorf("checksum/config = %q after the change, want %q", after, wantAfter)
 	}
 }
 

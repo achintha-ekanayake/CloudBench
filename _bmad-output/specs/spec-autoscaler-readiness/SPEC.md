@@ -41,6 +41,7 @@ DRAKE, a Kubernetes RL autoscaler operator, uses CloudBench's Reference Benchmar
 - **CAP-7** *(depends on CAP-1)*
   - **intent:** Prometheus runs with bounded CPU and memory, a series allowlist, short retention and a scrape interval, all set through Helm values, and the monitoring pods' own CPU and memory are readable so they can be recorded with a run's data.
   - **success:** The rendered chart sets Prometheus requests and limits, retention, allowlist and scrape interval from values; after a scale event every series CAP-1 and `metricsquery` need is still present; at the configured interval at least 2 samples fall inside the 10s window; and the monitoring pods' CPU and memory can be read through the same path as the other pods' usage.
+  - **split (2026-10-21):** Story 3 covers the chart half only. The monitoring pods' own CPU and memory read is tracked as its own CLI-subcommand item in `_bmad-output/implementation-artifacts/deferred-work.md`; no story claims it yet, so CAP-7 is only partly covered.
 
 - **CAP-8** *(depends on CAP-2 and CAP-3)*
   - **intent:** The warm-up dial ships with named presets calibrated from measured runtimes, so delay conditions in an experiment come from real behaviour, not invention.

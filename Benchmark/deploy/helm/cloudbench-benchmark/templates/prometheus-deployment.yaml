@@ -4,9 +4,11 @@
 # prometheus-operator/ServiceMonitor CRDs -- this chart has no operator
 # pattern anywhere else. Its config is mounted from prometheus-config.yaml's
 # ConfigMap; no persistent storage is provisioned for its TSDB (AD-11
-# minimalism -- this story only needs Prometheus actually scraping the four
-# domain services' `/metrics` endpoints end-to-end, not durable retention
-# across pod restarts). Deployment and Service are separate files, matching
+# minimalism), so retention (--storage.tsdb.retention.time, from
+# .Values.prometheus.retentionTime) bounds how much history one pod
+# accumulates, not history across pod restarts -- rolling the pod still
+# discards the TSDB, which is the accepted trade for the checksum/config
+# annotation below. Deployment and Service are separate files, matching
 # every other component in this chart (see e.g. catalog-deployment.yaml/
 # catalog-service.yaml) -- combining them in one file would also put a
 # second YAML document past what TestLoadEmbeddedChart_AllResourcesAreNamespaceScoped's
@@ -28,6 +30,16 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: prometheus
+      annotations:
+        # Rolls the pod whenever prometheus-config.yaml's rendered content
+        # changes. Prometheus reads its config file once at startup and this
+        # chart runs no config reloader, so without this a `helm upgrade`
+        # that only edits the scrape config (a new scrapeIntervalSeconds, a
+        # changed metricAllowlist) leaves the Deployment's pod template
+        # byte-identical, nothing restarts, and the new config never takes
+        # effect -- the silent-no-op this chart's first Prometheus shipped
+        # with (deferred-work.md, Story 4.1).
+        checksum/config: {{ include (print $.Template.BasePath "/prometheus-config.yaml") . | sha256sum }}
     spec:
       # Pod discovery (prometheus-config.yaml) needs the pods grant bound to
       # this ServiceAccount (prometheus-role.yaml).
@@ -46,6 +58,16 @@ spec:
           imagePullPolicy: {{ .Values.prometheus.image.pullPolicy }}
           args:
             - "--config.file=/etc/prometheus/prometheus.yml"
+            # Time-only retention bound (no --storage.tsdb.retention.size):
+            # one knob, per AD-11 minimalism. get_metrics only ever reads a
+            # 10s window, so this exists to bound disk and memory growth on
+            # the shared machine, not to serve any query.
+            - "--storage.tsdb.retention.time={{ .Values.prometheus.retentionTime }}"
+          # Prometheus shares one machine with the application it measures
+          # (AD-11), so its own consumption is bounded rather than left to
+          # grow. Figures are a placeholder from values.yaml, not measured.
+          resources:
+            {{- toYaml .Values.prometheus.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
