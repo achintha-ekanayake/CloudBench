@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-22-2026 06:12
+last_updated: 10-22-2026 06:24
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -412,14 +412,14 @@ action_items:
       (state/target_rate/achieved_rate) against the raw body, and the results-artifact
       keys too (retro A45)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-43-assert-setrate-s-windowstart-reset-obser"
     epic: 7
     action: "Assert SetRate's windowStart reset observably -- deleting the line currently
       passes the whole workloadgen suite (retro A46)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-44-amend-ad-23-in-architecture-spine-md-wit"
     epic: 7
