@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-22-2026 00:32
+last_updated: 10-22-2026 06:12
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -82,7 +82,7 @@ development_status:
   7-6-named-ramp-hold-spike-profile-primitives: done
   7-7-clock-based-pacer-so-the-generator-reaches-the-requested-rat: done
   7-8-bound-connection-lifetime-instead-of-idle-count-on-both-high: done
-  epic-7-retrospective: optional
+  epic-7-retrospective: done
 
   epic-8: in-progress
   8-1-per-pod-scrape-discovery-and-per-pod-rates: done
@@ -352,7 +352,7 @@ action_items:
     action: "Design a bounded mitigation for per-tick fireRequest goroutine spawn
       at extreme rates (not a rate cap, which would contradict AD-23) -- Finding E"
     owner: "dev/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-09-18.md"
   - id: "epic-5-retro-item-35-soften-stop-s-doc-comment-guarantees-no"
     epic: 5
@@ -406,3 +406,125 @@ action_items:
     owner: "dev/architect"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-09-19.md"
+  - id: "epic-7-retro-item-42-pin-the-workload-status-wire-contract-by"
+    epic: 7
+    action: "Pin the Workload status wire contract by name: assert literal JSON keys
+      (state/target_rate/achieved_rate) against the raw body, and the results-artifact
+      keys too (retro A45)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-43-assert-setrate-s-windowstart-reset-obser"
+    epic: 7
+    action: "Assert SetRate's windowStart reset observably -- deleting the line currently
+      passes the whole workloadgen suite (retro A46)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-44-amend-ad-23-in-architecture-spine-md-wit"
+    epic: 7
+    action: "Amend AD-23 in ARCHITECTURE-SPINE.md with a dated amendment: set_rate's
+      accepted rate stays uncapped, but achieved rate is capped by maxInFlightRequests
+      (retro A2)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-45-make-the-connection-dial-rate-budget-exp"
+    epic: 7
+    action: "Make the connection dial-rate budget explicit and checked: MaxIdleConnsPerHost/ConnLifetime
+      reaches ~1000/s against AD-3's ~470/s per-pod figure at saturation (retro A38)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-46-fix-httpclient-s-documented-connection-a"
+    epic: 7
+    action: "Fix httpclient's documented connection-age bound: the real worst case
+      is lifetime + request duration, up to ~6s, past AD-3's 5s (retro A39)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-47-validate-and-document-the-profile-runner"
+    epic: 7
+    action: "Validate and document the profile runner's two duration floors (below
+      1/rate fires nothing; below the 100ms wake period may not take effect) and test
+      a real ramp through the generator (retro A9, A48)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-48-add-a-test-target-to-benchmark-makefile"
+    epic: 7
+    action: "Add a test target to Benchmark/Makefile so the four testing.Short() skips
+      cannot hide CAP-7's and CAP-8's only lower-bound assertions (retro A49)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-49-fix-the-stale-5s-connection-lifetime-tex"
+    epic: 7
+    action: "Fix the stale 5s connection-lifetime text in cmd/frontend/main.go:114
+      and Story 7.8's artifact, and pin the measured 1s DefaultConnLifetime by value
+      (retro A16, A50)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-50-hoist-inflightcapacity-to-one-read-captu"
+    epic: 7
+    action: "Hoist inFlightCapacity() to one read captured on the Generator so the
+      connection pool and the semaphore cannot be sized differently (retro A25, A43)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-51-profile-runner-hygiene-pass-cap-the-bare"
+    epic: 7
+    action: "Profile-runner hygiene pass: cap the bare io.ReadAll reads, use the shared
+      URL/duration validators, carry SourceFile/EntryIndex so stage numbering agrees,
+      use the full Status() snapshot, set_rate before start (retro A13, A14, A17,
+      A31, A40, A41)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-52-make-stage-attribution-testable-stage-de"
+    epic: 7
+    action: "Make stage attribution testable (stage-derived achieved_rate in the fake)
+      and add a direct test for Generator.Status(), which has none (retro A32, A47)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-53-refresh-architecture-spine-md-s-cmd-tree"
+    epic: 7
+    action: "Refresh ARCHITECTURE-SPINE.md's cmd/ tree (missing profile-runner, fault-daemon)
+      and the Capability Map (CAP-3 omits httpclient and profile-runner) (retro A3,
+      A4)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-54-reconcile-stale-contract-text-spec-md-53"
+    epic: 7
+    action: "Reconcile stale contract text: SPEC.md:53's connection-lifetime-window
+      claim, and spec-5-1's workloadStater, renamed this epic to workloadStatusReporter
+      (retro A23, A44)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-55-rewrite-agents-md-s-git_evidence-py-pitf"
+    epic: 7
+    action: "Rewrite AGENTS.md's git_evidence.py pitfall: pass Story N-style ids and
+      it works (20 of 25 commits); the real caveats are Story 4 matching Story 4.2,
+      and one unmeasured merge (retro A11)"
+    owner: "user"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-56-resolve-cmd-catalog-main-go-279-s-forwar"
+    epic: 7
+    action: "Resolve cmd/catalog/main.go:279's forward-pointing Story 2.2 marker --
+      the last live instance of the pitfall class AGENTS.md warns about (retro A37)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-7-retro-item-57-decide-whether-the-per-generation-in-fli"
+    epic: 7
+    action: "Decide whether the per-generation in-flight bound needs a process-wide
+      ceiling: N rapid start/stops against a hung target leave up to Nx1000 goroutines
+      on unauthenticated endpoints (retro A28)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
