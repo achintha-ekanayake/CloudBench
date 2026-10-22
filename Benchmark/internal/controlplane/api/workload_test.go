@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -214,6 +215,60 @@ func TestNewWorkloadStatusHandler_ReportsTargetAndAchievedRate(t *testing.T) {
 	if body.AchievedRate != 37.5 {
 		t.Errorf("achieved_rate = %v, want 37.5", body.AchievedRate)
 	}
+}
+
+// TestNewWorkloadStatusHandler_RendersDocumentedJSONKeys pins the wire
+// names themselves, not just the values behind them: get_status()'s
+// response is a published contract that cmd/profile-runner reads with its
+// own separately-declared struct, and an unknown JSON field is not a
+// decode error in Go. Every other test here decodes with
+// workloadStatusResponse -- the production struct -- so the tag sits on
+// both sides of the round trip and renaming it would keep them all green
+// while cmd/profile-runner silently read 0 for every stage of every run
+// (epic-7 retrospective, finding A45). Asserting against the raw body is
+// what makes a rename fail here, where it is cheap to notice.
+func TestNewWorkloadStatusHandler_RendersDocumentedJSONKeys(t *testing.T) {
+	fake := &fakeWorkloadStatusReporter{state: workloadgen.StateRunning, targetRate: 100, achievedRate: 37.5}
+	handler := NewWorkloadStatusHandler(fake)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workload/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	var raw map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode response body as a bare JSON object: %v", err)
+	}
+
+	want := map[string]any{
+		"state":         "running",
+		"target_rate":   100.0,
+		"achieved_rate": 37.5,
+	}
+	for key, wantValue := range want {
+		got, ok := raw[key]
+		if !ok {
+			t.Errorf("response has no %q key, want one -- the documented wire name changed (keys present: %v)", key, sortedKeys(raw))
+			continue
+		}
+		if got != wantValue {
+			t.Errorf("response[%q] = %v, want %v", key, got, wantValue)
+		}
+	}
+	if len(raw) != len(want) {
+		t.Errorf("response has %d key(s) (%v), want exactly %d -- an added field is part of the contract too", len(raw), sortedKeys(raw), len(want))
+	}
+}
+
+// sortedKeys returns m's keys in a stable order, so a failure message
+// naming them reads the same on every run.
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func TestNewWorkloadStatusHandler_RejectsNonGet(t *testing.T) {
