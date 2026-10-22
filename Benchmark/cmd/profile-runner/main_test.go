@@ -491,6 +491,63 @@ func TestRun_WritesResultsArtifactForSuccessfulProfile(t *testing.T) {
 	}
 }
 
+// TestRun_ResultsArtifactUsesDocumentedJSONKeys pins the artifact's own
+// wire names. Every other test here decodes the file back into runResult
+// -- the production struct -- so the tags sit on both sides of the round
+// trip and a rename would keep them green while silently breaking every
+// consumer written against README.md's documented schema (epic-7
+// retrospective, finding A45). The artifact is CAP-5's deliverable for
+// correlating a run against Metrics afterward, so its key names are the
+// contract, not an implementation detail.
+func TestRun_ResultsArtifactUsesDocumentedJSONKeys(t *testing.T) {
+	srv, _, _ := newRecordingWorkloadServer(t, nil)
+	defer srv.Close()
+
+	dir := t.TempDir()
+	profilePath := filepath.Join(dir, "profile.yaml")
+	if err := os.WriteFile(profilePath, []byte("stages:\n  - rate: 10\n    duration: 1ms\n"), 0o644); err != nil {
+		t.Fatalf("write profile: %v", err)
+	}
+	outPath := filepath.Join(dir, "results.json")
+
+	if err := run([]string{"--control-plane-addr", srv.URL, "--profile", profilePath, "--output", outPath}); err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
+	}
+
+	data, readErr := os.ReadFile(outPath)
+	if readErr != nil {
+		t.Fatalf("read results artifact %q: %v", outPath, readErr)
+	}
+
+	var raw struct {
+		ProfileFiles []string         `json:"profile_files"`
+		Stages       []map[string]any `json:"stages"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("decode results artifact as a bare JSON object: %v", err)
+	}
+	if len(raw.ProfileFiles) != 1 {
+		t.Fatalf("profile_files holds %d entry/entries, want 1 -- the documented key is \"profile_files\"", len(raw.ProfileFiles))
+	}
+	if len(raw.Stages) != 1 {
+		t.Fatalf("stages holds %d entry/entries, want 1 -- the documented key is \"stages\"", len(raw.Stages))
+	}
+
+	// README.md documents these four per-stage keys literally; a reader of
+	// the artifact has nothing else to go on.
+	for _, key := range []string{"configured_rate", "achieved_rate", "start_time", "end_time"} {
+		if _, ok := raw.Stages[0][key]; !ok {
+			t.Errorf("stage has no %q key, want one -- the documented wire name changed", key)
+		}
+	}
+	if got := raw.Stages[0]["configured_rate"]; got != 10.0 {
+		t.Errorf("stage configured_rate = %v, want 10", got)
+	}
+	if got := raw.Stages[0]["achieved_rate"]; got != 9.5 {
+		t.Errorf("stage achieved_rate = %v, want 9.5 (from the fake status response) -- a value of 0 here means getWorkloadAchievedRate no longer agrees with the status endpoint's wire name", got)
+	}
+}
+
 // TestRun_WritesPartialResultsArtifactOnMidProfileFailure covers CAP-5's
 // "matching the stages actually executed" success criterion for a run
 // that does not complete: the second stage's set_rate fails, so the

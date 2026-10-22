@@ -916,11 +916,18 @@ func TestGenerator_AchievedRateBelowTargetWhenSaturated(t *testing.T) {
 
 // TestGenerator_AchievedRateResetsOnSetRate covers this story's own
 // windowing decision: a successful SetRate() call must reset the
-// measurement window (firedCount back to 0), not blend ticks fired under
-// the previous rate into the new window's average -- asserted as a
-// white-box check on firedCount itself (same package), which SetRate()
-// resets synchronously under mu before returning, avoiding any timing
+// measurement window -- both halves of it, firedCount back to 0 and
+// windowStart to now -- not blend ticks fired under the previous rate
+// into the new window's average. Asserted as a white-box check on the
+// two fields themselves (same package), which SetRate() resets
+// synchronously under mu before returning, avoiding any timing
 // dependence on ticks actually having fired yet.
+//
+// windowStart is the half that matters in a profile run and the half no
+// test used to cover: firedCount alone leaves the denominator running
+// from the start of the whole run, so stage 1 reads correctly and every
+// later stage under-reports progressively (epic-7 retrospective, finding
+// A46 -- deleting SetRate's windowStart line passed this entire package).
 func TestGenerator_AchievedRateResetsOnSetRate(t *testing.T) {
 	srv, count := countingServer(t)
 	g := newTestGenerator(t, srv.URL)
@@ -932,6 +939,7 @@ func TestGenerator_AchievedRateResetsOnSetRate(t *testing.T) {
 
 	g.mu.Lock()
 	firedBefore := g.firedCount
+	windowStartBefore := g.windowStart
 	g.mu.Unlock()
 	if firedBefore == 0 {
 		t.Fatal("firedCount = 0 before SetRate, want > 0 -- test setup issue: no ticks fired yet")
@@ -943,9 +951,53 @@ func TestGenerator_AchievedRateResetsOnSetRate(t *testing.T) {
 
 	g.mu.Lock()
 	firedAfter := g.firedCount
+	windowStartAfter := g.windowStart
 	g.mu.Unlock()
 	if firedAfter != 0 {
 		t.Fatalf("firedCount immediately after SetRate = %d, want 0 (the measurement window must reset, not carry over ticks fired under the previous rate)", firedAfter)
+	}
+	if !windowStartAfter.After(windowStartBefore) {
+		t.Fatalf("windowStart after SetRate = %v, want it advanced past %v (the window's denominator must restart too, or every later stage of a profile under-reports its achieved rate)", windowStartAfter, windowStartBefore)
+	}
+}
+
+// TestGenerator_AchievedRateMeasuresOnlyTheCurrentRateWindow is
+// TestGenerator_AchievedRateResetsOnSetRate's behavioural counterpart:
+// the white-box check above proves the two window fields are reset, this
+// proves the reset is the one AchievedRate() actually reads. A slow rate
+// held long enough to build a low average, then a rate 10x faster held
+// briefly, must report roughly the fast rate -- a stale windowStart
+// would divide the fast window's sends by the whole run's elapsed time
+// and report a blend well below it (epic-7 retrospective, finding A46).
+func TestGenerator_AchievedRateMeasuresOnlyTheCurrentRateWindow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs ~900ms")
+	}
+	srv, _ := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	defer g.Stop()
+
+	// A slow first window, long enough that carrying its elapsed time
+	// into the second window would halve the reported rate or worse.
+	if err := g.SetRate(20); err != nil {
+		t.Fatalf("SetRate(20) error = %v, want nil", err)
+	}
+	time.Sleep(600 * time.Millisecond)
+
+	if err := g.SetRate(200); err != nil {
+		t.Fatalf("SetRate(200) error = %v, want nil", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	// Deliberately loose: this test is about which window is measured,
+	// not about pacing accuracy (TestGenerator_HoldsRateBelowOldCeiling
+	// owns that). Carrying the first window's 600ms would report about
+	// 70/s here, far below the floor.
+	achieved := g.AchievedRate()
+	if achieved < 120 {
+		t.Fatalf("AchievedRate() = %.0f after SetRate(200), want >= 120 -- the measurement window did not restart at the rate change, so the new rate is being averaged against time spent at the old one", achieved)
 	}
 }
 
