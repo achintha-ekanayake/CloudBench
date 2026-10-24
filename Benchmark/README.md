@@ -121,6 +121,33 @@ as `step` for `steps` is an error rather than a silently different schedule.
 The named entries are only shorthand: they expand into the same list of
 `{rate, duration}` stages a hand-written profile would contain.
 
+#### How short a stage can usefully be
+
+The generator imposes two floors on how briefly a rate can be held. Neither is
+rejected -- a replayed trace is legitimately made of very short stages -- but
+the runner prints a warning for each before the run starts, naming the profile
+entry it came from.
+
+| Floor | Why | What happens below it |
+|---|---|---|
+| One request interval (`1/rate`) | Each `set_rate` restarts the generator's pacing epoch, so a stage's first request is not due until a full interval has passed. | The stage fires **no requests at all**. |
+| The generator's wake period (100ms) | The pacing loop polls for a rate change at most that often. | The stage may end before its rate is ever noticed, so the **previous** stage's rate runs instead -- while the results file still records the stage as having run at its own. |
+
+A ramp is where this bites unannounced, because the sub-stage durations come
+from the step count rather than from anything you wrote: `ramp: {from: 1, to:
+10, duration: 10s}` is ten 1s sub-stages, and its first asks 1 req/s for 1s --
+exactly on the first floor. The same ramp with `steps: 100` is 100ms
+sub-stages, which fire nothing at all below 10 req/s. If a ramp's slow end
+matters, give it a longer duration or fewer steps so that
+`duration/steps > 1/from`.
+
+Separately, the first stage's rate reaches the generator just *after* `start`,
+never before: `set_rate` is rejected while the generator is stopped, so the
+order cannot be swapped. `start` does not reset the rate a previous run left
+configured, so a second run briefly offers that old rate until the first
+`set_rate` lands. The per-stage status sample reports it when the window is
+wide enough to matter.
+
 ### Results file
 
 After the run, one JSON file names the profile files and lists every stage
@@ -134,11 +161,18 @@ that actually ran, in order:
       "configured_rate": 10,
       "achieved_rate": 9.8,
       "start_time": "2026-09-21T14:02:11.120+05:30",
-      "end_time": "2026-09-21T14:02:41.120+05:30"
+      "end_time": "2026-09-21T14:02:41.120+05:30",
+      "source_file": "ramp-hold-spike.yaml",
+      "source_entry": 1
     }
   ]
 }
 ```
+
+`source_file` and `source_entry` name the profile entry a stage came from, so
+an expanded stage can be traced back to what you wrote: every sub-stage of a
+ramp carries the one entry number of that ramp. They are omitted for a stage
+with no recorded origin.
 
 Use the start and end times to line a stage up against `get_metrics` or
 Prometheus afterward. The file deliberately holds no latency, error-rate, or

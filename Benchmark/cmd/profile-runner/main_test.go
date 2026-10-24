@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -939,7 +940,7 @@ func TestValidateProfile_HoldExpandsToSingleStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validateProfile() error = %v, want nil", err)
 	}
-	want := []parsedStage{{Rate: 42, Duration: 30 * time.Second}}
+	want := []parsedStage{{Rate: 42, Duration: 30 * time.Second, SourceEntry: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("validateProfile() = %+v, want %+v", got, want)
 	}
@@ -954,7 +955,7 @@ func TestValidateProfile_SpikeExpandsToSingleStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validateProfile() error = %v, want nil", err)
 	}
-	want := []parsedStage{{Rate: 500, Duration: 10 * time.Second}}
+	want := []parsedStage{{Rate: 500, Duration: 10 * time.Second, SourceEntry: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("validateProfile() = %+v, want %+v", got, want)
 	}
@@ -1205,7 +1206,21 @@ func TestRun_CanonicalRampHoldRampScenarioMatchesHandWrittenStages(t *testing.T)
 		}
 		return stages
 	}
-	if got, want := parseStages(t, primitiveYAML), parseStages(t, handWrittenYAML); !reflect.DeepEqual(got, want) {
+	// Compared on rate and duration only, which is what CAP-4's equivalence
+	// claims. Since epic-7 retro A41, a parsedStage also records the profile
+	// entry it came from, and that differs by construction: a ramp's four
+	// sub-stages all name the one ramp entry, while the hand-written profile
+	// spells them as four separate entries. Including that in the comparison
+	// would assert the two profiles were written the same way, not that they
+	// run the same way.
+	rateDurations := func(stages []parsedStage) []parsedStage {
+		out := make([]parsedStage, len(stages))
+		for i, st := range stages {
+			out[i] = parsedStage{Rate: st.Rate, Duration: st.Duration}
+		}
+		return out
+	}
+	if got, want := rateDurations(parseStages(t, primitiveYAML)), rateDurations(parseStages(t, handWrittenYAML)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("primitive-expressed profile parsed to %+v, want the identical stages (rate and duration) of the hand-written profile: %+v", got, want)
 	}
 
@@ -1522,5 +1537,130 @@ func TestRun_ThirdProfileFileValidationErrorReportsOverallStagePosition(t *testi
 	}
 	if !strings.Contains(err.Error(), "overall stage 3") {
 		t.Fatalf("run() error = %q, want it to report the overall chain position (files A+B contribute 2 stages, so C starts at overall stage 3)", err.Error())
+	}
+}
+
+// TestRunProfile_FilesEachStagesOwnAchievedRateSample closes epic-7 retro
+// A47: per-stage attribution of the achieved-rate sample could not be
+// verified by any test, because every fake answered every stage with the same
+// constant (9.5). Filing stage N's sample under N-1, reusing the first
+// sample for every stage, or sampling before the stage wait instead of after
+// would all have shipped green.
+//
+// This fake answers each status call with a distinct value derived from the
+// call's own position -- stage i's sample is i+1 -- and echoes back the rate
+// it was last told, so the target_rate cross-check (A31) is exercised on its
+// agreeing path too. Each stage's result must carry its own sample, and the
+// source position A41 added must travel with it.
+func TestRunProfile_FilesEachStagesOwnAchievedRateSample(t *testing.T) {
+	var mu sync.Mutex
+	statusCalls := 0
+	lastRate := 0.0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/workload/rate":
+			var req setRateRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode set_rate body: %v", err)
+			}
+			mu.Lock()
+			lastRate = req.Rate
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		case "/api/workload/status":
+			mu.Lock()
+			statusCalls++
+			sample, target := float64(statusCalls), lastRate
+			mu.Unlock()
+			_, _ = fmt.Fprintf(w, `{"state":"running","target_rate":%v,"achieved_rate":%v}`, target, sample)
+		default:
+			_, _ = w.Write([]byte(`{"state":"running"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	stages := []parsedStage{
+		{Rate: 10, Duration: time.Millisecond, SourceFile: "a.yaml", SourceEntry: 1},
+		{Rate: 20, Duration: time.Millisecond, SourceFile: "a.yaml", SourceEntry: 2},
+		{Rate: 30, Duration: time.Millisecond, SourceFile: "b.yaml", SourceEntry: 1},
+	}
+	results, err := runProfile(context.Background(), srv.Client(), srv.URL, stages)
+	if err != nil {
+		t.Fatalf("runProfile() error = %v, want nil", err)
+	}
+	if len(results) != len(stages) {
+		t.Fatalf("runProfile() returned %d results, want %d", len(results), len(stages))
+	}
+
+	for i, got := range results {
+		if want := float64(i + 1); got.AchievedRate != want {
+			t.Errorf("results[%d].AchievedRate = %v, want %v -- each stage must record the sample taken for that stage, in order", i, got.AchievedRate, want)
+		}
+		if got.ConfiguredRate != stages[i].Rate {
+			t.Errorf("results[%d].ConfiguredRate = %v, want %v", i, got.ConfiguredRate, stages[i].Rate)
+		}
+		if got.SourceFile != stages[i].SourceFile || got.SourceEntry != stages[i].SourceEntry {
+			t.Errorf("results[%d] origin = %q entry %d, want %q entry %d", i, got.SourceFile, got.SourceEntry, stages[i].SourceFile, stages[i].SourceEntry)
+		}
+	}
+}
+
+// TestWarnShortStages covers epic-7 retro A9/A48's two duration floors: a
+// stage shorter than its own request interval fires nothing, and one shorter
+// than the generator's wake period may never take effect. Both are warnings
+// only -- a replayed trace is made of very short stages -- so what is pinned
+// is that each floor is reported, that a comfortable stage is silent, and
+// that the warning names where the stage came from.
+func TestWarnShortStages(t *testing.T) {
+	tests := []struct {
+		name      string
+		stage     parsedStage
+		wantFires bool // "will fire no requests at all"
+		wantWake  bool // "shorter than the generator's ... wake period"
+	}{
+		{
+			name:      "comfortably above both floors",
+			stage:     parsedStage{Rate: 100, Duration: time.Second, SourceFile: "p.yaml", SourceEntry: 1},
+			wantFires: false,
+			wantWake:  false,
+		},
+		{
+			name:      "below one request interval",
+			stage:     parsedStage{Rate: 1, Duration: 500 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			wantFires: true,
+			wantWake:  false,
+		},
+		{
+			name:      "below the wake period only",
+			stage:     parsedStage{Rate: 1000, Duration: 50 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 3},
+			wantFires: false,
+			wantWake:  true,
+		},
+		{
+			name:      "below both floors, as a default ramp's first sub-stage is",
+			stage:     parsedStage{Rate: 1, Duration: time.Millisecond, SourceFile: "p.yaml", SourceEntry: 4},
+			wantFires: true,
+			wantWake:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out strings.Builder
+			warnShortStages(&out, []parsedStage{tt.stage})
+			got := out.String()
+
+			if fires := strings.Contains(got, "will fire no requests at all"); fires != tt.wantFires {
+				t.Errorf("interval-floor warning present = %v, want %v; output:\n%s", fires, tt.wantFires, got)
+			}
+			if wake := strings.Contains(got, "wake period"); wake != tt.wantWake {
+				t.Errorf("wake-period warning present = %v, want %v; output:\n%s", wake, tt.wantWake, got)
+			}
+			if got != "" && !strings.Contains(got, tt.stage.origin()) {
+				t.Errorf("warning does not name the stage's origin %q; output:\n%s", tt.stage.origin(), got)
+			}
+		})
 	}
 }
