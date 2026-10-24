@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-25-2026 00:30
+last_updated: 10-25-2026 00:59
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -441,7 +441,7 @@ action_items:
     action: "Fix httpclient's documented connection-age bound: the real worst case
       is lifetime + request duration, up to ~6s, past AD-3's 5s (retro A39)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-47-validate-and-document-the-profile-runner"
     epic: 7
@@ -449,7 +449,7 @@ action_items:
       1/rate fires nothing; below the 100ms wake period may not take effect) and test
       a real ramp through the generator (retro A9, A48)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-48-add-a-test-target-to-benchmark-makefile"
     epic: 7
@@ -471,7 +471,7 @@ action_items:
     action: "Hoist inFlightCapacity() to one read captured on the Generator so the
       connection pool and the semaphore cannot be sized differently (retro A25, A43)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-51-profile-runner-hygiene-pass-cap-the-bare"
     epic: 7
@@ -480,14 +480,14 @@ action_items:
       use the full Status() snapshot, set_rate before start (retro A13, A14, A17,
       A31, A40, A41)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-52-make-stage-attribution-testable-stage-de"
     epic: 7
     action: "Make stage attribution testable (stage-derived achieved_rate in the fake)
       and add a direct test for Generator.Status(), which has none (retro A32, A47)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-53-refresh-architecture-spine-md-s-cmd-tree"
     epic: 7
