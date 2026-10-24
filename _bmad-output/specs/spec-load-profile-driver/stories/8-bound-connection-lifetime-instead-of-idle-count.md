@@ -150,7 +150,7 @@ deferred:
 
 ## Design Notes
 
-Why lifetime and not idle count: Kubernetes balances per connection, so the property that matters is how long a connection lives, not how many sit idle. A short idle pool forces a dial on nearly every request under load (measured: ports exhausted in ~20s at 3000 req/s); a large pool with no lifetime pins traffic to old pods. Lifetime alone gives both: churn falls to about concurrency/lifetime dials per second, and every connection is replaced within 5s.
+Why lifetime and not idle count: Kubernetes balances per connection, so the property that matters is how long a connection lives, not how many sit idle. A short idle pool forces a dial on nearly every request under load (measured: ports exhausted in ~20s at 3000 req/s); a large pool with no lifetime pins traffic to old pods. Lifetime alone gives both: churn falls to about concurrency/lifetime dials per second, and every connection is replaced within its lifetime (shipped at 1s; AD-3's ceiling is 5s).
 
 Retirement rule, per request: `if age(conn) >= lifetime { clone.Close = true }`. `Close` makes the transport drop the connection after the response, so a busy connection is retired as soon as its next request finishes, and an idle one expires via IdleConnTimeout.
 
@@ -169,7 +169,7 @@ Retirement rule, per request: `if age(conn) >= lifetime { clone.Close = true }`.
 
 Status: done
 
-**Summary.** The generator's client and `frontend`'s downstream client now come from one shared package, `internal/httpclient`. Connections are pooled (per-host idle pool of 1000, total unlimited) and retired once they reach a 5s lifetime, so steady load reuses connections instead of dialing one per request, and traffic still reaches newly scaled pods. AD-3's Rule in the architecture spine was rewritten around lifetime with a dated amendment, and the artifacts that restated the old `MaxIdleConnsPerHost` <= 2 rule were updated.
+**Summary.** The generator's client and `frontend`'s downstream client now come from one shared package, `internal/httpclient`. Connections are pooled (per-host idle pool of 1000, total unlimited) and retired once they reach their lifetime -- shipped at 1s, not the 5s this story's frozen contract above asked for; see the Spec Change Log -- so steady load reuses connections instead of dialing one per request, and traffic still reaches newly scaled pods. AD-3's Rule in the architecture spine was rewritten around lifetime with a dated amendment, and the artifacts that restated the old `MaxIdleConnsPerHost` <= 2 rule were updated.
 
 **Files changed.**
 - `Benchmark/internal/httpclient/httpclient.go` (new): the shared client and `Transport` (birth-stamped connections; retire-on-use; `Base` exposed).
@@ -185,7 +185,7 @@ Status: done
 
 **Verification.** `go build`, `go vet`, `gofmt` clean. `go test -race` on `internal/httpclient`, `workloadgen` and `cmd/frontend` passes (twice); the httpclient package also passed 20 solo non-race runs and 32 runs under 8-way parallel contention with no failures (before the design fix its age-bound test failed 14 of 25 non-race runs, which `-race` alone had hidden). Each of the mechanism's guards is pinned by a test that fails when the guard is removed (never retire, `Close` for body requests, idle pool of 2, header-map aliasing, missing type check, ignored idle timeout, nil Header). Full `go test ./...` passes except `TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers`, which fails identically on untouched `development` while a live benchmark is the kube context (logged in deferred-work).
 
-**Follow-up review recommended: true.** Three medium entries were patched (>= 2), and the specific unverified risk is the live network path: nothing automated observes ephemeral-port use or per-pod balancing on a real cluster at production parameters (5s lifetime, 1s idle timeout, pool of 1000). The spec's manual checks (3000 req/s for 60s with achieved >= 95%, TIME_WAIT far below 28k, then a 1->3 `frontend` scale with per-pod rates within ~1.3x) are still to be run. Patched counts by verdict: medium 3 entries, low 14.
+**Follow-up review recommended: true.** Three medium entries were patched (>= 2), and the specific unverified risk is the live network path: nothing automated observes ephemeral-port use or per-pod balancing on a real cluster at production parameters (1s lifetime as shipped, 1s idle timeout, pool of 1000). The spec's manual checks (3000 req/s for 60s with achieved >= 95%, TIME_WAIT far below 28k, then a 1->3 `frontend` scale with per-pod rates within ~1.3x) are still to be run. Patched counts by verdict: medium 3 entries, low 14.
 
 **Live verification (run after the build, on a kind cluster with the rebuilt `control-plane` and `frontend` images).**
 - Sustained load, lifetime 5s (first configuration), `frontend` at 1 replica: 62s at 3000 req/s, achieved 2996 (99.9%), `frontend` offered = served ~ 3000, 0 errors, p99 5ms, per-pod `TIME_WAIT` 79 -> ~350-390 (against 28k before), conntrack ~2k (against 100k+), host load <= 5.

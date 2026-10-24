@@ -479,6 +479,22 @@ func TestNew_DefaultsUnsetFields(t *testing.T) {
 	}
 }
 
+// TestDefaultConnLifetime_IsTheMeasuredSecond pins DefaultConnLifetime by
+// value rather than against itself. Every other assertion on it compares some
+// transport's lifetime to this same constant, so reverting the constant to the
+// old 5s satisfies all of them -- AD-3's ceiling is <= 5s, so even the "> 5s"
+// guards in cmd/frontend's and workloadgen's tests let 5s through -- and would
+// silently undo a measured improvement: the worst per-pod imbalance 20s after
+// a frontend 1->3 scale at 1200 req/s fell from 6.9x at a 5s lifetime to 2.3x
+// at 1s (Story 8, spec-load-profile-driver), which is what AD-3's amendment
+// cites. If a later capacity run measures a better value, this test is meant
+// to fail: change it deliberately and record the new measurement with it.
+func TestDefaultConnLifetime_IsTheMeasuredSecond(t *testing.T) {
+	if DefaultConnLifetime != 1*time.Second {
+		t.Errorf("DefaultConnLifetime = %s, want 1s (measured; see this test's comment)", DefaultConnLifetime)
+	}
+}
+
 type errBox struct{ err error }
 
 // TestNilHeaderRequestWithBodyIsStillRetired proves a hand-built request that
