@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-22-2026 06:24
+last_updated: 10-25-2026 00:16
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -427,7 +427,7 @@ action_items:
       accepted rate stays uncapped, but achieved rate is capped by maxInFlightRequests
       (retro A2)"
     owner: "architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-45-make-the-connection-dial-rate-budget-exp"
     epic: 7
@@ -495,7 +495,7 @@ action_items:
       and the Capability Map (CAP-3 omits httpclient and profile-runner) (retro A3,
       A4)"
     owner: "architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-54-reconcile-stale-contract-text-spec-md-53"
     epic: 7
@@ -503,7 +503,7 @@ action_items:
       claim, and spec-5-1's workloadStater, renamed this epic to workloadStatusReporter
       (retro A23, A44)"
     owner: "architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-55-rewrite-agents-md-s-git_evidence-py-pitf"
     epic: 7
