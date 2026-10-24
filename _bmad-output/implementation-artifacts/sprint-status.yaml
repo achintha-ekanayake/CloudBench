@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-25-2026 00:24
+last_updated: 10-25-2026 00:30
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -464,7 +464,7 @@ action_items:
       and Story 7.8's artifact, and pin the measured 1s DefaultConnLifetime by value
       (retro A16, A50)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-50-hoist-inflightcapacity-to-one-read-captu"
     epic: 7
@@ -518,7 +518,7 @@ action_items:
     action: "Resolve cmd/catalog/main.go:279's forward-pointing Story 2.2 marker --
       the last live instance of the pitfall class AGENTS.md warns about (retro A37)"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
   - id: "epic-7-retro-item-57-decide-whether-the-per-generation-in-fli"
     epic: 7
