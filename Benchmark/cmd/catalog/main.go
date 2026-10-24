@@ -276,11 +276,10 @@ func (s *pgProductStore) seed(ctx context.Context) error {
 // ignoreAlreadyExists tolerates Postgres' "already exists"/duplicate-object
 // class of errors as a successful no-op.
 //
-// NOTE for whoever implements Story 2.2 (scale()): catalog runs with
-// replicas: 1 today, so ensureSchema/seed running unconditionally on every
-// pod startup is not actually reachable concurrently yet. Once catalog can
-// have more than one replica, two pods can race this same startup code --
-// CREATE TABLE IF NOT EXISTS/ON CONFLICT DO NOTHING are usually enough on
+// catalog can run with more than one replica (Story 2.2's scalableServices),
+// so two pods can race this same startup code: ensureSchema/seed run
+// unconditionally on every pod startup. CREATE TABLE IF NOT EXISTS/ON
+// CONFLICT DO NOTHING are usually enough on
 // their own, but Postgres can still surface a duplicate_table/
 // unique_violation error from the losing side of a genuine race rather
 // than silently no-op-ing, which is exactly what this tolerates.

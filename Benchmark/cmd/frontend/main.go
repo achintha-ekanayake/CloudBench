@@ -111,8 +111,9 @@ const downstreamMaxIdleConnsPerHost = 1000
 
 // newDownstreamClient builds the http.Client frontend uses for every call
 // to catalog/checkout: internal/httpclient's shared AD-3 client. Connections
-// are pooled so steady load reuses them, but each is retired once it is 5s
-// old, so Kubernetes' per-connection ClusterIP load balancing picks up pods
+// are pooled so steady load reuses them, but each is retired once it is old
+// (httpclient.DefaultConnLifetime -- 1s in production, within AD-3's 5s
+// ceiling), so Kubernetes' per-connection ClusterIP load balancing picks up pods
 // added or removed by a scale() call within a few seconds instead of every
 // request sticking to whichever pods happened to be up when the connection
 // was first opened (SPEC.md CAP-8). No component may use http.DefaultClient
