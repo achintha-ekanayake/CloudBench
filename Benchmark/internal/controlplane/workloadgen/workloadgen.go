@@ -80,6 +80,10 @@ var maxInFlightRequests = 1000
 // with no diagnostic) and a negative value panics make() outright. Both
 // are clamped to 1, so a misconfigured override degrades to serialized
 // single-flight firing instead of either failure mode.
+//
+// Called exactly once per Generator, by New, which stores the result in
+// Generator.inFlightCap -- see that field for why it must not be read a
+// second time.
 func inFlightCapacity() int {
 	if maxInFlightRequests <= 0 {
 		return 1
@@ -95,6 +99,17 @@ func inFlightCapacity() int {
 type Generator struct {
 	frontendAddr string
 	client       *http.Client
+	// inFlightCap is inFlightCapacity() read exactly once, in New, and is
+	// the only value that sizes both the client's per-host idle pool and
+	// each generation's in-flight semaphore (epic-7 retro A25/A43).
+	// maxInFlightRequests is a package var so tests can override it, so
+	// reading it twice let the pool and the bound be sized from two
+	// different values: a test (or a future flag) that changed it between
+	// New and Start would leave a semaphore larger than the pool, which
+	// dials per request -- the AD-3 collapse this client exists to avoid.
+	// Written once before the Generator is shared, never mutated, so it
+	// needs no mu.
+	inFlightCap int
 
 	mu sync.Mutex
 	// interval is set to defaultRate by New, and from then on is the
@@ -187,16 +202,18 @@ func New(frontendAddr string) (*Generator, error) {
 		return nil, fmt.Errorf("workloadgen: invalid frontend address %q: must be an absolute URL with scheme and host", frontendAddr)
 	}
 
+	inFlightCap := inFlightCapacity()
 	client := httpclient.New(httpclient.Config{
 		ConnLifetime:        httpclient.DefaultConnLifetime,
 		IdleConnTimeout:     httpclient.DefaultIdleConnTimeout,
-		MaxIdleConnsPerHost: inFlightCapacity(),
+		MaxIdleConnsPerHost: inFlightCap,
 		Timeout:             requestTimeout,
 	})
 
 	return &Generator{
 		frontendAddr: trimmed,
 		client:       client,
+		inFlightCap:  inFlightCap,
 		interval:     defaultRate,
 		targetRate:   1 / defaultRate.Seconds(),
 	}, nil
@@ -253,7 +270,7 @@ func (g *Generator) Start() {
 	// parameter rather than read from a field, makes that impossible: each
 	// generation's acquire/release calls only ever reference their own
 	// generation's channel.
-	inFlight := make(chan struct{}, inFlightCapacity())
+	inFlight := make(chan struct{}, g.inFlightCap)
 	go g.run(stop, wg, inFlight)
 }
 

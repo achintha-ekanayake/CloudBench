@@ -1556,3 +1556,204 @@ func TestNew_TrimsEveryTrailingSlash(t *testing.T) {
 		}
 	}
 }
+
+// TestNew_CapturesInFlightCapacityOnce pins epic-7 retro A25/A43: the
+// connection pool and each generation's in-flight semaphore must both be
+// sized from one read of maxInFlightRequests, taken in New. When the value
+// was read twice, raising the package var between New and Start grew the
+// semaphore while the pool stayed at the old size -- a generator that dials
+// per request under load, which is the AD-3 collapse internal/httpclient
+// exists to prevent. Both halves are asserted: the transport's pool size,
+// and the semaphore's actual behavior against a blocked handler.
+func TestNew_CapturesInFlightCapacityOnce(t *testing.T) {
+	orig := maxInFlightRequests
+	const atConstruction = 3
+	maxInFlightRequests = atConstruction
+	t.Cleanup(func() { maxInFlightRequests = orig })
+
+	srv, started, release := blockedServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	// Any second read of the package var would see this larger value.
+	maxInFlightRequests = atConstruction + 20
+
+	if g.inFlightCap != atConstruction {
+		t.Errorf("inFlightCap = %d, want %d captured in New", g.inFlightCap, atConstruction)
+	}
+	transport, ok := g.client.Transport.(*httpclient.Transport)
+	if !ok {
+		t.Fatalf("client.Transport = %T, want *httpclient.Transport", g.client.Transport)
+	}
+	if got := transport.Base.MaxIdleConnsPerHost; got != atConstruction {
+		t.Errorf("MaxIdleConnsPerHost = %d, want %d (the same single read)", got, atConstruction)
+	}
+
+	g.Start()
+	defer g.Stop() // idempotent; covers an early t.Fatalf
+	if err := g.SetRate(5000); err != nil {
+		t.Fatalf("SetRate(5000) error = %v, want nil", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	if got := started(); got != atConstruction {
+		t.Fatalf("target saw %d requests against a blocked handler, want exactly %d -- the semaphore must come from New's read, not the later, larger one", got, atConstruction)
+	}
+	release()
+}
+
+// TestGenerator_StatusReportsCoherentSnapshot is Status()'s first direct test
+// (epic-7 retro A32). The method exists to return state, target rate and
+// achieved rate as one atomic snapshot, yet it was exercised only through the
+// api package's fake, so a wrong field order or a dropped field would have
+// shipped green here. Covers all three reportable situations -- never
+// started, running, stopped -- and checks each field against the individual
+// accessor Status() replaces.
+func TestGenerator_StatusReportsCoherentSnapshot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	g := newTestGenerator(t, srv.URL)
+
+	// Never started: stopped, New's default target rate, nothing achieved.
+	state, target, achieved := g.Status()
+	if state != StateStopped {
+		t.Errorf("Status() state = %q, want %q before Start", state, StateStopped)
+	}
+	if want := 1 / defaultRate.Seconds(); target != want {
+		t.Errorf("Status() targetRate = %v, want %v (New's default)", target, want)
+	}
+	if achieved != 0 {
+		t.Errorf("Status() achievedRate = %v, want 0 before any request fires", achieved)
+	}
+
+	// Running, after a SetRate: every field moves, and each agrees with the
+	// accessor it stands in for. SetRate must follow Start -- it rejects a
+	// rate change while stopped rather than queueing one (AD-23).
+	const wantTarget = 100
+	g.Start()
+	if err := g.SetRate(wantTarget); err != nil {
+		t.Fatalf("SetRate(%d) error = %v, want nil", wantTarget, err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	state, target, achieved = g.Status()
+	if state != StateRunning {
+		t.Errorf("Status() state = %q, want %q while running", state, StateRunning)
+	}
+	if target != wantTarget {
+		t.Errorf("Status() targetRate = %v, want %v (the rate SetRate took)", target, wantTarget)
+	}
+	if achieved <= 0 {
+		t.Errorf("Status() achievedRate = %v, want > 0 after ~150ms at %d req/s", achieved, wantTarget)
+	}
+	if got := g.State(); got != state {
+		t.Errorf("Status() state = %q, but State() = %q -- the snapshot must not disagree with the accessor", state, got)
+	}
+	if got := g.TargetRate(); got != target {
+		t.Errorf("Status() targetRate = %v, but TargetRate() = %v", target, got)
+	}
+
+	// Stopped: the target rate survives (Start deliberately does not reset
+	// it, epic-5-retro Finding B) and the achieved rate freezes at the
+	// window's end rather than decaying toward zero as wall time passes.
+	g.Stop()
+	state, target, frozen := g.Status()
+	if state != StateStopped {
+		t.Errorf("Status() state = %q, want %q after Stop", state, StateStopped)
+	}
+	if target != wantTarget {
+		t.Errorf("Status() targetRate = %v after Stop, want %v preserved", target, wantTarget)
+	}
+	if frozen <= 0 {
+		t.Fatalf("Status() achievedRate = %v after Stop, want the frozen window value > 0", frozen)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, _, again := g.Status(); again != frozen {
+		t.Errorf("Status() achievedRate = %v, want it frozen at %v once stopped", again, frozen)
+	}
+}
+
+// TestGenerator_StatusRacesStartStopAndSetRateWithoutPanicOrDeadlock drives
+// Status() against concurrent Start, Stop and SetRate under -race. Every
+// other concurrency-sensitive path here has a targeted race test
+// (SetRateRacesStop, SetRateRacesStart, RapidStartStop); the one method whose
+// entire reason for existing is an atomicity invariant had none (epic-7 retro
+// A32). Beyond the race detector, it asserts the snapshot is never internally
+// impossible: the state is always one of the two real states, and the target
+// rate is always a rate someone actually set -- never zero, which would mean
+// Status() had read a half-updated Generator.
+func TestGenerator_StatusRacesStartStopAndSetRateWithoutPanicOrDeadlock(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	g := newTestGenerator(t, srv.URL)
+	g.interval = testRate
+	t.Cleanup(g.Stop)
+
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, work := range []func(){
+		func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					g.Start()
+					g.Stop()
+				}
+			}
+		},
+		func() {
+			rate := 1.0
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					rate++
+					// A SetRate that loses the race against the
+					// Start/Stop goroutine returns
+					// workload_not_running, which is correct
+					// behavior, not a failure -- same as
+					// TestGenerator_SetRateRacesStopWithoutPanicOrDeadlock.
+					_ = g.SetRate(rate)
+				}
+			}
+		},
+		func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					state, target, achieved := g.Status()
+					if state != StateRunning && state != StateStopped {
+						t.Errorf("Status() state = %q, want %q or %q", state, StateRunning, StateStopped)
+						return
+					}
+					if target <= 0 {
+						t.Errorf("Status() targetRate = %v, want > 0 -- a rate was always set", target)
+						return
+					}
+					if achieved < 0 {
+						t.Errorf("Status() achievedRate = %v, want >= 0", achieved)
+						return
+					}
+				}
+			}
+		},
+	} {
+		wg.Add(1)
+		go func(fn func()) {
+			defer wg.Done()
+			fn()
+		}(work)
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	close(done)
+	wg.Wait()
+}

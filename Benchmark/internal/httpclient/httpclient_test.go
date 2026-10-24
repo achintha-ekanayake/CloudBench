@@ -153,6 +153,12 @@ func (e *statusError) Error() string { return "unexpected status " + strconv.Ito
 // connection is checked against its lifetime only when a request picks it, so
 // one idle in the pool can carry one more request; the transport's own idle
 // timer bounds that, which is why the bound includes IdleConnTimeout.)
+// This handler answers immediately, so connections here are idle between
+// requests and the idle timer really does bound their age. That is the
+// sustained-load regime AD-3 cares about, and it is the only regime this
+// bound holds in -- a request slower than IdleConnTimeout keeps its
+// connection busy rather than idle, and the next request can pick it older
+// than this; see DefaultIdleConnTimeout's own comment.
 // Requests without a
 // body (GET) and with one (POST) retire through different mechanisms, so
 // each kind runs against its own server -- a shared server would share one
