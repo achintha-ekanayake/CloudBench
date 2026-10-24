@@ -234,6 +234,7 @@ flowchart LR
 - **Binds:** CAP-3 (Workload port and adapter).
 - **Prevents:** `start()`/`stop()`/`set_rate()` behaving inconsistently at their boundaries (already-running, already-stopped, invalid rate) or gaining an implicit dependency on Lifecycle state that AD-1's port/adapter split doesn't otherwise have.
 - **Rule:** `start()` performs no precondition check against Lifecycle state — it does not verify `frontend` is deployed. If `frontend` doesn't exist, the generator's requests simply fail or time out, and since `metricsmw` (AD-4) runs inside `frontend`, the offered rate it would report is zero; `get_status()` still correctly reports `"running"` (the generator process is running, independent of whether its target exists). `start()` while already running is idempotent — no duplicate generator. `stop()` while already stopped is likewise idempotent. `set_rate(rate)` rejects `rate <= 0` with AD-13's 400 (use `stop()` for zero); no upper bound is imposed by the API itself — capping it would work against the benchmark's purpose of testing services past their capacity.
+- **Achieved rate is bounded even though the accepted rate is not (2026-10-25, reconciling Stories 7.1/7.4/7.7, epic-7 retro A2):** The Rule above still holds literally — `set_rate` accepts and reports every `rate > 0` and no API-level cap was added — but the *achieved* offered rate now has a real ceiling, and no single story owned recording it. Story 7.1 added `maxInFlightRequests = 1000` (`internal/controlplane/workloadgen/workloadgen.go:74`), a semaphore bounding the generator's own concurrent in-flight requests; Story 7.7's clock-based pacer then caps each wake-up's batch at that capacity and **drops** the remainder rather than queueing it (`workloadgen.go:571-574`), which is what keeps the pacer open-loop. Achieved rate therefore saturates at roughly `maxInFlightRequests` / per-request latency, regardless of the rate configured. This is observable rather than silent: Story 7.4 split the generator's reporting into `TargetRate()` (what was asked) and `AchievedRate()` (what was actually sent), returned as one snapshot by `Status()` and exposed on `get_status` as `target_rate`/`achieved_rate`, so a caller tells "the target is slow" apart from "the generator is the bottleneck" by comparing the two. Two consequences are tracked, not settled, in the epic-7 retrospective: the bound is a package `var` with no flag, env var or Helm value, so an operator cannot move the ceiling without a rebuild (retro item 50), and it is allocated per Start/Stop generation rather than process-wide (retro item 57).
 
 ## Consistency Conventions
 
@@ -302,6 +303,8 @@ Benchmark/
     catalog/
     checkout/
     orders/
+    fault-daemon/         # privileged per-node DaemonSet: nsenter+tc/netem+iptables applier, no K8s API access (AD-1, AD-5, AD-14)
+    profile-runner/       # operator-facing load-profile driver, a pure Workload-API client (SPEC-load-profile-driver)
   internal/
     controlplane/
       api/                 # HTTP handlers: metadata, metrics, workload, lifecycle, fault
@@ -316,6 +319,8 @@ Benchmark/
       orders/
     metricsmw/             # shared RED-metrics HTTP middleware (AD-4), imported by internal/domain/*
     httpclient/            # shared connection-lifetime http.Client (AD-3), used by workloadgen and frontend
+    httpserver/            # shared health handler + graceful-shutdown serve loop; outside controlplane/ so data-plane binaries can import it (AD-1)
+    startup/               # shared startup retry helper for catalog/checkout/orders getting through the pod-startup window
   deploy/
     helm/
       cloudbench-benchmark/  # Helm chart: control-plane + 4 domain services + Postgres x2 + Redis + NATS
@@ -324,13 +329,20 @@ Benchmark/
 
 ## Capability → Architecture Map
 
+An unprefixed `CAP-n` is the Reference Benchmark SPEC's capability. Follow-up specs
+number their own capabilities from 1 independently, so theirs are named with their
+spec id to keep the two from colliding.
+
 | Capability / Area | Lives in | Governed by |
 | --- | --- | --- |
 | CAP-1 Metadata | `internal/controlplane/api` (metadata handler) + `deploy/helm/cloudbench-benchmark/files/metadata.yaml` (content) + `.../templates/metadata-configmap.yaml` (ConfigMap wrapper, Story 3.1) | AD-1, AD-12, AD-13, AD-16, AD-20, AD-22 |
 | CAP-2 Metrics | `internal/controlplane/api` (metrics handler) + `internal/controlplane/metricsquery` + `internal/metricsmw` + `internal/controlplane/k8sclient` | AD-1, AD-4, AD-13, AD-15, AD-16, AD-17 |
-| CAP-3 Workload | `internal/controlplane/api` (workload handler) + `internal/controlplane/workloadgen` | AD-1, AD-2, AD-3, AD-13, AD-23 |
+| CAP-3 Workload | `internal/controlplane/api` (workload handler) + `internal/controlplane/workloadgen` + `internal/httpclient` (the generator's connection-lifetime client, AD-3) + `cmd/profile-runner` (operator-facing driver, a pure client of this port) | AD-1, AD-2, AD-3, AD-13, AD-23 |
 | CAP-4 Lifecycle | `internal/controlplane/api` (lifecycle handler) + `internal/controlplane/k8sclient` | AD-1, AD-10, AD-11, AD-13, AD-20, AD-21 |
 | CAP-5 Fault | `internal/controlplane/api` (fault handler) + `internal/controlplane/faultinject` | AD-1, AD-5, AD-13, AD-14, AD-18, AD-20 |
+| SPEC-load-profile-driver CAP-1/4/5/6 — profile running, stage primitives, results artifact, multi-file chaining | `cmd/profile-runner` | AD-2, AD-13, AD-23 |
+| SPEC-load-profile-driver CAP-2/3/7 — in-flight bound, target-vs-achieved reporting, clock-based pacing | `internal/controlplane/workloadgen` | AD-23 (see its 2026-10-25 amendment) |
+| SPEC-load-profile-driver CAP-8 — connection lifecycle | `internal/httpclient`, shared by `internal/controlplane/workloadgen` and `cmd/frontend` | AD-3 (see its 2026-09-22 amendment) |
 
 ## Deferred
 
