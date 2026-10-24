@@ -87,7 +87,7 @@ deferred:
 ## Code Map
 
 - `internal/controlplane/workloadgen/workloadgen.go` (new) — `type Generator struct{...}`; `func New(frontendAddr string) *Generator`; `func (g *Generator) Start()`, `Stop()`, `State() State`. Mirrors `frontend/main.go`'s `newDownstreamClient` for the AD-3 connection-recycling client, and `cmd/control-plane/main.go`'s `metricsquery.NewClient`-at-startup pattern for lifetime (constructed once in `runServeWith`, reused across every request).
-- `internal/controlplane/api/workload.go` (new) — `NewStartWorkloadHandler`, `NewStopWorkloadHandler`, `NewWorkloadStatusHandler`, each taking a narrow interface (`workloadStarter`/`workloadStopper`/`workloadStater`) over `*workloadgen.Generator`, mirroring `metrics.go`'s `metricsQuerier` seam so handler tests don't need a real generator/network.
+- `internal/controlplane/api/workload.go` (new) — `NewStartWorkloadHandler`, `NewStopWorkloadHandler`, `NewWorkloadStatusHandler`, each taking a narrow interface (`workloadStarter`/`workloadStopper`/`workloadStater`, the last since renamed to `workloadStatusReporter` in Epic 7) over `*workloadgen.Generator`, mirroring `metrics.go`'s `metricsQuerier` seam so handler tests don't need a real generator/network.
 - `cmd/control-plane/main.go`'s `runServeWith` (~line 534-593) — construct `workloadgen.New(*frontendAddr)` alongside `metricsClient`; register the three new routes. Add `--frontend-addr` flag (default `"http://frontend:8080"`), matching `--prometheus-addr`'s pattern exactly.
 - Test style reference: `api/metrics_test.go` (interface-seam handler tests), `cmd/frontend/main_test.go` if present (httptest-server-backed client tests) — otherwise `internal/httpserver/httpserver_test.go`.
 
@@ -151,7 +151,7 @@ Status: done
 **Files changed:**
 - `Benchmark/internal/controlplane/workloadgen/workloadgen.go` (new) — `Generator` with `New` (now address-validating, error-returning), `Start`/`Stop` (now `sync.WaitGroup`-synchronized)/`State`.
 - `Benchmark/internal/controlplane/workloadgen/workloadgen_test.go` (new) — all 6 I/O Matrix rows, plus a malformed-address validation test.
-- `Benchmark/internal/controlplane/api/workload.go` (new) — three handlers over narrow seams (`workloadStarter`/`workloadStopper`/`workloadStater`).
+- `Benchmark/internal/controlplane/api/workload.go` (new) — three handlers over narrow seams (`workloadStarter`/`workloadStopper`/`workloadStater`, the last since renamed to `workloadStatusReporter` in Epic 7).
 - `Benchmark/internal/controlplane/api/workload_test.go` (new) — handler tests for every I/O Matrix row plus 405 rejection, with `Allow`-header assertions.
 - `Benchmark/cmd/control-plane/main.go` — `--frontend-addr` flag, `workloadgen.New` (fail-fast on error, mirroring `metricsquery.NewClient`), three routes registered sharing one `Generator`.
 - `Benchmark/cmd/control-plane/main_test.go` — a real-mux test proving all three routes reach the real `Generator` and drive genuine traffic to a fake `frontend`, plus a startup-failure test for a malformed `--frontend-addr`.
