@@ -1474,6 +1474,89 @@ func TestWakePeriod(t *testing.T) {
 	}
 }
 
+// TestGenerator_RampSubStagesFireOnlyWhenLongerThanOneInterval drives a real
+// multi-stage ramp through the generator -- the test epic-7 retro A9 found
+// missing, and the reason that finding "most justifies the retro": Story 6
+// tested only that a ramp expands into the right stage list, Story 7 tested
+// only high rates, and neither saw that the two interact.
+//
+// Every SetRate restarts the pacer's epoch and issued count, so a stage's
+// first request is not due until a full 1/rate has elapsed. A sub-stage
+// shorter than its own request interval therefore fires nothing at all, which
+// is what the ramp defaults walk straight into: ramp 1 -> 10 over 10s expands
+// to ten 1s sub-stages, and the first of them asks 1 req/s for 1s. Both
+// halves are pinned here -- a sub-stage below the floor fires zero, and one
+// comfortably above it fires on every step of a real ramp -- so a change to
+// either the epoch reset or the default granularity has to come past a test.
+func TestGenerator_RampSubStagesFireOnlyWhenLongerThanOneInterval(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs ~900ms of real ramp stages")
+	}
+	srv, served := countingServer(t)
+	g := newTestGenerator(t, srv.URL)
+
+	g.Start()
+	t.Cleanup(g.Stop)
+
+	// Below the floor: 5 req/s is a 200ms interval, held for 60ms. The first
+	// request is not due until 200ms after the SetRate, so this sub-stage
+	// cannot fire even once.
+	if err := g.SetRate(5); err != nil {
+		t.Fatalf("SetRate(5) error = %v, want nil", err)
+	}
+	before := served()
+	time.Sleep(60 * time.Millisecond)
+	if fired := served() - before; fired != 0 {
+		t.Errorf("a 60ms sub-stage at 5 req/s (200ms interval) fired %d requests, want 0 -- the per-request interval is a real floor on how briefly a rate can be held", fired)
+	}
+
+	// Above the floor: a 4-step ramp from 50 to 200 req/s, each step held
+	// 150ms, every interval (20ms down to 5ms) far shorter than its step.
+	// Every step must actually fire, which is what makes a ramp a ramp.
+	for i, rate := range []float64{50, 100, 150, 200} {
+		if err := g.SetRate(rate); err != nil {
+			t.Fatalf("ramp step %d: SetRate(%v) error = %v, want nil", i+1, rate, err)
+		}
+		stepStart := served()
+		time.Sleep(150 * time.Millisecond)
+		if fired := served() - stepStart; fired < 2 {
+			t.Errorf("ramp step %d (%v req/s for 150ms) fired %d requests, want at least 2", i+1, rate, fired)
+		}
+	}
+}
+
+// TestNew_TrimsEveryTrailingSlash pins epic-7 retro A13's fix: an address
+// ending in more than one slash must not leave a stray one behind, which
+// would double up in every request URL built from it ("http://host//orders").
+// cmd/profile-runner's copy of this validation already used TrimRight for
+// exactly this reason while this one still used TrimSuffix, so the two
+// binaries disagreed on the same input.
+func TestNew_TrimsEveryTrailingSlash(t *testing.T) {
+	srv, served := countingServer(t)
+
+	for _, addr := range []string{srv.URL, srv.URL + "/", srv.URL + "//", srv.URL + "///"} {
+		g, err := New(addr)
+		if err != nil {
+			t.Fatalf("New(%q) error = %v, want nil", addr, err)
+		}
+		if g.frontendAddr != srv.URL {
+			t.Errorf("New(%q).frontendAddr = %q, want %q", addr, g.frontendAddr, srv.URL)
+		}
+
+		// The counting server fails the test on any path other than
+		// "/orders", so a stray slash is caught as a real request too, not
+		// only as a field comparison.
+		before := served()
+		g.interval = testRate
+		g.Start()
+		time.Sleep(50 * time.Millisecond)
+		g.Stop()
+		if served() == before {
+			t.Errorf("New(%q): no request reached the target, want at least one", addr)
+		}
+	}
+}
+
 // TestNew_CapturesInFlightCapacityOnce pins epic-7 retro A25/A43: the
 // connection pool and each generation's in-flight semaphore must both be
 // sized from one read of maxInFlightRequests, taken in New. When the value

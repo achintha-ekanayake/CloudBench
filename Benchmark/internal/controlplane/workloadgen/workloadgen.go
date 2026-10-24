@@ -188,7 +188,12 @@ type Generator struct {
 // call within a few seconds (SPEC.md CAP-8). Never http.DefaultClient
 // unmodified (AD-3).
 func New(frontendAddr string) (*Generator, error) {
-	trimmed := strings.TrimSuffix(frontendAddr, "/")
+	// TrimRight, not TrimSuffix (epic-7 retro A13): TrimSuffix strips one
+	// trailing slash, so "http://frontend:8080//" kept a stray "/" that
+	// doubled up in every request URL built from it. cmd/profile-runner
+	// found and fixed this in its own copy of the same six lines and left
+	// this one as it was; the two now agree.
+	trimmed := strings.TrimRight(frontendAddr, "/")
 	parsed, err := url.Parse(trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("workloadgen: invalid frontend address %q: %w", frontendAddr, err)

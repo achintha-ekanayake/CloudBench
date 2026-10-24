@@ -76,6 +76,66 @@ const stopCallTimeout = 10 * time.Second
 // stop() call for up to this duration (review finding, PR #2).
 const statusSampleTimeout = 10 * time.Second
 
+// maxResponseBody caps how much of a control-plane response this runner will
+// buffer, matching cmd/frontend's own 64 KiB cap on its downstream reads
+// (epic-7 retro A17: every other HTTP client in this repo bounds its reads --
+// frontend at 64 KiB, faultinject at 4 KiB, workloadgen drains without
+// buffering -- and this was the one that opted out). Every documented
+// Workload response is a few hundred bytes, so this only bounds a
+// misbehaving or wrong endpoint, and a truncated read is handled exactly like
+// a malformed body already is.
+const maxResponseBody = 64 << 10
+
+// workloadStateRunning is the literal "state" value GET
+// /api/workload/status reports for a running generator (workloadgen's
+// StateRunning). Declared here rather than imported: this binary is a pure
+// client of the documented HTTP contract and never reaches into
+// control-plane internals (the spec's Constraints).
+const workloadStateRunning = "running"
+
+// generatorWakePeriod is the generator's own maximum wake period
+// (workloadgen's maxWakePeriod, 100ms): its pacing loop polls for a rate
+// change at most this often, so a set_rate is noticed within one wake
+// period. Duplicated by value for the same reason workloadStateRunning is,
+// and used only to warn about stages shorter than it (see warnShortStages).
+// If workloadgen's own constant changes, this warning threshold goes stale
+// in the safe direction -- it never gates or alters a run.
+const generatorWakePeriod = 100 * time.Millisecond
+
+// warnShortStages reports stages whose duration sits below one of the two
+// floors the generator imposes on how briefly a rate can be held (epic-7
+// retro A9/A48). Both were undocumented and unvalidated, and Epic 8's
+// trace-replay story lands directly on them.
+//
+// Floor 1, the per-request interval: every set_rate restarts the pacer's
+// epoch and issued count, so the first request of a stage is not due until a
+// full 1/rate has elapsed. A stage shorter than that fires *zero* requests.
+// A ramp is where this bites unannounced: "ramp: {from: 1, to: 10, duration:
+// 10s}" is ten 1s sub-stages, and its first sub-stage (1 req/s, 1s) sits
+// exactly on the floor, while "steps: 100" over 10s fires nothing at all
+// below 10 req/s.
+//
+// Floor 2, the wake period: the pacing loop polls for a rate change at most
+// every generatorWakePeriod, so a stage shorter than that may end before the
+// generator ever notices its rate -- the stage runs at the previous stage's
+// rate and the artifact still records it as if it ran at its own.
+//
+// Warnings, not errors, deliberately: a very short stage is legitimate (a
+// replayed trace is made of them), the thresholds are approximate, and
+// rejecting them would make this runner refuse profiles the Workload API
+// itself accepts. The run proceeds exactly as before.
+func warnShortStages(w io.Writer, stages []parsedStage) {
+	for i, stage := range stages {
+		interval := time.Duration(float64(time.Second) / stage.Rate)
+		if interval > 0 && stage.Duration < interval {
+			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) holds %v req/s for %v, shorter than one request interval (%v) -- it will fire no requests at all\n", i+1, stage.origin(), stage.Rate, stage.Duration, interval)
+		}
+		if stage.Duration < generatorWakePeriod {
+			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) lasts %v, shorter than the generator's %v wake period -- its rate may never take effect, and the preceding stage's rate may run instead\n", i+1, stage.origin(), stage.Duration, generatorWakePeriod)
+		}
+	}
+}
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "profile-runner:", err)
@@ -156,8 +216,16 @@ func run(args []string) error {
 			return fmt.Errorf("profile %q (starts at overall stage %d): %w", path, entriesBefore+1, err)
 		}
 		entriesBefore += len(profile.Stages)
+		for i := range fileStages {
+			fileStages[i].SourceFile = path
+		}
 		stages = append(stages, fileStages...)
 	}
+
+	// Reported once, for the whole chained run, after every file is parsed
+	// and before the first HTTP call -- so an operator sees it alongside the
+	// validation errors rather than interleaved with the run's own output.
+	warnShortStages(os.Stderr, stages)
 
 	client := &http.Client{Timeout: httpClientTimeout}
 
@@ -297,6 +365,33 @@ const maxRampSteps = 10000
 type parsedStage struct {
 	Rate     float64
 	Duration time.Duration
+	// SourceFile and SourceEntry locate the profile entry this stage came
+	// from, so one numbering scheme can answer both questions (epic-7 retro
+	// A41). Load-time errors number profile *entries* while runtime errors
+	// and the results artifact number *expanded* stages, and one ramp entry
+	// becomes many stages -- so after any ramp a runtime "stage 13" matched
+	// no line in any file. SourceEntry is 1-based within its own file and is
+	// shared by every sub-stage a ramp entry expands to; SourceFile is
+	// stamped by run() once the file is known (validateProfile is handed one
+	// already-parsed profile and has no name for it).
+	SourceFile  string
+	SourceEntry int
+}
+
+// origin renders a stage's source position for an error message or the
+// results artifact: "profile.yaml entry 3". Degrades rather than lying when
+// either half is unset, which is the case for a parsedStage built directly
+// in a test.
+func (s parsedStage) origin() string {
+	switch {
+	case s.SourceFile != "" && s.SourceEntry > 0:
+		return fmt.Sprintf("%s entry %d", s.SourceFile, s.SourceEntry)
+	case s.SourceEntry > 0:
+		return fmt.Sprintf("entry %d", s.SourceEntry)
+	case s.SourceFile != "":
+		return s.SourceFile
+	}
+	return "origin unrecorded"
 }
 
 // loadProfile reads and unmarshals the profile file at path. A missing
@@ -366,6 +461,9 @@ func validateProfile(p Profile) ([]parsedStage, error) {
 			if err != nil {
 				return nil, fmt.Errorf("stage %d: %w", i+1, err)
 			}
+			for j := range expanded {
+				expanded[j].SourceEntry = i + 1
+			}
 			stages = append(stages, expanded...)
 		case s.Hold != nil || s.Spike != nil:
 			// hold and spike are identical in shape and behavior; at most
@@ -378,12 +476,14 @@ func validateProfile(p Profile) ([]parsedStage, error) {
 			if err != nil {
 				return nil, fmt.Errorf("stage %d: %s: %w", i+1, name, err)
 			}
+			parsed.SourceEntry = i + 1
 			stages = append(stages, parsed)
 		default:
 			parsed, err := parseRateDuration(s.Rate, s.Duration)
 			if err != nil {
 				return nil, fmt.Errorf("stage %d: %w", i+1, err)
 			}
+			parsed.SourceEntry = i + 1
 			stages = append(stages, parsed)
 		}
 	}
@@ -395,17 +495,40 @@ func validateProfile(p Profile) ([]parsedStage, error) {
 // parsing via time.ParseDuration to a value > 0. Callers prefix the
 // returned error with the stage/primitive it belongs to.
 func parseRateDuration(rate float64, duration string) (parsedStage, error) {
-	if rate <= 0 {
-		return parsedStage{}, fmt.Errorf("rate %v must be > 0", rate)
+	if err := validatePositiveRate("rate", rate); err != nil {
+		return parsedStage{}, err
 	}
-	dur, err := time.ParseDuration(duration)
+	dur, err := parsePositiveDuration(duration)
 	if err != nil {
-		return parsedStage{}, fmt.Errorf("duration %q is not a valid duration: %w", duration, err)
-	}
-	if dur <= 0 {
-		return parsedStage{}, fmt.Errorf("duration %q must be > 0", duration)
+		return parsedStage{}, err
 	}
 	return parsedStage{Rate: rate, Duration: dur}, nil
+}
+
+// validatePositiveRate and parsePositiveDuration are the single copies of
+// the two rules every stage shape shares (epic-7 retro A14): rate > 0 (AD-23
+// rejects only <= 0 -- there is deliberately no upper bound) and a duration
+// that parses to > 0. field names which rate is being checked ("rate",
+// "from", "to") so one helper serves a raw stage, hold, spike and a ramp's
+// two endpoints; callers prefix the error with the primitive it belongs to.
+// Before this, expandRamp repeated both rules verbatim and "rate <= 0"
+// appeared three times in this file.
+func validatePositiveRate(field string, rate float64) error {
+	if rate <= 0 {
+		return fmt.Errorf("%s %v must be > 0", field, rate)
+	}
+	return nil
+}
+
+func parsePositiveDuration(duration string) (time.Duration, error) {
+	dur, err := time.ParseDuration(duration)
+	if err != nil {
+		return 0, fmt.Errorf("duration %q is not a valid duration: %w", duration, err)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("duration %q must be > 0", duration)
+	}
+	return dur, nil
 }
 
 // expandRamp validates a ramp primitive and expands it into Steps (or
@@ -418,18 +541,15 @@ func parseRateDuration(rate float64, duration string) (parsedStage, error) {
 // represent a change from From to To at all and is really just a hold, so
 // it is rejected rather than silently accepted as a degenerate case.
 func expandRamp(r *RampStage) ([]parsedStage, error) {
-	if r.From <= 0 {
-		return nil, fmt.Errorf("ramp: from %v must be > 0", r.From)
+	if err := validatePositiveRate("from", r.From); err != nil {
+		return nil, fmt.Errorf("ramp: %w", err)
 	}
-	if r.To <= 0 {
-		return nil, fmt.Errorf("ramp: to %v must be > 0", r.To)
+	if err := validatePositiveRate("to", r.To); err != nil {
+		return nil, fmt.Errorf("ramp: %w", err)
 	}
-	dur, err := time.ParseDuration(r.Duration)
+	dur, err := parsePositiveDuration(r.Duration)
 	if err != nil {
-		return nil, fmt.Errorf("ramp: duration %q is not a valid duration: %w", r.Duration, err)
-	}
-	if dur <= 0 {
-		return nil, fmt.Errorf("ramp: duration %q must be > 0", r.Duration)
+		return nil, fmt.Errorf("ramp: %w", err)
 	}
 
 	steps := r.Steps
@@ -523,6 +643,14 @@ type stageResult struct {
 	AchievedRate   float64   `json:"achieved_rate"`
 	StartTime      time.Time `json:"start_time"`
 	EndTime        time.Time `json:"end_time"`
+	// SourceFile and SourceEntry carry the stage's origin through to the
+	// artifact (epic-7 retro A41), so an expanded stage can be traced back to
+	// the profile entry that produced it -- a ramp's ten sub-stages all name
+	// the one entry they came from. Omitted when unrecorded rather than
+	// written as ""/0, so an artifact from a directly-constructed stage does
+	// not claim a position it never had.
+	SourceFile  string `json:"source_file,omitempty"`
+	SourceEntry int    `json:"source_entry,omitempty"`
 }
 
 // runResult is CAP-5's whole results-dump artifact: every profile file
@@ -560,6 +688,19 @@ func writeResultsArtifact(path string, profileFiles []string, results []stageRes
 // and returns the resulting per-stage results -- every stage actually
 // executed, whether or not the run as a whole succeeded.
 //
+// The first stage's rate reaches the generator just after start(), never
+// before it (epic-7 retro A40): set_rate is rejected while the generator is
+// stopped -- it never queues a rate or auto-starts (AD-23) -- so the call
+// order cannot be swapped. Generator.Start() also deliberately does not
+// reset the interval (the decision epic-5-retro-item-31 settled), so a
+// second run against a control-plane left configured by an earlier run
+// briefly offers that earlier rate: from start() until the first set_rate
+// lands, and longer if that set_rate fails. The window is one request
+// interval at the old rate in practice, and the per-stage status sample
+// above surfaces it when it is wider (its target_rate check). Closing it
+// properly would need a rate argument on start(), which the Workload
+// contract does not have.
+//
 // Exactly one start() call precedes the first stage, and one stop() call
 // is always attempted at the end -- including when a stage's set_rate()
 // call fails, or ctx is canceled (SIGINT/SIGTERM) at any point in the run
@@ -591,7 +732,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 		for i, stage := range stages {
 			body, err := json.Marshal(setRateRequest{Rate: stage.Rate})
 			if err != nil {
-				stageErr = fmt.Errorf("stage %d: encode rate: %w", i+1, err)
+				stageErr = fmt.Errorf("stage %d (%s): encode rate: %w", i+1, stage.origin(), err)
 				break
 			}
 
@@ -608,7 +749,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 				if errors.Is(err, context.Canceled) {
 					break stageLoop
 				}
-				stageErr = fmt.Errorf("stage %d: set_rate: %w", i+1, err)
+				stageErr = fmt.Errorf("stage %d (%s): set_rate: %w", i+1, stage.origin(), err)
 				break
 			}
 			stageStart := time.Now()
@@ -636,9 +777,26 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 			var achieved float64
 			if !interrupted {
 				sampleCtx, sampleCancel := context.WithTimeout(ctx, statusSampleTimeout)
-				var sampleErr error
-				achieved, sampleErr = getWorkloadAchievedRate(sampleCtx, client, baseURL)
+				status, sampleErr := getWorkloadStatus(sampleCtx, client, baseURL)
 				sampleCancel()
+				achieved = status.AchievedRate
+				// The two cross-checks the snapshot makes possible (epic-7
+				// retro A31). Both are warnings, never failures: CAP-5's
+				// sampling is a correlation aid layered on CAP-1's run
+				// semantics, and a sample that disagrees still describes
+				// what the generator reported. What they rule out is the
+				// silent case -- a generator stopped or re-rated
+				// out-of-band whose frozen numbers would otherwise be
+				// filed as this stage's own achieved rate with nothing
+				// said.
+				if sampleErr == nil {
+					if status.State != workloadStateRunning {
+						fmt.Fprintf(os.Stderr, "profile-runner: stage %d (%s): generator state is %q, not %q -- this stage's achieved rate may not describe it\n", i+1, stage.origin(), status.State, workloadStateRunning)
+					}
+					if status.TargetRate != stage.Rate {
+						fmt.Fprintf(os.Stderr, "profile-runner: stage %d (%s): generator target_rate is %v, not the %v this stage set -- something else re-rated it mid-stage\n", i+1, stage.origin(), status.TargetRate, stage.Rate)
+					}
+				}
 				if sampleErr != nil {
 					// Best-effort: CAP-5 is a correlation aid layered on
 					// top of CAP-1's own run semantics, not a new failure
@@ -646,7 +804,7 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 					// drops the stage from the results dump. achieved is
 					// left at its zero value and the failure is only
 					// logged.
-					fmt.Fprintf(os.Stderr, "profile-runner: stage %d: failed to sample achieved rate: %v\n", i+1, sampleErr)
+					fmt.Fprintf(os.Stderr, "profile-runner: stage %d (%s): failed to sample achieved rate: %v\n", i+1, stage.origin(), sampleErr)
 				}
 			}
 			results = append(results, stageResult{
@@ -654,6 +812,8 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 				AchievedRate:   achieved,
 				StartTime:      stageStart,
 				EndTime:        stageEnd,
+				SourceFile:     stage.SourceFile,
+				SourceEntry:    stage.SourceEntry,
 			})
 
 			if interrupted {
@@ -679,23 +839,33 @@ func runProfile(ctx context.Context, client *http.Client, baseURL string, stages
 	return results, stageErr
 }
 
-// getWorkloadAchievedRate issues GET /api/workload/status and returns just
-// achieved_rate -- the only field the results dump needs from it, since a
-// stage's configured rate is already known locally (the value runProfile
-// itself just sent via set_rate).
-func getWorkloadAchievedRate(ctx context.Context, client *http.Client, baseURL string) (float64, error) {
+// workloadStatus is GET /api/workload/status's whole response: the coherent
+// snapshot internal/controlplane/workloadgen's Generator.Status() exists to
+// produce. All three fields are read, not just achieved_rate (epic-7 retro
+// A31): state tells us whether the generator was still running when the
+// sample was taken, and target_rate tells us whether it was still running at
+// the rate this stage set. Reading one field in isolation meant a generator
+// stopped out-of-band mid-run recorded its frozen post-stop rate as that
+// stage's achieved rate, with nothing noticing.
+type workloadStatus struct {
+	State        string  `json:"state"`
+	TargetRate   float64 `json:"target_rate"`
+	AchievedRate float64 `json:"achieved_rate"`
+}
+
+// getWorkloadStatus issues GET /api/workload/status and returns the decoded
+// snapshot.
+func getWorkloadStatus(ctx context.Context, client *http.Client, baseURL string) (workloadStatus, error) {
 	respBody, err := callWorkload(ctx, client, http.MethodGet, baseURL+"/api/workload/status", nil)
 	if err != nil {
-		return 0, err
+		return workloadStatus{}, err
 	}
 
-	var status struct {
-		AchievedRate float64 `json:"achieved_rate"`
-	}
+	var status workloadStatus
 	if err := json.Unmarshal(respBody, &status); err != nil {
-		return 0, fmt.Errorf("decode status response: %w", err)
+		return workloadStatus{}, fmt.Errorf("decode status response: %w", err)
 	}
-	return status.AchievedRate, nil
+	return status, nil
 }
 
 // callWorkload issues one request against a single documented Workload
@@ -736,11 +906,11 @@ func callWorkload(ctx context.Context, client *http.Client, method, url string, 
 		// already-succeeded start()/set_rate()/stop() into a reported
 		// failure -- for start() specifically, aborting before the tail's
 		// guaranteed stop() call is ever reached.
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 		return respBody, nil
 	}
 
-	respBody, readErr := io.ReadAll(resp.Body)
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if readErr != nil {
 		// Report the read failure itself, not a partial/empty respBody --
 		// silently falling through to treat a truncated read as "the
