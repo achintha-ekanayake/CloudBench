@@ -37,12 +37,29 @@ const (
 	// DefaultIdleConnTimeout is how long an unused pooled connection is kept
 	// (AD-3: <= 5s). It is deliberately short: a connection is checked
 	// against its lifetime only when a request picks it, so one that sits
-	// idle can still carry one more request; because it is evicted after
-	// this long idle, a request never starts on a connection older than
-	// lifetime + IdleConnTimeout (an eviction by any means other than the
-	// transport's own idle timer can fail a request that is racing it, so
-	// this is the tightest bound that never errors). Under sustained load a
-	// connection is idle for microseconds, so this costs nothing.
+	// idle can still carry one more request, and this timeout is what
+	// evicts it instead.
+	//
+	// What that does and does not bound (epic-7 retro A39 corrected an
+	// earlier, stronger claim here). Under sustained load -- the regime
+	// AD-3 is about -- a pooled connection is idle for microseconds, so a
+	// request starts on a connection no older than lifetime +
+	// IdleConnTimeout (2s with both at 1s), which is the bound the
+	// sustained-load test asserts. That is NOT a guarantee for every
+	// request: the idle timer only evicts connections that are actually
+	// idle, so a request that runs longer than IdleConnTimeout keeps its
+	// connection continuously busy, and the next request can pick it at an
+	// age of lifetime + that request's duration -- worst case lifetime +
+	// the client Timeout, about 6s for the generator (1s + 5s), past AD-3's
+	// 5s window. It degrades exactly when the target is slow, which is when
+	// a scale-up is most likely in flight.
+	//
+	// A hard age cap at pick time is deliberately not used, because every
+	// forced eviction races a request: Story 8 measured close-at-pick
+	// failing about 1 request in 20k and a periodic CloseIdleConnections
+	// sweep 1 in 164k. Only the transport's own idle timer is race-free, so
+	// this stays the tightest bound that never errors -- it is the claim
+	// about every request, not the mechanism, that was wrong.
 	DefaultIdleConnTimeout = 1 * time.Second
 	// DefaultMaxIdleConnsPerHost is used only when a caller leaves
 	// Config.MaxIdleConnsPerHost unset: http.Transport would otherwise
