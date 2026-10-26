@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-26-2026 20:05
+last_updated: 10-26-2026 20:40
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -88,7 +88,7 @@ development_status:
   8-1-per-pod-scrape-discovery-and-per-pod-rates: done
   8-2-cpu-requests-and-limits-on-domain-deployments: done
   8-3-prometheus-limits-allowlist-retention-scrape-interval: done
-  8-4-warm-up-dial-with-logs: review
+  8-4-warm-up-dial-with-logs: done
   8-11-startup-cpu-burn-with-probe-derived-bounds: backlog
   8-5-g3-scale-out-delay-tool-with-html-report: backlog
   8-6-port-catalog-to-java-spring-boot-node-and-python: backlog
