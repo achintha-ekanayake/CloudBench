@@ -65,11 +65,31 @@ func CacheKey(id string) string {
 }
 
 // NewHandler returns the GET /catalog/{id} read-through handler.
-func NewHandler(cache CacheStore, store ProductStore) http.Handler {
+//
+// middleware, if given, wraps the domain route's own handler --
+// outermost-first -- and nothing else. That placement is load-bearing for
+// cmd/catalog's warm-up dial (SPEC-autoscaler-readiness CAP-2): the
+// returned handler has to stay concretely a *http.ServeMux, because
+// metricsmw resolves its `route` label by type-asserting what it wraps
+// (metricsmw.resolveRoute), so a middleware inserted around this mux
+// instead of inside it would silently relabel every request "unknown" --
+// an AD-4 label change nothing is allowed to make. Wrapping the route
+// handler also keeps /healthz, /readyz and /metrics clear of it, and
+// leaves r.PathValue intact, since the mux has already matched and
+// populated the wildcard before it calls whatever is registered here.
+//
+// With no middleware given this returns exactly the handler it always
+// did: the parameter is variadic so the dial-off path is not merely
+// equivalent to today's but identical to it.
+func NewHandler(cache CacheStore, store ProductStore, middleware ...func(http.Handler) http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /catalog/{id}", func(w http.ResponseWriter, r *http.Request) {
+	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handleGet(w, r, cache, store)
 	})
+	for i := len(middleware) - 1; i >= 0; i-- {
+		route = middleware[i](route)
+	}
+	mux.Handle("GET /catalog/{id}", route)
 	return mux
 }
 

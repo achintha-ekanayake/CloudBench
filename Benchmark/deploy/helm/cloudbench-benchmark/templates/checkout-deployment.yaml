@@ -20,6 +20,26 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: checkout
+      {{- if (default dict .Values.checkout.warmup).enabled }}
+      annotations:
+        # Rolls the pod whenever the rendered warm-up config changes.
+        # internal/warmup reads its file once at startup and nothing
+        # reloads it, so without this a `helm upgrade` that edits only the
+        # ramp leaves this Deployment's pod template byte-identical,
+        # nothing restarts, and the new curve never takes effect -- the
+        # silent no-op this chart's Prometheus config shipped with once
+        # already (prometheus-deployment.yaml, deferred-work.md). A dial
+        # whose value is ignored is worse here than elsewhere: the curve is
+        # the independent variable of the experiment.
+        #
+        # It hashes THIS service's own key, not the whole multi-key
+        # ConfigMap: hashing the ConfigMap gives every dialled Deployment
+        # the same value, so retuning one service's ramp rolls every
+        # dialled pod and throws away warm state the operator never
+        # touched -- which on a benchmark means losing the baseline the
+        # run was being compared against.
+        checksum/warmup-config: {{ include "cloudbench.warmup.serviceConfig" (dict "Values" $.Values "service" "checkout") | sha256sum }}
+      {{- end }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -34,6 +54,10 @@ spec:
             - ":{{ .Values.checkout.port }}"
             - "--nats-url"
             - "nats://nats:{{ .Values.nats.port }}"
+            {{- if (default dict .Values.checkout.warmup).enabled }}
+            - "--warmup-config"
+            - "/etc/cloudbench/warmup/warmup.yaml"
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -43,6 +67,12 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.checkout.port }}
+          {{- if (default dict .Values.checkout.warmup).enabled }}
+          volumeMounts:
+            - name: warmup-config
+              mountPath: /etc/cloudbench/warmup
+              readOnly: true
+          {{- end }}
           # readinessProbe checks /readyz, not /healthz: checkout is only
           # ready once its NATS connection is actually up, not merely once
           # the process is up. livenessProbe stays on the simple static
@@ -68,3 +98,16 @@ spec:
             initialDelaySeconds: 65
             periodSeconds: 10
             failureThreshold: 3
+      {{- if (default dict .Values.checkout.warmup).enabled }}
+      # Only this service's own key is projected, under the fixed name
+      # warmup.yaml, so --warmup-config is the same literal path in all
+      # three dialled Deployments and no pod can read another service's
+      # curve. Pattern from prometheus-deployment.yaml.
+      volumes:
+        - name: warmup-config
+          configMap:
+            name: cloudbench-warmup
+            items:
+              - key: checkout.yaml
+                path: warmup.yaml
+      {{- end }}

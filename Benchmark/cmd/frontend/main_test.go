@@ -4,10 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"cloudbench/internal/httpclient"
+	"cloudbench/internal/metricsmw"
+	"cloudbench/internal/warmup"
 )
 
 // The health handler and serve loop themselves are tested once, at their
@@ -185,5 +191,177 @@ func TestNewDownstreamClient_UsesSharedAD3Client(t *testing.T) {
 	}
 	if client.Timeout != requestTimeout {
 		t.Errorf("client Timeout = %s, want %s", client.Timeout, requestTimeout)
+	}
+}
+
+// --- warm-up dial wiring (SPEC-autoscaler-readiness CAP-2) ---------------
+//
+// frontend is the awkward one of the three dialled services: it has no
+// withProbes helper and no /readyz, and metricsmw.New wraps its whole
+// mux, so POST /orders is the only placement that both measures the dial
+// (AD-25) and keeps the kubelet's own probes clear of it. Nothing else in
+// this module tests mux wiring, so without this test a swapped wrapping
+// order -- a dial around the mux, or outside metricsmw -- would be
+// invisible.
+
+// dialTestDownstreamDelay is what each downstream stand-in costs, giving
+// the inner handler a known duration for the dial to scale its cost by.
+const dialTestDownstreamDelay = 5 * time.Millisecond
+
+// writeDialConfig renders the on-disk shape the chart's
+// warmup-configmap.yaml mounts, with a capacity low enough that the added
+// cost dominates the handler's own duration and a last point far enough
+// out that the ramp cannot converge mid-test.
+func writeDialConfig(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "warmup.yaml")
+	body := strings.Join([]string{
+		"enabled: true",
+		"cpu:",
+		"  rampByTime:",
+		"  - at: 0s",
+		"    capacity: 0.1",
+		"  - at: 1h",
+		"    capacity: 1",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write warm-up config: %v", err)
+	}
+	return path
+}
+
+func timeRequest(h http.Handler, method, target string) (time.Duration, int) {
+	req := httptest.NewRequest(method, target, nil)
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	h.ServeHTTP(rec, req)
+	return time.Since(start), rec.Code
+}
+
+// durationSum reads cloudbench_request_duration_seconds_sum for route out
+// of the service's own /metrics output -- see cmd/catalog/main_test.go's
+// copy for why this reads the histogram the way Prometheus does.
+func durationSum(t *testing.T, h http.Handler, route string) float64 {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "cloudbench_request_duration_seconds_sum{") {
+			continue
+		}
+		if !strings.Contains(line, `route="`+route+`"`) {
+			continue
+		}
+		fields := strings.Fields(line)
+		v, err := strconv.ParseFloat(fields[len(fields)-1], 64)
+		if err != nil {
+			t.Fatalf("parse %q: %v", line, err)
+		}
+		return v
+	}
+	return 0
+}
+
+func TestWarmupDial_SlowsOnlyTheOrdersRoute(t *testing.T) {
+	const route = "POST /orders"
+
+	slow := func(status int, body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(dialTestDownstreamDelay)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+	}
+	catalogSrv := slow(http.StatusOK, `{"id":"widget-1","name":"Widget","price_cents":1999}`)
+	defer catalogSrv.Close()
+	checkoutSrv := slow(http.StatusAccepted, `{"order_id":"abc123","status":"accepted"}`)
+	defer checkoutSrv.Close()
+
+	dial, err := warmup.Middleware("frontend", writeDialConfig(t))
+	if err != nil {
+		t.Fatalf("warmup.Middleware() error = %v, want nil", err)
+	}
+	if len(dial) != 1 {
+		t.Fatalf("warmup.Middleware() returned %d middleware, want 1", len(dial))
+	}
+
+	// Exactly run()'s own wiring, twice: the dial on POST /orders only,
+	// the mux whole inside metricsmw. The undialled mux is the baseline
+	// every assertion below is relative to -- an absolute millisecond
+	// ceiling would fail under machine load rather than for the wiring
+	// being wrong, and a /metrics gather can take longer than this
+	// handler's own downstream delay on a busy box.
+	plain := metricsmw.New("frontend")(newMux(newDownstreamClient(), catalogSrv.URL, checkoutSrv.URL))
+	dialled := metricsmw.New("frontend")(newMux(newDownstreamClient(), catalogSrv.URL, checkoutSrv.URL, dial...))
+
+	// The dial's first request pays nothing -- it is the sample later
+	// requests are scaled by.
+	for _, h := range []http.Handler{plain, dialled} {
+		if _, code := timeRequest(h, http.MethodPost, "/orders"); code != http.StatusOK {
+			t.Fatalf("warm-up request status = %d, want 200", code)
+		}
+	}
+
+	undialledDomain, code := timeRequest(plain, http.MethodPost, "/orders")
+	if code != http.StatusOK {
+		t.Fatalf("undialled domain request status = %d, want 200", code)
+	}
+
+	beforeSum := durationSum(t, dialled, route)
+	dialledDomain, code := timeRequest(dialled, http.MethodPost, "/orders")
+	if code != http.StatusOK {
+		t.Fatalf("dialled domain request status = %d, want 200 -- the dial must never change a status code", code)
+	}
+	afterSum := durationSum(t, dialled, route)
+
+	// The handler's own cost is two downstream calls in sequence, which is
+	// also what the dial's EWMA measures -- frontend's `s` includes its
+	// downstream time, not just its own work.
+	inner := 2 * dialTestDownstreamDelay
+	extra := dialledDomain - undialledDomain
+	if extra < inner {
+		t.Fatalf("the dial added %s (dialled %s vs undialled %s), want at least %s at capacity 0.1", extra, dialledDomain, undialledDomain, inner)
+	}
+
+	// AD-25's one requirement of the placement: the dial sits inside
+	// metricsmw, so its cost is measured. A dial moved outside metricsmw
+	// would slow the route by exactly as much and every wall-clock
+	// assertion would still pass, while the histogram recorded only the
+	// inner handler.
+	observed := afterSum - beforeSum
+	if want := undialledDomain.Seconds() + extra.Seconds()/2; observed < want {
+		t.Errorf("metricsmw observed %.4fs for the dialled request, want at least %.4fs: the dial's cost must fall inside metricsmw's measurement, not outside it", observed, want)
+	}
+
+	// frontend registers /healthz and /metrics on this same mux and has
+	// no /readyz at all (its chart readiness probe targets /healthz),
+	// which is why only these two are checked here.
+	for _, probe := range []string{"/healthz", "/metrics"} {
+		base, code := timeRequest(plain, http.MethodGet, probe)
+		if code != http.StatusOK {
+			t.Errorf("undialled %s status = %d, want 200", probe, code)
+		}
+		got, code := timeRequest(dialled, http.MethodGet, probe)
+		if code != http.StatusOK {
+			t.Errorf("dialled %s status = %d, want 200", probe, code)
+		}
+		if limit := base + extra/2; got > limit {
+			t.Errorf("%s took %s on the dialled mux against %s undialled (limit %s), want it clear of the dial: probe and scrape routes must not pass through it", probe, got, base, limit)
+		}
+	}
+
+	// And metricsmw's AD-4 route label still resolves. "unknown" here
+	// would mean the dial had been wrapped around the mux rather than
+	// around the one route.
+	rec := httptest.NewRecorder()
+	dialled.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, `route="POST /orders",service="frontend"`) {
+		t.Errorf("/metrics does not carry the resolved AD-4 route label for the dialled route; a dial around the mux would relabel it \"unknown\"")
+	}
+	if strings.Contains(body, `route="unknown"`) {
+		t.Errorf("/metrics carries route=\"unknown\": metricsmw could not resolve the pattern, so the dial is wrapping the mux instead of the route")
 	}
 }

@@ -77,11 +77,22 @@ type checkoutResponse struct {
 }
 
 // NewHandler returns the POST /checkout handler.
-func NewHandler(publisher Publisher) http.Handler {
+//
+// middleware, if given, wraps the domain route's own handler --
+// outermost-first -- and nothing else; see catalog.NewHandler's comment
+// for why that exact placement is what cmd/checkout's warm-up dial needs
+// (the returned handler must stay a *http.ServeMux for metricsmw's AD-4
+// route label to resolve). With no middleware given this returns exactly
+// the handler it always did.
+func NewHandler(publisher Publisher, middleware ...func(http.Handler) http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /checkout", func(w http.ResponseWriter, r *http.Request) {
+	var route http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handlePost(w, r, publisher)
 	})
+	for i := len(middleware) - 1; i >= 0; i-- {
+		route = middleware[i](route)
+	}
+	mux.Handle("POST /checkout", route)
 	return mux
 }
 

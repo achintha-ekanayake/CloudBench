@@ -1,6 +1,128 @@
 # Default values target a local kind/k3d cluster (AD-11): no registry, the
 # `dev` tag loaded by `make load-images-kind`/`load-images-k3d` (AD-21).
 
+# ---------------------------------------------------------------------------
+# Warm-up dial (SPEC-autoscaler-readiness CAP-2, AD-24/AD-25)
+#
+# The rationale for the `warmup:` blocks on frontend, catalog and checkout
+# below is written once, here. The rules are identical for all three, and
+# the argument for one copy is the same argument that puts every guard in
+# one named template (templates/_warmup.tpl): three near-identical copies
+# is how two of them end up a story behind the third.
+#
+# `orders` has no block and cannot be given one -- the render fails if it
+# is (SPEC.md CAP-2: it exposes no inbound HTTP domain route, so a
+# request-driven dial would never run on it).
+#
+# Off by default, and off means off: with `enabled: false` no
+# warmup-config ConfigMap is rendered, that service's Deployment gains no
+# volume, no volumeMount, no --warmup-config argument and no checksum
+# annotation, and the service installs no middleware at all, so both the
+# manifests and the request path are byte-for-byte what they were before
+# the dial existed.
+#
+# Every rule below is enforced twice: at render time by
+# templates/_warmup.tpl, and again at pod startup by internal/warmup's
+# strict loader, so neither a chart value nor a hand-written ConfigMap can
+# get a bad dial into a pod. chart_test.go's
+# TestLoadEmbeddedChart_WarmupConfigMapParsesAsWarmupConfig unmarshals the
+# rendered ConfigMap into warmup.Config and runs its Validate, and
+# TestLoadEmbeddedChart_WarmupDefaultBlockValidates does the same to the
+# block actually shipped here -- together they are what keeps the three
+# definitions of this schema honest.
+#
+# No ramp points ship here, deliberately: a preset is a table of MEASURED
+# points and the calibration runs that produce them are Story 7's (CAP-8).
+# Nothing in this chart may invent a warm-up figure.
+#
+# The keys:
+#
+#   enabled        Whether this service carries a dial. A real boolean --
+#                  `--set-string <svc>.warmup.enabled=false` produces the
+#                  string "false", which is truthy and turns the dial ON,
+#                  so the render refuses anything that is not a bool.
+#   startupDelay   Holds every ramp at its first point for this long before
+#                  the ramps' clock starts. One number and one unit from
+#                  ns/us/ms/s/m/h (45s, 1500ms, 2m) -- not Go's compound
+#                  form, since the guard has to convert each value to
+#                  seconds to order the points and Helm has no duration
+#                  parser. "0s" is the off position, not a tuning figure.
+#                  One delay for the whole dial rather than one per knob: a
+#                  startup delay is the pod not being up yet, which is not
+#                  a property of any single cost knob.
+#   cpu            MANDATORY once enabled: extra CPU burned per request
+#                  before the inner handler runs. It is the only mechanism
+#                  that lowers served rate and raises CPU use at once, so
+#                  served-rate-per-CPU falls -- which is what CAP-3's
+#                  measured warmed judgement and DRAKE AD-9 actually read.
+#                  A dial without it would raise latency at no cost and a
+#                  cold pod would read as warm. The cost per request is
+#                  derived from the pod's own EWMA of its inner handler's
+#                  duration, so no throughput constant is configured
+#                  anywhere.
+#   requestTime    OPTIONAL: an extra wait per request, for cold-start
+#                  costs that are waiting rather than working (a cold cache
+#                  filling at its own pace, not the JIT's). Its own
+#                  independent ramp -- a cold cache and a cold JIT warm on
+#                  separate clocks, so the two knobs are not derived from
+#                  one shared factor. It may never be the only knob
+#                  imposing cost: alone it raises served-rate-per-CPU and
+#                  makes a cold pod read as warm, so the render fails if it
+#                  is configured without a real cpu ramp beside it.
+#
+# A ramp is a table of {at, capacity} points the service interpolates at
+# read time, never a formula:
+#
+#   warmup:
+#     enabled: true
+#     startupDelay: 5s
+#     cpu:
+#       rampByTime:                 # `at` is a duration since the clock started
+#         - {at: 0s,  capacity: 0.25}
+#         - {at: 45s, capacity: 1.0}
+#     requestTime:
+#       rampByTime:
+#         - {at: 0s,  capacity: 0.5}
+#         - {at: 20s, capacity: 1.0}
+#
+# What the render rejects, every case of it silent otherwise:
+#
+#   - fewer than 2 points on an axis (one point is a constant, not a ramp)
+#   - `capacity` outside (0, 1], or quoted rather than a bare number
+#   - `at` not strictly increasing, or `capacity` decreasing
+#   - a last point other than exactly 1 -- every ramp must converge to
+#     warm, so a ramp ending below 1 leaves the pod permanently below
+#     capacity and never declaring warm
+#   - a ramp whose every point is capacity 1: cost-free, it still gates the
+#     declared `warm` until its own last point, and on `cpu` it also leaves
+#     served-rate-per-CPU rising
+#   - `rampByRequests` without `rampByTime` beside it. The request axis
+#     advances only while traffic arrives, so it cannot guarantee
+#     convergence on its own; where both are given the factor is the lower
+#     of the two, and the request axis may only lower it below what the
+#     time axis has reached.
+#   - any unknown key, at any level
+#
+# The dial declares `warm` only once EVERY configured ramp has reached
+# capacity 1 -- the latest of them, not the first -- and that `warm` is a
+# declared marker only: CAP-3's measurement is the sole authority on
+# whether a pod is actually warm, and its report overlays this claim
+# against the measured curve rather than trusting it.
+#
+# NOT bounded here: the per-request cost has no numeric ceiling. A
+# `capacity` of 1e-6 is accepted and asks for ~1e6x a request's warm
+# duration. See templates/_warmup.tpl's header and
+# _bmad-output/implementation-artifacts/deferred-work.md.
+#
+# The schema each service repeats, and nothing more:
+#
+#   warmup:
+#     enabled: false
+#     startupDelay: 0s
+#     cpu: {}
+#     requestTime: {}
+# ---------------------------------------------------------------------------
+
 controlPlane:
   image:
     repository: cloudbench/control-plane
@@ -20,6 +142,17 @@ frontend:
   resources:
     requests: {cpu: 250m, memory: 128Mi}
     limits: {cpu: 250m, memory: 128Mi}
+  # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
+  # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
+  # means, which are mandatory, what is rejected and which template enforces
+  # it are written once under "Warm-up dial" at the top of this file. Three
+  # copies of that rationale is how two of them end up a story behind the
+  # third -- the same reason its guards live in one named template.
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    cpu: {}
+    requestTime: {}
 
 catalog:
   image:
@@ -33,6 +166,17 @@ catalog:
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: 250m, memory: 256Mi}
+  # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
+  # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
+  # means, which are mandatory, what is rejected and which template enforces
+  # it are written once under "Warm-up dial" at the top of this file. Three
+  # copies of that rationale is how two of them end up a story behind the
+  # third -- the same reason its guards live in one named template.
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    cpu: {}
+    requestTime: {}
 
 checkout:
   image:
@@ -46,6 +190,17 @@ checkout:
   resources:
     requests: {cpu: 250m, memory: 128Mi}
     limits: {cpu: 250m, memory: 128Mi}
+  # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
+  # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
+  # means, which are mandatory, what is rejected and which template enforces
+  # it are written once under "Warm-up dial" at the top of this file. Three
+  # copies of that rationale is how two of them end up a story behind the
+  # third -- the same reason its guards live in one named template.
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    cpu: {}
+    requestTime: {}
 
 orders:
   image:

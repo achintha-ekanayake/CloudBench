@@ -1,0 +1,77 @@
+{{- /*
+The warm-up dial's config (SPEC-autoscaler-readiness CAP-2, AD-25): one
+ConfigMap holding one YAML document per service whose dial is on, each
+mounted into that service's own pod and read once at startup by
+internal/warmup's strict loader.
+
+Shape taken from metadata-configmap.yaml (a single ConfigMap, the
+app.kubernetes.io/name label only, no part-of, which is what every
+non-workload resource in this chart carries). The MOUNT is not from
+there -- that ConfigMap is never mounted at all; the control-plane reads
+it over the Kubernetes API. The volume/volumeMount pattern comes from
+prometheus-deployment.yaml instead.
+
+One ConfigMap with a key per service rather than one ConfigMap per
+service: three near-identical resources is three places for a change to
+be applied twice. Each pod mounts only its own key, projected via
+`items` to the fixed filename warmup.yaml, so --warmup-config is the same
+literal path in all three Deployments and no service can read another's
+curve. Each Deployment's own checksum/warmup-config hashes only its own
+key, so retuning one service's ramp does not roll the other dialled pods
+and discard warm state nobody asked to lose.
+
+When no service has its dial on this file renders to nothing at all, so
+the default install has no warmup-config ConfigMap -- not an empty one.
+
+Every guard lives in templates/_warmup.tpl and fires from the include
+below, so a bad value fails the render here rather than after a pod has
+rolled. See that file for why each rule exists, why its messages name it
+explicitly, and what it deliberately does not bound.
+*/ -}}
+{{- $dialled := list }}
+{{- $canDial := splitList " " (include "cloudbench.warmup.services" .) }}
+{{- range $svc := $canDial }}
+{{- $w := (default dict (index $.Values $svc).warmup) }}
+{{- /* A scalar where the dial should be is refused before anything reads
+       a field off it: `$w.enabled` on a non-map is a template panic
+       naming this file and the expression, which says nothing about what
+       the operator got wrong. */ -}}
+{{- if not (kindIs "map" $w) }}
+{{- include "cloudbench.warmup.validate" (dict "service" $svc "warmup" $w) }}
+{{- end }}
+{{- if $w.enabled }}
+{{- include "cloudbench.warmup.validate" (dict "service" $svc "warmup" $w) }}
+{{- $dialled = append $dialled $svc }}
+{{- end }}
+{{- end }}
+{{- /*
+A `warmup` block on anything else is refused rather than ignored.
+`orders` is the live case (SPEC.md CAP-2 excludes it: no inbound HTTP
+domain route, so a request-driven dial would never run and a time-driven
+one would have no served traffic to slow), but so is any other values
+key, including a misspelled service name. Without this,
+`--set orders.warmup.enabled=true` renders, validates, wires nothing and
+reports nothing -- an operator would have every reason to believe a dial
+was running and a measurement run would be spent finding out it was not.
+*/ -}}
+{{- range $key, $block := .Values }}
+{{- if and (kindIs "map" $block) (hasKey $block "warmup") }}
+{{- if not (has $key $canDial) }}
+{{- fail (printf "templates/_warmup.tpl: %s.warmup is configured, but %q cannot carry a warm-up dial -- only %s can. `orders` is excluded deliberately (SPEC.md CAP-2): it exposes no inbound HTTP domain route, only /healthz, /readyz and /metrics, and never calls metricsmw.New, so a request-driven dial would never run on it and a time-driven one would have no served traffic to slow. A block here would render, validate and wire nothing at all, with nothing reporting that the dial was not running." $key $key (join ", " $canDial)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $dialled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudbench-warmup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: cloudbench-warmup
+data:
+{{- range $svc := $dialled }}
+  {{ $svc }}.yaml: |
+{{ include "cloudbench.warmup.serviceConfig" (dict "Values" $.Values "service" $svc) | indent 4 }}
+{{- end }}
+{{- end }}
