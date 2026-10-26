@@ -35,6 +35,7 @@ import (
 	"cloudbench/internal/httpclient"
 	"cloudbench/internal/httpserver"
 	"cloudbench/internal/metricsmw"
+	"cloudbench/internal/warmup"
 )
 
 const (
@@ -68,6 +69,10 @@ func run(args []string) error {
 	addr := fs.String("addr", ":8080", "address for the frontend HTTP server to listen on")
 	catalogAddr := fs.String("catalog-addr", "http://catalog:8080", "base URL for the catalog service")
 	checkoutAddr := fs.String("checkout-addr", "http://checkout:8080", "base URL for the checkout service")
+	// See cmd/catalog/main.go's comment on this flag: string flags only
+	// (this module has no flag.Bool anywhere), and enablement follows
+	// from the flag being set.
+	warmupConfig := fs.String("warmup-config", "", "path to the warm-up dial's YAML config, mounted by the Helm chart; empty (the default) means no dial at all")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,15 +90,45 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Loaded and validated before the listener is served, so a bad
+	// config exits this process naming the offending field instead of
+	// quietly serving an unknown warm-up curve.
+	dial, err := warmup.Middleware("frontend", *warmupConfig)
+	if err != nil {
+		return fmt.Errorf("frontend: %w", err)
+	}
+
 	client := newDownstreamClient()
-	mux := http.NewServeMux()
-	mux.Handle("/healthz", httpserver.NewHealthHandler())
-	mux.Handle("/metrics", metricsmw.Handler())
-	mux.HandleFunc("POST /orders", handlePlaceOrder(client, *catalogAddr, *checkoutAddr))
+	mux := newMux(client, *catalogAddr, *checkoutAddr, dial...)
 
 	err = httpserver.Serve(ctx, ln, metricsmw.New("frontend")(mux), shutdownTimeout)
 	log.Printf("frontend: stopped (err=%v)", err)
 	return err
+}
+
+// newMux builds frontend's one flat mux. Unlike catalog/checkout,
+// frontend has no withProbes helper and no /readyz: its probe surface is
+// registered on this same mux, and metricsmw.New wraps the mux whole --
+// which is why frontend's chart readiness probe targets /healthz.
+//
+// middleware, if given, wraps POST /orders and nothing else. That is the
+// only placement that both measures the warm-up dial and keeps it off the
+// probe and scrape routes (AD-25): metricsmw wraps this whole mux, so a
+// dial outside it would not be measured, a dial around the mux would
+// break metricsmw's *http.ServeMux route-label assertion, and a dial on
+// the mux's other routes would dial the kubelet's own probes. With no
+// middleware given the three registrations are exactly today's.
+func newMux(client *http.Client, catalogAddr, checkoutAddr string, middleware ...func(http.Handler) http.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", httpserver.NewHealthHandler())
+	mux.Handle("/metrics", metricsmw.Handler())
+
+	var orders http.Handler = handlePlaceOrder(client, catalogAddr, checkoutAddr)
+	for i := len(middleware) - 1; i >= 0; i-- {
+		orders = middleware[i](orders)
+	}
+	mux.Handle("POST /orders", orders)
+	return mux
 }
 
 // downstreamMaxIdleConnsPerHost sizes frontend's idle connection pool per

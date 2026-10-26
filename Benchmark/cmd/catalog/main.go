@@ -29,6 +29,7 @@ import (
 	"cloudbench/internal/httpserver"
 	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/startup"
+	"cloudbench/internal/warmup"
 )
 
 const (
@@ -65,6 +66,11 @@ func run(args []string) error {
 	postgresPort := fs.String("postgres-port", "5432", "Postgres port")
 	postgresUser := fs.String("postgres-user", "cloudbench", "Postgres user")
 	postgresDB := fs.String("postgres-db", "catalog", "Postgres database name")
+	// Enablement follows from the flag being set, not from a separate
+	// boolean: no flag.Bool/Duration/Float64 exists anywhere in this
+	// module -- every cmd uses string flags only -- and one path is also
+	// one fewer way for "dial on" and "dial configured" to disagree.
+	warmupConfig := fs.String("warmup-config", "", "path to the warm-up dial's YAML config, mounted by the Helm chart; empty (the default) means no dial at all")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -114,16 +120,50 @@ func run(args []string) error {
 	defer redisClient.Close()
 	cache := &redisCache{client: redisClient}
 
-	handler := catalog.NewHandler(cache, store)
+	// Loaded and validated before the listener is served, so a bad
+	// config (an unknown key, a table that cannot converge, a CPU ramp
+	// that imposes no cost) exits this process naming the offending field
+	// instead of quietly serving an unknown warm-up curve.
+	dial, err := warmup.Middleware("catalog", *warmupConfig)
+	if err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
 
 	log.Printf("catalog: listening on %s", ln.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, withProbes(metricsmw.New("catalog")(handler), pool, redisClient), shutdownTimeout)
+	err = httpserver.Serve(ctx, ln, newHandler(cache, store, pool, redisClient, dial...), shutdownTimeout)
 	log.Printf("catalog: stopped (err=%v)", err)
 	return err
+}
+
+// newHandler composes everything catalog serves, and is the one
+// definition of that composition: run() serves exactly what
+// TestWarmupDial_SlowsTheDomainRouteButNotTheProbes exercises. Before
+// this existed the test rebuilt the same three layers by hand, so
+// deleting `dial...` from run() left the whole suite green while shipping
+// a service with no dial at all.
+//
+// The order of the three layers is load-bearing, and all three constraints
+// bind at once:
+//
+//   - The dial goes INSIDE catalog.NewHandler's own mux, around the
+//     GET /catalog/{id} route only. That puts it inside metricsmw's
+//     measurement boundary, so its cost is measured (AD-25), while
+//     leaving withProbes' /healthz, /readyz and /metrics clear of it.
+//   - It cannot go between metricsmw.New and the domain handler:
+//     metricsmw type-asserts what it wraps to *http.ServeMux to resolve
+//     its AD-4 `route` label, so a dial there would silently relabel
+//     every request "unknown".
+//   - It cannot go outside metricsmw either, which would leave its cost
+//     unmeasured.
+//
+// With no dial given this is byte-for-byte the composition catalog had
+// before the dial existed.
+func newHandler(cache catalog.CacheStore, store catalog.ProductStore, pg pgPinger, rdb redisPinger, dial ...func(http.Handler) http.Handler) http.Handler {
+	return withProbes(metricsmw.New("catalog")(catalog.NewHandler(cache, store, dial...)), pg, rdb)
 }
 
 // buildPostgresDSN assembles a postgres:// connection string from

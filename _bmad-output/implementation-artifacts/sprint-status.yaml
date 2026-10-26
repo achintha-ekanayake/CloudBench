@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-25-2026 00:59
+last_updated: 10-26-2026 20:05
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -88,7 +88,8 @@ development_status:
   8-1-per-pod-scrape-discovery-and-per-pod-rates: done
   8-2-cpu-requests-and-limits-on-domain-deployments: done
   8-3-prometheus-limits-allowlist-retention-scrape-interval: done
-  8-4-warm-up-dial-with-logs: backlog
+  8-4-warm-up-dial-with-logs: review
+  8-11-startup-cpu-burn-with-probe-derived-bounds: backlog
   8-5-g3-scale-out-delay-tool-with-html-report: backlog
   8-6-port-catalog-to-java-spring-boot-node-and-python: backlog
   8-7-calibration-runs-presets-and-dial-overlay: backlog
@@ -432,12 +433,13 @@ action_items:
   - id: "epic-7-retro-item-45-make-the-connection-dial-rate-budget-exp"
     epic: 7
     action: "Make the connection dial-rate budget explicit and checked: MaxIdleConnsPerHost/ConnLifetime
-      reaches ~1000/s at saturation. Correction 2026-10-26: the ~470/s it is weighed against is NOT a
-      per-pod figure and not a destination capability -- it is the SENDER's ephemeral-port budget per
-      destination Service (28,232 ports / 60s TIME_WAIT), so replica count gives no relief and the
-      breach is unconditional; httpclient.go:35's wording is wrong on both counts. Mechanism reopened
-      2026-10-26: four candidates (client-side rate limit, server closes connections, generator-side
-      per-request balancing, standalone L7 proxy) are logged with costs and catches in the architecture
+      reaches ~1000/s at saturation. Correction 2026-10-26: the ~470/s it is weighed
+      against is NOT a per-pod figure and not a destination capability -- it is the
+      SENDER's ephemeral-port budget per destination Service (28,232 ports / 60s TIME_WAIT),
+      so replica count gives no relief and the breach is unconditional; httpclient.go:35's
+      wording is wrong on both counts. Mechanism reopened 2026-10-26: four candidates
+      (client-side rate limit, server closes connections, generator-side per-request
+      balancing, standalone L7 proxy) are logged with costs and catches in the architecture
       memlog, and AD-3 carries the open item (retro A38)"
     owner: "architect"
     status: open

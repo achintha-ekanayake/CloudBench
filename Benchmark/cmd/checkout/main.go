@@ -25,6 +25,7 @@ import (
 	"cloudbench/internal/httpserver"
 	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/startup"
+	"cloudbench/internal/warmup"
 )
 
 // shutdownTimeout bounds how long checkout waits for in-flight requests to
@@ -42,6 +43,10 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("checkout", flag.ContinueOnError)
 	addr := fs.String("addr", ":8080", "address for the checkout HTTP server to listen on")
 	natsURL := fs.String("nats-url", "nats://nats:4222", "NATS server URL")
+	// See cmd/catalog/main.go's comment on this flag: string flags only
+	// (this module has no flag.Bool anywhere), and enablement follows
+	// from the flag being set.
+	warmupConfig := fs.String("warmup-config", "", "path to the warm-up dial's YAML config, mounted by the Helm chart; empty (the default) means no dial at all")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,17 +90,35 @@ func run(args []string) error {
 		return err
 	}
 
+	// Validated before the listener is served -- see cmd/catalog/main.go
+	// for why, and for why the dial goes inside checkout.NewHandler's own
+	// mux (inside metricsmw's measurement boundary, around the
+	// POST /checkout route only, clear of the probe and scrape routes).
+	dial, err := warmup.Middleware("checkout", *warmupConfig)
+	if err != nil {
+		return fmt.Errorf("checkout: %w", err)
+	}
+
 	publisher := &jetstreamPublisher{js: js}
-	handler := checkout.NewHandler(publisher)
 
 	log.Printf("checkout: listening on %s", ln.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	err = httpserver.Serve(ctx, ln, withProbes(metricsmw.New("checkout")(handler), nc), shutdownTimeout)
+	err = httpserver.Serve(ctx, ln, newHandler(publisher, nc, dial...), shutdownTimeout)
 	log.Printf("checkout: stopped (err=%v)", err)
 	return err
+}
+
+// newHandler composes everything checkout serves, and is the one
+// definition of that composition, so run() serves exactly what
+// TestWarmupDial_SlowsTheDomainRouteButNotTheProbes exercises -- see
+// cmd/catalog/main.go's own newHandler for why the order of the three
+// layers is load-bearing and why a hand-rebuilt copy in the test let
+// `dial...` be deleted from run() with the suite still green.
+func newHandler(publisher checkout.Publisher, nc natsPinger, dial ...func(http.Handler) http.Handler) http.Handler {
+	return withProbes(metricsmw.New("checkout")(checkout.NewHandler(publisher, dial...)), nc)
 }
 
 // withProbes composes checkout's publish handler with two distinct

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"cloudbench/internal/warmup"
+
 	"helm.sh/helm/v4/pkg/chart/common"
 	chartutil "helm.sh/helm/v4/pkg/chart/common/util"
 	"helm.sh/helm/v4/pkg/engine"
@@ -2286,4 +2288,626 @@ func keysOf(m map[string]string) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// --- warm-up dial (SPEC-autoscaler-readiness CAP-2) ----------------------
+
+// warmupServiceValues returns one dialled service's own values block,
+// after prometheusValues' shape.
+func warmupServiceValues(t *testing.T, vals map[string]any, service string) map[string]any {
+	t.Helper()
+	svc, ok := vals[service].(map[string]any)
+	if !ok {
+		t.Fatalf("values[%q] is %T, want map", service, vals[service])
+	}
+	return svc
+}
+
+// cpuRampValues is the minimal valid dial: the mandatory primary knob
+// with a point below 1 and a last point of exactly 1.
+func cpuRampValues() map[string]any {
+	return map[string]any{
+		"enabled": true,
+		"cpu": map[string]any{
+			"rampByTime": []any{
+				map[string]any{"at": "0s", "capacity": 0.25},
+				map[string]any{"at": "45s", "capacity": 1.0},
+			},
+		},
+	}
+}
+
+// warmupDeploymentShape is the pod-template surface the dial touches:
+// the checksum annotation, the container's args and volumeMounts, and the
+// pod's volumes.
+type warmupDeploymentShape struct {
+	Spec struct {
+		Template struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+			Spec struct {
+				Containers []struct {
+					Args         []string `json:"args"`
+					VolumeMounts []struct {
+						Name      string `json:"name"`
+						MountPath string `json:"mountPath"`
+						ReadOnly  bool   `json:"readOnly"`
+					} `json:"volumeMounts"`
+				} `json:"containers"`
+				Volumes []struct {
+					Name      string `json:"name"`
+					ConfigMap struct {
+						Name  string `json:"name"`
+						Items []struct {
+							Key  string `json:"key"`
+							Path string `json:"path"`
+						} `json:"items"`
+					} `json:"configMap"`
+				} `json:"volumes"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+func warmupDeployment(t *testing.T, rendered map[string]string, service string) warmupDeploymentShape {
+	t.Helper()
+	var dep warmupDeploymentShape
+	file := "/" + service + "-deployment.yaml"
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, file)), &dep); err != nil {
+		t.Fatalf("unmarshal %s: %v", file, err)
+	}
+	if len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("%s: containers = %d, want 1", file, len(dep.Spec.Template.Spec.Containers))
+	}
+	return dep
+}
+
+// warmupConfigMapData parses the rendered warm-up ConfigMap and returns
+// its data map, keyed "<service>.yaml".
+func warmupConfigMapData(t *testing.T, rendered map[string]string) map[string]string {
+	t.Helper()
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, "warmup-configmap.yaml")), &cm); err != nil {
+		t.Fatalf("unmarshal warmup-configmap.yaml: %v", err)
+	}
+	return cm.Data
+}
+
+// TestLoadEmbeddedChart_WarmupOffByDefault is the matrix's default-render
+// row, and the half of the dial's contract that is easiest to break
+// without noticing: with no overrides the three Deployments must carry no
+// warm-up argument, no volume, no volumeMount and no checksum
+// annotation, and no warmup-config ConfigMap may exist at all -- not an
+// empty one. TestLoadEmbeddedChart_DeploymentArgs already pins the exact
+// arg slices on pure defaults; this adds the surfaces that test does not
+// look at.
+func TestLoadEmbeddedChart_WarmupOffByDefault(t *testing.T) {
+	rendered := renderChart(t)
+
+	if content := findRenderedFile(t, rendered, "warmup-configmap.yaml"); strings.TrimSpace(content) != "" {
+		t.Errorf("warmup-configmap.yaml renders %q on defaults, want nothing at all", content)
+	}
+
+	for _, service := range []string{"frontend", "catalog", "checkout"} {
+		dep := warmupDeployment(t, rendered, service)
+		container := dep.Spec.Template.Spec.Containers[0]
+		if slices.Contains(container.Args, "--warmup-config") {
+			t.Errorf("%s: args = %v, want no --warmup-config with the dial off", service, container.Args)
+		}
+		if len(container.VolumeMounts) != 0 {
+			t.Errorf("%s: volumeMounts = %v, want none with the dial off", service, container.VolumeMounts)
+		}
+		if len(dep.Spec.Template.Spec.Volumes) != 0 {
+			t.Errorf("%s: volumes = %v, want none with the dial off", service, dep.Spec.Template.Spec.Volumes)
+		}
+		if _, ok := dep.Spec.Template.Metadata.Annotations["checksum/warmup-config"]; ok {
+			t.Errorf("%s: pod template carries checksum/warmup-config with the dial off", service)
+		}
+	}
+
+	// orders is deliberately excluded (SPEC.md CAP-2): it exposes no
+	// inbound HTTP domain route, so a request-driven dial would never run
+	// on it. Enabling it is not a thing an operator can do by accident --
+	// there is no value to set -- but a later story adding one by
+	// copy-paste would be caught here.
+	orders := warmupDeployment(t, rendered, "orders")
+	if slices.Contains(orders.Spec.Template.Spec.Containers[0].Args, "--warmup-config") {
+		t.Errorf("orders carries --warmup-config; it has no inbound HTTP domain route, so a dial on it would never run")
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupEnabledOnOneService is the matrix's
+// dial-enabled row. Enabling one service's dial must add the ConfigMap
+// key, the volume, the mount, the argument and the checksum annotation to
+// that service alone, and leave the other two byte-for-byte what they
+// render by default -- a template reading the wrong values path is
+// exactly the mistake three near-identical blocks invite.
+//
+// Run over all three services, not just catalog, because their templates
+// are not actually near-identical: frontend's args are a single inline
+// flow sequence with the dial's two arguments appended inside it (kept
+// that way so the dial-off render stays byte-for-byte today's), which is
+// a branch nothing else in the chart has. A missing comma or quote there
+// renders args that are invalid or wrong, and a catalog-only test parses
+// none of it.
+func TestLoadEmbeddedChart_WarmupEnabledOnOneService(t *testing.T) {
+	base := renderChart(t)
+	all := []string{"frontend", "catalog", "checkout"}
+
+	for _, service := range all {
+		t.Run(service, func(t *testing.T) {
+			rendered := renderChartWithValues(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, service)["warmup"] = cpuRampValues()
+			})
+
+			cm := findRenderedFile(t, rendered, "warmup-configmap.yaml")
+			if !strings.Contains(cm, service+".yaml: |") {
+				t.Errorf("warmup-configmap.yaml has no %s.yaml key:\n%s", service, cm)
+			}
+			for _, other := range all {
+				if other == service {
+					continue
+				}
+				if strings.Contains(cm, other+".yaml:") {
+					t.Errorf("warmup-configmap.yaml carries a %s.yaml key for a service whose dial is off:\n%s", other, cm)
+				}
+			}
+
+			dep := warmupDeployment(t, rendered, service)
+			container := dep.Spec.Template.Spec.Containers[0]
+			if !slices.Contains(container.Args, "--warmup-config") {
+				t.Errorf("%s args = %v, want --warmup-config", service, container.Args)
+			}
+			// The path is the same literal in all three Deployments,
+			// because each pod projects only its own key under the fixed
+			// name warmup.yaml.
+			if !slices.Contains(container.Args, "/etc/cloudbench/warmup/warmup.yaml") {
+				t.Errorf("%s args = %v, want the mounted config path", service, container.Args)
+			}
+			// The dial's two arguments are appended, never substituted:
+			// the service's own existing arguments must all survive.
+			for _, want := range warmupDeployment(t, base, service).Spec.Template.Spec.Containers[0].Args {
+				if !slices.Contains(container.Args, want) {
+					t.Errorf("%s args = %v, want it to still carry %q from the dial-off render", service, container.Args, want)
+				}
+			}
+			if len(container.VolumeMounts) != 1 || container.VolumeMounts[0].MountPath != "/etc/cloudbench/warmup" || !container.VolumeMounts[0].ReadOnly {
+				t.Errorf("%s volumeMounts = %+v, want one read-only mount at /etc/cloudbench/warmup", service, container.VolumeMounts)
+			}
+			vols := dep.Spec.Template.Spec.Volumes
+			if len(vols) != 1 || vols[0].ConfigMap.Name != "cloudbench-warmup" {
+				t.Fatalf("%s volumes = %+v, want one cloudbench-warmup ConfigMap volume", service, vols)
+			}
+			if len(vols[0].ConfigMap.Items) != 1 || vols[0].ConfigMap.Items[0].Key != service+".yaml" || vols[0].ConfigMap.Items[0].Path != "warmup.yaml" {
+				t.Errorf("%s volume items = %+v, want only %s.yaml projected as warmup.yaml -- no pod may read another service's curve", service, vols[0].ConfigMap.Items, service)
+			}
+			if vols[0].Name != container.VolumeMounts[0].Name {
+				t.Errorf("%s volume %q and volumeMount %q do not match, so the mount would not resolve", service, vols[0].Name, container.VolumeMounts[0].Name)
+			}
+			if dep.Spec.Template.Metadata.Annotations["checksum/warmup-config"] == "" {
+				t.Errorf("%s pod template has no checksum/warmup-config annotation; without it a config-only helm upgrade is a silent no-op", service)
+			}
+
+			// The other two dialled services are untouched, byte for byte.
+			for _, other := range all {
+				if other == service {
+					continue
+				}
+				file := "/" + other + "-deployment.yaml"
+				if got, want := findRenderedFile(t, rendered, file), findRenderedFile(t, base, file); got != want {
+					t.Errorf("%s changed when only %s's dial was enabled:\ngot:\n%s\nwant:\n%s", file, service, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupChecksumAnnotation guards the same silent
+// no-op the Prometheus config annotation guards (deferred-work.md, Story
+// 4.1): internal/warmup reads its file once at startup and nothing
+// reloads it, so a `helm upgrade` that edits only the ramp would leave
+// the pod template byte-identical, nothing would roll, and the new curve
+// would never take effect.
+//
+// It must hash THAT SERVICE'S OWN KEY, not the whole multi-key ConfigMap.
+// The all-three-on case below is what distinguishes the two: hashing the
+// ConfigMap gives every dialled Deployment the same value, so retuning
+// one service's ramp rolls all of them and discards warm state the
+// operator never touched -- on a benchmark, the baseline the run was
+// being compared against.
+func TestLoadEmbeddedChart_WarmupChecksumAnnotation(t *testing.T) {
+	all := []string{"frontend", "catalog", "checkout"}
+	// Each service gets a distinguishable ramp. Identical ramps would
+	// hash identically whether the annotation covers one key or the whole
+	// ConfigMap, so the three would be indistinguishable and this test
+	// could not tell the two implementations apart.
+	ramp := func(first float64) map[string]any {
+		w := cpuRampValues()
+		w["cpu"] = map[string]any{
+			"rampByTime": []any{
+				map[string]any{"at": "0s", "capacity": first},
+				map[string]any{"at": "45s", "capacity": 1.0},
+			},
+		}
+		return w
+	}
+	firsts := map[string]float64{"frontend": 0.1, "catalog": 0.2, "checkout": 0.3}
+	enableAll := func(vals map[string]any) {
+		for _, service := range all {
+			warmupServiceValues(t, vals, service)["warmup"] = ramp(firsts[service])
+		}
+	}
+
+	rendered := renderChartWithValues(t, enableAll)
+	data := warmupConfigMapData(t, rendered)
+
+	got := map[string]string{}
+	for _, service := range all {
+		got[service] = warmupDeployment(t, rendered, service).Spec.Template.Metadata.Annotations["checksum/warmup-config"]
+		// The annotation is the sha256 of the content handed to that pod.
+		// The ConfigMap's block scalar adds the trailing newline the
+		// template's own toYaml does not, so it is trimmed before
+		// hashing -- the bytes compared are the key's content, not its
+		// YAML presentation.
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(data[service+".yaml"], "\n"))))
+		if got[service] != want {
+			t.Errorf("%s checksum/warmup-config = %q, want %q (sha256 of its own ConfigMap key)", service, got[service], want)
+		}
+	}
+
+	// Hashing the whole ConfigMap would make all three equal, since every
+	// dialled Deployment would be hashing the same document.
+	if got["frontend"] == got["catalog"] || got["catalog"] == got["checkout"] {
+		t.Errorf("checksum/warmup-config is shared between services with different ramps (%v); it must cover only each service's own key, or retuning one ramp rolls every dialled pod", got)
+	}
+
+	// Retuning one service's ramp must move that service's annotation and
+	// leave the other two exactly where they were.
+	changed := renderChartWithValues(t, func(vals map[string]any) {
+		enableAll(vals)
+		warmupServiceValues(t, vals, "catalog")["warmup"] = ramp(0.5)
+	})
+	for _, service := range all {
+		after := warmupDeployment(t, changed, service).Spec.Template.Metadata.Annotations["checksum/warmup-config"]
+		if service == "catalog" {
+			if after == got[service] {
+				t.Errorf("catalog checksum/warmup-config = %q both before and after its own ramp changed, so a config-only upgrade would not roll the pod", after)
+			}
+			continue
+		}
+		if after != got[service] {
+			t.Errorf("%s checksum/warmup-config moved from %q to %q when only catalog's ramp changed, so retuning one service rolls the others and throws away their warm state", service, got[service], after)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupConfigMapParsesAsWarmupConfig is the one
+// assertion that stops the chart and the Go reader drifting apart: the
+// rendered ConfigMap content is unmarshalled strictly into warmup.Config
+// -- the same UnmarshalStrict the service's own loader uses, so a key the
+// chart renders but the struct does not know fails here -- and then run
+// through the same Validate the service runs at startup.
+func TestLoadEmbeddedChart_WarmupConfigMapParsesAsWarmupConfig(t *testing.T) {
+	full := map[string]any{
+		"enabled":      true,
+		"startupDelay": "5s",
+		"cpu": map[string]any{
+			"rampByTime": []any{
+				map[string]any{"at": "0s", "capacity": 0.25},
+				map[string]any{"at": "45s", "capacity": 1.0},
+			},
+			"rampByRequests": []any{
+				map[string]any{"at": 0, "capacity": 0.25},
+				map[string]any{"at": 500, "capacity": 1.0},
+			},
+		},
+		"requestTime": map[string]any{
+			"rampByTime": []any{
+				map[string]any{"at": "0s", "capacity": 0.5},
+				map[string]any{"at": "20s", "capacity": 1.0},
+			},
+		},
+	}
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		for _, service := range []string{"frontend", "catalog", "checkout"} {
+			warmupServiceValues(t, vals, service)["warmup"] = full
+		}
+	})
+
+	data := warmupConfigMapData(t, rendered)
+	if len(data) != 3 {
+		t.Fatalf("ConfigMap data has %d keys (%v), want one per dialled service", len(data), data)
+	}
+
+	for _, service := range []string{"frontend", "catalog", "checkout"} {
+		body, ok := data[service+".yaml"]
+		if !ok {
+			t.Fatalf("ConfigMap has no %s.yaml key", service)
+		}
+		var cfg warmup.Config
+		if err := yaml.UnmarshalStrict([]byte(body), &cfg); err != nil {
+			t.Fatalf("%s.yaml does not parse strictly into warmup.Config: %v\n%s", service, err, body)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("%s.yaml fails warmup.Validate(), which the service runs at startup: %v\n%s", service, err, body)
+		}
+		if !cfg.Enabled || cfg.StartupDelay != "5s" {
+			t.Errorf("%s.yaml = %+v, want the rendered values preserved", service, cfg)
+		}
+		if len(cfg.CPU.RampByTime) != 2 || len(cfg.CPU.RampByRequests) != 2 || len(cfg.RequestTime.RampByTime) != 2 {
+			t.Errorf("%s.yaml ramps = %+v, want both axes and both knobs preserved", service, cfg)
+		}
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupGuards covers the matrix's six
+// render-failure rows. Every one of these values renders cleanly without
+// a guard and then defeats the dial silently: a capacity out of range, a
+// table that cannot be interpolated, a ramp that never converges, a CPU
+// table that imposes no cost, a request-time knob standing alone, or a
+// request axis with no time axis to guarantee convergence. The message
+// must name templates/_warmup.tpl, because Helm attributes a `fail` to
+// whichever template was rendering -- which for these is usually a
+// Deployment's checksum include, a file with no guard in it.
+func TestLoadEmbeddedChart_WarmupGuards(t *testing.T) {
+	withCPU := func(points []any) map[string]any {
+		return map[string]any{"enabled": true, "cpu": map[string]any{"rampByTime": points}}
+	}
+	point := func(at any, capacity float64) map[string]any {
+		return map[string]any{"at": at, "capacity": capacity}
+	}
+
+	cases := []struct {
+		name     string
+		warmup   map[string]any
+		wantText string
+	}{
+		{
+			name:     "capacity of zero",
+			warmup:   withCPU([]any{point("0s", 0), point("45s", 1.0)}),
+			wantText: "must be in (0, 1]",
+		},
+		{
+			name:     "capacity above one",
+			warmup:   withCPU([]any{point("0s", 1.5), point("45s", 1.0)}),
+			wantText: "must be in (0, 1]",
+		},
+		{
+			name:     "points out of order",
+			warmup:   withCPU([]any{point("45s", 0.25), point("10s", 1.0)}),
+			wantText: "strictly increasing",
+		},
+		{
+			name:     "fewer than two points",
+			warmup:   withCPU([]any{point("0s", 1.0)}),
+			wantText: "at least 2",
+		},
+		{
+			name:     "ramp never reaches warm",
+			warmup:   withCPU([]any{point("0s", 0.25), point("45s", 0.8)}),
+			wantText: "converge to warm",
+		},
+		{
+			name: "cpu table is a legal no-op",
+			warmup: map[string]any{
+				"enabled":     true,
+				"cpu":         map[string]any{"rampByTime": []any{point("0s", 1.0), point("45s", 1.0)}},
+				"requestTime": map[string]any{"rampByTime": []any{point("0s", 0.5), point("20s", 1.0)}},
+			},
+			wantText: "no cost at all",
+		},
+		{
+			name: "request-time knob alone",
+			warmup: map[string]any{
+				"enabled":     true,
+				"requestTime": map[string]any{"rampByTime": []any{point("0s", 0.5), point("20s", 1.0)}},
+			},
+			wantText: "mandatory primary knob",
+		},
+		{
+			name: "request axis without a time axis",
+			warmup: map[string]any{
+				"enabled": true,
+				"cpu":     map[string]any{"rampByRequests": []any{point(0, 0.25), point(500, 1.0)}},
+			},
+			wantText: "mandatory whenever the request axis is used",
+		},
+		{
+			name:     "unparseable startup delay",
+			warmup:   map[string]any{"enabled": true, "startupDelay": "soon", "cpu": map[string]any{"rampByTime": []any{point("0s", 0.25), point("45s", 1.0)}}},
+			wantText: "startupDelay",
+		},
+		{
+			name:     "unparseable point",
+			warmup:   withCPU([]any{point("soon", 0.25), point("45s", 1.0)}),
+			wantText: "not a duration this chart can order",
+		},
+		{
+			name: "request-time ramp is a cost-free no-op",
+			warmup: map[string]any{
+				"enabled":     true,
+				"cpu":         map[string]any{"rampByTime": []any{point("0s", 0.25), point("45s", 1.0)}},
+				"requestTime": map[string]any{"rampByTime": []any{point("0s", 1.0), point("20s", 1.0)}},
+			},
+			wantText: "no cost at all",
+		},
+		{
+			name:     "negative point",
+			warmup:   withCPU([]any{point("-5s", 0.25), point("45s", 1.0)}),
+			wantText: "is negative",
+		},
+		{
+			name:     "negative startup delay",
+			warmup:   map[string]any{"enabled": true, "startupDelay": "-5s", "cpu": map[string]any{"rampByTime": []any{point("0s", 0.25), point("45s", 1.0)}}},
+			wantText: "is negative",
+		},
+		{
+			name:     "enabled set as a string",
+			warmup:   map[string]any{"enabled": "false", "cpu": map[string]any{"rampByTime": []any{point("0s", 0.25), point("45s", 1.0)}}},
+			wantText: "not a boolean",
+		},
+		{
+			name:     "dial is a scalar",
+			warmup:   nil, // replaced below
+			wantText: "not a dial",
+		},
+		{
+			name:     "knob is a scalar",
+			warmup:   map[string]any{"enabled": true, "cpu": 0.25},
+			wantText: "not a ramp",
+		},
+		{
+			name:     "axis is a scalar",
+			warmup:   map[string]any{"enabled": true, "cpu": map[string]any{"rampByTime": "0s"}},
+			wantText: "not a list of points",
+		},
+		{
+			name:     "quoted capacity",
+			warmup:   withCPU([]any{map[string]any{"at": "0s", "capacity": "0.25"}, point("45s", 1.0)}),
+			wantText: "not a number",
+		},
+		{
+			name:     "bare number on the time axis",
+			warmup:   withCPU([]any{map[string]any{"at": 0, "capacity": 0.25}, point("45s", 1.0)}),
+			wantText: "not a duration string",
+		},
+		{
+			name:     "unknown key",
+			warmup:   map[string]any{"enabled": true, "rampByTime": []any{}, "cpu": map[string]any{"rampByTime": []any{point("0s", 0.25), point("45s", 1.0)}}},
+			wantText: "unknown key",
+		},
+		{
+			name: "request axis given a duration",
+			warmup: map[string]any{
+				"enabled": true,
+				"cpu": map[string]any{
+					"rampByTime":     []any{point("0s", 0.25), point("45s", 1.0)},
+					"rampByRequests": []any{point("0s", 0.25), point("500", 1.0)},
+				},
+			},
+			wantText: "is quoted",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				if tc.warmup == nil {
+					// A scalar where the whole dial should be -- a shape
+					// the table's own field type cannot express.
+					warmupServiceValues(t, vals, "catalog")["warmup"] = true
+					return
+				}
+				warmupServiceValues(t, vals, "catalog")["warmup"] = tc.warmup
+			})
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("render error = %v, want it to explain %q", err, tc.wantText)
+			}
+			if !strings.Contains(err.Error(), "catalog.warmup") {
+				t.Errorf("render error = %v, want it to name the offending value's own path", err)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name templates/_warmup.tpl, the file holding the guard", err)
+			}
+		})
+	}
+
+	// And the same violations must be refused by the service's own
+	// loader, which is the point of enforcing them twice (AD-25): a
+	// hand-written ConfigMap never passes through the chart at all. The
+	// Go-side coverage lives in internal/warmup's TestValidate_Rejections.
+}
+
+// TestLoadEmbeddedChart_WarmupRejectedOnUndialledServices closes the
+// quietest hole the dial had: a `warmup` block on a service that cannot
+// carry one rendered, validated and wired absolutely nothing, with no
+// `fail` and no warning. `--set orders.warmup.enabled=true` looked
+// accepted, and an operator had every reason to believe a dial was
+// running -- the kind of thing a measurement run is spent discovering.
+//
+// orders is the live case (SPEC.md CAP-2 excludes it: no inbound HTTP
+// domain route, so a request-driven dial would never run and a
+// time-driven one would have no served traffic to slow), but a misspelled
+// or simply wrong key has to fail for the same reason.
+func TestLoadEmbeddedChart_WarmupRejectedOnUndialledServices(t *testing.T) {
+	for _, service := range []string{"orders", "controlPlane", "prometheus", "redis"} {
+		t.Run(service, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, service)["warmup"] = cpuRampValues()
+			})
+			if !strings.Contains(err.Error(), service) {
+				t.Errorf("render error = %v, want it to name %q", err, service)
+			}
+			if !strings.Contains(err.Error(), "cannot carry a warm-up dial") {
+				t.Errorf("render error = %v, want it to say the service cannot carry a dial", err)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name templates/_warmup.tpl, the file holding the guard", err)
+			}
+		})
+	}
+
+	// And an undialled service with the block set to `enabled: false` is
+	// refused too: the complaint is that the block is there at all, since
+	// nothing will ever read it.
+	err := renderChartExpectingError(t, func(vals map[string]any) {
+		warmupServiceValues(t, vals, "orders")["warmup"] = map[string]any{"enabled": false}
+	})
+	if !strings.Contains(err.Error(), "cannot carry a warm-up dial") {
+		t.Errorf("render error = %v, want a disabled block on orders refused as well -- nothing would ever read it", err)
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupDefaultBlockValidates is the only test that
+// exercises the `warmup:` block values.yaml actually ships. Every other
+// warm-up test replaces `["warmup"]` wholesale with a literal built here,
+// so the shipped block -- its key names, its `cpu: {}` and
+// `requestTime: {}` placeholders, its `startupDelay: 0s` -- reaches
+// neither the guard template nor warmup.Config, and a key added to one of
+// the three definitions without the other two would pass the whole suite.
+//
+// This mutates only what an operator turning the dial on would mutate,
+// leaving the rest of the shipped block in place, and then puts the result
+// through both validators. Story 8.11 is slated to add a key to that
+// block, which is exactly when this stops the three definitions drifting.
+func TestLoadEmbeddedChart_WarmupDefaultBlockValidates(t *testing.T) {
+	for _, service := range []string{"frontend", "catalog", "checkout"} {
+		t.Run(service, func(t *testing.T) {
+			rendered := renderChartWithValues(t, func(vals map[string]any) {
+				w, ok := warmupServiceValues(t, vals, service)["warmup"].(map[string]any)
+				if !ok {
+					t.Fatalf("values[%q].warmup is %T, want the map values.yaml ships", service, warmupServiceValues(t, vals, service)["warmup"])
+				}
+				// Exactly the two edits turning the shipped block on.
+				w["enabled"] = true
+				w["cpu"] = map[string]any{
+					"rampByTime": []any{
+						map[string]any{"at": "0s", "capacity": 0.25},
+						map[string]any{"at": "45s", "capacity": 1.0},
+					},
+				}
+			})
+
+			body, ok := warmupConfigMapData(t, rendered)[service+".yaml"]
+			if !ok {
+				t.Fatalf("ConfigMap has no %s.yaml key", service)
+			}
+			var cfg warmup.Config
+			if err := yaml.UnmarshalStrict([]byte(body), &cfg); err != nil {
+				t.Fatalf("the warmup block values.yaml ships does not parse strictly into warmup.Config: %v\n%s", err, body)
+			}
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("the warmup block values.yaml ships fails warmup.Validate(), which the service runs at startup: %v\n%s", err, body)
+			}
+			// The shipped placeholders must survive as the absent ramps
+			// they are meant to be, not as empty ones the loader has to
+			// special-case.
+			if cfg.RequestTime != nil && (len(cfg.RequestTime.RampByTime) != 0 || len(cfg.RequestTime.RampByRequests) != 0) {
+				t.Errorf("%s.yaml carries requestTime points the default block does not configure: %+v", service, cfg.RequestTime)
+			}
+		})
+	}
 }

@@ -28,6 +28,26 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: catalog
+      {{- if (default dict .Values.catalog.warmup).enabled }}
+      annotations:
+        # Rolls the pod whenever the rendered warm-up config changes.
+        # internal/warmup reads its file once at startup and nothing
+        # reloads it, so without this a `helm upgrade` that edits only the
+        # ramp leaves this Deployment's pod template byte-identical,
+        # nothing restarts, and the new curve never takes effect -- the
+        # silent no-op this chart's Prometheus config shipped with once
+        # already (prometheus-deployment.yaml, deferred-work.md). A dial
+        # whose value is ignored is worse here than elsewhere: the curve is
+        # the independent variable of the experiment.
+        #
+        # It hashes THIS service's own key, not the whole multi-key
+        # ConfigMap: hashing the ConfigMap gives every dialled Deployment
+        # the same value, so retuning one service's ramp rolls every
+        # dialled pod and throws away warm state the operator never
+        # touched -- which on a benchmark means losing the baseline the
+        # run was being compared against.
+        checksum/warmup-config: {{ include "cloudbench.warmup.serviceConfig" (dict "Values" $.Values "service" "catalog") | sha256sum }}
+      {{- end }}
     spec:
       # See control-plane-deployment.yaml's securityContext comment: this
       # makes non-root an enforced Kubernetes-level property rather than
@@ -54,6 +74,10 @@ spec:
             - "{{ .Values.postgresCatalog.user }}"
             - "--postgres-db"
             - "{{ .Values.postgresCatalog.database }}"
+            {{- if (default dict .Values.catalog.warmup).enabled }}
+            - "--warmup-config"
+            - "/etc/cloudbench/warmup/warmup.yaml"
+            {{- end }}
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
@@ -69,6 +93,12 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.catalog.port }}
+          {{- if (default dict .Values.catalog.warmup).enabled }}
+          volumeMounts:
+            - name: warmup-config
+              mountPath: /etc/cloudbench/warmup
+              readOnly: true
+          {{- end }}
           # readinessProbe checks /readyz, not /healthz: catalog is only
           # ready to serve traffic once its actual dependencies (Redis,
           # its own Postgres instance) are reachable, not merely once the
@@ -98,3 +128,16 @@ spec:
             initialDelaySeconds: 65
             periodSeconds: 10
             failureThreshold: 3
+      {{- if (default dict .Values.catalog.warmup).enabled }}
+      # Only this service's own key is projected, under the fixed name
+      # warmup.yaml, so --warmup-config is the same literal path in all
+      # three dialled Deployments and no pod can read another service's
+      # curve. Pattern from prometheus-deployment.yaml.
+      volumes:
+        - name: warmup-config
+          configMap:
+            name: cloudbench-warmup
+            items:
+              - key: catalog.yaml
+                path: warmup.yaml
+      {{- end }}
