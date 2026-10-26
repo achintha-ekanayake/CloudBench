@@ -432,7 +432,13 @@ action_items:
   - id: "epic-7-retro-item-45-make-the-connection-dial-rate-budget-exp"
     epic: 7
     action: "Make the connection dial-rate budget explicit and checked: MaxIdleConnsPerHost/ConnLifetime
-      reaches ~1000/s against AD-3's ~470/s per-pod figure at saturation (retro A38)"
+      reaches ~1000/s at saturation. Correction 2026-10-26: the ~470/s it is weighed against is NOT a
+      per-pod figure and not a destination capability -- it is the SENDER's ephemeral-port budget per
+      destination Service (28,232 ports / 60s TIME_WAIT), so replica count gives no relief and the
+      breach is unconditional; httpclient.go:35's wording is wrong on both counts. Mechanism reopened
+      2026-10-26: four candidates (client-side rate limit, server closes connections, generator-side
+      per-request balancing, standalone L7 proxy) are logged with costs and catches in the architecture
+      memlog, and AD-3 carries the open item (retro A38)"
     owner: "architect"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"

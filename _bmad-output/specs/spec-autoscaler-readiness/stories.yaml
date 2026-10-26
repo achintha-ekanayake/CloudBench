@@ -49,11 +49,23 @@
     logs (SPEC.md CAP-2). Depends on Story 1 for per-pod verification.
   spec_checkpoint: true
   invoke_dev_with: >-
-    Propose the mechanism in Design Notes (admission-rate ramp or decaying
-    per-request cost, optional startup CPU burn). The ramp is a table of
-    points the dial interpolates, not a formula. AD-4 metric semantics must
-    not change; with the dial off, behaviour is byte-for-byte today's. Run
-    go test -race. No default preset values here; presets come from Story 7.
+    The mechanism is settled by CB AD-25, not open for proposal: extra CPU
+    cost per request is the mandatory primary knob, with an optional startup
+    CPU burn and an optional request-time cost that may never be the only
+    knob imposing cost. A per-request CPU table with no point below 1 is
+    rejected as a legal no-op. The ramp is a table of points the dial
+    interpolates, not a formula; the time axis is mandatory whenever the
+    request axis is used, since only it guarantees convergence. Log stage
+    changes in the four-stage vocabulary shared with DRAKE (CB AD-24,
+    field name `stage`), never a second set of phase names, and treat the
+    dial's `warm` as a declared marker since measurement is the authority.
+    Bound the startup burn per service against the tighter of liveness and
+    readiness, computed as initialDelaySeconds + (failureThreshold - 1) *
+    periodSeconds and converted from CPU-seconds by the rendered CPU limit
+    (CB AD-26). Dial frontend, catalog and checkout only -- orders has no
+    inbound HTTP domain route. AD-4 metric semantics must not change; with
+    the dial off, behaviour is byte-for-byte today's. Run go test -race.
+    No default preset values here; presets come from Story 7.
 
 - id: "5"
   title: G3 scale-out delay tool with HTML report
