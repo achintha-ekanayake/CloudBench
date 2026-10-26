@@ -44,28 +44,63 @@
 - id: "4"
   title: Warm-up dial with logs
   description: >-
-    Adds a Helm-configurable startup delay and warm-up ramp (time and/or
-    request count) to the domain services, off by default, with structured
-    logs (SPEC.md CAP-2). Depends on Story 1 for per-pod verification.
+    Adds a Helm-configurable warm-up dial to frontend, catalog and checkout,
+    off by default: a startup delay plus one ramp table per cost knob (time
+    and/or request count), with structured stage logs (SPEC.md CAP-2).
+    Depends on Story 1 for per-pod verification; the startup CPU burn is
+    Story 11.
   spec_checkpoint: true
   invoke_dev_with: >-
     The mechanism is settled by CB AD-25, not open for proposal: extra CPU
-    cost per request is the mandatory primary knob, with an optional startup
-    CPU burn and an optional request-time cost that may never be the only
-    knob imposing cost. A per-request CPU table with no point below 1 is
-    rejected as a legal no-op. The ramp is a table of points the dial
-    interpolates, not a formula; the time axis is mandatory whenever the
-    request axis is used, since only it guarantees convergence. Log stage
-    changes in the four-stage vocabulary shared with DRAKE (CB AD-24,
-    field name `stage`), never a second set of phase names, and treat the
-    dial's `warm` as a declared marker since measurement is the authority.
-    Bound the startup burn per service against the tighter of liveness and
-    readiness, computed as initialDelaySeconds + (failureThreshold - 1) *
-    periodSeconds and converted from CPU-seconds by the rendered CPU limit
-    (CB AD-26). Dial frontend, catalog and checkout only -- orders has no
-    inbound HTTP domain route. AD-4 metric semantics must not change; with
-    the dial off, behaviour is byte-for-byte today's. Run go test -race.
-    No default preset values here; presets come from Story 7.
+    cost per request is the mandatory primary knob, with an optional
+    request-time cost that may never be the only knob imposing cost. A
+    per-request CPU table with no point below 1 is rejected as a legal
+    no-op. Each cost knob carries its OWN ramp table, interpolated from
+    points and never a formula; within a ramp the time axis is mandatory
+    whenever its request axis is used, since only it guarantees
+    convergence, and the declared warm is the latest of the configured
+    ramps. Log stage changes in the four-stage vocabulary shared with
+    DRAKE (CB AD-24, field name `stage`), never a second set of phase
+    names, and treat the dial's `warm` as a declared marker since
+    measurement is the authority. Dial frontend, catalog and checkout only
+    -- orders has no inbound HTTP domain route and never calls
+    metricsmw.New at all. NO startup CPU burn in this story: it and its
+    probe-budget guard are Story 11. AD-4 metric semantics must not
+    change; with the dial off, behaviour is byte-for-byte today's. Run go
+    test -race. No default preset values here; presets come from Story 7.
+
+- id: "11"
+  title: Startup CPU burn with probe-derived bounds
+  description: >-
+    Adds the warm-up dial's optional startup CPU burn and the render-time
+    guard bounding it against each service's own probe budget, moving the
+    chart's probe timings into values.yaml so the guard can read them
+    (SPEC.md CAP-2). Split from Story 4 at planning time; depends on Story 4.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Both design decisions are already settled in deferred-work.md -- do not
+    re-litigate them. The probe budget is initialDelaySeconds plus
+    (failureThreshold - 1) times periodSeconds, because the kubelet records
+    Failure on the failureThreshold-th consecutive failure; the comment in
+    the catalog Deployment template agrees ("65s + 2*10s = 85s of runway").
+    Take the TIGHTER of liveness and readiness per service: all three
+    dialled services render the same readiness probe (initialDelaySeconds 2,
+    periodSeconds 5, failureThreshold defaulted to 3), so about 12s governs
+    each, far tighter than liveness (25s frontend, 85s catalog and
+    checkout). The configured burn is in CPU-seconds, which the rendered CPU
+    limit converts to wall clock at 4x under 250m, so the ceiling is about 3
+    CPU-seconds -- accepted, do not widen the probe budget to buy more. No
+    probe field anywhere in the chart comes from .Values today, so move the
+    probe timings into values.yaml with today's exact values as defaults:
+    every field that renders today renders identically, and failureThreshold
+    3 becomes visible on the three readiness probes and frontend's liveness
+    probe, which breaks no test but softens Story 4's byte-for-byte promise
+    to semantically identical -- say so in the spec. Guards live in
+    templates/_warmup.tpl behind a $cfgFile prefix, before any apiVersion.
+    Cross-reference Epic 2 Finding A and Epic 3 Finding A: this is the third
+    instance of the startup-step-versus-liveness-probe race, so the bound is
+    computed from the chart and pinned by a chart test, never typed into the
+    guard.
 
 - id: "5"
   title: G3 scale-out delay tool with HTML report

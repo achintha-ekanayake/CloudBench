@@ -38,7 +38,11 @@ Makes Prometheus CPU/memory bounds, series allowlist, retention and scrape inter
 
 ### Story 8.4: Warm-up dial with logs
 
-Adds a Helm-configurable startup delay and warm-up ramp (time and/or request count) to the domain services, off by default, with structured logs (SPEC.md CAP-2). Depends on Story 8.1 for per-pod verification.
+Adds a Helm-configurable warm-up dial to `frontend`, `catalog` and `checkout`, off by default: a startup delay plus one ramp table per cost knob (time and/or request count), with structured stage logs (SPEC.md CAP-2). Depends on Story 8.1 for per-pod verification; the startup CPU burn is Story 8.11.
+
+### Story 8.11: Startup CPU burn with probe-derived bounds
+
+Adds the warm-up dial's optional startup CPU burn and the render-time guard bounding it against each service's own probe budget, moving the chart's probe timings into `values.yaml` so the guard can read them (SPEC.md CAP-2). Split from Story 8.4 at planning time; depends on Story 8.4. Listed fifth to mirror `stories.yaml`'s execution order, where spec story id `11` runs directly after id `4`; the id is non-sequential because ids 5-10 are referenced from six `sprint-status.yaml` keys, the architecture spine and several story specs, and renumbering them would invalidate all of it.
 
 ### Story 8.5: G3 scale-out delay tool with HTML report
 
