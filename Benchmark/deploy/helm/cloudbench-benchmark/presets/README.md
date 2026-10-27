@@ -71,16 +71,45 @@ and image digest, the offered rate, the **CPU limit it was measured at**
 operator declared. A curve measured at one CPU limit does not transfer to
 another.
 
-## Known constraint, from the pilot (2026-10-27)
+## Known constraint: the JVM, the probe, and why the rate is 200 req/s
 
-A cold JVM at the chart's 250m limit cannot start while the cluster is
-under calibration load: `/healthz` exceeds the kubelet's default 1s probe
-timeout while the JVM is still JIT-compiling, and the pod is killed by its
-liveness probe before it ever serves. In a quiet cluster the same image is
-Ready in ~51s with no restarts. Measuring `jvm-like` therefore needs the
-liveness runway widened through `catalog.probes.*` for the duration of the
-run — which is reachable precisely because Story 8.11 moved those fields
-into `values.yaml`. This is the fourth appearance of the
-startup-step-versus-liveness-probe race in this project, and the first
-caused by a runtime being genuinely slow rather than a chart timing being
-stale.
+Two separate JVM limits were measured at the chart's 250m, and only one of
+them has a workaround.
+
+**Startup under load — worked around.** A cold JVM cannot start while the
+cluster is under calibration load with the chart's own probe timings:
+`/healthz` exceeds the kubelet's default 1s probe timeout while the JVM is
+still JIT-compiling, and the pod is killed by its liveness probe before it
+ever serves. In a quiet cluster the same image is Ready in ~51s with no
+restarts. Widening the liveness runway through `catalog.probes.liveness`
+(`initialDelaySeconds` 180, `failureThreshold` 6 — reachable precisely
+because Story 8.11 moved those fields into `values.yaml`) lets a second pod
+reach Ready in 52s under load with no restarts, which is what every scale
+run needs.
+
+**Saturation — not worked around, and the reason for the offered rate.**
+That same widening does *not* keep a warm, already-serving JVM alive once it
+saturates. `initialDelaySeconds` only delays the first probe and
+`failureThreshold` merely sets how many consecutive failures are tolerated,
+so a pod whose `/healthz` is continuously over budget still dies — observed
+twice at `exitCode 137`, with `Liveness probe failed: ... context deadline
+exceeded` followed by `failed liveness probe, will be restarted`. The field
+actually being exceeded is `timeoutSeconds`, which this chart's probe block
+deliberately does not expose: it carries exactly `initialDelaySeconds`,
+`periodSeconds` and `failureThreshold`. Worse, a restart resets the counters
+the scale-out recorder samples, so a saturated JVM is not merely slow to
+measure but unmeasurable.
+
+A JVM pod at 250m sustains **200 req/s** and saturates at 250 (measured:
+150 → 150.0 achieved, 200 → 200.0, 250 → 201.3). Held at 350 it falls
+further behind the longer it runs. **200 req/s is therefore the offered rate
+for every calibration run**, chosen so that one rate, one CPU limit and one
+probe spec hold across all four runtimes — Go, Node and Python have ample
+headroom there, having used only 0.112, 0.089 and 0.201 of 0.25 cores at
+350 req/s.
+
+This is the fifth appearance of the startup-step-versus-liveness-probe race
+in this project (epic-2 Finding A, epic-3 Finding A, AD-26's own guard, and
+this story's Stage 0), the first caused by a runtime being genuinely slow
+rather than a chart timing being stale, and the first where the probe kills
+a pod that is already warm and serving.

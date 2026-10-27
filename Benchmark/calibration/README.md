@@ -82,6 +82,82 @@ No cluster and no Helm are needed. This is also Story 8.7's pre-flight
 check: a runtime that fails here cannot be measured, because the thing
 being compared across runtimes is exactly this surface.
 
+## The calibration procedure (Story 8.7)
+
+`run-calibration.sh` is one run of one runtime, so a repeat is a re-run of
+one command rather than a remembered sequence of steps. Everything that
+identifies a run goes into `runs/<run-id>/run.json` beside the raw JSONL,
+and `runs/README.md` is the ledger saying which runs are authoritative.
+
+    ./run-calibration.sh <go|java|node|python> <bootstrap|scale> --rate 200 [...]
+
+**The condition set every run shares**, recorded verbatim into every row:
+200 req/s offered, 250m CPU / 256Mi, a single node with nothing else
+scheduled, runs serialised one runtime at a time, all four images
+pre-loaded so nothing is pulled mid-run, the liveness runway widened to
+`initialDelaySeconds` 180 / `failureThreshold` 6, and a 50+100+150 req/s
+warm-up ladder at 45s per rung ahead of the measurement window.
+
+Three of those are not obvious and each was forced by a measurement:
+
+- **200 req/s** is not a comfortable rate chosen for headroom. It is the
+  highest rate a JVM pod sustains at 250m before it saturates (measured:
+  150 and 200 req/s clean, 250 req/s achieves only 201). Go, Node and
+  Python use 0.056, 0.061 and 0.142 of 0.25 cores there. A higher rate
+  buys nothing: at every rate the JVM survives, all four runtimes'
+  latencies fall inside `internal/metricsmw`'s first histogram bucket, so
+  p95 carries no signal and warm detection rests on served-rate-per-CPU
+  regardless.
+- **The widened liveness runway** lets a *cold* JVM reach Ready while load
+  flows, which every scale run needs. It does not save a *saturated* one:
+  the field that fails is `timeoutSeconds`, which this chart's three-key
+  probe block deliberately does not expose. The widening is a `kubectl
+  patch` on the live Deployment, never a chart default.
+- **The warm-up ladder** exists because a pod that is Ready is not a pod
+  that can carry the offered rate. Spring Boot's `/readyz` returns as soon
+  as its context is up, so a cold JVM taking 100% of 200 req/s saturates
+  immediately and its liveness probe kills it -- measured as two restarts
+  inside one unladdered window, with 104 usable rows against the 241 every
+  other run produced. The script now also refuses to open the recording
+  window at all if the pod restarted on the way up. The ladder is applied
+  to all four runtimes, not the JVM alone: the other three are warm within
+  seconds either way, and one procedure across the matrix is what
+  "identical conditions" means.
+
+**`bootstrap` mode** produces a runtime's warm baseline and nothing else.
+It runs one pod with no scale, and its output is the steady tail of the raw
+series -- never the `stage` column, which is inert by construction because
+`thresholds/bootstrap.yaml` supplies a baseline nothing can match. Each
+`thresholds/<runtime>.yaml` is then written from two independent bootstrap
+runs pooled, naming both.
+
+**`scale` mode** records a scale-out against that runtime's own measured
+thresholds, which is where the Ready-to-warmed gap and the capacity curve
+come from. It needs `thresholds/<runtime>.yaml` to exist, so a runtime's
+bootstrap always comes first.
+
+It scales **2 -> 3** by default, and refuses `--from` below 2. That is the
+fourth non-obvious condition forced by a measurement (Finding 5, decided
+2026-10-28): a warm baseline measured on one pod carrying the whole rate is
+not a valid reference for a pod that shares it, because per-pod overhead
+that does not scale with requests is amortised over fewer requests. After a
+1 -> 2 scale an already-warm pod read 2.2% (Go), 5.3% (Python), 11.5%
+(Java) and 15.8% (Node) below its own baseline -- three of the four below
+their own warm threshold while fully warm, so `warm` latched on noise
+rather than on warming. Leaving two warm pods in place instead reaches
+`warmjudge`'s `minWarmPodsForMedian = 2`, so the newcomer is judged under
+`AuthorityMedian` against pods at its own per-pod load. Below two the judge
+falls back to the single-pod baseline and the confound returns silently,
+which is why the script refuses rather than warns. Both pre-existing pods
+must be warm before the scale -- the ladder and `--settle` have to deliver
+that for two pods, and the JVM is the binding case.
+
+A run is discarded, not kept, if its conditions drifted -- co-scheduled
+work, a cold image, or any restart inside the window, since a restart
+resets the counters the sampler reads. The raw JSONL of every run is
+retained either way, so changing a threshold re-applies offline with no new
+cluster run.
+
 ## The shared contract
 
 Every port reproduces the Go service's **observable surface** on the paths

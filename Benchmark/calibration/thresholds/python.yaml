@@ -1,0 +1,67 @@
+# python -- warmed-judgement thresholds for the python `catalog` runtime,
+# Story 7 (spec-autoscaler-readiness, CAP-8).
+#
+# Every figure here is measured. The baseline is the steady tail of two
+# independent bootstrap runs of THIS runtime, pooled -- the last 40% of
+# each run's comparable samples, 192 samples in total -- taken under the
+# one condition set every calibration run shares: 200 req/s offered, 250m
+# CPU / 256Mi, single pod, single node with nothing else scheduled,
+# images pre-loaded, liveness runway widened to 180s/6, and the
+# 50+100+150 req/s warm-up ladder ahead of the measurement window.
+#
+# recordedFrom names both runs. Their raw JSONL is retained under
+# ../runs/, so a change to the epsilons below re-applies offline with no
+# new cluster run.
+#
+# CAVEAT ON p95LatencyMs -- read this before trusting the latency half of
+# any verdict judged with this file. At 200 req/s this runtime's
+# latencies all fall inside the first histogram bucket of
+# internal/metricsmw (its first boundary is 5ms), so histogram_quantile
+# interpolates and p95 reads ~4.75ms whatever the runtime actually did:
+# 94,594 of 94,597 observations in one run were under 5ms. The figure
+# below is therefore the BUCKET's artifact, not this runtime's latency.
+# It is recorded because warmjudge requires the field and because a
+# verdict must be reproducible from what was actually measured -- but
+# warm detection here rests on servedRatePerCPU alone, and finer buckets
+# would be an AD-4 change to internal/metricsmw, outside this story.
+#
+# The two epsilons are deliberately TIGHT and deliberately identical
+# across all four runtimes. Tight: warmjudge latches `warm` for a pod's
+# lifetime, so a loose tolerance can only ever declare warm too early --
+# a transient dip never prevents warm, because a later tick will clear
+# it. Identical: the baseline is what differs per runtime, and that is
+# the point; letting the tolerance differ too would make the four
+# Ready-to-warmed gaps incomparable. 0.05 covers the largest run-to-run
+# drift observed between the two bootstrap means (3.6%, Go) without
+# admitting a pod materially below warm efficiency.
+#
+# CAVEAT ON USING THIS BASELINE FOR A SCALE RUN (Story 7, Finding 5,
+# 2026-10-27). This baseline was measured on ONE pod carrying all 200
+# req/s. A pod's served-rate-per-CPU is not independent of its load --
+# per-pod overhead that does not scale with requests is amortised over
+# fewer of them -- so after a 1 -> 2 scale-out, where each pod serves
+# ~100 req/s, an ALREADY WARM pod reads below the figure here: measured
+# -2.2% (Go), -5.3% (Python), -11.5% (Java), -15.8% (Node), which puts
+# three of the four under their own warm threshold. Judging a scale-out
+# against this baseline therefore does not measure when the new pod
+# warmed; it measures when a noise excursion cleared a bar the pod
+# cannot hold. Do not derive a preset from a 1 -> 2 scale run judged
+# with this file. RESOLVED (human decision, 2026-10-28): calibration
+# scale runs go 2 -> 3, so two already-warm pods remain in place,
+# warmjudge reaches minWarmPodsForMedian=2 and judges the newcomer under
+# AuthorityMedian against pods carrying ITS OWN per-pod load. The
+# figures below are unchanged and need no re-measurement, but their
+# standing has: in a scale run this warmBaseline is now a FALLBACK --
+# what the judge falls back to if fewer than two warm pods are present
+# -- and not the reference a verdict should rest on. A scale run that
+# reaches a verdict via AuthorityBaseline is for that reason not a valid
+# measurement; run-calibration.sh refuses --from below 2 to keep that
+# from happening silently. As a bootstrap baseline for a SINGLE pod at
+# 200 req/s, which is what it was measured as, it remains exact.
+window: 10s
+latencyEpsilon: 0.05
+ratePerCPUEpsilon: 0.05
+warmBaseline:
+  p95LatencyMs: 4.7500
+  servedRatePerCPU: 1407.9
+  recordedFrom: "20261027T182533Z-python-bootstrap-r2 + 20261027T185431Z-python-bootstrap-r3 (pooled steady tails; python catalog, image sha256:7a9f678f28d4, 200 req/s, 250m)"

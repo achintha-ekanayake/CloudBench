@@ -1,0 +1,96 @@
+# Retained calibration runs
+
+One directory per run, named `<UTC timestamp>-<runtime>-<mode>-r<repeat>`,
+each holding the recorder's `events` and `samples` JSONL, its `recorder.log`
+and a `run.json` of provenance — image digest, CPU limit, offered rate,
+replica counts, the liveness probe as rendered, restart counts before and
+after the recording window, and the `conditions` string carried verbatim
+into every row.
+
+**The timestamp is a run's identity, not the `r<N>` suffix.** `--repeat`
+numbers repeats within a pass, and three passes of Stage 1 each began at
+`r1`, so `r1` alone is ambiguous while the timestamp never is.
+
+Everything here is kept, including runs nothing may cite: CAP-8 requires the
+raw series be retained so a threshold change re-applies offline, and a run
+that failed is the evidence for why the procedure changed. **Which runs are
+authoritative is this ledger's job to state** — a pile of directories cannot
+say so, and the `conditions` string alone does not say which procedure was
+current when it was written.
+
+## Stage 1 — bootstrap runs
+
+| Run | Offered | Status | Why |
+|---|---|---|---|
+| `170710Z-go-bootstrap-r1` | 350 | **superseded** | The first pass, at the rate Stage 0 chose to buy Python a latency signal it turns out not to have there. Cited as evidence for Findings 1–3, never for a figure. |
+| `171223Z-node-bootstrap-r1` | 350 | **superseded** | As above. |
+| `171724Z-python-bootstrap-r1` | 350 | **superseded, bad provenance** | As above, and it carries **Node's image digest**: the `.items[0]` defect, since a Terminating pod still reports `phase=Running`. Fixed in the script afterwards. |
+| (java, 350) | 350 | **refused, not retained** | The rate guard refused it — one JVM pod at 250m achieved 235.6 of 350 req/s. It produced no artifacts and its empty directory was removed. |
+| `175103Z-go-bootstrap-r1` | 200 | **valid, not cited** | Second pass, at the agreed rate but before the warm-up ladder existed. Sound for Go; superseded for consistency of procedure. |
+| `175541Z-node-bootstrap-r1` | 200 | **valid, not cited** | As above. |
+| `180021Z-python-bootstrap-r1` | 200 | **valid, not cited** | As above. First run with the digest fix in place — it records Python's own `7a9f678f28d4f`. |
+| `180459Z-java-bootstrap-r1` | 200 | **DISCARDED — kept as evidence** | The run that produced Finding 4. `restarts_before_record` 0 → `restarts_after_record` **2**: a cold JVM taking 100% of 200 req/s saturated, passed its 1s `/healthz` budget and was killed by the liveness probe, twice, inside the window. **104 rows where every other run has 241**, most unscrapable, p95 to 3.63s. It is the measurement that produced the warm-up ladder and the restarted-before-recording guard. Nothing may derive a figure from it. |
+| `181147Z-go-bootstrap-r2` | 200 | **cited for its series** | Third pass, laddered and clean, but its `conditions` mis-delimits the ladder — `warm-ladder-50,100,150@45s` splits on the commas that separate conditions. Repeated as `r3` for that reason; the series itself is sound and is pooled into the baseline. |
+| `181840Z-node-bootstrap-r2` | 200 | **cited for its series** | As above. |
+| `182533Z-python-bootstrap-r2` | 200 | **cited for its series** | As above. |
+| `183226Z-java-bootstrap-r2` | 200 | **cited for its series** | As above. The first JVM bootstrap to survive its window, and the run showing a warm JVM matching Go's CPU efficiency (3576 against 3568 served-rate-per-CPU). |
+| `184045Z-go-bootstrap-r3` | 200 | **authoritative** | Fourth pass: correct conditions, 0 restarts either side, 241 samples. |
+| `184738Z-node-bootstrap-r3` | 200 | **authoritative** | As above. |
+| `185431Z-python-bootstrap-r3` | 200 | **authoritative** | As above. |
+| `190124Z-java-bootstrap-r3` | 200 | **authoritative** | As above. |
+
+The three 350 req/s runs predate the `restarts_after_record` field and
+record it as `null`. That is an absent field, not a count of zero.
+
+## What the threshold files cite
+
+Each `../thresholds/<runtime>.yaml` names **both** its `r2` and `r3`
+bootstrap runs in `recordedFrom`, and its `warmBaseline` is the pooled
+steady tail of the two — the last 40% of each run's comparable samples, 192
+samples in all. Pooling two independent runs rather than picking one makes
+the run-to-run drift visible instead of hidden: between the two means it
+came out at 3.6% (Go), 0.1% (Node), 0.7% (Python) and 2.7% (Java).
+
+So the `r2` runs are cited for their **series** while their `conditions`
+string is known-malformed. That is stated here rather than silently relied
+on, and it is why `r3` exists.
+
+## Stage 2/3 — scale-out runs
+
+`191152Z-go-scale-r1` is the single run that validated the scale path before
+the pilot: the new pod reached Ready at 6.0s and was judged warm at 10.0s, a
+**4.0s Ready-to-warmed gap**, under authority `supplied-baseline` (one warm
+pod is below `minWarmPodsForMedian`, so the supplied baseline is the
+reference — as designed).
+
+### Pilot, rep 1 (the only rep run)
+
+| Run | Gap | Status |
+|---|---|---|
+| `191806Z-go-scale-r1` | 5.4s | **usable** — Go is the one runtime whose warm pod holds its threshold at the post-scale per-pod load (-2.2%) |
+| `192552Z-node-scale-r1` | 195.3s | **confounded, do not derive from** — Finding 5 |
+| `193345Z-python-scale-r1` | 6.5s | **confounded (marginal), do not derive from** — Finding 5 |
+| `194138Z-java-scale-r1` | 143.7s | **confounded, do not derive from** — Finding 5 |
+
+**Finding 5, in one line:** these baselines were measured on one pod
+carrying all 200 req/s, but a 1 → 2 scale-out leaves each pod serving ~100
+req/s, where an already-warm pod reads 2.2–15.8% lower — below its own warm
+threshold for Node, Python and Java. So the gap those runs report is when a
+noise excursion cleared a bar the pod cannot hold, not when it warmed. The
+story's Implementation Notes carry the measurements and three candidate
+fixes.
+
+Reps 2 and 3 were not run: more runs under the same method would produce
+more of the same confounded gaps. Two empty directories from the interrupted
+reps were removed. **No preset is derived from any run in this tree yet.**
+
+**Resolved 2026-10-28 (human decision, Finding 5 option 1): scale runs go
+2 -> 3.** Two already-warm pods remain in place, so `warmjudge` reaches
+`minWarmPodsForMedian = 2` and judges the newcomer under `AuthorityMedian`
+against pods carrying its own per-pod load -- load-matched by construction,
+with the stored single-pod baseline demoted to a fallback. `thresholds/`
+needed no re-measurement. The pilot restarts at **rep 1** under the new
+method; every run above stays in the tree as Finding 5's evidence and
+**none of them may be cited by a preset**, including `191806Z-go-scale-r1`,
+whose gap is unconfounded but was measured under the superseded method and
+so is not comparable with the runs the presets will cite.
