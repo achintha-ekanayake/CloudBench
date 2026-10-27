@@ -1,0 +1,5 @@
+# node_modules is never copied into the image: the image installs from
+# the committed package-lock.json with `npm ci`, so a stale local tree
+# cannot leak in or invalidate the lockfile's guarantee.
+node_modules/
+npm-debug.log

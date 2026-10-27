@@ -224,6 +224,7 @@ flowchart LR
 - **Binds:** the build/deploy pipeline's image handling.
 - **Prevents:** container image build/registry/tagging strategy being left fully undecided — a real cross-story divergence point.
 - **Rule:** Each of the 5 Go binaries builds to an image tagged `cloudbench/<service>:dev` and loads into the target cluster via `kind load docker-image` / `k3d image import`. No registry is used while AD-11 targets a local cluster.
+- **Extended to three non-Go calibration images (2026-10-27, SPEC-autoscaler-readiness Story 6):** the Java, Node and Python ports of `catalog` live outside the production path in `Benchmark/calibration/catalog-{java,node,python}/`, each with its own Dockerfile and build context rather than the shared `SERVICE`-arg one, and each builds to `cloudbench/catalog-<runtime>:dev` and loads into the local cluster by the same registry-free `kind load docker-image` / `k3d image import` path (`make build-calibration-images`, `make load-calibration-images-kind`/`-k3d`); they are deployed only by overriding `catalog.image.repository` on the shipped chart, so no ported image can reach a default install.
 
 ### AD-22 — Metadata validation (2026-09-16)
 

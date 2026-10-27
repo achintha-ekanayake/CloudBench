@@ -1,0 +1,14 @@
+# Fully pinned, including transitive dependencies: a calibration subject
+# whose dependency versions drift between runs is not a controlled
+# measurement (Story 6, spec-autoscaler-readiness). Regenerate with
+# `pip freeze` from a venv built with
+# `pip install uvicorn "psycopg[binary,pool]" redis prometheus_client`.
+click==8.5.0
+h11==0.16.0
+prometheus_client==0.26.0
+psycopg==3.3.6
+psycopg-binary==3.3.6
+psycopg-pool==3.3.3
+redis==8.1.0
+typing_extensions==4.16.0
+uvicorn==0.54.0

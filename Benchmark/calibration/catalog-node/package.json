@@ -1,0 +1,32 @@
+{
+  "name": "cloudbench-catalog-node",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node calibration port of CloudBench's Go `catalog` domain service (Story 6, spec-autoscaler-readiness). Not part of the shipped benchmark.",
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "//dependencies": [
+    "prom-client 15.1.3 is kept deliberately, although its lockfile entry carries",
+    "`deprecated: prom-client has been replaced by @prometheus-io/client`. What this",
+    "port needs from a client library is contractual, not incidental:",
+    "collectDefaultMetrics must publish process_cpu_seconds_total (the series",
+    "internal/scaleout.parseScrape refuses a scrape without), and the exposition must",
+    "be the classic text format with the three AD-4 families named and bucketed",
+    "exactly as client_golang names and buckets them. 15.1.3 does that and was",
+    "verified doing it by calibration/conformance.sh. Moving to the successor package",
+    "is a change to a measurement instrument, so it belongs to whoever next re-runs",
+    "the conformance suite against the Go oracle -- not to a dependency bump.",
+    "pg and redis are the same two dependency edges the Go service has (AD-7, AD-8)."
+  ],
+  "dependencies": {
+    "pg": "8.23.1",
+    "prom-client": "15.1.3",
+    "redis": "6.3.0"
+  }
+}

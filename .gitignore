@@ -16,3 +16,10 @@ __pycache__/
 .DS_Store
 *.swp
 .idea/
+
+# Calibration ports' local build output (Benchmark/calibration, Story 6 of
+# spec-autoscaler-readiness). Both are produced inside their images' own
+# builder stages; they only appear in the working tree when someone
+# regenerates the Node lockfile or builds the jar by hand.
+Benchmark/calibration/catalog-node/node_modules/
+Benchmark/calibration/catalog-java/target/

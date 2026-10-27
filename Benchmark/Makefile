@@ -29,6 +29,44 @@ load-images-k3d: build-images
 	done
 
 # ---------------------------------------------------------------------------
+# Calibration images (Story 6, spec-autoscaler-readiness, CAP-8): three
+# non-Go ports of `catalog` in Java, Node and Python, used to measure real
+# runtime startup behaviour before any warm-up preset ships.
+#
+# They are deliberately NOT in SERVICES above. SERVICES feeds the shared
+# Go Dockerfile with --build-arg SERVICE=<cmd/...>, which none of these
+# are; each has its own Dockerfile and its own build context under
+# calibration/, and `make build-images` stays exactly what it was so the
+# default install cannot pick a ported image up by accident.
+#
+# Deploy one with an image override on the shipped chart -- no new
+# template and no new value:
+#   helm upgrade --install ... --set catalog.image.repository=cloudbench/catalog-java
+
+CALIBRATION_RUNTIMES := java node python
+
+.PHONY: build-calibration-images
+build-calibration-images:
+	@for rt in $(CALIBRATION_RUNTIMES); do \
+		echo "building cloudbench/catalog-$$rt:$(IMAGE_TAG)"; \
+		docker build -t cloudbench/catalog-$$rt:$(IMAGE_TAG) calibration/catalog-$$rt || exit 1; \
+	done
+
+.PHONY: load-calibration-images-kind
+load-calibration-images-kind: build-calibration-images
+	@for rt in $(CALIBRATION_RUNTIMES); do \
+		echo "loading cloudbench/catalog-$$rt:$(IMAGE_TAG) into kind"; \
+		kind load docker-image cloudbench/catalog-$$rt:$(IMAGE_TAG) || exit 1; \
+	done
+
+.PHONY: load-calibration-images-k3d
+load-calibration-images-k3d: build-calibration-images
+	@for rt in $(CALIBRATION_RUNTIMES); do \
+		echo "importing cloudbench/catalog-$$rt:$(IMAGE_TAG) into k3d"; \
+		k3d image import cloudbench/catalog-$$rt:$(IMAGE_TAG) || exit 1; \
+	done
+
+# ---------------------------------------------------------------------------
 # Go verification gate (AGENTS.md "Running and verifying"). No CI exists, so
 # these targets are the whole gate -- `make verify` runs everything a change
 # must pass before it is called done.
