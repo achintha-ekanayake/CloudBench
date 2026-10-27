@@ -58,7 +58,7 @@ func run(args []string) error {
 	interval := fs.String("interval", defaultInterval, "sampling cadence as a Go duration")
 	conditions := fs.String("conditions", "", "comma-separated condition names recorded verbatim into every row (e.g. image-cached,node-idle,one-pod-at-once) -- declared by the operator, since node load and image-cache state have no honest reading from inside this tool")
 	outputDir := fs.String("output-dir", ".", "directory to write the two JSONL files into")
-	scaleTo := fs.String("scale-to", "", "optionally scale --service to this replica count once the pre-scale baseline is recorded. For calibration runs only: Story 8.8's autoscaler-owned flag refuses a scale during a real autoscaler run, which is expected")
+	scaleTo := fs.String("scale-to", "", "optionally scale --service to this replica count once the pre-scale baseline is recorded. For calibration runs only: the autoscaler-owned flag (`control-plane lifecycle autoscaler-owned`) refuses a scale with 409 autoscaler_owned during a real autoscaler run, which is expected")
 	kubeconfig := fs.String("kubeconfig", "", "path to the kubeconfig; defaults to the usual discovery (KUBECONFIG, then ~/.kube/config)")
 	if err := fs.Parse(args); err != nil {
 		return err

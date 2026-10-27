@@ -3,6 +3,7 @@ package k8sclient
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // LifecycleError is AD-13's error envelope for a lifecycle-mutating
@@ -249,5 +250,32 @@ func NewFaultApplicationError(detail string) *LifecycleError {
 		HTTPStatus: 502,
 		Code:       "fault_application_failed",
 		Message:    fmt.Sprintf("inject: fault application failed (%s)", detail),
+	}
+}
+
+// NewAutoscalerOwnedError builds AD-13's 409 envelope (CAP-5, Story 8.8)
+// for scale() attempted while the autoscaler-owned flag is set: an
+// autoscaler under test is the only writer of `replicas` for the duration
+// of a run, so a scale that starts after the flag is set is refused rather
+// than silently corrupting the run's data.
+//
+// The message names the marker object and when it was set, so an operator
+// reading nothing but this error knows exactly what to clear. It stays
+// protocol-neutral per LifecycleError's own contract above -- it names the
+// cluster object, not the CLI command that removes it. A marker whose
+// setAt did not parse still refuses the scale (presence is the signal) and
+// reports its timestamp as unknown.
+func NewAutoscalerOwnedError(ownership AutoscalerOwnership) *LifecycleError {
+	when := "an unknown time (the marker carries no parseable setAt)"
+	if ownership.SetAtKnown() {
+		when = ownership.SetAt.Format(time.RFC3339)
+	}
+	return &LifecycleError{
+		HTTPStatus: 409,
+		Code:       "autoscaler_owned",
+		Message: fmt.Sprintf(
+			"scale: the autoscaler-owned flag is set (configmap %q in namespace %q, set at %s); only the autoscaler under test may change replicas until it is cleared",
+			AutoscalerOwnedConfigMapName, Namespace, when,
+		),
 	}
 }

@@ -1,9 +1,12 @@
 // Command control-plane is the CloudBench control-plane binary. It is
 // dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`,
-// `lifecycle status`, `lifecycle teardown`, `lifecycle scale`) for
-// pre-deploy cluster preparation, read-only status queries, teardown, and
-// per-service replica scaling via client-go/Helm and the operator's
-// kubeconfig, and an in-cluster HTTP server (`serve`) exposing the
+// `lifecycle status`, `lifecycle teardown`, `lifecycle scale`,
+// `lifecycle autoscaler-owned`) for pre-deploy cluster preparation,
+// read-only status queries, teardown, per-service replica scaling via
+// client-go/Helm and the operator's kubeconfig, and setting/clearing
+// CAP-5's autoscaler-owned flag (Story 8.8) that refuses `scale` while an
+// autoscaler under test owns replicas, and an in-cluster HTTP server
+// (`serve`) exposing the
 // Standard's other interfaces as they're built (a health endpoint plus
 // Lifecycle's status() -- GET /api/lifecycle/status, Story 1.3 -- and, as
 // of Story 3.2, Metadata's declaration -- GET /api/metadata, gated on a
@@ -33,7 +36,9 @@
 // whichever fault_type (if any) is currently recorded active for a target
 // -- Story 6.3 was the last of the Standard's five interfaces (Lifecycle,
 // Metadata, Metrics, Workload, Fault); `serve` now exposes all of them).
-// `install()`/`deploy()`/`teardown()`/`scale()` are a permanent exception to
+// `install()`/`deploy()`/`teardown()`/`scale()` -- and `autoscaler-owned
+// set`/`clear`, which govern `scale()` and inherit its carve-out -- are a
+// permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
 // CLI-only for good -- see spec-1-4's frozen Decision on invocation mode
@@ -120,6 +125,14 @@ const cliTeardownTimeout = 12 * time.Minute
 // comfortable margin over LoadConfig+NewClient+AcquireLock+the Patch call.
 const cliScaleTimeout = 30 * time.Second
 
+// cliAutoscalerOwnedTimeout bounds `lifecycle autoscaler-owned
+// <set|clear|status>`'s own context. Each verb is a single ConfigMap
+// Create/Delete/Get against the API server -- no Helm wait, no
+// convergence, and (unlike scale()) not even the lifecycle lock -- so it
+// shares cliScaleTimeout's/installTimeout's budget for the same reason:
+// comfortable margin over LoadConfig+NewClient plus one quick API call.
+const cliAutoscalerOwnedTimeout = 30 * time.Second
+
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
@@ -144,7 +157,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "lifecycle scale", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "lifecycle scale", "lifecycle autoscaler-owned", "serve")
 	}
 
 	switch args[0] {
@@ -159,7 +172,7 @@ func run(args []string) error {
 
 func runLifecycle(args []string) error {
 	if len(args) == 0 {
-		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown|scale> [--kubeconfig path]`)
+		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned> [--kubeconfig path]`)
 	}
 
 	switch args[0] {
@@ -173,8 +186,10 @@ func runLifecycle(args []string) error {
 		return runLifecycleTeardown(args[1:])
 	case "scale":
 		return runLifecycleScale(args[1:])
+	case "autoscaler-owned":
+		return runLifecycleAutoscalerOwned(args[1:])
 	default:
-		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown|scale> [--kubeconfig path] (got %q)`, args[0])
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned> [--kubeconfig path] (got %q)`, args[0])
 	}
 }
 
@@ -344,6 +359,7 @@ func status(kubeconfigPath string) error {
 	} else {
 		fmt.Printf("  lock: free\n")
 	}
+	fmt.Print(autoscalerOwnedStatusLine(result))
 	for _, c := range result.Components {
 		fmt.Printf("  component %s: ready=%t (%d/%d)\n", c.Name, c.Ready, c.ReadyReplicas, c.DesiredReplicas)
 	}
@@ -450,6 +466,154 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 		service, replicas, k8sclient.Namespace,
 	)
 	return nil
+}
+
+func runLifecycleAutoscalerOwned(args []string) error {
+	if len(args) == 0 {
+		return errors.New(`usage: control-plane lifecycle autoscaler-owned <set|clear|status> [--kubeconfig path] [--note text]`)
+	}
+	verb := args[0]
+	switch verb {
+	case "set", "clear", "status":
+	default:
+		return fmt.Errorf(`usage: control-plane lifecycle autoscaler-owned <set|clear|status> [--kubeconfig path] [--note text] (got %q)`, verb)
+	}
+
+	// A positional verb followed by flags, matching `lifecycle
+	// <install|deploy|status|teardown|scale>`'s own shape; --note is a
+	// string flag like every other flag in this module (no flag.Bool
+	// exists anywhere in it).
+	fs := flag.NewFlagSet("lifecycle autoscaler-owned "+verb, flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	note := fs.String("note", "", "optional free-text note recorded on the marker (set only; ignored by clear/status)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+	// --note is only meaningful for `set`; silently accepting it on
+	// clear/status would let an operator believe a note was recorded when
+	// nothing read it.
+	if *note != "" && verb != "set" {
+		return fmt.Errorf("--note is only valid for `autoscaler-owned set` (got it with %q)", verb)
+	}
+
+	return autoscalerOwned(verb, *kubeconfig, *note)
+}
+
+// autoscalerOwned runs CAP-5's autoscaler-owned flag commands: set, clear
+// or report the cluster-stored marker that makes the autoscaler under test
+// the only writer of a domain service's replicas for the duration of a
+// run. While it is set, `lifecycle scale` (and cmd/scaleout-recorder's
+// --scale-to, which reaches the same k8sclient.ScaleWith) is refused with
+// AD-13's 409 `autoscaler_owned`.
+//
+// Set and clear are CLI-only, like install()/deploy()/teardown()/scale()
+// themselves (AD-2's scale() carve-out): a run's ownership is an
+// operator's decision made with cluster access, not something the
+// in-cluster `serve` surface offers. Reading is not restricted -- the
+// flag's state is also on `lifecycle status` and GET
+// /api/lifecycle/status. There is deliberately no --force override on
+// scale: a guard the same CLI could wave away would protect nothing.
+//
+// Both mutations are idempotent, so a run script can set at the start and
+// clear at the end without ever branching on the current state.
+func autoscalerOwned(verb, kubeconfigPath, note string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cliAutoscalerOwnedTimeout)
+	defer cancel()
+
+	switch verb {
+	case "set":
+		ownership, created, err := k8sclient.SetAutoscalerOwned(ctx, kubeconfigPath, note)
+		if err != nil {
+			return err
+		}
+		if created {
+			fmt.Printf(
+				"autoscaler-owned: set at %s -- scale() is now refused in namespace %q until this is cleared\n",
+				ownership.SetAt.Format(time.RFC3339), k8sclient.Namespace,
+			)
+			return nil
+		}
+		fmt.Printf(
+			"autoscaler-owned: already set %s -- left unchanged; scale() remains refused in namespace %q\n",
+			sinceText(ownership), k8sclient.Namespace,
+		)
+		// The existing note, not the one this call passed: --note is
+		// recorded only by the call that creates the marker, so showing
+		// the stored one is what tells an operator which run owns
+		// replicas (and that their own --note went nowhere).
+		if ownership.Note != "" {
+			fmt.Printf("  note (from the call that set it): %s\n", ownership.Note)
+		}
+		return nil
+
+	case "clear":
+		wasSet, err := k8sclient.ClearAutoscalerOwned(ctx, kubeconfigPath)
+		if err != nil {
+			return err
+		}
+		if wasSet {
+			fmt.Printf("autoscaler-owned: cleared -- scale() is allowed again in namespace %q\n", k8sclient.Namespace)
+			return nil
+		}
+		fmt.Printf("autoscaler-owned: already clear -- nothing to do; scale() is allowed in namespace %q\n", k8sclient.Namespace)
+		return nil
+
+	case "status":
+		ownership, err := k8sclient.ReadAutoscalerOwnership(ctx, kubeconfigPath)
+		if err != nil {
+			return err
+		}
+		if !ownership.Owned {
+			fmt.Printf("autoscaler-owned: clear -- scale() is allowed\n")
+			return nil
+		}
+		fmt.Printf("autoscaler-owned: set %s -- scale() is refused\n", sinceText(ownership))
+		if ownership.Note != "" {
+			fmt.Printf("  note: %s\n", ownership.Note)
+		}
+		return nil
+
+	default:
+		// Unreachable while runLifecycleAutoscalerOwned validates the
+		// verb before calling. Spelled out rather than folded into the
+		// status arm so that adding a verb to that allowlist without
+		// adding it here fails loudly instead of quietly running status.
+		return fmt.Errorf("autoscaler-owned: unsupported verb %q", verb)
+	}
+}
+
+// autoscalerOwnedStatusLine renders CAP-5's flag for `lifecycle status`'s
+// human output. A pure function of the result so every branch is testable
+// without a cluster -- including the middle one, which is the only place
+// the CLI renders a corrupt marker for an operator.
+//
+// When the flag is set but its marker carries no parseable setAt,
+// StatusResult.AutoscalerOwnedSince is empty while AutoscalerOwned stays
+// true: reported as an unknown time rather than quietly as "set", so a
+// corrupt marker is visible as one.
+func autoscalerOwnedStatusLine(result k8sclient.StatusResult) string {
+	switch {
+	case result.AutoscalerOwned && result.AutoscalerOwnedSince != "":
+		return fmt.Sprintf("  autoscaler-owned: set (since %s) -- scale() is refused\n", result.AutoscalerOwnedSince)
+	case result.AutoscalerOwned:
+		return "  autoscaler-owned: set (since an unknown time) -- scale() is refused\n"
+	default:
+		return "  autoscaler-owned: clear\n"
+	}
+}
+
+// sinceText renders an owned marker's timestamp for an operator, naming
+// the unknown-timestamp case rather than printing a zero time: a marker
+// whose setAt is missing or unparseable still means owned (presence is the
+// signal), and saying so is how that corruption becomes visible.
+func sinceText(ownership k8sclient.AutoscalerOwnership) string {
+	if !ownership.SetAtKnown() {
+		return "(since an unknown time -- the marker carries no parseable setAt)"
+	}
+	return fmt.Sprintf("(since %s)", ownership.SetAt.Format(time.RFC3339))
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). It

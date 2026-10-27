@@ -3,6 +3,7 @@ package k8sclient
 import (
 	"context"
 	"fmt"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -68,13 +69,25 @@ type ComponentStatus struct {
 }
 
 // StatusResult is status()'s full read-only report: the aggregate state,
-// the lifecycle lock's current holder (if any), and each component's real
-// observed readiness (populated only once the release exists).
+// the lifecycle lock's current holder (if any), the autoscaler-owned
+// flag's state, and each component's real observed readiness (populated
+// only once the release exists).
+//
+// AutoscalerOwned/AutoscalerOwnedSince report CAP-5's flag
+// (autoscalerowned.go) as the state it is -- not a derived health or
+// readiness judgment, so AD-16 is untouched. AutoscalerOwnedSince is an
+// RFC3339 UTC timestamp (ARCHITECTURE-SPINE.md's Consistency Conventions)
+// and is deliberately omitted in two distinct cases: the flag being clear,
+// and the flag being set by a marker whose own setAt is missing or
+// unparseable. AutoscalerOwned alone distinguishes those two -- the flag
+// reads as set either way, per the marker's fail-safe.
 type StatusResult struct {
-	State         LifecycleState    `json:"state"`
-	LockHeld      bool              `json:"lockHeld"`
-	LockOperation string            `json:"lockOperation,omitempty"`
-	Components    []ComponentStatus `json:"components,omitempty"`
+	State                LifecycleState    `json:"state"`
+	LockHeld             bool              `json:"lockHeld"`
+	LockOperation        string            `json:"lockOperation,omitempty"`
+	AutoscalerOwned      bool              `json:"autoscalerOwned"`
+	AutoscalerOwnedSince string            `json:"autoscalerOwnedSince,omitempty"`
+	Components           []ComponentStatus `json:"components,omitempty"`
 }
 
 // releaseChecker is the minimal Helm-facing surface StatusWith needs: just
@@ -127,6 +140,24 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 		return StatusResult{}, lockErr
 	}
 
+	// CAP-5's flag, read once from the cluster and reported in every state
+	// below -- including the transitional lock-held ones, which return
+	// early. A read failure surfaces as an error rather than a false
+	// "clear": status() claiming nothing owns replicas when it simply
+	// could not look is exactly the wrong way to be wrong here.
+	ownership, ownershipErr := ReadAutoscalerOwnershipWith(ctx, client)
+	if ownershipErr != nil {
+		return StatusResult{}, ownershipErr
+	}
+	base := StatusResult{
+		LockHeld:        held,
+		LockOperation:   operation,
+		AutoscalerOwned: ownership.Owned,
+	}
+	if ownership.SetAtKnown() {
+		base.AutoscalerOwnedSince = ownership.SetAt.Format(time.RFC3339)
+	}
+
 	// A deploy()/teardown() in flight is reported as such immediately,
 	// without even checking the release's existence: the per-component
 	// granularity decision reserves "running"/"not-deployed" for when
@@ -143,11 +174,11 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 	// above is already commented against.
 	switch {
 	case held && operation == OperationDeploy:
-		return StatusResult{State: StateDeploying, LockHeld: held, LockOperation: operation}, nil
+		return withState(base, StateDeploying), nil
 	case held && operation == OperationTeardown:
-		return StatusResult{State: StateTearingDown, LockHeld: held, LockOperation: operation}, nil
+		return withState(base, StateTearingDown), nil
 	case held && operation == OperationScale:
-		return StatusResult{State: StateScaling, LockHeld: held, LockOperation: operation}, nil
+		return withState(base, StateScaling), nil
 	}
 
 	exists, existsErr := rel.exists(ctx)
@@ -155,7 +186,7 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 		return StatusResult{}, fmt.Errorf("status: check release %q: %w", ReleaseName, existsErr)
 	}
 	if !exists {
-		return StatusResult{State: StateNotDeployed, LockHeld: held, LockOperation: operation}, nil
+		return withState(base, StateNotDeployed), nil
 	}
 
 	components, compErr := componentStatuses(ctx, client)
@@ -163,12 +194,19 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 		return StatusResult{}, compErr
 	}
 
-	return StatusResult{
-		State:         StateRunning,
-		LockHeld:      held,
-		LockOperation: operation,
-		Components:    components,
-	}, nil
+	result := withState(base, StateRunning)
+	result.Components = components
+	return result, nil
+}
+
+// withState stamps StatusWith's one pre-filled base result (lock state
+// plus the autoscaler-owned flag, both of which every return path reports)
+// with the aggregate state that path decided on. It exists so a new
+// transitional state added to the switch above cannot silently drop those
+// shared fields the way an inline StatusResult literal per branch could.
+func withState(base StatusResult, state LifecycleState) StatusResult {
+	base.State = state
+	return base
 }
 
 // unknownOperation is currentLock's fallback when the lock is held but

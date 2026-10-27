@@ -296,3 +296,126 @@ func TestRunLifecycleScale_OutOfRangeReplicasIsRejected(t *testing.T) {
 		t.Fatalf("error = %q, want it to name the out-of-range replicas flag", err.Error())
 	}
 }
+
+// -- lifecycle autoscaler-owned (CAP-5, Story 8.8) --
+
+// TestRunLifecycle_AutoscalerOwnedRequiresAVerb confirms the subcommand
+// takes a positional verb, matching `lifecycle <install|deploy|...>`'s own
+// shape rather than introducing a flag-only spelling.
+func TestRunLifecycle_AutoscalerOwnedRequiresAVerb(t *testing.T) {
+	err := runLifecycle([]string{"autoscaler-owned"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"autoscaler-owned"}) error = nil, want a usage error naming the verbs`)
+	}
+	for _, want := range []string{"set", "clear", "status"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to name the %q verb", err.Error(), want)
+		}
+	}
+}
+
+func TestRunLifecycle_AutoscalerOwnedRejectsAnUnknownVerb(t *testing.T) {
+	err := runLifecycle([]string{"autoscaler-owned", "toggle"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"autoscaler-owned", "toggle"}) error = nil, want a usage error`)
+	}
+	if !strings.Contains(err.Error(), `"toggle"`) {
+		t.Fatalf("error = %q, want it to name the unknown verb", err.Error())
+	}
+}
+
+// TestRunLifecycle_AutoscalerOwnedDispatchRejectsUnknownFlag confirms
+// "autoscaler-owned" is wired into runLifecycle's dispatch (it reaches its
+// own flag.FlagSet rather than the unknown-subcommand default) without a
+// live cluster: an unrecognized flag fails during flag.Parse, before any
+// cluster call. Mirrors the teardown/status/scale dispatch tests above.
+func TestRunLifecycle_AutoscalerOwnedDispatchRejectsUnknownFlag(t *testing.T) {
+	err := runLifecycle([]string{"autoscaler-owned", "status", "--bogus-flag"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"autoscaler-owned", "status", "--bogus-flag"}) error = nil, want a flag-parsing error`)
+	}
+	if strings.Contains(err.Error(), "usage: control-plane lifecycle autoscaler-owned") {
+		t.Fatalf("error = %q, want a flag-parsing error, not the usage message", err.Error())
+	}
+}
+
+func TestRunLifecycleAutoscalerOwned_RejectsTrailingArgs(t *testing.T) {
+	err := runLifecycle([]string{"autoscaler-owned", "set", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"autoscaler-owned", "set", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// TestRunLifecycleAutoscalerOwned_NoteOnlyAppliesToSet confirms --note is
+// rejected on clear/status rather than silently ignored: accepting it would
+// let an operator believe a note was recorded when nothing read it.
+func TestRunLifecycleAutoscalerOwned_NoteOnlyAppliesToSet(t *testing.T) {
+	for _, verb := range []string{"clear", "status"} {
+		err := runLifecycle([]string{"autoscaler-owned", verb, "--note", "drake run 17"})
+		if err == nil {
+			t.Fatalf("runLifecycle(autoscaler-owned %s --note ...) error = nil, want --note rejected", verb)
+		}
+		if !strings.Contains(err.Error(), "--note") {
+			t.Errorf("error = %q, want it to name the misplaced --note flag", err.Error())
+		}
+	}
+}
+
+// TestRunLifecycleAutoscalerOwned_VerbsReachTheClusterCall confirms each
+// verb gets past CLI validation and into its k8sclient call, which then
+// fails on the deliberately nonexistent kubeconfig -- the same technique
+// TestRunLifecycleScale_NegativeReplicasReachesScale uses to prove a path
+// is wired without needing a cluster.
+func TestRunLifecycleAutoscalerOwned_VerbsReachTheClusterCall(t *testing.T) {
+	for _, args := range [][]string{
+		{"autoscaler-owned", "set", "--kubeconfig", "/nonexistent/kubeconfig"},
+		{"autoscaler-owned", "set", "--note", "drake run 17", "--kubeconfig", "/nonexistent/kubeconfig"},
+		{"autoscaler-owned", "clear", "--kubeconfig", "/nonexistent/kubeconfig"},
+		{"autoscaler-owned", "status", "--kubeconfig", "/nonexistent/kubeconfig"},
+	} {
+		err := runLifecycle(args)
+		if err == nil {
+			t.Fatalf("runLifecycle(%q) error = nil, want an error (no real cluster configured)", args)
+		}
+		if strings.Contains(err.Error(), "usage") {
+			t.Fatalf("runLifecycle(%q) error = %q, want a cluster-call error rather than a usage error", args, err.Error())
+		}
+	}
+}
+
+// TestAutoscalerOwnedStatusLine covers what `lifecycle status` actually
+// prints for CAP-5's flag in all three of its states -- including the
+// unknown-timestamp branch, which is the only place the CLI renders a
+// corrupt marker for an operator and so the one most worth pinning.
+func TestAutoscalerOwnedStatusLine(t *testing.T) {
+	for name, tc := range map[string]struct {
+		result  k8sclient.StatusResult
+		want    string
+		wantNot string
+	}{
+		"clear": {
+			result:  k8sclient.StatusResult{},
+			want:    "  autoscaler-owned: clear\n",
+			wantNot: "refused",
+		},
+		"set with a known timestamp": {
+			result: k8sclient.StatusResult{AutoscalerOwned: true, AutoscalerOwnedSince: "2026-10-27T13:15:00Z"},
+			want:   "  autoscaler-owned: set (since 2026-10-27T13:15:00Z) -- scale() is refused\n",
+		},
+		"set by a marker with no parseable setAt": {
+			result:  k8sclient.StatusResult{AutoscalerOwned: true},
+			want:    "  autoscaler-owned: set (since an unknown time) -- scale() is refused\n",
+			wantNot: "0001-01-01",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := autoscalerOwnedStatusLine(tc.result)
+			if got != tc.want {
+				t.Fatalf("autoscalerOwnedStatusLine() = %q, want %q", got, tc.want)
+			}
+			if tc.wantNot != "" && strings.Contains(got, tc.wantNot) {
+				t.Errorf("autoscalerOwnedStatusLine() = %q, want it not to contain %q", got, tc.wantNot)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package k8sclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -339,5 +340,168 @@ func TestCurrentLock_NoOperationAnnotationDefaultsToUnknown(t *testing.T) {
 	}
 	if operation != unknownOperation {
 		t.Fatalf("operation = %q, want %q", operation, unknownOperation)
+	}
+}
+
+// -- the autoscaler-owned flag (CAP-5, Story 8.8) --
+
+// TestStatusWith_ReportsAutoscalerOwnedFlag covers the status row of the
+// spec's I/O matrix in both states: the flag's own state, and when set the
+// timestamp it was set at, in every aggregate state status() can report.
+func TestStatusWith_ReportsAutoscalerOwnedFlag(t *testing.T) {
+	setAt := time.Date(2026, 10, 27, 13, 15, 0, 0, time.UTC)
+
+	t.Run("clear", func(t *testing.T) {
+		client := fake.NewSimpleClientset(deploymentFixture("control-plane", 1, 1), deploymentFixture("frontend", 1, 1))
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: true})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if got.AutoscalerOwned {
+			t.Fatal("AutoscalerOwned = true with no marker, want false")
+		}
+		if got.AutoscalerOwnedSince != "" {
+			t.Fatalf("AutoscalerOwnedSince = %q, want empty when the flag is clear", got.AutoscalerOwnedSince)
+		}
+	})
+
+	t.Run("set while running", func(t *testing.T) {
+		client := fake.NewSimpleClientset(
+			deploymentFixture("control-plane", 1, 1),
+			deploymentFixture("frontend", 1, 1),
+			autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: setAt.Format(time.RFC3339)}),
+		)
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: true})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if !got.AutoscalerOwned {
+			t.Fatal("AutoscalerOwned = false with the marker present, want true")
+		}
+		if got.AutoscalerOwnedSince != setAt.Format(time.RFC3339) {
+			t.Fatalf("AutoscalerOwnedSince = %q, want %q", got.AutoscalerOwnedSince, setAt.Format(time.RFC3339))
+		}
+		if got.State != StateRunning {
+			t.Fatalf("State = %q, want %q -- the flag is a flag, never a state or a health judgment (AD-16)", got.State, StateRunning)
+		}
+	})
+
+	t.Run("set while not deployed", func(t *testing.T) {
+		client := fake.NewSimpleClientset(autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: setAt.Format(time.RFC3339)}))
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: false})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if got.State != StateNotDeployed || !got.AutoscalerOwned {
+			t.Fatalf("State/AutoscalerOwned = %q/%v, want %q/true", got.State, got.AutoscalerOwned, StateNotDeployed)
+		}
+	})
+}
+
+// TestStatusWith_ReportsAutoscalerOwnedWhileLockHeld covers the
+// transitional states, which return before the release check: those early
+// returns must still carry the flag, or `lifecycle status` would report it
+// clear for as long as any operation held the lock.
+func TestStatusWith_ReportsAutoscalerOwnedWhileLockHeld(t *testing.T) {
+	setAt := time.Date(2026, 10, 27, 13, 15, 0, 0, time.UTC)
+	for operation, wantState := range map[string]LifecycleState{
+		OperationDeploy:   StateDeploying,
+		OperationTeardown: StateTearingDown,
+		OperationScale:    StateScaling,
+	} {
+		t.Run(operation, func(t *testing.T) {
+			client := fake.NewSimpleClientset(autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: setAt.Format(time.RFC3339)}))
+			release, err := AcquireLock(context.Background(), client, "holder-a", operation)
+			if err != nil {
+				t.Fatalf("failed to seed a held %s lock: %v", operation, err)
+			}
+			defer func() { _ = release(context.Background()) }()
+
+			got, err := StatusWith(context.Background(), client, &mockReleaser{existsErr: errors.New("rel.exists() must not be called in a transitional state")})
+			if err != nil {
+				t.Fatalf("StatusWith() error = %v, want nil", err)
+			}
+			if got.State != wantState {
+				t.Fatalf("State = %q, want %q", got.State, wantState)
+			}
+			if !got.AutoscalerOwned {
+				t.Fatal("AutoscalerOwned = false, want true -- a transitional state must still report the flag")
+			}
+			if got.AutoscalerOwnedSince != setAt.Format(time.RFC3339) {
+				t.Fatalf("AutoscalerOwnedSince = %q, want %q", got.AutoscalerOwnedSince, setAt.Format(time.RFC3339))
+			}
+		})
+	}
+}
+
+// TestStatusWith_MalformedMarkerReportsSetWithNoSince covers the
+// malformed-marker row from status()'s side: the flag reads as set, with
+// the timestamp reported as absent rather than invented. AutoscalerOwned
+// alone distinguishes this from the flag being clear.
+func TestStatusWith_MalformedMarkerReportsSetWithNoSince(t *testing.T) {
+	client := fake.NewSimpleClientset(autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: "whenever"}))
+
+	got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: false})
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if !got.AutoscalerOwned {
+		t.Fatal("AutoscalerOwned = false for a malformed marker, want true")
+	}
+	if got.AutoscalerOwnedSince != "" {
+		t.Fatalf("AutoscalerOwnedSince = %q, want empty for an unparseable setAt", got.AutoscalerOwnedSince)
+	}
+}
+
+// TestStatusWith_MarkerReadFailureIsAnError confirms the matrix's "a
+// marker read failure is reported, never silently reported as clear".
+func TestStatusWith_MarkerReadFailureIsAnError(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("get", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("dial tcp 127.0.0.1:6443: connect: connection refused")
+	})
+	rel := &mockReleaser{existsResult: true}
+
+	if _, err := StatusWith(context.Background(), client, rel); err == nil {
+		t.Fatal("StatusWith() error = nil, want the marker read failure surfaced rather than a false clear")
+	}
+	if rel.existsCalls != 0 {
+		t.Fatalf("rel.exists() called %d times, want 0 -- the read failure precedes it", rel.existsCalls)
+	}
+}
+
+// TestStatusResult_AutoscalerOwnedJSONShape pins the JSON the existing
+// GET /api/lifecycle/status response gains: the boolean is always present
+// (so a consumer can tell "clear" from "field absent"), and the timestamp
+// is omitted whenever it is unknown.
+func TestStatusResult_AutoscalerOwnedJSONShape(t *testing.T) {
+	body, err := json.Marshal(StatusResult{State: StateRunning, AutoscalerOwned: true, AutoscalerOwnedSince: "2026-10-27T13:15:00Z"})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v, want nil", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v, want nil", err)
+	}
+	if decoded["autoscalerOwned"] != true {
+		t.Fatalf("autoscalerOwned = %v, want true", decoded["autoscalerOwned"])
+	}
+	if decoded["autoscalerOwnedSince"] != "2026-10-27T13:15:00Z" {
+		t.Fatalf("autoscalerOwnedSince = %v, want the RFC3339 timestamp", decoded["autoscalerOwnedSince"])
+	}
+
+	body, err = json.Marshal(StatusResult{State: StateRunning})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v, want nil", err)
+	}
+	decoded = map[string]any{}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v, want nil", err)
+	}
+	if decoded["autoscalerOwned"] != false {
+		t.Fatalf("autoscalerOwned = %v, want false present in the body", decoded["autoscalerOwned"])
+	}
+	if _, ok := decoded["autoscalerOwnedSince"]; ok {
+		t.Fatalf("autoscalerOwnedSince = %v, want it omitted when unknown", decoded["autoscalerOwnedSince"])
 	}
 }
