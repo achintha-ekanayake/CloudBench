@@ -83,6 +83,16 @@ The Workload interface holds one rate at a time. Running a real load shape
 (a ramp, a hold, a spike) means calling `set_rate` at the right moments, and
 `cmd/profile-runner` does that so an operator does not have to.
 
+`cmd/scaleout-recorder` is the other standalone operator CLI. It measures how
+long a service's new pods take to become usable capacity, writing per-pod
+event and sample JSONL (SPEC-autoscaler-readiness CAP-3). It reads pods and
+their logs through the Kubernetes API and scrapes each pod's `/metrics`
+through the API server's pod-proxy subresource — never through Prometheus,
+whose 5s scrape interval and ingestion allowlist cannot supply a one-second
+cadence or per-pod CPU. The warmed judgement lives in `internal/warmjudge`,
+which is deliberately a separate package because CB AD-24 requires exactly one
+implementation of it, shared with the episode reset.
+
 It sits outside the system: a separate CLI, run against a reachable control
 plane, that is never deployed into the cluster and is not one of the five
 interfaces. It is a plain HTTP client of the Workload API and never bypasses

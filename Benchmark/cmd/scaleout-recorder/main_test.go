@@ -1,0 +1,140 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Every one of these must be rejected by run() itself, before it builds a
+// cluster client -- a malformed artifact or an unparseable duration must
+// never reach the apiserver, and must certainly never scale anything. No
+// cluster is reachable from a test, so a case that got that far would fail
+// with a kubeconfig error instead of the message asserted here, which is
+// what makes these assertions meaningful.
+func TestRun_RejectsBadInputBeforeAnyClusterCall(t *testing.T) {
+	good := writeThresholds(t, `window: 10s
+latencyEpsilon: 0.15
+ratePerCPUEpsilon: 0.15
+warmBaseline:
+  p95LatencyMs: 12.0
+  servedRatePerCPU: 40.0
+  recordedFrom: "fixture"
+`)
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantMsg string
+	}{
+		{
+			name:    "no thresholds",
+			args:    []string{"--service", "catalog", "--duration", "1m"},
+			wantMsg: "--thresholds is required",
+		},
+		{
+			name:    "no service",
+			args:    []string{"--thresholds", good, "--duration", "1m"},
+			wantMsg: "--service is required",
+		},
+		{
+			name:    "no duration",
+			args:    []string{"--thresholds", good, "--service", "catalog"},
+			wantMsg: "--duration is required",
+		},
+		{
+			name:    "unparseable duration",
+			args:    []string{"--thresholds", good, "--service", "catalog", "--duration", "five minutes"},
+			wantMsg: "--duration \"five minutes\" is not a valid duration",
+		},
+		{
+			name:    "zero duration",
+			args:    []string{"--thresholds", good, "--service", "catalog", "--duration", "0s"},
+			wantMsg: "must be > 0",
+		},
+		{
+			name:    "absent artifact",
+			args:    []string{"--thresholds", filepath.Join(t.TempDir(), "nope.yaml"), "--service", "catalog", "--duration", "1m"},
+			wantMsg: "read thresholds",
+		},
+		{
+			name:    "artifact with an unknown key",
+			args:    []string{"--thresholds", writeThresholds(t, "window: 10s\nlatencyEpsilson: 0.2\n"), "--service", "catalog", "--duration", "1m"},
+			wantMsg: "parse thresholds",
+		},
+		{
+			name:    "artifact missing the baseline",
+			args:    []string{"--thresholds", writeThresholds(t, "window: 10s\nlatencyEpsilon: 0.2\nratePerCPUEpsilon: 0.2\n"), "--service", "catalog", "--duration", "1m"},
+			wantMsg: "warmBaseline is required",
+		},
+		{
+			// A verdict would never read a full window, so the thresholds
+			// could not mean what they say.
+			name:    "interval longer than the window",
+			args:    []string{"--thresholds", good, "--service", "catalog", "--duration", "1m", "--interval", "30s"},
+			wantMsg: "longer than the thresholds' window",
+		},
+		{
+			name:    "non-integer scale target",
+			args:    []string{"--thresholds", good, "--service", "catalog", "--duration", "1m", "--scale-to", "three"},
+			wantMsg: "--scale-to \"three\" is not an integer",
+		},
+		{
+			name:    "trailing positional argument",
+			args:    []string{"--thresholds", good, "--service", "catalog", "--duration", "1m", "catalog"},
+			wantMsg: "unexpected argument(s)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := run(tc.args)
+			if err == nil {
+				t.Fatalf("run() = nil, want an error containing %q", tc.wantMsg)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("run() = %q, want it to contain %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
+// A run's measurements cannot be reproduced, so an existing output file is
+// never silently overwritten.
+func TestCreateOutput_RefusesToOverwriteAnExistingRun(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := createOutput(dir, "run.jsonl"); err != nil {
+		t.Fatalf("first createOutput() = %v", err)
+	}
+	if _, err := createOutput(dir, "run.jsonl"); err == nil {
+		t.Fatal("second createOutput() = nil, want a refusal rather than a truncated previous run")
+	}
+}
+
+func TestSplitConditions(t *testing.T) {
+	tests := []struct {
+		in   string
+		want int
+	}{
+		{"", 0},
+		{"image-cached", 1},
+		{"image-cached,node-idle", 2},
+		{"image-cached, node-idle ", 2},
+		{"image-cached,,node-idle,", 2},
+	}
+	for _, tc := range tests {
+		if got := splitConditions(tc.in); len(got) != tc.want {
+			t.Fatalf("splitConditions(%q) = %v, want %d entries", tc.in, got, tc.want)
+		}
+	}
+}
+
+func writeThresholds(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "thresholds.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	return path
+}

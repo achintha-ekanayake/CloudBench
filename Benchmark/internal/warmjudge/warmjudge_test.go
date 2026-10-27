@@ -1,0 +1,350 @@
+package warmjudge
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"cloudbench/internal/warmup"
+)
+
+// validThresholds is the artifact every judgement test starts from. The
+// figures are arbitrary test fixtures, not proposed defaults -- nothing in
+// this package ships a tuning value.
+func validThresholds(t *testing.T) Thresholds {
+	t.Helper()
+	latency, rate := 0.2, 0.2
+	return Thresholds{
+		Window:            "10s",
+		LatencyEpsilon:    &latency,
+		RatePerCPUEpsilon: &rate,
+		WarmBaseline: &Baseline{
+			P95LatencyMs:     10,
+			ServedRatePerCPU: 100,
+			RecordedFrom:     "fixture",
+		},
+	}
+}
+
+func TestValidate_AcceptsACompleteArtifact(t *testing.T) {
+	if err := validThresholds(t).Validate(); err != nil {
+		t.Fatalf("Validate() on a complete artifact = %v, want nil", err)
+	}
+}
+
+// Every field is mandatory, and the message has to name the field an author
+// can go and fix -- the whole artifact exists so that no figure is invented,
+// which a silent default would defeat.
+func TestValidate_RejectsIncompleteArtifactNamingTheField(t *testing.T) {
+	zero := 0.0
+	negative := -0.1
+	tests := []struct {
+		name    string
+		mutate  func(*Thresholds)
+		wantMsg string
+	}{
+		{"missing window", func(th *Thresholds) { th.Window = "" }, "window is required"},
+		{"unparseable window", func(th *Thresholds) { th.Window = "ten seconds" }, "not a valid duration"},
+		{"zero window", func(th *Thresholds) { th.Window = "0s" }, "must be > 0"},
+		{"missing latencyEpsilon", func(th *Thresholds) { th.LatencyEpsilon = nil }, "latencyEpsilon is required"},
+		{"negative latencyEpsilon", func(th *Thresholds) { th.LatencyEpsilon = &negative }, "latencyEpsilon -0.1 must be >= 0"},
+		{"missing ratePerCPUEpsilon", func(th *Thresholds) { th.RatePerCPUEpsilon = nil }, "ratePerCPUEpsilon is required"},
+		{"negative ratePerCPUEpsilon", func(th *Thresholds) { th.RatePerCPUEpsilon = &negative }, "ratePerCPUEpsilon -0.1 must be >= 0"},
+		{"missing baseline", func(th *Thresholds) { th.WarmBaseline = nil }, "warmBaseline is required"},
+		{"zero baseline p95", func(th *Thresholds) { th.WarmBaseline.P95LatencyMs = zero }, "warmBaseline.p95LatencyMs"},
+		{"zero baseline rate", func(th *Thresholds) { th.WarmBaseline.ServedRatePerCPU = zero }, "warmBaseline.servedRatePerCPU"},
+		{"missing provenance", func(th *Thresholds) { th.WarmBaseline.RecordedFrom = "" }, "warmBaseline.recordedFrom is required"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			th := validThresholds(t)
+			tc.mutate(&th)
+			err := th.Validate()
+			if err == nil {
+				t.Fatalf("Validate() = nil, want an error naming %q", tc.wantMsg)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("Validate() = %q, want it to contain %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
+// An epsilon of exactly 0 is a legal tolerance ("no slack"), which is why
+// the fields are pointers: defaulting an absent key to 0 would invent the
+// strictest possible judgement instead of refusing to guess.
+func TestValidate_AcceptsZeroEpsilonButNotAnAbsentOne(t *testing.T) {
+	zero := 0.0
+	th := validThresholds(t)
+	th.LatencyEpsilon = &zero
+	th.RatePerCPUEpsilon = &zero
+	if err := th.Validate(); err != nil {
+		t.Fatalf("Validate() with explicit zero epsilons = %v, want nil", err)
+	}
+
+	th.LatencyEpsilon = nil
+	if err := th.Validate(); err == nil {
+		t.Fatal("Validate() with an absent latencyEpsilon = nil, want an error: absent must not mean zero")
+	}
+}
+
+// The window is checked before the epsilons, so a file with several
+// problems reports the first one an author would fix rather than an
+// arbitrary one.
+func TestValidate_ReportsTheFirstOffenderNotAnArbitraryOne(t *testing.T) {
+	th := validThresholds(t)
+	th.Window = ""
+	th.LatencyEpsilon = nil
+	th.WarmBaseline = nil
+
+	err := th.Validate()
+	if err == nil || !strings.Contains(err.Error(), "window is required") {
+		t.Fatalf("Validate() = %v, want the window reported first", err)
+	}
+}
+
+func TestLoad_RejectsUnknownKey(t *testing.T) {
+	path := writeArtifact(t, "window: 10s\nlatencyEpsilson: 0.2\n")
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("Load() = nil, want an error: a misspelled key must not be silently ignored")
+	}
+	if !strings.Contains(err.Error(), "parse thresholds") {
+		t.Fatalf("Load() = %q, want a parse error naming the file", err)
+	}
+}
+
+func TestLoad_RejectsMissingFile(t *testing.T) {
+	_, err := Load(filepath.Join(t.TempDir(), "absent.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "read thresholds") {
+		t.Fatalf("Load() = %v, want a read error naming the file", err)
+	}
+}
+
+func TestLoad_ReadsACompleteArtifact(t *testing.T) {
+	path := writeArtifact(t, `window: 10s
+latencyEpsilon: 0.15
+ratePerCPUEpsilon: 0.15
+warmBaseline:
+  p95LatencyMs: 12.0
+  servedRatePerCPU: 40.0
+  recordedFrom: "run-2026-10-27-catalog-go"
+`)
+	th, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+	if err := th.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+	if th.WarmBaseline.RecordedFrom != "run-2026-10-27-catalog-go" {
+		t.Fatalf("RecordedFrom = %q, want the run name from the file", th.WarmBaseline.RecordedFrom)
+	}
+	window, err := th.WindowDuration()
+	if err != nil || window.Seconds() != 10 {
+		t.Fatalf("WindowDuration() = %v, %v, want 10s", window, err)
+	}
+}
+
+// With no pod warm there is no median, so the supplied baseline governs --
+// AD-24's base case, which is what makes a cold release, a scale from zero
+// and CAP-8's single-pod calibration judgeable at all.
+func TestJudge_UsesTheBaselineBelowTwoWarmPods(t *testing.T) {
+	j := New(validThresholds(t))
+
+	// Comfortably better than the baseline (10ms / 100 rate-per-CPU).
+	v := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}})["pod-a"]
+	if v.Stage != warmup.StageWarm {
+		t.Fatalf("stage = %q, want %q", v.Stage, warmup.StageWarm)
+	}
+	if v.Authority != AuthorityBaseline {
+		t.Fatalf("authority = %q, want %q", v.Authority, AuthorityBaseline)
+	}
+
+	// One warm pod is still fewer than two, so the baseline still governs.
+	v = j.Judge(map[string]Sample{
+		"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110},
+		"pod-b": {P95LatencyMs: 50, ServedRatePerCPU: 10},
+	})["pod-b"]
+	if v.Authority != AuthorityBaseline {
+		t.Fatalf("authority with one warm pod = %q, want %q", v.Authority, AuthorityBaseline)
+	}
+	if v.Stage != warmup.StageReadyWarming {
+		t.Fatalf("stage of a slow pod = %q, want %q", v.Stage, warmup.StageReadyWarming)
+	}
+}
+
+// Once two pods are warm the live median takes over from the baseline.
+func TestJudge_SwitchesToTheMedianAtTwoWarmPods(t *testing.T) {
+	j := New(validThresholds(t))
+
+	warmSamples := map[string]Sample{
+		"pod-a": {P95LatencyMs: 8, ServedRatePerCPU: 120},
+		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 130},
+	}
+	if got := j.Judge(warmSamples); got["pod-a"].Authority != AuthorityBaseline {
+		t.Fatalf("first round authority = %q, want the baseline", got["pod-a"].Authority)
+	}
+	if warm := j.WarmPods(); len(warm) != 2 {
+		t.Fatalf("WarmPods() = %v, want both pods latched warm", warm)
+	}
+
+	// Now both are latched, so a third pod is judged against their median:
+	// p95 median 8.5ms, rate median 125.
+	withCold := map[string]Sample{
+		"pod-a": {P95LatencyMs: 8, ServedRatePerCPU: 120},
+		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 130},
+		"pod-c": {P95LatencyMs: 9.5, ServedRatePerCPU: 101},
+	}
+	v := j.Judge(withCold)["pod-c"]
+	if v.Authority != AuthorityMedian {
+		t.Fatalf("authority = %q, want %q", v.Authority, AuthorityMedian)
+	}
+	if v.RefP95LatencyMs != 8.5 {
+		t.Fatalf("reference p95 = %v, want the median 8.5", v.RefP95LatencyMs)
+	}
+	if v.RefServedRatePerCPU != 125 {
+		t.Fatalf("reference rate-per-CPU = %v, want the median 125", v.RefServedRatePerCPU)
+	}
+	// 9.5 <= 8.5*1.2 (10.2) and 101 >= 125*0.8 (100): warm by both rules.
+	if v.Stage != warmup.StageWarm {
+		t.Fatalf("stage = %q, want %q", v.Stage, warmup.StageWarm)
+	}
+}
+
+// Both rules must hold. A pod inside the latency tolerance but short on
+// rate-per-CPU is not warm -- the asymmetry AD-25's cost model exists to
+// create, and the reason a sleep-only slowdown would read as warm.
+func TestJudge_RequiresBothSignals(t *testing.T) {
+	tests := []struct {
+		name   string
+		sample Sample
+		want   string
+	}{
+		{"both good", Sample{P95LatencyMs: 10, ServedRatePerCPU: 100}, warmup.StageWarm},
+		{"latency just inside", Sample{P95LatencyMs: 12, ServedRatePerCPU: 100}, warmup.StageWarm},
+		{"latency just outside", Sample{P95LatencyMs: 12.1, ServedRatePerCPU: 100}, warmup.StageReadyWarming},
+		{"rate just inside", Sample{P95LatencyMs: 10, ServedRatePerCPU: 80}, warmup.StageWarm},
+		{"rate just outside", Sample{P95LatencyMs: 10, ServedRatePerCPU: 79.9}, warmup.StageReadyWarming},
+		{"fast but starved of CPU-efficiency", Sample{P95LatencyMs: 1, ServedRatePerCPU: 10}, warmup.StageReadyWarming},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			j := New(validThresholds(t))
+			if got := j.Judge(map[string]Sample{"pod": tc.sample})["pod"].Stage; got != tc.want {
+				t.Fatalf("stage = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// An idle pod reports zero rate-per-CPU. It is not warm: admitting it would
+// declare every pod warm the instant it reported zeros, before it had served
+// anything at all.
+func TestJudge_IdlePodIsNeverWarm(t *testing.T) {
+	j := New(validThresholds(t))
+	got := j.Judge(map[string]Sample{"pod": {P95LatencyMs: 0, ServedRatePerCPU: 0}})["pod"]
+	if got.Stage != warmup.StageReadyWarming {
+		t.Fatalf("stage of an idle pod = %q, want %q", got.Stage, warmup.StageReadyWarming)
+	}
+}
+
+// AD-24 latches warm for the pod's lifetime: both signals move with offered
+// load, so without this a spike would send warmed pods back and the
+// Ready-to-warmed gap would depend on which sample landed last.
+func TestJudge_LatchHoldsThroughADegradedSample(t *testing.T) {
+	j := New(validThresholds(t))
+	if got := j.Judge(map[string]Sample{"pod": {P95LatencyMs: 9, ServedRatePerCPU: 110}})["pod"].Stage; got != warmup.StageWarm {
+		t.Fatalf("stage = %q, want %q", got, warmup.StageWarm)
+	}
+
+	// Far outside both tolerances now.
+	got := j.Judge(map[string]Sample{"pod": {P95LatencyMs: 900, ServedRatePerCPU: 1}})["pod"]
+	if got.Stage != warmup.StageWarm {
+		t.Fatalf("stage after a degraded sample = %q, want it latched at %q", got.Stage, warmup.StageWarm)
+	}
+	if !j.IsWarm("pod") {
+		t.Fatal("IsWarm() = false, want the latch to hold")
+	}
+}
+
+// A pod with no sample this round gets no verdict at all, rather than a
+// guessed one: a pod cannot be judged warm across a gap in its series.
+func TestJudge_NoSampleMeansNoVerdict(t *testing.T) {
+	j := New(validThresholds(t))
+	verdicts := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}})
+	if _, ok := verdicts["pod-b"]; ok {
+		t.Fatal("got a verdict for a pod that reported no sample")
+	}
+	if j.IsWarm("pod-b") {
+		t.Fatal("IsWarm() = true for a pod that was never sampled")
+	}
+}
+
+// Pods newly judged warm in a round must not move that same round's
+// reference, or the verdict would depend on map iteration order. Judging
+// the same input repeatedly has to give the same answer.
+func TestJudge_IsDeterministicWithinARound(t *testing.T) {
+	samples := map[string]Sample{
+		"pod-a": {P95LatencyMs: 8, ServedRatePerCPU: 120},
+		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 130},
+		"pod-c": {P95LatencyMs: 40, ServedRatePerCPU: 20},
+	}
+	first := New(validThresholds(t)).Judge(samples)
+	for i := 0; i < 20; i++ {
+		got := New(validThresholds(t)).Judge(samples)
+		for pod, want := range first {
+			if got[pod] != want {
+				t.Fatalf("pod %q verdict %+v on repeat %d, want %+v", pod, got[pod], i, want)
+			}
+		}
+	}
+}
+
+// Regression, from a confirmed review finding: a latched-warm pod that
+// reports zero rate-per-CPU must not enter the median. Before the fix the
+// reference rate collapsed to 0 and the cold pod below was judged warm.
+func TestJudge_AnIdleWarmPodDoesNotPoisonTheMedian(t *testing.T) {
+	th := validThresholds(t)
+	th.WarmBaseline.ServedRatePerCPU = 1000
+	j := New(th)
+
+	j.Judge(map[string]Sample{
+		"a": {P95LatencyMs: 9, ServedRatePerCPU: 1000},
+		"b": {P95LatencyMs: 9, ServedRatePerCPU: 1000},
+	})
+	if len(j.WarmPods()) != 2 {
+		t.Fatalf("setup: WarmPods() = %v, want both latched", j.WarmPods())
+	}
+
+	// Both warm pods go idle; a genuinely cold pod reports a terrible rate.
+	v := j.Judge(map[string]Sample{
+		"a":    {P95LatencyMs: 9, ServedRatePerCPU: 0},
+		"b":    {P95LatencyMs: 9, ServedRatePerCPU: 0},
+		"cold": {P95LatencyMs: 9, ServedRatePerCPU: 50},
+	})
+	if v["cold"].Stage == warmup.StageWarm {
+		t.Fatalf("cold pod judged warm against reference rate %v", v["cold"].RefServedRatePerCPU)
+	}
+	// With no comparable warm pod left, the baseline must govern.
+	if v["cold"].Authority != AuthorityBaseline {
+		t.Fatalf("authority = %q, want %q once no warm pod is comparable", v["cold"].Authority, AuthorityBaseline)
+	}
+	if v["cold"].RefServedRatePerCPU != 1000 {
+		t.Fatalf("reference rate = %v, want the baseline's 1000", v["cold"].RefServedRatePerCPU)
+	}
+	// The idle warm pods stay warm: the latch is independent of this.
+	if v["a"].Stage != warmup.StageWarm || v["b"].Stage != warmup.StageWarm {
+		t.Fatalf("idle warm pods = %q/%q, want the latch to hold", v["a"].Stage, v["b"].Stage)
+	}
+}
+
+func writeArtifact(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "thresholds.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	return path
+}

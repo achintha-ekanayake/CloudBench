@@ -53,6 +53,95 @@ restrict language, framework, database, or messaging system - only the five
 contracts. That freedom is a property of the Standard, and this
 implementation exercising it is part of what the existence proof demonstrates.
 
+## Measuring Scale-Out Delay
+
+`cmd/scaleout-recorder` is a standalone CLI that records, per pod, when it was
+created, scheduled, had its containers started, became Ready and became
+**warmed**, so a scale-out's delay can be measured
+(SPEC-autoscaler-readiness CAP-3). Like `profile-runner` it runs outside the
+cluster on your kubeconfig and is never deployed into it.
+
+It reads each pod's `/metrics` directly through the API server's pod-proxy
+subresource, which is what makes a one-second sampling cadence and per-pod CPU
+possible: Prometheus scrapes every 5s and its ingestion allowlist keeps only
+the three `cloudbench_*` series, so `process_cpu_seconds_total` never reaches
+it, and metrics-server resolves at roughly 15s. Nothing here queries
+Prometheus.
+
+"Warmed" is not a guess and has no defaults: a pod is warm when its own p95
+latency and served-rate-per-CPU are within the configured tolerances of the
+**median warm pod**, or of a **supplied warm baseline** when fewer than two
+pods are warm (a cold release, a scale from zero, a single-pod calibration
+run). Every figure comes from a threshold artifact you pass in, and the tool
+ships none of its own — measured presets are Story 8.7's job. The judgement
+itself lives in `internal/warmjudge` and is shared with the episode reset, so
+the two can never disagree (CB AD-24).
+
+Run it with the benchmark already deployed and traffic flowing:
+
+```sh
+go run ./cmd/scaleout-recorder \
+  --thresholds thresholds.yaml \
+  --service catalog \
+  --duration 2m \
+  --conditions image-cached,node-idle,one-pod-at-once \
+  --scale-to 3 \
+  --output-dir ./run-1
+```
+
+| Flag | Meaning |
+|---|---|
+| `--thresholds` | The YAML threshold artifact below. Required — there are no default tolerances and no default baseline. |
+| `--service` | The service whose pods to record, matched on the `app.kubernetes.io/name` label. Required. |
+| `--duration` | How long to record, as a Go duration. Required. |
+| `--interval` | Sampling cadence. Default `1s`. Must not exceed the artifact's `window`, or no verdict would ever read a full window. |
+| `--conditions` | Comma-separated condition names recorded verbatim into every row (image-cache state, node load, how many pods started at once). Declared by you: the tool has no honest way to measure them. |
+| `--scale-to` | Optionally scale `--service` to this replica count once the pre-scale baseline is recorded. **Calibration runs only** — the autoscaler-owned flag refuses a scale during a real autoscaler run, which is expected. |
+| `--output-dir` | Where to write the two JSONL files. Default the current directory. An existing file is never overwritten. |
+| `--kubeconfig` | Path to the kubeconfig. Defaults to the usual discovery (`KUBECONFIG`, then `~/.kube/config`). |
+
+Two files are written, one JSON object per line, flushed as the run proceeds
+so an interrupted run still parses to its last complete line:
+
+- **`scaleout-events-<service>-<timestamp>.jsonl`** — one row per pod per
+  event, in CB AD-24's four-stage vocabulary (`pending`, `starting`,
+  `ready-warming`, `warm`). Rows carry `source: measured` for this tool's own
+  judgement and `source: declared` for the warm-up dial's own marker, read
+  from the pod's logs. The declared marker is recorded *beside* the measured
+  verdict to be validated against it, never substituted for it.
+- **`scaleout-samples-<service>-<timestamp>.jsonl`** — the raw per-pod series,
+  written before any judgement is applied: cumulative counters plus the
+  derived rate, CPU and p95, with both seconds-since-start and request count.
+  **This file alone is enough to re-apply different thresholds offline**, which
+  is the point of keeping it. In the derived fields, `-1` means "not derivable
+  at this tick" (no second scrape yet, a gap, or a counter reset) and `0` means
+  a measured zero.
+
+Ctrl-C (or SIGTERM) ends the run early and still writes the close-out rows. A
+pod that never reaches warm is reported as `never-warmed` with what it was
+judged against — that is a finding, not a tool failure, so the run still exits
+zero.
+
+### Threshold artifact format
+
+Every field is mandatory; a partially-filled file is rejected before any
+cluster call, naming the first field at fault. The figures below are
+illustrative — **do not treat them as defaults**.
+
+```yaml
+window: 10s                 # how much of each pod's series one verdict reads
+latencyEpsilon: 0.15        # fraction above the warm p95 still counted warm
+ratePerCPUEpsilon: 0.15     # fraction below the warm rate-per-CPU still warm
+warmBaseline:               # governs whenever fewer than 2 pods are warm
+  p95LatencyMs: 12.0
+  servedRatePerCPU: 40.0
+  recordedFrom: "run-2026-10-27-catalog-go"   # names the run these came from
+```
+
+`recordedFrom` is required because a baseline whose provenance is unknown is
+indistinguishable from an invented number. The same artifact is what the
+episode reset reads, so one file governs both.
+
 ## Driving a Load Profile
 
 `cmd/profile-runner` is a standalone CLI that runs a multi-stage load profile

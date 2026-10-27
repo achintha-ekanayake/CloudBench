@@ -1,0 +1,200 @@
+// Command scaleout-recorder measures how long a service's new pods take to
+// become usable capacity (SPEC-autoscaler-readiness CAP-3).
+//
+// It records, per pod, when it was created, scheduled, had its containers
+// started, became Ready and became warmed, writing one JSONL row per pod
+// per event plus a raw per-pod sample series. "Warmed" is decided by
+// internal/warmjudge -- the one implementation AD-24 requires, shared with
+// the episode reset -- from the pod's own p95 latency and
+// served-rate-per-CPU against the median warm pod, falling back to the
+// threshold artifact's supplied baseline whenever fewer than two pods are
+// warm.
+//
+// Like cmd/profile-runner this is an operator CLI, not part of the
+// control-plane: it runs outside the cluster on the operator's kubeconfig
+// and adds no HTTP endpoint (AD-1). It reads only -- no metric name, label
+// or unit changes (AD-4, AD-15), and it derives no health classification
+// from a stage (AD-16).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"cloudbench/internal/scaleout"
+	"cloudbench/internal/warmjudge"
+)
+
+// defaultInterval is the sampling cadence when --interval is not given:
+// CAP-3's per-second rows, which are reachable because each pod is scraped
+// directly rather than read from Prometheus.
+const defaultInterval = "1s"
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "scaleout-recorder: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	// flag.ContinueOnError with string flags only, the convention every
+	// cmd in this module follows -- no flag.Bool/Duration/Float64 exists
+	// anywhere in it, so --interval and --duration are parsed by hand
+	// below rather than by the flag package.
+	fs := flag.NewFlagSet("scaleout-recorder", flag.ContinueOnError)
+	thresholdsPath := fs.String("thresholds", "", "path to the YAML threshold artifact (required; {window, latencyEpsilon, ratePerCPUEpsilon, warmBaseline{p95LatencyMs, servedRatePerCPU, recordedFrom}} -- there are no defaults, and no preset ships with this tool)")
+	service := fs.String("service", "", "the service whose pods to record, matched on the app.kubernetes.io/name label (required)")
+	duration := fs.String("duration", "", "how long to record, as a Go duration (required; e.g. 5m)")
+	interval := fs.String("interval", defaultInterval, "sampling cadence as a Go duration")
+	conditions := fs.String("conditions", "", "comma-separated condition names recorded verbatim into every row (e.g. image-cached,node-idle,one-pod-at-once) -- declared by the operator, since node load and image-cache state have no honest reading from inside this tool")
+	outputDir := fs.String("output-dir", ".", "directory to write the two JSONL files into")
+	scaleTo := fs.String("scale-to", "", "optionally scale --service to this replica count once the pre-scale baseline is recorded. For calibration runs only: Story 8.8's autoscaler-owned flag refuses a scale during a real autoscaler run, which is expected")
+	kubeconfig := fs.String("kubeconfig", "", "path to the kubeconfig; defaults to the usual discovery (KUBECONFIG, then ~/.kube/config)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	// Everything is validated client-side before a single cluster call,
+	// the ordering cmd/profile-runner and k8sclient.ScaleWith both follow:
+	// a malformed artifact or an unparseable duration must never reach the
+	// apiserver, and must certainly never scale anything.
+	if *thresholdsPath == "" {
+		return errors.New("--thresholds is required")
+	}
+	if *service == "" {
+		return errors.New("--service is required")
+	}
+	runFor, err := parsePositiveDuration("--duration", *duration)
+	if err != nil {
+		return err
+	}
+	tick, err := parsePositiveDuration("--interval", *interval)
+	if err != nil {
+		return err
+	}
+
+	thresholds, err := warmjudge.Load(*thresholdsPath)
+	if err != nil {
+		return err
+	}
+	if err := thresholds.Validate(); err != nil {
+		return fmt.Errorf("thresholds %q: %w", *thresholdsPath, err)
+	}
+	window, err := thresholds.WindowDuration()
+	if err != nil {
+		return err
+	}
+	if tick > window {
+		return fmt.Errorf("--interval %s is longer than the thresholds' window %s: no verdict would ever read a full window", tick, window)
+	}
+
+	var replicas int64
+	if *scaleTo != "" {
+		replicas, err = strconv.ParseInt(*scaleTo, 10, 32)
+		if err != nil {
+			return fmt.Errorf("--scale-to %q is not an integer: %w", *scaleTo, err)
+		}
+		if replicas < 0 {
+			return fmt.Errorf("--scale-to %d must be >= 0", replicas)
+		}
+	}
+
+	// Installed before any slow work, so an interrupt is observable from
+	// the first cluster call onward (the ordering profile-runner adopted
+	// after its own Story 3 review).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cluster, err := scaleout.NewCluster(*kubeconfig)
+	if err != nil {
+		return err
+	}
+
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	eventsFile, err := createOutput(*outputDir, fmt.Sprintf("scaleout-events-%s-%s.jsonl", *service, stamp))
+	if err != nil {
+		return err
+	}
+	defer eventsFile.Close()
+	samplesFile, err := createOutput(*outputDir, fmt.Sprintf("scaleout-samples-%s-%s.jsonl", *service, stamp))
+	if err != nil {
+		return err
+	}
+	defer samplesFile.Close()
+
+	opts := scaleout.Options{
+		Service:    *service,
+		Conditions: splitConditions(*conditions),
+		Interval:   tick,
+		Window:     window,
+	}
+	if *scaleTo != "" {
+		// Through the Cluster, so the kubeconfig is loaded once for the
+		// whole run and the hook is the same code a test exercises.
+		opts.AfterFirstTick = scaleout.ScaleHook(cluster, *service, int32(replicas))
+	}
+
+	recorder := scaleout.New(cluster, warmjudge.New(thresholds), scaleout.NewWriter(eventsFile, samplesFile), opts)
+	if err := recorder.Run(ctx, runFor); err != nil {
+		return err
+	}
+
+	fmt.Printf("events:  %s\nsamples: %s\n", eventsFile.Name(), samplesFile.Name())
+	return nil
+}
+
+// parsePositiveDuration mirrors cmd/profile-runner's helper of the same
+// name, naming the flag being checked so one helper serves every duration
+// flag here.
+func parsePositiveDuration(field, value string) (time.Duration, error) {
+	if value == "" {
+		return 0, fmt.Errorf("%s is required", field)
+	}
+	dur, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q is not a valid duration: %w", field, value, err)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("%s %q must be > 0", field, value)
+	}
+	return dur, nil
+}
+
+// splitConditions turns the comma-separated flag into the slice every row
+// carries, dropping empty entries so a trailing comma is not recorded as a
+// nameless condition.
+func splitConditions(raw string) []string {
+	var out []string
+	for _, c := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(c); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// createOutput opens one JSONL file, failing rather than truncating an
+// existing one: a run's measurements are not reproducible, so overwriting
+// a previous run's file silently would destroy data that cannot be
+// recovered.
+func createOutput(dir, name string) (*os.File, error) {
+	path := filepath.Join(dir, name)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("create %q: %w", path, err)
+	}
+	return f, nil
+}
