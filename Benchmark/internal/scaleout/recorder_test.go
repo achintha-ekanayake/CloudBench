@@ -1214,3 +1214,42 @@ func TestRecorder_WithoutSeedingSharedLoadPodsNeverLatch(t *testing.T) {
 		}
 	}
 }
+
+// A seeded reference pod is warm for the run's whole duration, so the
+// close-out must not report it as never-warmed. The first live 2 -> 3 run
+// did exactly that: both reference pods wrote warm-at-start at +1s and
+// never-warmed at +180s, two contradictory rows about the same pod.
+func TestRecorder_SeededPodIsNotReportedNeverWarmedAtExit(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+		},
+		func(o *Options) { o.SeedPreWindowWarm = true })
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+	if err := h.rec.finish(); err != nil {
+		t.Fatalf("finish() = %v", err)
+	}
+
+	seen := map[string][]string{}
+	for _, row := range h.eventRows(t) {
+		seen[row.Pod] = append(seen[row.Pod], row.Event)
+	}
+	for _, pod := range []string{"catalog-1", "catalog-2"} {
+		for _, event := range seen[pod] {
+			if event == EventNeverWarmed {
+				t.Fatalf("%s: close-out wrote %q for a pod that wrote %q, events = %v", pod, EventNeverWarmed, EventWarmAtStart, seen[pod])
+			}
+		}
+	}
+}

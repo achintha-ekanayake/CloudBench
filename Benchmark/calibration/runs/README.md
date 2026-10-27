@@ -94,3 +94,15 @@ method; every run above stays in the tree as Finding 5's evidence and
 **none of them may be cited by a preset**, including `191806Z-go-scale-r1`,
 whose gap is unconfounded but was measured under the superseded method and
 so is not comparable with the runs the presets will cite.
+
+### First run under the repaired method
+
+| Run | Gap | Status |
+|---|---|---|
+| `214332Z-go-scale-r1` | 2.4s (Ready +1.63s, warm +4.01s) | **valid, not cited** -- the measurement is sound and is the proof the method works: authority `median-warm-pod`, reference 3546.4 read live off the two pods beside the newcomer, generator at 199.93/200. But its events file also carries `never-warmed` rows for both reference pods at +180s, written by a close-out defect this run exposed (Finding 8, since fixed). A preset may not cite a run whose own ledger contradicts itself. |
+
+Everything a reader should check on a scale run, in order: the newcomer's
+`warmed` row names authority **`median-warm-pod`** (not `supplied-baseline`
+-- Finding 6), each pre-existing pod has a `warm-at-start` row and **no**
+`never-warmed` row, and `run.json` records the achieved rate within 5% of
+the offered one.

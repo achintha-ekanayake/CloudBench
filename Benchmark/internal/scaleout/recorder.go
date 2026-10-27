@@ -557,6 +557,17 @@ func (r *Recorder) finish() error {
 		if events[EventWarmed+"/"+SourceMeasured] {
 			continue
 		}
+		// A seeded reference pod is warm for the whole run, so the
+		// close-out has nothing to report about it. Checked explicitly
+		// rather than folded into the line above because the two are
+		// different claims: one pod was measured warm, the other was warm
+		// before the run began. Without this a run would end by declaring
+		// its own reference pods never-warmed -- observed on the first
+		// 2 -> 3 Go run, where both pods wrote warm-at-start at +1s and
+		// never-warmed at +180s.
+		if events[EventWarmAtStart+"/"+SourceAssumedPreWindow] {
+			continue
+		}
 
 		row := EventRow{
 			TS:                         rfc3339(r.opts.Now()),
