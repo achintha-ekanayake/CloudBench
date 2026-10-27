@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-27-2026 10:33
+last_updated: 10-27-2026 10:35
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -97,7 +97,7 @@ development_status:
   # narrowed scope.
   8-5-g3-scale-out-delay-tool-with-html-report: done
   8-12-g3-html-timeline-report: backlog
-  8-6-port-catalog-to-java-spring-boot-node-and-python: review
+  8-6-port-catalog-to-java-spring-boot-node-and-python: done
   8-7-calibration-runs-presets-and-dial-overlay: backlog
   8-8-autoscaler-owned-flag: backlog
   8-9-episode-reset-to-a-warm-baseline: backlog
