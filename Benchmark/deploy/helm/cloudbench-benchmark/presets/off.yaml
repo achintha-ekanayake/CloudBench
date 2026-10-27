@@ -1,0 +1,48 @@
+# off -- the no-warm-up arm (SPEC-autoscaler-readiness CAP-8, Story 7).
+#
+# This is the chart's own default state written out explicitly, so an
+# experiment can name its control arm the same way it names every other
+# arm:
+#
+#   helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
+#     -f deploy/helm/cloudbench-benchmark/presets/off.yaml
+#
+# Applying it changes nothing about a default install -- that is the point.
+# With the dial off no warm-up ConfigMap is rendered, the three dialled
+# Deployments gain no volume, no volumeMount, no --warmup-config argument
+# and no checksum annotation, and the services install no middleware at
+# all, so both the manifests and the request path are what they were
+# before the dial existed.
+#
+# `off` is the one preset that needs no measurement: it asserts the absence
+# of a curve rather than the shape of one. Every other preset is a table of
+# MEASURED points and does not ship until it has been measured -- see
+# README.md in this directory.
+#
+# orders carries no warmup block and cannot be given one: it exposes no
+# inbound HTTP domain route, so a request-driven dial would never run on it
+# and the render fails if a block appears here.
+
+frontend:
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    startupBurn: 0s
+    cpu: {}
+    requestTime: {}
+
+catalog:
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    startupBurn: 0s
+    cpu: {}
+    requestTime: {}
+
+checkout:
+  warmup:
+    enabled: false
+    startupDelay: 0s
+    startupBurn: 0s
+    cpu: {}
+    requestTime: {}
