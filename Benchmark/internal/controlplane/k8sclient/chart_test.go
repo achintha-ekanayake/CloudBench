@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"cloudbench/internal/startup"
 	"cloudbench/internal/warmup"
 
 	"helm.sh/helm/v4/pkg/chart/common"
@@ -2594,6 +2596,9 @@ func TestLoadEmbeddedChart_WarmupConfigMapParsesAsWarmupConfig(t *testing.T) {
 	full := map[string]any{
 		"enabled":      true,
 		"startupDelay": "5s",
+		// 2 CPU-seconds / 0.25 cores = 8s of wall clock, inside every
+		// dialled service's 12s readiness budget (AD-26).
+		"startupBurn": "2s",
 		"cpu": map[string]any{
 			"rampByTime": []any{
 				map[string]any{"at": "0s", "capacity": 0.25},
@@ -2634,7 +2639,7 @@ func TestLoadEmbeddedChart_WarmupConfigMapParsesAsWarmupConfig(t *testing.T) {
 		if err := cfg.Validate(); err != nil {
 			t.Fatalf("%s.yaml fails warmup.Validate(), which the service runs at startup: %v\n%s", service, err, body)
 		}
-		if !cfg.Enabled || cfg.StartupDelay != "5s" {
+		if !cfg.Enabled || cfg.StartupDelay != "5s" || cfg.StartupBurn != "2s" {
 			t.Errorf("%s.yaml = %+v, want the rendered values preserved", service, cfg)
 		}
 		if len(cfg.CPU.RampByTime) != 2 || len(cfg.CPU.RampByRequests) != 2 || len(cfg.RequestTime.RampByTime) != 2 {
@@ -2871,8 +2876,9 @@ func TestLoadEmbeddedChart_WarmupRejectedOnUndialledServices(t *testing.T) {
 //
 // This mutates only what an operator turning the dial on would mutate,
 // leaving the rest of the shipped block in place, and then puts the result
-// through both validators. Story 8.11 is slated to add a key to that
-// block, which is exactly when this stops the three definitions drifting.
+// through both validators. The startup-burn story added `startupBurn: 0s`
+// to that block, which is exactly the case this exists for: the key has to
+// parse into warmup.Config, pass its Validate, and mean "no burn".
 func TestLoadEmbeddedChart_WarmupDefaultBlockValidates(t *testing.T) {
 	for _, service := range []string{"frontend", "catalog", "checkout"} {
 		t.Run(service, func(t *testing.T) {
@@ -2907,6 +2913,632 @@ func TestLoadEmbeddedChart_WarmupDefaultBlockValidates(t *testing.T) {
 			// special-case.
 			if cfg.RequestTime != nil && (len(cfg.RequestTime.RampByTime) != 0 || len(cfg.RequestTime.RampByRequests) != 0) {
 				t.Errorf("%s.yaml carries requestTime points the default block does not configure: %+v", service, cfg.RequestTime)
+			}
+			// The shipped burn is the off position, and it has to survive
+			// as that rather than as something the loader special-cases.
+			if cfg.StartupBurn != "0s" {
+				t.Errorf("%s.yaml startupBurn = %q, want the shipped %q (the off position)", service, cfg.StartupBurn, "0s")
+			}
+		})
+	}
+}
+
+// --- probe timings and the startup CPU burn's bound (AD-26) ---------------
+
+// probeTimingsShape is the numeric probe surface the warm-up dial's
+// startup-burn guard reads. probesShape above decodes only httpGet.path.
+type probeTimingsShape struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					ReadinessProbe probeTiming `json:"readinessProbe"`
+					LivenessProbe  probeTiming `json:"livenessProbe"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+type probeTiming struct {
+	InitialDelaySeconds int `json:"initialDelaySeconds"`
+	PeriodSeconds       int `json:"periodSeconds"`
+	FailureThreshold    int `json:"failureThreshold"`
+}
+
+func probeTimings(t *testing.T, rendered map[string]string, service string) (readiness, liveness probeTiming) {
+	t.Helper()
+	file := "/" + service + "-deployment.yaml"
+	var dep probeTimingsShape
+	if err := yaml.Unmarshal([]byte(findRenderedFile(t, rendered, file)), &dep); err != nil {
+		t.Fatalf("unmarshal %s: %v", file, err)
+	}
+	if len(dep.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("%s: containers = %d, want 1", file, len(dep.Spec.Template.Spec.Containers))
+	}
+	c := dep.Spec.Template.Spec.Containers[0]
+	return c.ReadinessProbe, c.LivenessProbe
+}
+
+// probeValues returns one dialled service's `probes` block out of the
+// chart's values, after warmupServiceValues' shape.
+func probeValues(t *testing.T, vals map[string]any, service string) map[string]any {
+	t.Helper()
+	p, ok := warmupServiceValues(t, vals, service)["probes"].(map[string]any)
+	if !ok {
+		t.Fatalf("values[%q].probes is %T, want map", service, warmupServiceValues(t, vals, service)["probes"])
+	}
+	return p
+}
+
+func probeBlockValues(t *testing.T, vals map[string]any, service, probe string) map[string]any {
+	t.Helper()
+	b, ok := probeValues(t, vals, service)[probe].(map[string]any)
+	if !ok {
+		t.Fatalf("values[%q].probes.%s is %T, want map", service, probe, probeValues(t, vals, service)[probe])
+	}
+	return b
+}
+
+// cpuLimit overrides one service's rendered CPU limit, which is the
+// divisor the startup burn's bound is computed with.
+func cpuLimit(t *testing.T, vals map[string]any, service string, cpu any) {
+	t.Helper()
+	res, ok := warmupServiceValues(t, vals, service)["resources"].(map[string]any)
+	if !ok {
+		t.Fatalf("values[%q].resources is %T, want map", service, warmupServiceValues(t, vals, service)["resources"])
+	}
+	limits, ok := res["limits"].(map[string]any)
+	if !ok {
+		t.Fatalf("values[%q].resources.limits is %T, want map", service, res["limits"])
+	}
+	limits["cpu"] = cpu
+}
+
+// burnValues is a minimal valid dial carrying a startup burn.
+func burnValues(burn any) map[string]any {
+	w := cpuRampValues()
+	w["startupBurn"] = burn
+	return w
+}
+
+// TestLoadEmbeddedChart_ProbeTimingsRenderFromValues is the default-render
+// row for the six probe fields that moved into values.yaml, and the only
+// test that pins them at all: before this story every one of them was a
+// literal in a Deployment template and a repo-wide grep for
+// initialDelaySeconds/periodSeconds/failureThreshold over every *_test.go
+// returned nothing, so the 65s budgets catalog-deployment.yaml's own
+// comment reasons about were pinned by nothing.
+//
+// The figures are today's exactly. The one visible change is
+// failureThreshold, which AD-26 requires the chart to render explicitly on
+// every probe a guard reads so that "computed from the chart" stays
+// literally true -- it newly appears on all three readiness probes and on
+// frontend's liveness probe.
+func TestLoadEmbeddedChart_ProbeTimingsRenderFromValues(t *testing.T) {
+	rendered := renderChart(t)
+
+	cases := []struct {
+		service             string
+		readiness, liveness probeTiming
+	}{
+		// frontend: readiness 2 + 2x5 = 12s, liveness 5 + 2x10 = 25s.
+		{"frontend", probeTiming{2, 5, 3}, probeTiming{5, 10, 3}},
+		// catalog/checkout: the same readiness probe as frontend (12s),
+		// with a 65s liveness initialDelaySeconds sized past their own
+		// startup retry chains (65 + 2x10 = 85s, as each template's own
+		// comment states). Readiness is the tighter of the two, which is
+		// what the burn's bound selects.
+		{"catalog", probeTiming{2, 5, 3}, probeTiming{65, 10, 3}},
+		{"checkout", probeTiming{2, 5, 3}, probeTiming{65, 10, 3}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.service, func(t *testing.T) {
+			readiness, liveness := probeTimings(t, rendered, tc.service)
+			if readiness != tc.readiness {
+				t.Errorf("readinessProbe = %+v, want %+v", readiness, tc.readiness)
+			}
+			if liveness != tc.liveness {
+				t.Errorf("livenessProbe = %+v, want %+v", liveness, tc.liveness)
+			}
+		})
+	}
+
+	// And the fields really come from values rather than having been left
+	// as literals: an override has to reach the manifest.
+	overridden := renderChartWithValues(t, func(vals map[string]any) {
+		b := probeBlockValues(t, vals, "catalog", "readiness")
+		b["initialDelaySeconds"] = 7
+		b["periodSeconds"] = 11
+		b["failureThreshold"] = 4
+	})
+	readiness, _ := probeTimings(t, overridden, "catalog")
+	if want := (probeTiming{7, 11, 4}); readiness != want {
+		t.Errorf("catalog readinessProbe = %+v after overriding its values, want %+v -- the fields are still literals in the template", readiness, want)
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupStartupBurnWithinBudget is the matrix's
+// accepted rows: a burn whose wall-clock cost fits inside the service's
+// own tighter probe budget renders, and the ConfigMap carries it.
+func TestLoadEmbeddedChart_WarmupStartupBurnWithinBudget(t *testing.T) {
+	cases := []struct {
+		name   string
+		burn   string
+		mutate func(t *testing.T, vals map[string]any)
+	}{
+		// 2 CPU-seconds / 0.25 cores = 8s of wall clock, inside the 12s
+		// readiness budget.
+		{name: "well inside the budget at the default limit", burn: "2s"},
+		// 3 / 0.25 = 12s exactly. The documented ~3 CPU-second ceiling,
+		// pinned AT its boundary rather than only well either side of it:
+		// the comparison is `wall > budget` on floats, so exactly-equal
+		// must pass or the ceiling quoted in values.yaml and
+		// _warmup.tpl is off by one period.
+		{name: "exactly at the documented ceiling", burn: "3s"},
+		// A whole core makes the same figure cost a quarter as much wall
+		// clock, so the divisor is demonstrably the rendered limit.
+		{name: "a bigger burn bought with a bigger CPU limit", burn: "10s", mutate: func(t *testing.T, vals map[string]any) {
+			cpuLimit(t, vals, "catalog", "1")
+		}},
+		{name: "zero is the off position", burn: "0s"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rendered := renderChartWithValues(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, "catalog")["warmup"] = burnValues(tc.burn)
+				if tc.mutate != nil {
+					tc.mutate(t, vals)
+				}
+			})
+			body, ok := warmupConfigMapData(t, rendered)["catalog.yaml"]
+			if !ok {
+				t.Fatalf("ConfigMap has no catalog.yaml key")
+			}
+			if !strings.Contains(body, "startupBurn: "+tc.burn) {
+				t.Errorf("catalog.yaml = %q, want it to carry startupBurn %q", body, tc.burn)
+			}
+			var cfg warmup.Config
+			if err := yaml.UnmarshalStrict([]byte(body), &cfg); err != nil {
+				t.Fatalf("catalog.yaml does not parse strictly into warmup.Config: %v\n%s", err, body)
+			}
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("catalog.yaml fails the Validate the service runs at startup: %v\n%s", err, body)
+			}
+			if cfg.StartupBurn != tc.burn {
+				t.Errorf("StartupBurn = %q, want %q", cfg.StartupBurn, tc.burn)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupStartupBurnOverBudget is AD-26's render-time
+// MUST, and the two rows that prove the bound is COMPUTED rather than
+// typed into the guard: tightening one probe's periodSeconds alone, and
+// lowering the CPU limit alone, each turn a passing burn into a failing
+// one. A constant in templates/_warmup.tpl would pass both.
+func TestLoadEmbeddedChart_WarmupStartupBurnOverBudget(t *testing.T) {
+	cases := []struct {
+		name       string
+		burn       string
+		mutate     func(t *testing.T, vals map[string]any)
+		wantTexts  []string
+		wantAbsent []string
+	}{
+		{
+			// 4 / 0.25 = 16s against a 12s readiness budget.
+			name:      "burn over the budget at the default limit",
+			burn:      "4s",
+			wantTexts: []string{"16s of wall clock", "readiness probe budget of 12s"},
+		},
+		{
+			// 3.001 / 0.25 = 12.004s: one millisecond of CPU past the
+			// documented ceiling has to be refused, or the ceiling is
+			// decorative.
+			name:      "one millisecond past the documented ceiling",
+			burn:      "3001ms",
+			wantTexts: []string{"readiness probe budget of 12s"},
+		},
+		{
+			// The bound followed the value: readiness becomes
+			// 2 + 2x1 = 4s, so a burn that rendered a moment ago does not.
+			name: "a tightened probe period tightens the ceiling",
+			burn: "2s",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["periodSeconds"] = 1
+			},
+			wantTexts: []string{"8s of wall clock", "readiness probe budget of 4s", "periodSeconds 1"},
+		},
+		{
+			// The divisor is the rendered limit, not a constant: the same
+			// 2s burn that fits at 250m costs 20s at 100m.
+			name: "a smaller CPU limit tightens the ceiling",
+			burn: "2s",
+			mutate: func(t *testing.T, vals map[string]any) {
+				cpuLimit(t, vals, "catalog", "100m")
+			},
+			wantTexts: []string{"20s of wall clock", "catalog.resources.limits.cpu = 0.1 core(s)"},
+		},
+		{
+			// Liveness can be the tighter of the two, and then it has to
+			// be the one selected -- the guard must not be hard-wired to
+			// readiness just because readiness governs by default.
+			name: "liveness is selected when it is the tighter one",
+			burn: "2s",
+			mutate: func(t *testing.T, vals map[string]any) {
+				l := probeBlockValues(t, vals, "catalog", "liveness")
+				l["initialDelaySeconds"] = 1
+				l["periodSeconds"] = 1
+				l["failureThreshold"] = 2
+			},
+			wantTexts: []string{"liveness probe budget of 2s", "which here is liveness"},
+		},
+		{
+			// Above one core the divisor is capped at 1: the burn is a
+			// single goroutine, so it cannot accrue more than one
+			// CPU-second per wall-clock second however large the limit
+			// is. Dividing by the raw 2 would model 10s, pass the 12s
+			// budget and leave the pod deaf ~20s -- an inverted-safety
+			// hole, and the one direction that renders and then breaks.
+			name: "a CPU limit above one core does not buy the burn room",
+			burn: "20s",
+			mutate: func(t *testing.T, vals map[string]any) {
+				cpuLimit(t, vals, "catalog", "2")
+			},
+			wantTexts: []string{
+				"20s of wall clock",
+				"20 CPU-second(s) / 1 core(s)",
+				"CAPPED at 1 core even though catalog.resources.limits.cpu = 2 core(s)",
+			},
+			// And the remedy must not send the operator to raise a limit
+			// that cannot help.
+			wantAbsent: []string{"or by raising"},
+		},
+		{
+			name:      "malformed burn",
+			burn:      "soon",
+			wantTexts: []string{"not a duration this chart can order"},
+		},
+		{
+			name:      "negative burn",
+			burn:      "-2s",
+			wantTexts: []string{"is negative"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, "catalog")["warmup"] = burnValues(tc.burn)
+				if tc.mutate != nil {
+					tc.mutate(t, vals)
+				}
+			})
+			for _, want := range tc.wantTexts {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("render error = %v, want it to contain %q", err, want)
+				}
+			}
+			for _, unwanted := range tc.wantAbsent {
+				if strings.Contains(err.Error(), unwanted) {
+					t.Errorf("render error = %v, want it NOT to contain %q", err, unwanted)
+				}
+			}
+			if !strings.Contains(err.Error(), "catalog.warmup.startupBurn") {
+				t.Errorf("render error = %v, want it to name the offending value's own path", err)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name templates/_warmup.tpl, the file holding the guard", err)
+			}
+		})
+	}
+
+	// Every rejection must also name BOTH candidate budgets with their
+	// arithmetic spelled out and say which one governed, so an operator
+	// can see why 12s and not 85s -- and is never tempted to widen a
+	// probe to buy the burn room.
+	err := renderChartExpectingError(t, func(vals map[string]any) {
+		warmupServiceValues(t, vals, "catalog")["warmup"] = burnValues("4s")
+	})
+	for _, want := range []string{
+		"catalog.probes.readiness = initialDelaySeconds 2 + (failureThreshold 3 - 1) x periodSeconds 5 = 12s",
+		"catalog.probes.liveness = initialDelaySeconds 65 + (failureThreshold 3 - 1) x periodSeconds 10 = 85s",
+		"tighter of the two governs",
+		"Do NOT widen a probe",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("render error = %v, want it to contain %q", err, want)
+		}
+	}
+
+	// Every case above mutates catalog, so the bound has to be shown
+	// wired for each dialled service in its own right: a guard reached
+	// for one service only would pass all of them.
+	for _, service := range []string{"frontend", "catalog", "checkout"} {
+		t.Run("over budget on "+service, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, service)["warmup"] = burnValues("4s")
+			})
+			for _, want := range []string{
+				service + ".warmup.startupBurn",
+				service + ".probes.readiness = initialDelaySeconds 2 + (failureThreshold 3 - 1) x periodSeconds 5 = 12s",
+				"16s of wall clock",
+				"templates/_warmup.tpl",
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("render error = %v, want it to contain %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupStartupBurnOnADialThatIsOff is the matrix's
+// dial-off row: a burn configured on a service whose dial is off wires
+// nothing and burns nothing -- today's rule for every warm-up key -- but
+// its SHAPE is still checked, so a value that could never work is
+// reported when it is written rather than the first time the dial is
+// switched on.
+func TestLoadEmbeddedChart_WarmupStartupBurnOnADialThatIsOff(t *testing.T) {
+	// A burn far past any budget renders, because nothing reads it.
+	rendered := renderChartWithValues(t, func(vals map[string]any) {
+		w, ok := warmupServiceValues(t, vals, "catalog")["warmup"].(map[string]any)
+		if !ok {
+			t.Fatalf("values[catalog].warmup is not the map values.yaml ships")
+		}
+		w["startupBurn"] = "600s"
+	})
+	if content := findRenderedFile(t, rendered, "warmup-configmap.yaml"); strings.TrimSpace(content) != "" {
+		t.Errorf("warmup-configmap.yaml renders %q with the dial off, want nothing at all", content)
+	}
+	dep := warmupDeployment(t, rendered, "catalog")
+	if slices.Contains(dep.Spec.Template.Spec.Containers[0].Args, "--warmup-config") {
+		t.Errorf("catalog carries --warmup-config with its dial off")
+	}
+
+	// A malformed value still fails, though.
+	for _, tc := range []struct {
+		name     string
+		value    any
+		wantText string
+	}{
+		{"malformed", "soon", "not a duration this chart can order"},
+		{"negative", "-1s", "is negative"},
+		// A YAML false/no/off is falsey but is NOT a duration, so a
+		// truthiness test would skip the shape check entirely and hand
+		// the string "false" to the pod, which rejects it at startup --
+		// a crash loop instead of this render failure.
+		{"falsey but not a duration", false, "not a duration string"},
+		{"a number", 2, "not a duration string"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				w, ok := warmupServiceValues(t, vals, "catalog")["warmup"].(map[string]any)
+				if !ok {
+					t.Fatalf("values[catalog].warmup is not the map values.yaml ships")
+				}
+				w["startupBurn"] = tc.value
+			})
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("render error = %v, want it to explain %q", err, tc.wantText)
+			}
+			if !strings.Contains(err.Error(), "catalog.warmup.startupBurn") {
+				t.Errorf("render error = %v, want it to name the offending key", err)
+			}
+		})
+	}
+
+	// The same hole pre-existed on startupDelay, and the fix covers both.
+	err := renderChartExpectingError(t, func(vals map[string]any) {
+		w, ok := warmupServiceValues(t, vals, "catalog")["warmup"].(map[string]any)
+		if !ok {
+			t.Fatalf("values[catalog].warmup is not the map values.yaml ships")
+		}
+		w["startupDelay"] = false
+	})
+	if !strings.Contains(err.Error(), "catalog.warmup.startupDelay") {
+		t.Errorf("render error = %v, want a falsey non-string startupDelay refused by name too", err)
+	}
+}
+
+// TestLoadEmbeddedChart_ProbeBlockFailures covers the shapes the guard
+// handles but nothing exercised. These are the cases that matter most
+// now that the six probe fields are load-bearing chart values: without
+// the per-service shape check an absent `probes` block is a raw Helm
+// nil-pointer error naming an expression, and a dropped failureThreshold
+// renders an EMPTY field that Helm reports as a successful render and the
+// API server rejects afterwards.
+//
+// Every case runs with the dial OFF, because the shape check must not
+// depend on a dial or a burn being configured at all.
+func TestLoadEmbeddedChart_ProbeBlockFailures(t *testing.T) {
+	cases := []struct {
+		name     string
+		mutate   func(t *testing.T, vals map[string]any)
+		wantText string
+	}{
+		{
+			name:     "probes absent entirely",
+			mutate:   func(t *testing.T, vals map[string]any) { delete(warmupServiceValues(t, vals, "catalog"), "probes") },
+			wantText: "catalog.probes is not set",
+		},
+		{
+			name:     "probes is a scalar",
+			mutate:   func(t *testing.T, vals map[string]any) { warmupServiceValues(t, vals, "catalog")["probes"] = 12 },
+			wantText: "not a mapping of `readiness` and `liveness`",
+		},
+		{
+			name:     "readiness block missing",
+			mutate:   func(t *testing.T, vals map[string]any) { delete(probeValues(t, vals, "catalog"), "readiness") },
+			wantText: "has no `readiness` block",
+		},
+		{
+			name:     "liveness block missing",
+			mutate:   func(t *testing.T, vals map[string]any) { delete(probeValues(t, vals, "catalog"), "liveness") },
+			wantText: "has no `liveness` block",
+		},
+		{
+			name:     "a probe is a scalar",
+			mutate:   func(t *testing.T, vals map[string]any) { probeValues(t, vals, "catalog")["liveness"] = 65 },
+			wantText: "catalog.probes.liveness is a",
+		},
+		{
+			name:     "an unknown probe key",
+			mutate:   func(t *testing.T, vals map[string]any) { probeValues(t, vals, "catalog")["startup"] = map[string]any{} },
+			wantText: "catalog.probes has an unknown key \"startup\"",
+		},
+		{
+			name: "an unknown field inside a probe",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["timeoutSeconds"] = 1
+			},
+			wantText: "unknown key \"timeoutSeconds\"",
+		},
+		{
+			name: "failureThreshold dropped",
+			mutate: func(t *testing.T, vals map[string]any) {
+				delete(probeBlockValues(t, vals, "catalog", "readiness"), "failureThreshold")
+			},
+			wantText: "catalog.probes.readiness.failureThreshold is not set",
+		},
+		{
+			name: "a negative initialDelaySeconds",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["initialDelaySeconds"] = -1
+			},
+			wantText: "below its minimum of 0",
+		},
+		{
+			name: "a zero periodSeconds",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["periodSeconds"] = 0
+			},
+			wantText: "below its minimum of 1",
+		},
+		{
+			name: "a zero failureThreshold",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "liveness")["failureThreshold"] = 0
+			},
+			wantText: "below its minimum of 1",
+		},
+		{
+			name: "a quoted probe field",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["periodSeconds"] = "5"
+			},
+			wantText: "is a string, not a whole number",
+		},
+		{
+			name: "a fractional probe field",
+			mutate: func(t *testing.T, vals map[string]any) {
+				probeBlockValues(t, vals, "catalog", "readiness")["periodSeconds"] = 2.5
+			},
+			wantText: "is not a whole number",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) { tc.mutate(t, vals) })
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("render error = %v, want it to explain %q", err, tc.wantText)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name templates/_warmup.tpl, the file holding the guard -- not a raw Helm nil-pointer naming an expression", err)
+			}
+		})
+	}
+
+	// The check is wired per service, from each Deployment template's own
+	// include, so it has to be shown wired for each of the three: every
+	// case above mutates catalog, which means deleting the
+	// validateProbes include from frontend-deployment.yaml or
+	// checkout-deployment.yaml would leave all of them green while that
+	// service's probes rendered a raw nil-pointer error instead.
+	for _, service := range []string{"frontend", "catalog", "checkout"} {
+		t.Run("probes absent on "+service, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				delete(warmupServiceValues(t, vals, service), "probes")
+			})
+			if want := service + ".probes is not set"; !strings.Contains(err.Error(), want) {
+				t.Errorf("render error = %v, want it to explain %q", err, want)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name the file holding the guard", err)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_LivenessDelayCoversItsStartupRetryChain pins the
+// agreement between each dialled service's rendered liveness
+// initialDelaySeconds and the worst-case startup budget its own template
+// comment reasons about ("65s + 2*10s = 85s of runway, 25s of margin past
+// that 60s worst case"). Those figures are overridable values now, so
+// without this the comment can be contradicted by a values edit with
+// nothing failing -- and the failure mode is the one epic-2 Finding A and
+// epic-3 Finding A both were: a pod restarted mid-retry on a dependency
+// that was only ever slow.
+//
+// The worst case is computed from startup.StepTimeout and the number of
+// steps each binary runs, not typed in, so a change to that constant
+// moves this bound with it.
+func TestLoadEmbeddedChart_LivenessDelayCoversItsStartupRetryChain(t *testing.T) {
+	rendered := renderChart(t)
+
+	// cmd/catalog runs two startup.Retry steps (prepare postgres schema,
+	// then seed); cmd/checkout runs two (connect to nats, then ensure the
+	// jetstream stream). cmd/frontend runs none -- it waits on nothing
+	// before serving.
+	steps := map[string]int{"frontend": 0, "catalog": 2, "checkout": 2}
+	for service, n := range steps {
+		t.Run(service, func(t *testing.T) {
+			worstCase := time.Duration(n) * startup.StepTimeout
+			_, liveness := probeTimings(t, rendered, service)
+			got := time.Duration(liveness.InitialDelaySeconds) * time.Second
+			if got < worstCase {
+				t.Errorf("%s livenessProbe.initialDelaySeconds = %s, want at least the %s worst case of its %d startup.Retry step(s) at startup.StepTimeout = %s: a shorter delay restarts the pod mid-retry on a dependency that was only ever slow (epic-2 retro Finding A), which is exactly what that probe's own comment in the template reasons about", service, got, worstCase, n, startup.StepTimeout)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_WarmupBurnCPULimitFailures covers the divisor's
+// own failure modes. An absent or zero CPU limit is refused rather than
+// defaulted: with no limit there is no CPU-seconds-to-wall-clock
+// conversion, and inventing one would hide an unbounded burn behind a
+// guard that looks like it ran.
+func TestLoadEmbeddedChart_WarmupBurnCPULimitFailures(t *testing.T) {
+	cases := []struct {
+		name     string
+		cpu      any
+		drop     bool
+		wantText string
+	}{
+		{name: "limit removed", drop: true, wantText: "is not set"},
+		{name: "zero limit", cpu: "0", wantText: "is zero"},
+		{name: "unconvertible limit", cpu: "250n", wantText: "not a CPU quantity this chart can convert"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				warmupServiceValues(t, vals, "catalog")["warmup"] = burnValues("1s")
+				if tc.drop {
+					res := warmupServiceValues(t, vals, "catalog")["resources"].(map[string]any)
+					delete(res["limits"].(map[string]any), "cpu")
+					return
+				}
+				cpuLimit(t, vals, "catalog", tc.cpu)
+			})
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("render error = %v, want it to explain %q", err, tc.wantText)
+			}
+			if !strings.Contains(err.Error(), "catalog.resources.limits.cpu") {
+				t.Errorf("render error = %v, want it to name the offending value", err)
+			}
+			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
+				t.Errorf("render error = %v, want it to name the file holding the guard", err)
 			}
 		})
 	}

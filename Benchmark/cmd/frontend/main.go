@@ -85,18 +85,30 @@ func run(args []string) error {
 		return fmt.Errorf("frontend: listen on %q: %w", *addr, err)
 	}
 
-	log.Printf("frontend: listening on %s", ln.Addr())
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	// Loaded and validated before the listener is served, so a bad
 	// config exits this process naming the offending field instead of
 	// quietly serving an unknown warm-up curve.
-	dial, err := warmup.Middleware("frontend", *warmupConfig)
+	//
+	// The ORDER of these two statements is load-bearing and asserted by
+	// TestRun_SigtermInterruptsTheStartupBurn: a configured startup burn
+	// BLOCKS inside this call, with nothing answering the already-bound
+	// listener, so the signal context has to exist above it. Move the
+	// signal.NotifyContext call below this one and a SIGTERM arriving
+	// mid-burn reaches nothing until the burn finishes on its own.
+	dial, err := warmup.Middleware(ctx, "frontend", *warmupConfig)
 	if err != nil {
 		return fmt.Errorf("frontend: %w", err)
 	}
+
+	// Logged AFTER the dial, as in cmd/catalog and cmd/checkout: a
+	// configured startup CPU burn blocks inside warmup.Middleware above
+	// with nothing answering this already-bound listener, so a
+	// "listening on" line printed before it would be false for the whole
+	// deaf window. warmup itself logs that it is burning.
+	log.Printf("frontend: listening on %s", ln.Addr())
 
 	client := newDownstreamClient()
 	mux := newMux(client, *catalogAddr, *checkoutAddr, dial...)
