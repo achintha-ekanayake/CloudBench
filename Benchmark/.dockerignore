@@ -17,3 +17,11 @@
 .vscode/
 *.swp
 .DS_Store
+
+# The calibration tree (Story 6, spec-autoscaler-readiness): three non-Go
+# ports of `catalog`, each built from its own context under
+# calibration/<runtime> with its own Dockerfile. None of it belongs in the
+# Go images' build context, and keeping it out means a Go image rebuild
+# does not ship a JVM jar or a node_modules tree, and is not invalidated
+# by a change to one of them.
+/calibration/

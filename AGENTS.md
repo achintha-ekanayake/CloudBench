@@ -22,6 +22,7 @@ A Standard, Evaluator, and Reference Benchmark for Kubernetes benchmark applicat
 - Reference Benchmark component: `Benchmark/` (`README.md`, `ARCHITECTURE.md`)
 - Sprint tracking, story specs, and epic retrospectives: `_bmad-output/implementation-artifacts/` (`sprint-status.yaml` is the current source of truth for what's done)
 - Evaluator component: `Evaluator/` — not started, deferred until the Reference Benchmark is complete
+- Calibration subjects: `Benchmark/calibration/` — Java, Node and Python ports of `catalog` (own Dockerfiles, built and kind/k3d-loaded by `make build-calibration-images` / `make load-calibration-images-kind`, AD-21 extended), outside the Go module and the chart's default install, with `README.md` holding the shared contract and `conformance.sh` checking one image against it (run the Go catalog first as the oracle)
 - bmad-loop orchestrator (optional, unattended alternative to running `bmad-build`/`bmad-build-auto` interactively per story): `.bmad-loop/policy.toml`; run via `bmad-loop run`
 
 ## Running and verifying

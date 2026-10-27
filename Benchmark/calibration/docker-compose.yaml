@@ -1,0 +1,86 @@
+# The calibration harness: redis + postgres + ONE selectable catalog
+# image, which is how every runtime (the Go original included) is checked
+# against the same contract before Story 8.7 measures anything on a
+# cluster. No Kubernetes and no Helm needed -- see conformance.sh, which
+# drives this file and asserts the whole I/O matrix.
+#
+#   CATALOG_IMAGE=cloudbench/catalog-java:dev docker compose up -d
+#
+# The two dependency images are pinned to the same versions the chart
+# pins (values.yaml's redis 8.10 / postgres 18.6), and the Service names
+# the chart uses are the container names here, so the catalog flags below
+# are byte-identical to catalog-deployment.yaml's rendered args.
+name: cloudbench-calibration
+
+services:
+  redis:
+    image: redis:8.10
+    # No persistence: every conformance run starts from an empty cache,
+    # and a cache that survived a run would hide a miss-path regression.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  postgres-catalog:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: cloudbench
+      # Matches the chart: the password reaches the service through the
+      # environment only, never as a flag.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-calibration}
+      POSTGRES_DB: catalog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudbench -d catalog"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  catalog:
+    # The one variable that selects the runtime under test. Default is
+    # the Go original, which conformance.sh runs first as the oracle.
+    image: ${CATALOG_IMAGE:-cloudbench/catalog:dev}
+    # `command` supplies the container's arguments (every one of these
+    # images sets an ENTRYPOINT), so this is the chart's arg list exactly.
+    command:
+      - "--addr"
+      - ":8080"
+      - "--redis-addr"
+      - "redis:6379"
+      - "--postgres-host"
+      - "postgres-catalog"
+      - "--postgres-port"
+      - "5432"
+      - "--postgres-user"
+      - "cloudbench"
+      - "--postgres-db"
+      - "catalog"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-calibration}
+    # The same non-root identity the chart's pod securityContext pins, so
+    # an image that only works as root fails here rather than on the
+    # cluster.
+    user: "65532:65532"
+    # No port may write anywhere but /tmp, and none needs a mounted
+    # volume. /tmp is granted because Spring Boot's embedded Tomcat
+    # creates its work directory there and cannot be told not to (see
+    # README.md "Writable paths"); the Go, Node and Python images leave
+    # it unused. All four get the same environment so a calibration run
+    # compares runtimes, not container settings.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    ports:
+      - "127.0.0.1:${CONFORMANCE_PORT:-18080}:8080"
+    # service_healthy, not service_started: both dependencies declare a
+    # healthcheck above, and starting the catalog against a still-initialising
+    # Postgres burns its 30s startup retry budget on a race the harness can
+    # simply wait out -- which is exactly what the docker-run transcription in
+    # conformance.sh does with its own explicit wait.
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres-catalog:
+        condition: service_healthy
