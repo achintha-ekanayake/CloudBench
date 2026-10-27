@@ -6,6 +6,12 @@
 # (configmaps) is the first Kubernetes call it makes.
 #
 #   configmaps/cloudbench-metadata  -- /api/metadata and startup (AD-12)
+#   configmaps/cloudbench-autoscaler-owned
+#                                   -- /api/lifecycle/status's CAP-5 autoscaler-owned
+#                                      flag read (Story 8.8). Absent is the flag being
+#                                      clear, but a *denied* get is an error, not a
+#                                      NotFound, so without this grant status() fails
+#                                      outright rather than reporting the flag clear.
 #   deployments                     -- /api/lifecycle/status component readiness,
 #                                      /api/metrics/{service}/resources replica count
 #   leases/cloudbench-lifecycle-lock -- /api/lifecycle/status lock check
@@ -27,7 +33,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["cloudbench-metadata"]
+    resourceNames: ["cloudbench-metadata", "cloudbench-autoscaler-owned"]
     verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]

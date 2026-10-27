@@ -550,15 +550,16 @@ func TestRecorder_ScaleHookRunsAfterTheBaselineTick(t *testing.T) {
 	}
 }
 
-// A refused scale ends the run and surfaces the reason. Once Story 8.8's
-// autoscaler-owned flag exists, that reason is its 409 envelope; the
+// A refused scale ends the run and surfaces the reason. In a real run that
+// reason is the autoscaler-owned flag's 409 envelope (k8sclient's
+// NewAutoscalerOwnedError, Story 8.8), reproduced verbatim below; the
 // mechanism under test here is that the refusal is not swallowed.
 func TestRecorder_RefusedScaleEndsTheRun(t *testing.T) {
 	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
 	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))}, map[string][]Scrape{
 		"catalog-1": {{At: base, ServedTotal: 10, CPUSeconds: 0.1, Buckets: buckets(10)}},
 	}, nil)
-	refusal := errors.New(`scale refused: {"error":{"code":"conflict","message":"autoscaler-owned"}}`)
+	refusal := errors.New(`scale refused: {"error":{"code":"autoscaler_owned","message":"scale: the autoscaler-owned flag is set"}}`)
 	h.rec.opts.AfterFirstTick = func(context.Context) error { return refusal }
 
 	err := h.rec.Run(context.Background(), time.Hour)
@@ -1088,14 +1089,14 @@ func TestScaleHook_SurfacesARefusalNamingTheReplicaCount(t *testing.T) {
 	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))}, map[string][]Scrape{
 		"catalog-1": {{At: base, ServedTotal: 10, CPUSeconds: 0.1, Buckets: buckets(10)}},
 	}, nil)
-	h.cluster.scaleErr = errors.New(`{"error":{"code":"conflict","message":"autoscaler-owned"}}`)
+	h.cluster.scaleErr = errors.New(`{"error":{"code":"autoscaler_owned","message":"scale: the autoscaler-owned flag is set"}}`)
 	h.rec.opts.AfterFirstTick = ScaleHook(h.cluster, "catalog", 2)
 
 	err := h.rec.Run(context.Background(), time.Hour)
 	if err == nil {
 		t.Fatal("Run() = nil, want the refusal to end the run")
 	}
-	if !strings.Contains(err.Error(), "--scale-to 2") || !strings.Contains(err.Error(), "autoscaler-owned") {
+	if !strings.Contains(err.Error(), "--scale-to 2") || !strings.Contains(err.Error(), "autoscaler_owned") {
 		t.Fatalf("Run() = %q, want it to name both the flag value and the refusal", err)
 	}
 }

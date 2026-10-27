@@ -53,6 +53,61 @@ restrict language, framework, database, or messaging system - only the five
 contracts. That freedom is a property of the Standard, and this
 implementation exercising it is part of what the existence proof demonstrates.
 
+## Guarding a Run: the Autoscaler-Owned Flag
+
+While an autoscaler under test is driving a run it must be the only writer of
+`replicas` (SPEC-autoscaler-readiness CAP-5). Nothing enforced that before:
+`lifecycle scale` and `scaleout-recorder --scale-to` both patched replicas
+whenever asked, so an operator, a leftover script or a calibration tool could
+silently corrupt a run — and the resulting data looked like the autoscaler's
+own decision.
+
+The autoscaler-owned flag is a marker you set for the duration of a run. While
+it is set, every caller of Lifecycle's `scale` is refused — the CLI's
+`lifecycle scale` and `scaleout-recorder --scale-to` alike, because the guard
+sits in the one scale path they share:
+
+```sh
+control-plane lifecycle autoscaler-owned set --note "drake run 17"
+# ... the autoscaler under test drives the run ...
+control-plane lifecycle autoscaler-owned clear
+```
+
+| Verb | Effect |
+|---|---|
+| `set` | Marks `replicas` as autoscaler-owned, recording when, plus an optional `--note`. Setting while already set succeeds and leaves the existing marker entirely alone — both its timestamp and its note, so a second `set`'s `--note` is reported but not recorded. |
+| `clear` | Removes the marker. Clearing while already clear succeeds. |
+| `status` | Reports whether the flag is set, since when, and any note. |
+
+Both mutations are idempotent, so a run script can set at the start and clear
+at the end without ever branching on the current state.
+
+A refused scale fails with AD-13's 409 envelope under the code
+`autoscaler_owned`, naming the marker and when it was set so you know what to
+clear. The refusal happens before the lifecycle lock is acquired and before any
+patch, so a refused scale leaves `.spec.replicas` untouched and never churns
+the lock. There is deliberately **no `--force` override** — a guard the same
+CLI could wave away would protect nothing.
+
+**What the flag does not cover.** It guards `scale`, not every route by which
+`replicas` can change. A chart-driven rollout — `lifecycle deploy`, or a
+`helm upgrade` — still applies whatever replica counts the chart carries, and
+`lifecycle teardown` deletes the namespace and the marker along with it. Both
+stay permitted while the flag is set, by design: CAP-5 scopes the refusal to
+`scale`. So treat a deploy or a teardown during a run as a replica-mutating
+event this flag will not stop.
+
+The flag is a ConfigMap (`cloudbench-autoscaler-owned`, in the benchmark's
+namespace) rather than process state, so it survives a control-plane restart, a
+second client sees the same answer, and you can inspect it with `kubectl`. Its
+state is also reported by `lifecycle status` and by `GET
+/api/lifecycle/status`, as `autoscalerOwned` plus `autoscalerOwnedSince` when
+that is known. Reading it is unrestricted; setting and clearing are CLI-only,
+like the other cluster-mutating lifecycle verbs. A marker whose own timestamp
+is missing or unreadable still counts as owned and still refuses the scale —
+presence is the signal, and treating a corrupt marker as permission to scale is
+the one failure this flag exists to prevent.
+
 ## Measuring Scale-Out Delay
 
 `cmd/scaleout-recorder` is a standalone CLI that records, per pod, when it was
@@ -96,7 +151,7 @@ go run ./cmd/scaleout-recorder \
 | `--duration` | How long to record, as a Go duration. Required. |
 | `--interval` | Sampling cadence. Default `1s`. Must not exceed the artifact's `window`, or no verdict would ever read a full window. |
 | `--conditions` | Comma-separated condition names recorded verbatim into every row (image-cache state, node load, how many pods started at once). Declared by you: the tool has no honest way to measure them. |
-| `--scale-to` | Optionally scale `--service` to this replica count once the pre-scale baseline is recorded. **Calibration runs only** — the autoscaler-owned flag refuses a scale during a real autoscaler run, which is expected. |
+| `--scale-to` | Optionally scale `--service` to this replica count once the pre-scale baseline is recorded. **Calibration runs only** — the [autoscaler-owned flag](#guarding-a-run-the-autoscaler-owned-flag) refuses this scale with 409 `autoscaler_owned` during a real autoscaler run, which is expected. |
 | `--output-dir` | Where to write the two JSONL files. Default the current directory. An existing file is never overwritten. |
 | `--kubeconfig` | Path to the kubeconfig. Defaults to the usual discovery (`KUBECONFIG`, then `~/.kube/config`). |
 

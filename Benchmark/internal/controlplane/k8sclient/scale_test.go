@@ -3,7 +3,9 @@ package k8sclient
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -288,5 +290,154 @@ func TestScalableServices_CoversComponentDeploymentsDomainServices(t *testing.T)
 		if !scalableServices[name] {
 			t.Errorf("componentDeployments contains %q, but scalableServices does not recognize it as scalable -- the two domain-service lists have drifted", name)
 		}
+	}
+}
+
+// -- the autoscaler-owned guard (CAP-5, Story 8.8) --
+
+// currentReplicas reads a Deployment's .spec.replicas, failing the test if
+// it cannot.
+func currentReplicas(t *testing.T, client *fake.Clientset, name string) int32 {
+	t.Helper()
+	dep, err := client.AppsV1().Deployments(Namespace).Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get deployment %q: %v", name, err)
+	}
+	if dep.Spec.Replicas == nil {
+		t.Fatalf("deployment %q has a nil .spec.replicas", name)
+	}
+	return *dep.Spec.Replicas
+}
+
+// TestScaleWith_AutoscalerOwnedReturns409LeavingReplicasAndLockUntouched
+// covers the "scale while set" row of the spec's I/O matrix and the
+// story's first acceptance criterion, for each of the four domain
+// services: the refusal is AD-13's 409 `autoscaler_owned`, the
+// Deployment's replicas are unchanged, and the lifecycle Lease was never
+// created -- the guard sits before AcquireLock, so a refused scale never
+// churns the lock.
+func TestScaleWith_AutoscalerOwnedReturns409LeavingReplicasAndLockUntouched(t *testing.T) {
+	setAt := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	for _, service := range []string{"frontend", "catalog", "checkout", "orders"} {
+		t.Run(service, func(t *testing.T) {
+			client := fake.NewSimpleClientset(
+				scaledDeploymentFixture(service, 1),
+				autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: setAt.Format(time.RFC3339)}),
+			)
+
+			err := ScaleWith(context.Background(), client, service, 3, "holder-a")
+			if err == nil {
+				t.Fatal("ScaleWith() error = nil, want AD-13's 409 for the autoscaler-owned flag")
+			}
+			var lifecycleErr *LifecycleError
+			if !errors.As(err, &lifecycleErr) {
+				t.Fatalf("error = %v, want a *LifecycleError", err)
+			}
+			if lifecycleErr.HTTPStatus != 409 {
+				t.Fatalf("HTTPStatus = %d, want 409", lifecycleErr.HTTPStatus)
+			}
+			if lifecycleErr.Code != "autoscaler_owned" {
+				t.Fatalf("Code = %q, want %q", lifecycleErr.Code, "autoscaler_owned")
+			}
+			if !strings.Contains(lifecycleErr.Message, setAt.Format(time.RFC3339)) {
+				t.Errorf("Message = %q, want it to name the flag's setAt %q", lifecycleErr.Message, setAt.Format(time.RFC3339))
+			}
+
+			if got := currentReplicas(t, client, service); got != 1 {
+				t.Fatalf("replicas = %d, want the original 1 left untouched by a refused scale", got)
+			}
+			if _, lockErr := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{}); lockErr == nil {
+				t.Fatal("the lifecycle Lease exists, want a refused scale never to acquire or take over the lock")
+			}
+		})
+	}
+}
+
+// TestScaleWith_MalformedAutoscalerOwnedMarkerStillRefuses is the
+// fail-safe: a marker nobody can parse is still evidence that someone set
+// the flag, so it must deny the scale rather than read as permission.
+func TestScaleWith_MalformedAutoscalerOwnedMarkerStillRefuses(t *testing.T) {
+	client := fake.NewSimpleClientset(
+		scaledDeploymentFixture("catalog", 2),
+		autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: "not-a-timestamp"}),
+	)
+
+	err := ScaleWith(context.Background(), client, "catalog", 5, "holder-a")
+	var lifecycleErr *LifecycleError
+	if !errors.As(err, &lifecycleErr) || lifecycleErr.HTTPStatus != 409 || lifecycleErr.Code != "autoscaler_owned" {
+		t.Fatalf("error = %v, want 409 autoscaler_owned for a malformed marker", err)
+	}
+	if got := currentReplicas(t, client, "catalog"); got != 2 {
+		t.Fatalf("replicas = %d, want the original 2 untouched", got)
+	}
+}
+
+// TestScaleWith_MarkerReadFailureRefusesTheScale confirms the guard fails
+// closed: if the marker cannot be read at all, the scale does not proceed
+// on the optimistic assumption that nothing owns replicas.
+func TestScaleWith_MarkerReadFailureRefusesTheScale(t *testing.T) {
+	client := fake.NewSimpleClientset(scaledDeploymentFixture("catalog", 2))
+	client.PrependReactor("get", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("dial tcp 127.0.0.1:6443: connect: connection refused")
+	})
+
+	if err := ScaleWith(context.Background(), client, "catalog", 5, "holder-a"); err == nil {
+		t.Fatal("ScaleWith() error = nil, want the marker read failure to refuse the scale")
+	}
+	if got := currentReplicas(t, client, "catalog"); got != 2 {
+		t.Fatalf("replicas = %d, want the original 2 untouched", got)
+	}
+	if _, lockErr := client.CoordinationV1().Leases(Namespace).Get(context.Background(), LockName, metav1.GetOptions{}); lockErr == nil {
+		t.Fatal("the lifecycle Lease exists, want no lock taken when the guard could not decide")
+	}
+}
+
+// TestScaleWith_GuardRunsAfterTheCheapValidations pins the guard's place
+// in ScaleWith's order: the 404/400 validations keep their current meaning
+// and still win, because a malformed request is malformed regardless of
+// who owns replicas.
+func TestScaleWith_GuardRunsAfterTheCheapValidations(t *testing.T) {
+	marker := autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: time.Now().UTC().Format(time.RFC3339)})
+
+	t.Run("unknown service still 404", func(t *testing.T) {
+		client := fake.NewSimpleClientset(marker.DeepCopy())
+		err := ScaleWith(context.Background(), client, "bogus", 2, "holder-a")
+		var lifecycleErr *LifecycleError
+		if !errors.As(err, &lifecycleErr) || lifecycleErr.Code != "unknown_service" {
+			t.Fatalf("error = %v, want 404 unknown_service even with the flag set", err)
+		}
+	})
+
+	t.Run("negative replicas still 400", func(t *testing.T) {
+		client := fake.NewSimpleClientset(scaledDeploymentFixture("catalog", 1), marker.DeepCopy())
+		err := ScaleWith(context.Background(), client, "catalog", -1, "holder-a")
+		var lifecycleErr *LifecycleError
+		if !errors.As(err, &lifecycleErr) || lifecycleErr.Code != "invalid_replicas" {
+			t.Fatalf("error = %v, want 400 invalid_replicas even with the flag set", err)
+		}
+	})
+}
+
+// TestScaleWith_ClearFlagScalesExactlyAsBefore covers the "scale while
+// clear" row: with the flag clear (and, below, after it is cleared), the
+// patch goes through unchanged.
+func TestScaleWith_ClearFlagScalesExactlyAsBefore(t *testing.T) {
+	client := fake.NewSimpleClientset(
+		scaledDeploymentFixture("catalog", 1),
+		autoscalerOwnedMarker(map[string]string{autoscalerOwnedSetAtKey: time.Now().UTC().Format(time.RFC3339)}),
+	)
+
+	if err := ScaleWith(context.Background(), client, "catalog", 3, "holder-a"); err == nil {
+		t.Fatal("ScaleWith() error = nil while the flag was set, want a refusal")
+	}
+	if _, err := ClearAutoscalerOwnedWith(context.Background(), client); err != nil {
+		t.Fatalf("ClearAutoscalerOwnedWith() error = %v, want nil", err)
+	}
+
+	if err := ScaleWith(context.Background(), client, "catalog", 3, "holder-a"); err != nil {
+		t.Fatalf("ScaleWith() error = %v after clearing the flag, want nil", err)
+	}
+	if got := currentReplicas(t, client, "catalog"); got != 3 {
+		t.Fatalf("replicas = %d, want 3 patched once the flag was clear", got)
 	}
 }

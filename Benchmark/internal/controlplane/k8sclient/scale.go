@@ -51,7 +51,10 @@ func Scale(ctx context.Context, kubeconfigPath, serviceID string, replicas int32
 // of the four recognized domain services (AD-13's 404 otherwise) and
 // replicas is non-negative (AD-13's 400 otherwise) -- both checked before
 // the lock is even acquired, mirroring DeployWith's own
-// prerequisites-before-lock ordering -- then acquire the lifecycle lock
+// prerequisites-before-lock ordering -- then refuse outright if the
+// autoscaler-owned flag is set (AD-13's 409 `autoscaler_owned`, CAP-5:
+// during a run the autoscaler under test is the only writer of replicas),
+// then acquire the lifecycle lock
 // (AD-13's 409 if already held) and patch the target Deployment's
 // .spec.replicas directly via client-go. The lock is held only for the
 // patch call, not for convergence: this returns once the patch is accepted
@@ -68,6 +71,35 @@ func ScaleWith(ctx context.Context, client kubernetes.Interface, serviceID strin
 	}
 	if replicas < 0 {
 		return NewInvalidReplicasError(fmt.Sprintf("replicas %d is negative", replicas))
+	}
+
+	// CAP-5's autoscaler-owned guard, deliberately placed here rather than
+	// in any one caller: this is the single seam every scale path goes
+	// through (the CLI's `lifecycle scale`, cmd/scaleout-recorder's
+	// --scale-to, and anything later that scales), so one check covers all
+	// of them. It sits after the cheap 404/400 validations -- a malformed
+	// request is malformed regardless of who owns replicas -- and before
+	// AcquireLock, so a refused scale never churns the lifecycle Lease and
+	// .spec.replicas is left untouched by construction: the guard precedes
+	// the patch.
+	//
+	// The flag is read from the cluster on every call (never cached in
+	// process), and a read failure is returned as-is rather than treated
+	// as "not owned": refusing to decide is safe, deciding permissively on
+	// a failed read is not.
+	//
+	// Scope, per CAP-5 and the 2026-10-26 adversarial review's F15: this
+	// guards scale() only. DeployWith (a chart-driven rollout applying the
+	// chart's own replica counts) and TeardownWith (which removes the
+	// namespace, marker included) still run while the flag is set. The
+	// flag makes the autoscaler the only caller of scale() during a run,
+	// not the only possible writer of .spec.replicas.
+	ownership, ownershipErr := ReadAutoscalerOwnershipWith(ctx, client)
+	if ownershipErr != nil {
+		return ownershipErr
+	}
+	if ownership.Owned {
+		return NewAutoscalerOwnedError(ownership)
 	}
 
 	releaseLock, lockErr := AcquireLock(ctx, client, holderIdentity, OperationScale)
