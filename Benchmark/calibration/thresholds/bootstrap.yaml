@@ -1,0 +1,27 @@
+# Bootstrap-only thresholds, Story 7 (spec-autoscaler-readiness, CAP-8).
+#
+# A bootstrap run exists to PRODUCE a runtime's warm baseline, so by
+# definition it does not have one yet -- but internal/warmjudge makes
+# warmBaseline mandatory with no default (AD-24: with fewer than two warm
+# pods there is no median, which is every single-pod calibration run), and
+# the recorder refuses to start without a thresholds file at all.
+#
+# So this file supplies a baseline that NOTHING can match: an impossibly
+# fast p95 and an impossibly high served-rate-per-CPU, both with zero
+# slack. Every verdict a bootstrap run emits is therefore
+# `ready-warming` with authority `supplied-baseline`, and every one of
+# them is MEANINGLESS BY CONSTRUCTION. The output of a bootstrap run is
+# the raw per-pod series in the samples JSONL -- p95_latency_ms and
+# served_rate_per_cpu, read from the steady tail once both have flattened
+# -- never the stage column.
+#
+# Do not copy these figures into a per-runtime thresholds file, and do not
+# use this file for a scale run: a run whose verdicts are inert cannot
+# measure a Ready-to-warmed gap.
+window: 10s
+latencyEpsilon: 0.0
+ratePerCPUEpsilon: 0.0
+warmBaseline:
+  p95LatencyMs: 0.000001
+  servedRatePerCPU: 1000000000.0
+  recordedFrom: "none -- bootstrap sentinel, not a measurement (Story 7)"
