@@ -7,8 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -87,7 +90,7 @@ func cpuOnly(points ...any) Config {
 func newTestDial(t *testing.T, cfg Config, clk *fakeClock) (*dial, *syncBuffer) {
 	t.Helper()
 	out := &syncBuffer{}
-	d, err := newDial("catalog", cfg, clk.now, out)
+	d, err := newDial(context.Background(), "catalog", cfg, clk.now, out)
 	if err != nil {
 		t.Fatalf("newDial() error = %v, want nil", err)
 	}
@@ -661,6 +664,7 @@ func TestLoad_RoundTripsAValidConfig(t *testing.T) {
 	body := strings.Join([]string{
 		"enabled: true",
 		"startupDelay: 5s",
+		"startupBurn: 2s",
 		"cpu:",
 		"  rampByTime:",
 		"  - at: 0s",
@@ -691,7 +695,7 @@ func TestLoad_RoundTripsAValidConfig(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v, want nil", err)
 	}
-	if cfg.StartupDelay != "5s" || len(cfg.CPU.RampByTime) != 2 || len(cfg.CPU.RampByRequests) != 2 || len(cfg.RequestTime.RampByTime) != 2 {
+	if cfg.StartupDelay != "5s" || cfg.StartupBurn != "2s" || len(cfg.CPU.RampByTime) != 2 || len(cfg.CPU.RampByRequests) != 2 || len(cfg.RequestTime.RampByTime) != 2 {
 		t.Errorf("Load() = %+v, want the full shape preserved", cfg)
 	}
 }
@@ -784,6 +788,16 @@ func TestValidate_Rejections(t *testing.T) {
 			wantText: "startupDelay",
 		},
 		{
+			name:     "negative startup burn",
+			cfg:      Config{Enabled: true, StartupBurn: "-5s", CPU: &Ramp{RampByTime: timeRamp("0s", 0.5, "10s", 1.0)}},
+			wantText: "startupBurn",
+		},
+		{
+			name:     "unparseable startup burn",
+			cfg:      Config{Enabled: true, StartupBurn: "soon", CPU: &Ramp{RampByTime: timeRamp("0s", 0.5, "10s", 1.0)}},
+			wantText: "startupBurn",
+		},
+		{
 			name: "request-time ramp is a cost-free no-op",
 			cfg: Config{
 				Enabled:     true,
@@ -814,7 +828,7 @@ func TestValidate_Rejections(t *testing.T) {
 			}
 			// And New must refuse the same config, so a bad file cannot
 			// reach a served listener.
-			if _, nerr := New("catalog", tc.cfg); nerr == nil {
+			if _, nerr := New(context.Background(), "catalog", tc.cfg); nerr == nil {
 				t.Error("New() error = nil, want the same rejection Validate gives")
 			}
 		})
@@ -842,7 +856,7 @@ func TestValidate_AcceptsACPUTableWhoseCostComesFromTheRequestAxis(t *testing.T)
 // contract at its single source: an empty --warmup-config means the
 // middleware is not installed at all, not installed as a pass-through.
 func TestMiddleware_NotInstalledWhenTheFlagIsEmpty(t *testing.T) {
-	mw, err := Middleware("catalog", "")
+	mw, err := Middleware(context.Background(), "catalog", "")
 	if err != nil {
 		t.Fatalf("Middleware() error = %v, want nil", err)
 	}
@@ -857,7 +871,7 @@ func TestMiddleware_ReportsABadFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("enabled: true\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	if _, err := Middleware("catalog", path); err == nil {
+	if _, err := Middleware(context.Background(), "catalog", path); err == nil {
 		t.Fatal("Middleware() error = nil, want the missing mandatory CPU ramp to fail fast at startup")
 	}
 }
@@ -925,7 +939,7 @@ func TestMiddleware_ConcurrentRequestsWhileTheClockAdvances(t *testing.T) {
 // parses and a report overlays against a measured curve.
 func TestStageLines_OpeningLineReportsTheFirstPointExactly(t *testing.T) {
 	out := &syncBuffer{}
-	if _, err := newDial("catalog", cpuOnly("0s", 0.05, "600s", 1.0), time.Now, out); err != nil {
+	if _, err := newDial(context.Background(), "catalog", cpuOnly("0s", 0.05, "600s", 1.0), time.Now, out); err != nil {
 		t.Fatalf("newDial() error = %v, want nil", err)
 	}
 
@@ -1025,5 +1039,361 @@ func TestMiddleware_HandlerCostDoesNotCompound(t *testing.T) {
 	// estimate is ~86x the seed by request 20.
 	if got, limit := d.handlerCost(), 4*seed; got > limit {
 		t.Errorf("handlerCost() = %s after 20 requests at capacity 0.25, want at most %s: the estimate is compounding on the dial's own cost instead of measuring the inner handler", got, limit)
+	}
+}
+
+// --- startup CPU burn ----------------------------------------------------
+
+// burnFigures pulls the two figures the ready-warming line reports about
+// the startup burn apart. They are deliberately two different
+// measurements -- the CPU-seconds CONFIGURED (what the chart's guard
+// divided by the CPU limit) and the wall clock the burn actually SPENT --
+// so a record that prints either of them twice, or swaps them, must fail
+// rather than look plausible.
+//
+// The unit alternation spells the microsecond both ways Go and the chart
+// accept (`µs`, which Duration.String() prints, and `us`), so the two
+// halves of this story agree on one set of spellings.
+var burnFigures = regexp.MustCompile(`([0-9.]+(?:ns|µs|us|ms|h|m|s)) of CPU time configured, ([0-9.]+(?:ns|µs|us|ms|h|m|s)) of wall clock spent`)
+
+// abandonedFigures is the same for a cancelled burn, whose line carries
+// the configured figure plus TWO measured ones.
+var abandonedFigures = regexp.MustCompile(`([0-9.]+(?:ns|µs|us|ms|h|m|s)) of CPU time consumed, ([0-9.]+(?:ns|µs|us|ms|h|m|s)) of wall clock spent`)
+
+// burnConfig is cpuOnly plus a startup burn. The ramp's last point is far
+// out so the dial cannot converge while a burn test is running.
+func burnConfig(burn string) Config {
+	cfg := cpuOnly("0s", 0.25, "600s", 1.0)
+	cfg.StartupBurn = burn
+	return cfg
+}
+
+// TestStartupBurn_RunsOnceBeforeServingAndConsumesRealCPU is the burn's
+// core behavioural assertion: newDial blocks for it, it consumes real
+// process CPU rather than waiting, it is over before any request is
+// served, and it is recorded once in the ready-warming line with both of
+// its figures.
+//
+// What the CPU lower bound can and cannot catch: on a completely idle
+// machine a WALL-CLOCK-bounded loop handed the same figure would also
+// consume about that much CPU and pass. Under any contention or CFS
+// throttling it would not -- it would return having consumed a fraction
+// of the figure -- while the metered loop still delivers the whole
+// budget. That is the regression this guards, and it is why the figure is
+// CPU-seconds in the first place: the chart's probe-budget guard converts
+// it to wall clock by dividing by the rendered CPU limit (AD-26), which
+// is only the true conversion against a metered burn.
+func TestStartupBurn_RunsOnceBeforeServingAndConsumesRealCPU(t *testing.T) {
+	const budget = 200 * time.Millisecond
+	clk := newFakeClock()
+
+	before := cpuSeconds(t)
+	wallStart := time.Now()
+	d, out := newTestDial(t, burnConfig(budget.String()), clk)
+	wall := time.Since(wallStart)
+	spent := cpuSeconds(t) - before
+
+	// The kernel's CPU accounting is tick-granular, so the bound is the
+	// budget less one generous tick rather than the budget exactly.
+	if want := (budget - 20*time.Millisecond).Seconds(); spent < want {
+		t.Errorf("the startup burn consumed %.3fs of process CPU, want at least %.3fs: the burn must be CPU the pod actually burns, not a wait", spent, want)
+	}
+	// One goroutine cannot consume more CPU than wall clock, so a burn
+	// that really consumed its budget must have taken at least that long.
+	if wall < budget-20*time.Millisecond {
+		t.Errorf("newDial() returned after %s, want at least about %s: the burn must block before the caller has a handler to serve with", wall, budget)
+	}
+
+	lines := out.snapshot()
+	if len(lines) != 1 {
+		t.Fatalf("stage lines = %d (%v), want exactly 1 (ready-warming)", len(lines), lines)
+	}
+	var first struct {
+		Stage  string `json:"stage"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatalf("line is not JSON (%q): %v", lines[0], err)
+	}
+	if first.Stage != StageReadyWarming {
+		t.Errorf("stage = %q, want %q", first.Stage, StageReadyWarming)
+	}
+	if strings.Contains(first.Detail, "ABANDONED") {
+		t.Errorf("detail = %q, want a completed burn reported as completed", first.Detail)
+	}
+	m := burnFigures.FindStringSubmatch(first.Detail)
+	if m == nil {
+		t.Fatalf("detail = %q, want it to report the burn's configured CPU-seconds and the wall clock it took", first.Detail)
+	}
+	if m[1] != budget.String() {
+		t.Errorf("detail reports %q as the configured CPU-seconds, want %q", m[1], budget)
+	}
+	if m[1] == m[2] {
+		t.Errorf("detail reports the same figure (%q) as both the configured CPU-seconds and the measured wall clock; the two are different measurements and printing one of them twice hides the conversion the chart's guard assumes", m[1])
+	}
+	gotWall, err := time.ParseDuration(m[2])
+	if err != nil {
+		t.Fatalf("detail's wall-clock figure %q is not a duration: %v", m[2], err)
+	}
+	// One goroutine's wall clock is never below the CPU time it burned,
+	// up to the kernel's tick-granular accounting -- so a figure well
+	// below the budget means the two were swapped or mismeasured.
+	if gotWall < budget-20*time.Millisecond {
+		t.Errorf("detail reports %s of wall clock for a %s CPU burn, want at least about the CPU time -- the two figures look swapped", gotWall, budget)
+	}
+
+	// And the burn ran ONCE, at startup: it is not on the request path,
+	// so no request pays it again and no further line reports it.
+	h := d.middleware(okHandler(nil))
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		do(h)
+		if took := time.Since(start); took > budget/2 {
+			t.Fatalf("request %d took %s, want well under the %s burn: the startup burn must run once at startup, never per request", i, took, budget)
+		}
+	}
+	for _, line := range out.snapshot()[1:] {
+		if strings.Contains(line, "CPU time configured") {
+			t.Errorf("a later stage line reports the startup burn again: %q", line)
+		}
+	}
+}
+
+// TestStartupBurn_StopsWhenItsContextIsCancelled is the invariant that
+// keeps a long burn from outliving its process. The burn blocks with the
+// listener already bound and nothing answering it, so a SIGTERM that
+// reached nothing would hold the pod for the whole budget -- and an
+// abandoned burn must never be recorded as a finished one, because that
+// stage line is the record Story 5's parser reads.
+func TestStartupBurn_StopsWhenItsContextIsCancelled(t *testing.T) {
+	// A budget no machine finishes inside this test's patience, so a
+	// prompt return can only come from cancellation.
+	const budget = 120 * time.Second
+
+	t.Run("cancelled before it starts", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		out := &syncBuffer{}
+		start := time.Now()
+		d, err := newDial(ctx, "catalog", burnConfig(budget.String()), newFakeClock().now, out)
+		took := time.Since(start)
+		if err != nil {
+			t.Fatalf("newDial() error = %v, want nil: a cancelled burn still yields a usable dial", err)
+		}
+		if d == nil {
+			t.Fatal("newDial() returned no dial")
+		}
+		if took > 5*time.Second {
+			t.Errorf("newDial() took %s with an already-cancelled context, want a prompt return", took)
+		}
+		assertAbandonedBurn(t, out, budget)
+	})
+
+	t.Run("cancelled mid-burn", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			cancel()
+		}()
+
+		out := &syncBuffer{}
+		start := time.Now()
+		if _, err := newDial(ctx, "catalog", burnConfig(budget.String()), newFakeClock().now, out); err != nil {
+			t.Fatalf("newDial() error = %v, want nil", err)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("newDial() took %s after its context was cancelled 100ms in, want a prompt stop", took)
+		}
+		assertAbandonedBurn(t, out, budget)
+	})
+}
+
+// assertAbandonedBurn checks the one thing a cancelled burn must not do:
+// claim it finished.
+func assertAbandonedBurn(t *testing.T, out *syncBuffer, configured time.Duration) {
+	t.Helper()
+	lines := out.snapshot()
+	if len(lines) != 1 {
+		t.Fatalf("stage lines = %d (%v), want exactly 1", len(lines), lines)
+	}
+	var got struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("line is not JSON (%q): %v", lines[0], err)
+	}
+	if strings.Contains(got.Detail, "ran to completion") {
+		t.Errorf("detail = %q, want an abandoned burn NOT reported as a completed one", got.Detail)
+	}
+	if !strings.Contains(got.Detail, "ABANDONED") {
+		t.Errorf("detail = %q, want it to say the burn was abandoned", got.Detail)
+	}
+	if !strings.Contains(got.Detail, configured.String()) {
+		t.Errorf("detail = %q, want it to name the %s configured", got.Detail, configured)
+	}
+
+	// An abandoned burn reports three figures, and the two MEASURED ones
+	// have to be told apart: swapping burn.consumed and burn.wall in the
+	// Sprintf would otherwise pass every assertion above.
+	m := abandonedFigures.FindStringSubmatch(got.Detail)
+	if m == nil {
+		t.Fatalf("detail = %q, want it to report the CPU time consumed and the wall clock spent", got.Detail)
+	}
+	consumed, err := time.ParseDuration(m[1])
+	if err != nil {
+		t.Fatalf("detail's consumed-CPU figure %q is not a duration: %v", m[1], err)
+	}
+	wall, err := time.ParseDuration(m[2])
+	if err != nil {
+		t.Fatalf("detail's wall-clock figure %q is not a duration: %v", m[2], err)
+	}
+	if m[1] == m[2] {
+		t.Errorf("detail reports the same figure (%q) as both the CPU time consumed and the wall clock spent; they are different measurements", m[1])
+	}
+	// One goroutine's wall clock is never below the CPU time it burned,
+	// up to the kernel's tick-granular accounting -- so a wall figure
+	// materially under the consumed figure means the two were swapped.
+	if wall < consumed-20*time.Millisecond {
+		t.Errorf("detail reports %s of wall clock against %s of CPU time consumed; wall clock cannot be below CPU time for one goroutine, so the two look swapped", wall, consumed)
+	}
+}
+
+// TestStartupBurn_AbsentWhenUnconfiguredOrZero pins the off position of
+// this knob at both of its spellings: no key at all, and an explicit 0s.
+// Neither may burn anything, and neither may add a word to the
+// ready-warming line -- with no burn configured, startup is today's.
+func TestStartupBurn_AbsentWhenUnconfiguredOrZero(t *testing.T) {
+	for _, burn := range []string{"", "0s"} {
+		name := burn
+		if name == "" {
+			name = "absent"
+		}
+		t.Run(name, func(t *testing.T) {
+			out := &syncBuffer{}
+			start := time.Now()
+			if _, err := newDial(context.Background(), "catalog", burnConfig(burn), newFakeClock().now, out); err != nil {
+				t.Fatalf("newDial() error = %v, want nil", err)
+			}
+			if took := time.Since(start); took > 500*time.Millisecond {
+				t.Errorf("newDial() took %s with no burn configured, want today's startup", took)
+			}
+			lines := out.snapshot()
+			if len(lines) != 1 {
+				t.Fatalf("stage lines = %d (%v), want exactly 1", len(lines), lines)
+			}
+			if strings.Contains(lines[0], "CPU burn") {
+				t.Errorf("ready-warming line mentions a burn with none configured: %q", lines[0])
+			}
+		})
+	}
+}
+
+// TestStartupBurn_RampsClockStartsAfterIt pins the ordering the ramps
+// depend on. The burn is boot cost, not warm-up progress: a pod that
+// spent its burn has made no progress down a ramp that describes how fast
+// it serves, so starting the ramps' clock before the burn would silently
+// spend part of every configured ramp on work the ramp does not describe
+// -- and CAP-8 overlays the dial's configured curve on measured ones, so
+// the offset would land in a preset.
+//
+// It uses the real clock rather than the fake one, because the thing
+// being asserted is exactly that d.start is taken after real time has
+// passed.
+func TestStartupBurn_RampsClockStartsAfterIt(t *testing.T) {
+	const budget = 200 * time.Millisecond
+
+	before := time.Now()
+	d, err := newDial(context.Background(), "catalog", burnConfig(budget.String()), time.Now, &syncBuffer{})
+	if err != nil {
+		t.Fatalf("newDial() error = %v, want nil", err)
+	}
+
+	if gap := d.start.Sub(before); gap < budget-20*time.Millisecond {
+		t.Errorf("the ramps' clock started %s after newDial was entered, want at least the burn's own wall clock (~%s): the clock must start AFTER the burn, not before it", gap, budget)
+	}
+	// And the ramps are therefore still at their first point, not already
+	// part-way down.
+	if elapsed := d.elapsed(); elapsed > budget/2 {
+		t.Errorf("elapsed() = %s immediately after the burn, want ~0: the burn must not consume ramp time", elapsed)
+	}
+}
+
+// TestBurnCPUTime_IsMeteredInCPUTimeNotWallClock is the one assertion in
+// the suite that fails if burnCPUTime's body is replaced by the
+// wall-clock burnCPU this story's first implementation shipped. Every
+// other CPU assertion here is a lower bound, and on an idle machine a
+// wall-clock loop handed the same figure satisfies all of them.
+//
+// How it discriminates: burnCPUTime's budget is the PROCESS's consumed
+// CPU time (RUSAGE_SELF), so while other goroutines are also burning
+// CPU in parallel the process accrues several CPU-seconds per wall-clock
+// second and the burn reaches its budget in a FRACTION of the budget's
+// wall clock. A wall-clock-bounded loop handed the same figure returns
+// after the whole of it, whatever else is running. So "consumed at least
+// the budget, in materially less wall clock than the budget" is a pair
+// only a CPU-metered loop can satisfy.
+//
+// **The direction is deliberately the opposite of the intuitive one.** A
+// metered burn's wall clock can only EXCEED its budget when its
+// goroutine is starved by work outside this process (an oversubscribed
+// node, CFS throttling the cgroup) -- which is the real regime AD-26
+// cares about, and which cannot be produced from inside one Go test,
+// because any in-process competitor's CPU is itself counted by
+// RUSAGE_SELF. Contention from inside the process therefore shortens the
+// burn rather than lengthening it. That is a true and now-documented
+// property of process-wide metering (see burnCPUTime), and it is what
+// makes it a usable discriminator here.
+func TestBurnCPUTime_IsMeteredInCPUTimeNotWallClock(t *testing.T) {
+	const spinners = 3
+	if runtime.NumCPU() < spinners+1 {
+		t.Skipf("needs at least %d CPUs to create parallel CPU contention, have %d", spinners+1, runtime.NumCPU())
+	}
+
+	const budget = 300 * time.Millisecond
+
+	var stop atomic.Bool
+	var running sync.WaitGroup
+	var started sync.WaitGroup
+	running.Add(spinners)
+	started.Add(spinners)
+	for i := 0; i < spinners; i++ {
+		go func() {
+			defer running.Done()
+			started.Done()
+			var acc uint64
+			for !stop.Load() {
+				for j := 0; j < burnSlabIterations; j++ {
+					acc = acc*6364136223846793005 + 1442695040888963407
+				}
+			}
+			burnSink.Add(acc)
+		}()
+	}
+	started.Wait()
+	defer func() {
+		stop.Store(true)
+		running.Wait()
+	}()
+
+	res, err := burnCPUTime(context.Background(), budget)
+	if err != nil {
+		t.Fatalf("burnCPUTime() error = %v, want nil", err)
+	}
+	if !res.completed {
+		t.Fatalf("burnCPUTime() reported an incomplete burn with no cancellation: %+v", res)
+	}
+	if res.consumed < budget {
+		t.Errorf("burnCPUTime() consumed = %s, want at least the %s budget: the burn's budget is consumed CPU time, so it may not return below it", res.consumed, budget)
+	}
+	// With `spinners` other goroutines burning CPU in parallel the
+	// process accrues well over one CPU-second per wall-clock second, so
+	// a CPU-metered burn reaches a 300ms CPU budget in roughly
+	// 300ms/(spinners+1). A wall-clock-bounded loop would take the whole
+	// 300ms regardless; half the budget is a 2x margin over the expected
+	// quarter.
+	if limit := budget / 2; res.wall > limit {
+		t.Errorf("burnCPUTime() spent %s of wall clock for a %s CPU budget under %d-way parallel contention, want under %s: the budget is being measured as wall clock rather than as this process's consumed CPU time", res.wall, budget, spinners, limit)
 	}
 }

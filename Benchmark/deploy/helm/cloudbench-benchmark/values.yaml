@@ -60,6 +60,28 @@
 #                  derived from the pod's own EWMA of its inner handler's
 #                  duration, so no throughput constant is configured
 #                  anywhere.
+#   startupBurn    OPTIONAL: a one-off CPU cost paid BEFORE this pod serves
+#                  anything, for the traffic-independent boot work a
+#                  per-request knob cannot reproduce -- class loading, JIT,
+#                  cache priming. It BLOCKS: the pod answers nothing at
+#                  all, not even a probe, until it is done.
+#                  **The figure is CPU-SECONDS, not wall clock.** The unit
+#                  is spelled out because the value looks like wall clock
+#                  and is not: the container's CPU limit converts it, so at
+#                  the 250m limit below a `startupBurn: 1s` costs the pod
+#                  roughly 4s of wall clock. Same duration spelling as
+#                  startupDelay (one number, one unit from ns/us/ms/s/m/h),
+#                  and "0s" is its off position.
+#                  It is BOUNDED AT RENDER TIME against this service's own
+#                  probe fields (AD-26) -- see "Probe timings" below -- so a
+#                  burn that would keep the pod deaf past its own readiness
+#                  deadline fails the render rather than crash-looping or
+#                  dropping out of the Service's endpoints in the cluster.
+#                  At the shipped 250m limit and the shipped probe timings
+#                  the ceiling is ~3 CPU-seconds per service. Raise the CPU
+#                  limit if a bigger burn is needed; do NOT widen a probe to
+#                  buy it room, which trades a render failure for a silent
+#                  outage.
 #   requestTime    OPTIONAL: an extra wait per request, for cold-start
 #                  costs that are waiting rather than working (a cold cache
 #                  filling at its own pace, not the JIT's). Its own
@@ -76,6 +98,7 @@
 #   warmup:
 #     enabled: true
 #     startupDelay: 5s
+#     startupBurn: 2s               # CPU-seconds, not wall clock
 #     cpu:
 #       rampByTime:                 # `at` is a duration since the clock started
 #         - {at: 0s,  capacity: 0.25}
@@ -102,6 +125,12 @@
 #     of the two, and the request axis may only lower it below what the
 #     time axis has reached.
 #   - any unknown key, at any level
+#   - a `startupBurn` whose wall-clock cost (the figure divided by this
+#     service's own rendered CPU limit) exceeds the tighter of its two
+#     probe budgets -- see "Probe timings" below
+#   - a `startupBurn` or `startupDelay` that is not a duration string, which
+#     includes a YAML `false`/`no`/`off`: those are falsey but not empty, so
+#     without the check they would reach the pod and crash-loop it
 #
 # The dial declares `warm` only once EVERY configured ramp has reached
 # capacity 1 -- the latest of them, not the first -- and that `warm` is a
@@ -119,8 +148,86 @@
 #   warmup:
 #     enabled: false
 #     startupDelay: 0s
+#     startupBurn: 0s
 #     cpu: {}
 #     requestTime: {}
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Probe timings (SPEC-autoscaler-readiness CAP-2, AD-26)
+#
+# frontend, catalog and checkout each carry a `probes:` block holding their
+# own readiness and liveness timings. Those are the SAME figures their
+# Deployment templates rendered as literals before, defaults unchanged --
+# the move exists for one reason: AD-26 requires the startup CPU burn to be
+# bounded at render time against *that service's own rendered probe
+# fields*, and a guard cannot read a literal buried in a Deployment
+# template. It changes the rendered manifests in exactly one way --
+# `failureThreshold` becoming explicit, see below -- and changes nothing
+# about how the probes behave; what it does change is that six figures
+# that used to be fixed are now operator-overridable, which is the point
+# and is also a new way to get them wrong, hence the render-time checks
+# this block is read by. A figure typed into
+# templates/_warmup.tpl instead would be a fourth copy of a probe timing in
+# this repository, and this project has already hit the
+# startup-step-outruns-a-stale-probe-timing race three times (epic-2
+# Finding A, epic-3 Finding A). A bound computed from `.Values` cannot go
+# stale: lower a `periodSeconds` here and the burn's ceiling tightens with
+# it, which chart_test.go pins.
+#
+# The budget the guard computes, per probe:
+#
+#   initialDelaySeconds + (failureThreshold - 1) x periodSeconds
+#
+# That is the EARLIER end of the one-period-wide window in which the
+# kubelet can act: its prober ticker runs independently of
+# initialDelaySeconds and Failure lands on the failureThreshold-th
+# consecutive failure, so for a guard the earlier bound governs. The guard
+# computes both probes' budgets and takes the TIGHTER one, which for all
+# three services is readiness at 12s (2 + 2x5). Readiness is also the
+# budget that matters: a warming pod that fails readiness leaves the
+# Service's endpoints and stops receiving the traffic the warm-up
+# measurement needs. catalog's and checkout's generous 65s liveness
+# initialDelaySeconds buys their Postgres/NATS retry chains runway; it buys
+# a warm-up setting nothing.
+#
+# `failureThreshold: 3` is written out even though 3 is also Kubernetes'
+# default, because AD-26 requires every field a guard reads to be rendered
+# by the same chart -- so "computed from the chart" stays literally true
+# and no author supplies the default from memory. Making it explicit is the
+# one visible change in the rendered manifests: it newly appears on all
+# three readiness probes and on frontend's liveness probe, which softens
+# Story 4's byte-for-byte promise to SEMANTICALLY identical.
+#
+# Two consequences of this block that are easy to meet by surprise:
+#
+#   - `timeoutSeconds` and `successThreshold` are now UNREACHABLE on these
+#     six probes. The block is a closed three-key set -- anything else
+#     fails the render -- and no probe in this chart has ever set either
+#     field, so both keep Kubernetes' defaults (1s and 1). Adding one means
+#     adding it here, in the Deployment templates and in the guard's own
+#     key list, in that order; setting it on the probe alone is not
+#     possible any more.
+#   - The budget arithmetic OMITS `timeoutSeconds`, even though the first
+#     probe failure really lands at `initialDelaySeconds + timeoutSeconds`
+#     rather than at `initialDelaySeconds`. That is deliberate and
+#     conservative: leaving it out makes the computed budget SMALLER than
+#     the real deadline (12s against 13s at Kubernetes' default 1s
+#     timeout), so the guard refuses slightly earlier than the kubelet
+#     would act. Including it would loosen the bound, which is the wrong
+#     direction for a guard whose whole job is to fail before the cluster
+#     does.
+#
+# Each field is checked at render time for type, whole-numberness and a
+# minimum (failureThreshold at least 1, the others at least 0), for every
+# dialled service, whether or not it carries a burn -- a deleted or
+# half-overridden block would otherwise render a Helm nil-pointer error or
+# an empty field the API server rejects after Helm reported success.
+#
+# Only these six probes moved. The chart's other 18 probes (orders,
+# control-plane, fault-daemon, metrics-server, prometheus, nats, redis,
+# both postgres) are untouched: no guard reads them, so moving them would
+# be churn.
 # ---------------------------------------------------------------------------
 
 controlPlane:
@@ -151,8 +258,23 @@ frontend:
   warmup:
     enabled: false
     startupDelay: 0s
+    startupBurn: 0s
     cpu: {}
     requestTime: {}
+  # probes: frontend's own readiness and liveness timings, which the warm-up
+  # dial's startup-burn guard reads (AD-26). Today's exact figures; see
+  # "Probe timings" at the top of this file for the budget arithmetic, why
+  # these live here rather than as literals in the Deployment template, and
+  # why failureThreshold is written out.
+  probes:
+    readiness:
+      initialDelaySeconds: 2
+      periodSeconds: 5
+      failureThreshold: 3
+    liveness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      failureThreshold: 3
 
 catalog:
   image:
@@ -175,8 +297,24 @@ catalog:
   warmup:
     enabled: false
     startupDelay: 0s
+    startupBurn: 0s
     cpu: {}
     requestTime: {}
+  # probes: catalog's own readiness and liveness timings -- see frontend's
+  # block above and "Probe timings" at the top of this file. The 65s
+  # liveness initialDelaySeconds is sized past catalog's own startup retry
+  # chain, as catalog-deployment.yaml's comment beside the probe explains;
+  # it is NOT the budget the burn is bounded against, since readiness at 12s
+  # is the tighter of the two.
+  probes:
+    readiness:
+      initialDelaySeconds: 2
+      periodSeconds: 5
+      failureThreshold: 3
+    liveness:
+      initialDelaySeconds: 65
+      periodSeconds: 10
+      failureThreshold: 3
 
 checkout:
   image:
@@ -199,8 +337,22 @@ checkout:
   warmup:
     enabled: false
     startupDelay: 0s
+    startupBurn: 0s
     cpu: {}
     requestTime: {}
+  # probes: checkout's own readiness and liveness timings -- see frontend's
+  # block above and "Probe timings" at the top of this file. Its 65s
+  # liveness initialDelaySeconds is sized past its NATS/JetStream wait, for
+  # the same reason catalog's is sized past its Postgres chain.
+  probes:
+    readiness:
+      initialDelaySeconds: 2
+      periodSeconds: 5
+      failureThreshold: 3
+    liveness:
+      initialDelaySeconds: 65
+      periodSeconds: 10
+      failureThreshold: 3
 
 orders:
   image:

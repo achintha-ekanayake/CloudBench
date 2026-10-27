@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -279,7 +282,7 @@ func TestWarmupDial_SlowsOnlyTheOrdersRoute(t *testing.T) {
 	checkoutSrv := slow(http.StatusAccepted, `{"order_id":"abc123","status":"accepted"}`)
 	defer checkoutSrv.Close()
 
-	dial, err := warmup.Middleware("frontend", writeDialConfig(t))
+	dial, err := warmup.Middleware(context.Background(), "frontend", writeDialConfig(t))
 	if err != nil {
 		t.Fatalf("warmup.Middleware() error = %v, want nil", err)
 	}
@@ -363,5 +366,75 @@ func TestWarmupDial_SlowsOnlyTheOrdersRoute(t *testing.T) {
 	}
 	if strings.Contains(body, `route="unknown"`) {
 		t.Errorf("/metrics carries route=\"unknown\": metricsmw could not resolve the pattern, so the dial is wrapping the mux instead of the route")
+	}
+}
+
+// TestRun_SigtermInterruptsTheStartupBurn pins the ordering invariant
+// that makes the warm-up dial's startup CPU burn interruptible:
+// signal.NotifyContext must be installed ABOVE run()'s
+// warmup.Middleware call, because a configured burn blocks inside that
+// call with the listener already bound and nothing answering it.
+//
+// It is asserted here, and only here, for all three dialled binaries:
+// cmd/frontend is the only one whose run() needs no Postgres, Redis or
+// NATS. Without this test, passing context.Background() at any of the
+// three call sites builds, vets and leaves every other test green --
+// warmup's own cancellation tests construct their own contexts, and no
+// test invokes catalog's or checkout's run() at all -- so a later
+// reordering would reinstate an un-interruptible burn with a clean
+// `make verify`.
+func TestRun_SigtermInterruptsTheStartupBurn(t *testing.T) {
+	// Installed first and for the whole test: once anything in this
+	// process handles SIGTERM the runtime catches it rather than letting
+	// the default disposition kill the test binary, which removes the
+	// race between signalling and run()'s own NotifyContext.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGTERM)
+	defer signal.Stop(guard)
+
+	// A burn no machine finishes inside this test's patience, so a prompt
+	// return can only come from the signal reaching it.
+	path := filepath.Join(t.TempDir(), "warmup.yaml")
+	body := strings.Join([]string{
+		"enabled: true",
+		"startupBurn: 120s",
+		"cpu:",
+		"  rampByTime:",
+		"  - at: 0s",
+		"    capacity: 0.1",
+		"  - at: 1h",
+		"    capacity: 1",
+		"",
+	}, "\n")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write warm-up config: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run([]string{"--addr", "127.0.0.1:0", "--warmup-config", path})
+	}()
+
+	// Signalled repeatedly rather than once: the burn starts a little
+	// after run() does, and a SIGTERM delivered before run()'s own
+	// handler is installed would otherwise be absorbed by the guard
+	// above and never reach it.
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("run() error = %v, want nil after a graceful SIGTERM shutdown", err)
+			}
+			return
+		case <-ticker.C:
+			if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatalf("send SIGTERM: %v", err)
+			}
+		case <-deadline:
+			t.Fatal("run() did not return within 20s of a SIGTERM delivered mid-burn: the burn is not interruptible, which means the signal context is installed below warmup.Middleware instead of above it")
+		}
 	}
 }

@@ -37,11 +37,17 @@ explicitly, and what it deliberately does not bound.
        naming this file and the expression, which says nothing about what
        the operator got wrong. */ -}}
 {{- if not (kindIs "map" $w) }}
-{{- include "cloudbench.warmup.validate" (dict "service" $svc "warmup" $w) }}
+{{- include "cloudbench.warmup.validate" (dict "Values" $.Values "service" $svc "warmup" $w) }}
 {{- end }}
 {{- if $w.enabled }}
-{{- include "cloudbench.warmup.validate" (dict "service" $svc "warmup" $w) }}
+{{- include "cloudbench.warmup.validate" (dict "Values" $.Values "service" $svc "warmup" $w) }}
 {{- $dialled = append $dialled $svc }}
+{{- else }}
+{{- /* Dial off: nothing is wired and nothing burns -- today's rule for
+       every warm-up key -- but the SHAPE of the two duration keys is still
+       checked, so a value that could never work is reported when it is
+       written rather than the first time the dial is switched on. */ -}}
+{{- include "cloudbench.warmup.burnShape" (dict "cfgFile" "templates/_warmup.tpl" "service" $svc "warmup" $w) }}
 {{- end }}
 {{- end }}
 {{- /*

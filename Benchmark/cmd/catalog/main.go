@@ -120,19 +120,30 @@ func run(args []string) error {
 	defer redisClient.Close()
 	cache := &redisCache{client: redisClient}
 
+	// Installed ABOVE the warm-up dial, not below it: a configured
+	// startup CPU burn blocks inside warmup.Middleware with nothing
+	// answering the already-bound listener, so the context that stops it
+	// has to exist first.
+	//
+	// **This ordering is NOT pinned by a test here.** cmd/frontend's
+	// TestRun_SigtermInterruptsTheStartupBurn executes the invariant, but
+	// it invokes frontend's run() only -- nothing invokes this run(),
+	// which needs Postgres and Redis -- so the same mistake made here
+	// would leave the whole suite green. Reordering these two statements
+	// reinstates an un-interruptible burn silently.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Loaded and validated before the listener is served, so a bad
 	// config (an unknown key, a table that cannot converge, a CPU ramp
 	// that imposes no cost) exits this process naming the offending field
 	// instead of quietly serving an unknown warm-up curve.
-	dial, err := warmup.Middleware("catalog", *warmupConfig)
+	dial, err := warmup.Middleware(ctx, "catalog", *warmupConfig)
 	if err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
 
 	log.Printf("catalog: listening on %s", ln.Addr())
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	err = httpserver.Serve(ctx, ln, newHandler(cache, store, pool, redisClient, dial...), shutdownTimeout)
 	log.Printf("catalog: stopped (err=%v)", err)

@@ -30,10 +30,22 @@
 //     point below 1 is a legal no-op that satisfies the letter while
 //     leaving served-rate-per-CPU rising, so it is rejected -- here by
 //     Validate, and again at render time by templates/_warmup.tpl. What
-//     the burn actually delivers is weaker than "a configured number of
-//     CPU-seconds": its budget is wall-clock, so under CFS throttling at
-//     the container's CPU limit it returns having consumed a fraction of
-//     it. See burnCPU for the regime and why it is left that way.
+//     the per-request burn actually delivers is weaker than "a configured
+//     number of CPU-seconds": its budget is wall-clock, so under CFS
+//     throttling at the container's CPU limit it returns having consumed
+//     a fraction of it. See burnCPU for the regime and why it is left
+//     that way.
+//   - The OPTIONAL startup CPU burn is a different mechanism with a
+//     different unit: a one-off cost paid before the pod serves anything,
+//     configured in CPU-SECONDS and metered against this process's own
+//     consumed CPU time (burnCPUTime), because the chart bounds it by
+//     dividing it by the rendered CPU limit and comparing the result
+//     against that service's own tighter probe budget (AD-26). It
+//     supplies the traffic-independent boot cost -- class loading, JIT,
+//     cache priming -- that a per-request knob cannot reproduce, since
+//     that knob only charges a pod for requests it actually serves. It
+//     BLOCKS: the pod answers nothing, not even a probe, until it is
+//     done, which is why its render-time bound is not optional.
 //   - The request-time cost is optional and may never be the only knob
 //     imposing cost: alone it raises served-rate-per-CPU and would make a
 //     cold pod read as warm. A ramp on either knob whose every point is
@@ -68,6 +80,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"sigs.k8s.io/yaml"
@@ -129,6 +142,13 @@ const unknownPod = "unknown"
 // lock on a cancelCtx, so it is not worth doing every slab.
 const burnCtxCheckSlabs = 16
 
+// burnCPUReadSlabs is how many slabs pass between reads of this
+// process's own consumed CPU time in the startup burn. Larger than
+// burnCtxCheckSlabs because getrusage is a syscall: reading it too often
+// would make the burn a loop that mostly makes syscalls, and the
+// overshoot it buys back is bounded by one read interval.
+const burnCPUReadSlabs = 64
+
 // Config is the warm-up dial's on-disk shape: the YAML the Helm chart
 // renders into the cloudbench-warmup ConfigMap and mounts into a dialled
 // pod at the path its --warmup-config flag names. Tags are json because
@@ -150,6 +170,21 @@ type Config struct {
 	// before the ramps' clock starts. A Go duration string; empty or
 	// "0s" means no delay.
 	StartupDelay string `json:"startupDelay,omitempty"`
+	// StartupBurn is a one-off CPU cost paid before this pod serves
+	// anything at all: class loading, JIT and cache priming are
+	// traffic-independent boot work, and the per-request knob cannot
+	// reproduce them because it only charges a pod for requests it
+	// actually serves.
+	//
+	// **It is given as a Go duration string that denotes CPU-SECONDS,
+	// not wall clock.** The unit is documented here because the string
+	// looks like wall clock and is not: at the chart's 250m CPU limit a
+	// burn of `1s` costs the pod roughly 4s of wall clock, which is
+	// exactly the conversion the chart's probe-budget guard divides by
+	// (AD-26). A duration string is also what the chart's own
+	// `cloudbench.warmup.seconds` already parses, so the two halves
+	// share one spelling. Empty or "0s" means no burn.
+	StartupBurn string `json:"startupBurn,omitempty"`
 	// CPU is the mandatory, primary knob: extra CPU burned per request
 	// before the inner handler runs (AD-25).
 	CPU *Ramp `json:"cpu,omitempty"`
@@ -227,6 +262,12 @@ func (c Config) Validate() error {
 // New returns middleware that applies c's dial to the handler it wraps,
 // and logs the pod's entry into `ready-warming` as it is built.
 //
+// **It blocks for the configured startup burn before it returns**, which
+// is the whole point of that knob: the burn is traffic-independent boot
+// cost, so it is paid before this pod serves anything. ctx is what stops
+// it -- pass the process's signal context, and install that context
+// ABOVE this call, or a SIGTERM arriving mid-burn reaches nothing.
+//
 // It must be installed INSIDE metricsmw (AD-25), so the cost it adds is
 // measured, and it must never see a probe or scrape route. In practice
 // that means wrapping the domain route's own handler rather than the mux
@@ -235,8 +276,8 @@ func (c Config) Validate() error {
 // inserted between metricsmw and the mux would silently turn every route
 // label into "unknown" -- an AD-4 label change the dial is explicitly not
 // allowed to make.
-func New(service string, cfg Config) (func(http.Handler) http.Handler, error) {
-	d, err := newDial(service, cfg, time.Now, os.Stdout)
+func New(ctx context.Context, service string, cfg Config) (func(http.Handler) http.Handler, error) {
+	d, err := newDial(ctx, service, cfg, time.Now, os.Stdout)
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +307,10 @@ type ramp struct {
 // plan is a compiled, ready-to-read Config.
 type plan struct {
 	startupDelay time.Duration
-	cpu          *ramp
-	requestTime  *ramp // nil when the optional knob is not configured
+	// startupBurn is CPU time, not wall clock -- see Config.StartupBurn.
+	startupBurn time.Duration
+	cpu         *ramp
+	requestTime *ramp // nil when the optional knob is not configured
 }
 
 // factors is one evaluation of every configured knob. It is a struct
@@ -286,7 +329,12 @@ func (c Config) compile() (*plan, error) {
 		return nil, errors.New("enabled must be true: this file is only rendered and mounted for a service whose warm-up dial is on, so `enabled: false` here would install a dial that does nothing -- turn the dial off in values.yaml instead, which removes the ConfigMap key, the volume and the --warmup-config argument entirely")
 	}
 
-	delay, err := parseStartupDelay(c.StartupDelay)
+	delay, err := parseOptionalDuration("startupDelay", c.StartupDelay)
+	if err != nil {
+		return nil, err
+	}
+
+	burn, err := parseOptionalDuration("startupBurn", c.StartupBurn)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +355,7 @@ func (c Config) compile() (*plan, error) {
 		return nil, err
 	}
 
-	p := &plan{startupDelay: delay, cpu: cpu}
+	p := &plan{startupDelay: delay, startupBurn: burn, cpu: cpu}
 
 	if !rampIsEmpty(c.RequestTime) {
 		rt, err := compileRamp(knobRequestTime, c.RequestTime)
@@ -338,20 +386,27 @@ func rejectNoOp(r *ramp) error {
 	return fmt.Errorf("%s: every point in this ramp has capacity 1, so it imposes no cost at all. A cost-free ramp is a legal no-op that still delays the declared `warm` until its own last point, and on the mandatory cpu knob it also leaves served-rate-per-CPU rising, so a cold pod reads as warm. Give the ramp at least one point below 1, or remove it", r.knob)
 }
 
-// parseStartupDelay accepts an absent delay as zero and otherwise
-// requires a Go duration that is not negative. Modelled on
-// cmd/profile-runner's parsePositiveDuration, but zero is legal here: no
-// delay is the off position of this knob, not a mistake.
-func parseStartupDelay(raw string) (time.Duration, error) {
+// parseOptionalDuration accepts an absent value as zero and otherwise
+// requires a Go duration that is not negative, naming field in every
+// message. Modelled on cmd/profile-runner's parsePositiveDuration, but
+// zero is legal here: no delay and no burn are the off positions of
+// those knobs, not mistakes.
+//
+// One rule set shared by both sibling keys (`startupDelay` and
+// `startupBurn`), each naming itself: two copies of "parses, and is not
+// negative" is how one of them ends up accepting something the other
+// rejects, and the chart's guard template enforces a single rule for
+// both.
+func parseOptionalDuration(field, raw string) (time.Duration, error) {
 	if raw == "" {
 		return 0, nil
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil {
-		return 0, fmt.Errorf("startupDelay %q is not a valid duration: %w", raw, err)
+		return 0, fmt.Errorf("%s %q is not a valid duration: %w", field, raw, err)
 	}
 	if d < 0 {
-		return 0, fmt.Errorf("startupDelay %q must not be negative", raw)
+		return 0, fmt.Errorf("%s %q must not be negative", field, raw)
 	}
 	return d, nil
 }
@@ -535,9 +590,12 @@ type dial struct {
 
 	// now is the ramps' clock, and the module's first injectable clock
 	// seam. It exists because a real-time test of a 45s ramp would be
-	// unusable. The CPU burn and the request-time wait deliberately do
-	// NOT use it: they consume real time by definition, and a burn
-	// measured against a frozen fake clock would never terminate.
+	// unusable. The per-request CPU burn, the request-time wait and the
+	// startup CPU burn deliberately do NOT use it: they consume real
+	// resources by definition, and a burn measured against a frozen fake
+	// clock would never terminate. The startup burn is metered against
+	// this process's own consumed CPU time, which is not a clock this
+	// seam could fake either.
 	now   func() time.Time
 	start time.Time
 
@@ -560,11 +618,15 @@ type dial struct {
 	samples   int64
 }
 
-// newDial compiles cfg and emits the pod's `ready-warming` line. now and
-// out are parameters rather than fixed so the package's own tests can
-// drive a 45s ramp instantly and read the stage lines back; New supplies
-// time.Now and os.Stdout.
-func newDial(service string, cfg Config, now func() time.Time, out io.Writer) (*dial, error) {
+// newDial compiles cfg, pays the configured startup burn, and emits the
+// pod's `ready-warming` line. now and out are parameters rather than
+// fixed so the package's own tests can drive a 45s ramp instantly and
+// read the stage lines back; New supplies time.Now and os.Stdout.
+//
+// ctx stops the burn. It is the process's signal context in production,
+// which is why all three dialled binaries install that context above
+// their warmup.Middleware call.
+func newDial(ctx context.Context, service string, cfg Config, now func() time.Time, out io.Writer) (*dial, error) {
 	p, err := cfg.compile()
 	if err != nil {
 		return nil, fmt.Errorf("warm-up config for %s: %w", service, err)
@@ -591,6 +653,45 @@ func newDial(service string, cfg Config, now func() time.Time, out io.Writer) (*
 		now:     now,
 		out:     out,
 	}
+
+	// The startup burn BLOCKS, and it blocks here -- before the caller
+	// has a handler to serve with, so before the HTTP server starts.
+	// A burning pod therefore answers nothing at all: a probe connection
+	// sits unanswered in the accept backlog and the service's own
+	// readiness budget (~12s at the chart's defaults) is the whole
+	// protection, which is exactly what the chart's render-time guard
+	// bounds the burn against (AD-26).
+	//
+	// Blocking rather than running concurrently with the server is a
+	// determinism choice: wall clock is then exactly burn / CPU limit, so
+	// the guard's arithmetic is exact, and this is the one seam all three
+	// binaries already have.
+	var burn burnResult
+	if p.startupBurn > 0 {
+		// Said BEFORE the burn, because during it this pod answers
+		// nothing: without this line a pod deliberately deaf for seconds
+		// produces no output at all while it is deaf, which is exactly
+		// when an operator is reading its logs, and a hang looks
+		// identical. Deliberately a plain log.Printf and NOT a stage
+		// line: whether a dialled pod may emit AD-24's `starting` itself
+		// is an open architecture question (AD-24 has `pending` and
+		// `starting` read from the Kubernetes API by CAP-3's tool), and
+		// it is deferred rather than answered here -- see
+		// deferred-work.md. The stage vocabulary is not extended by this
+		// line and nothing parses it.
+		log.Printf("%s: warm-up dial: burning %s of CPU time before serving anything; this pod will not answer any request, including a probe, until that finishes", service, p.startupBurn)
+		burn, err = burnCPUTime(ctx, p.startupBurn)
+		if err != nil {
+			return nil, fmt.Errorf("warm-up config for %s: startup CPU burn: %w", service, err)
+		}
+	}
+
+	// The ramps' clock starts AFTER the burn, not before it. The burn is
+	// boot cost rather than warm-up progress: a pod that spent 12s of
+	// wall clock burning has made no progress at all down a ramp whose
+	// first point is the capacity it serves at, so starting the clock
+	// before the burn would silently spend part of every configured ramp
+	// on work the ramp does not describe.
 	d.start = now()
 
 	// Readiness is never gated on warm-up, so the pod is Ready from its
@@ -600,6 +701,26 @@ func newDial(service string, cfg Config, now func() time.Time, out io.Writer) (*
 	detail := "warm-up dial started; readiness is not gated on warm-up, so this pod is Ready while warming"
 	if p.startupDelay > 0 {
 		detail = fmt.Sprintf("%s; a startup delay of %s holds every ramp at its first point before the ramps' clock starts", detail, p.startupDelay)
+	}
+	if p.startupBurn > 0 {
+		// Carried in the free-form detail, never as a new machine-readable
+		// field: deferred-work.md records that the stage lines'
+		// parser-facing field set belongs to Story 8.5, the consumer that
+		// defines what it needs.
+		//
+		// Both figures are reported, and they are different measurements:
+		// the CPU-seconds CONFIGURED (what the chart's guard divided by the
+		// CPU limit) and the wall clock the burn actually SPENT. Reporting
+		// only one of them would make the conversion the guard assumes
+		// unverifiable from the record.
+		if burn.completed {
+			detail = fmt.Sprintf("%s; a startup CPU burn ran to completion before the HTTP server started: %s of CPU time configured, %s of wall clock spent", detail, p.startupBurn, burn.wall)
+		} else {
+			// Never reported as a finished burn: the stage line is the
+			// record Story 8.5 parses, and a false completion claim is a
+			// defect in the record itself.
+			detail = fmt.Sprintf("%s; a startup CPU burn was ABANDONED when its context was cancelled: %s of CPU time configured, %s of CPU time consumed, %s of wall clock spent", detail, p.startupBurn, burn.consumed, burn.wall)
+		}
 	}
 	// Logged at the ramps' clock's own zero rather than at "now": the
 	// two differ by the few hundred nanoseconds between d.start and this
@@ -885,6 +1006,140 @@ func burnCPU(ctx context.Context, budget time.Duration) {
 // cannot decide the slab is dead code and optimise the burn away.
 var burnSink atomic.Uint64
 
+// burnResult is what one startup burn actually did. consumed and wall are
+// separate measurements on purpose: the configured figure is CPU-seconds,
+// the probe deadline it is bounded against is wall clock, and the whole
+// correctness of the chart's guard is the claim that the two are related
+// by the container's CPU limit. A record carrying only one of them cannot
+// be checked against that claim.
+type burnResult struct {
+	consumed  time.Duration // CPU time actually burned
+	wall      time.Duration // wall clock it took to burn it
+	completed bool          // false when ctx cancelled the burn early
+}
+
+// burnCPUTime burns budget of this PROCESS'S OWN CPU TIME, stopping early
+// if ctx is cancelled, and reports what it did.
+//
+// **Why wall clock will not do, and why this cannot reuse burnCPU.**
+// burnCPU (the per-request knob's burn) bounds itself by a time.Now()
+// deadline, so handed a figure it spends that much WALL CLOCK and
+// delivers only `limit x figure` CPU-seconds. That is fine for its own
+// job -- its figure is derived from a measured wall-clock handler
+// duration -- but it is wrong for this one. The startup burn's figure is
+// CPU-seconds by definition (Config.StartupBurn), because the chart's
+// render-time guard converts it to a wall-clock cost by dividing by the
+// rendered CPU limit and compares that against the service's own probe
+// budget (AD-26). A wall-clock-bounded loop breaks that model in both
+// directions: below one core it over-rejects, and above one core it
+// UNDER-rejects -- dividing by 2 models half the wall clock a wall-clock
+// loop actually spends, so `limits.cpu: 2` with a 20s burn renders while
+// leaving the pod deaf 8s past its budget. Metering against consumed CPU
+// time is what makes `burn / limit` the true conversion.
+//
+// **The divisor still needs a cap at one core, and the chart applies
+// one.** This burn is a single goroutine, so it cannot accrue more than
+// one CPU-second per wall-clock second however many cores the limit
+// allows: at `limits.cpu: 2` a 20s burn blocks ~20s, not 10s. Dividing by
+// the raw figure above one core would model LESS wall clock than really
+// elapses, which is the same inverted-safety direction a wall-clock burn
+// fails in. templates/_warmup.tpl's validateBurn therefore caps the
+// divisor at 1.0 before dividing, and offers "raise limits.cpu" as a
+// remedy only while a bigger limit can still help.
+//
+// Metering is process-wide (RUSAGE_SELF) rather than per-goroutine. That
+// is the right unit for the cgroup the chart's bound reasons about, but
+// it is not free of other work: `cmd/catalog` has its pgx pool and Redis
+// client connected and `cmd/checkout` its NATS/JetStream connection
+// before warmup.Middleware is reached, and the garbage collector runs
+// throughout. Any CPU those goroutines spend counts toward this budget,
+// so the burn's own goroutine delivers slightly LESS arithmetic than the
+// figure configured -- the pod is still occupied for the configured
+// CPU-seconds, which is what the probe deadline cares about, but a
+// caller must not read the figure as "this much work by this one
+// goroutine". CFS throttles the whole cgroup on the same process-wide
+// basis, which is why that unit is the useful one here.
+//
+// It busy-loops for the same reasons burnCPU does -- see that function --
+// and checks ctx as often, so a SIGTERM mid-burn stops it promptly
+// instead of holding the process for the rest of the budget.
+func burnCPUTime(ctx context.Context, budget time.Duration) (burnResult, error) {
+	wallStart := time.Now()
+	base, err := processCPUTime()
+	if err != nil {
+		// Loud rather than silent: a burn that cannot be metered is a
+		// burn whose cost nobody knows, and the alternative (fall back to
+		// wall clock) is the precise unit confusion this function exists
+		// to remove. The caller turns this into a startup failure naming
+		// the field.
+		return burnResult{wall: time.Since(wallStart)}, err
+	}
+
+	var acc uint64
+	var consumed time.Duration
+	completed := false
+	for slabs := 0; ; slabs++ {
+		for i := 0; i < burnSlabIterations; i++ {
+			acc = acc*6364136223846793005 + 1442695040888963407
+		}
+		// Read CPU time every burnCPUReadSlabs slabs rather than every
+		// slab: getrusage is a syscall, and reading it per slab would
+		// turn a burn into a loop that mostly makes syscalls. One read
+		// interval plus the kernel's own accounting granularity bounds
+		// the overshoot.
+		if slabs%burnCPUReadSlabs == 0 {
+			now, cpuErr := processCPUTime()
+			if cpuErr != nil {
+				return burnResult{consumed: consumed, wall: time.Since(wallStart)}, cpuErr
+			}
+			consumed = now - base
+			if consumed >= budget {
+				completed = true
+				break
+			}
+		}
+		if slabs%burnCtxCheckSlabs == 0 && ctx.Err() != nil {
+			break
+		}
+	}
+	burnSink.Add(acc)
+	if !completed {
+		// consumed is only refreshed every burnCPUReadSlabs slabs, so a
+		// burn cancelled before its first read would otherwise report 0s
+		// into the ABANDONED stage line Story 5's parser reads -- a
+		// record saying nothing was spent when something was. Best
+		// effort: a failed read here leaves the last figure rather than
+		// turning an already-cancelled burn into a startup failure.
+		if now, cpuErr := processCPUTime(); cpuErr == nil {
+			consumed = now - base
+		}
+	}
+	return burnResult{consumed: consumed, wall: time.Since(wallStart), completed: completed}, nil
+}
+
+// processCPUTime reports this process's own consumed CPU time (user +
+// system).
+//
+// syscall.Getrusage from the standard library rather than
+// golang.org/x/sys/unix: it is the same call, needs no dependency
+// promoted out of go.mod's indirect block, and is already what this
+// package's own tests use to assert that a burn is CPU rather than a
+// sleep. Its resolution is the kernel's accounting granularity (a timer
+// tick on a tick-accounted kernel, so single-digit milliseconds), which
+// is far finer than any burn worth configuring and is why the burn's
+// budget is compared rather than waited on.
+func processCPUTime() (time.Duration, error) {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		return 0, fmt.Errorf("read this process's own consumed CPU time (getrusage): %w", err)
+	}
+	return timevalDuration(ru.Utime) + timevalDuration(ru.Stime), nil
+}
+
+func timevalDuration(tv syscall.Timeval) time.Duration {
+	return time.Duration(tv.Sec)*time.Second + time.Duration(tv.Usec)*time.Microsecond
+}
+
 // waitFor waits for d, or until ctx is cancelled -- the request-time
 // knob's cost, for cold-start costs that are waiting rather than working.
 // Modelled on internal/startup/retry.go's select on ctx.Done(), so a
@@ -917,7 +1172,13 @@ func waitFor(ctx context.Context, d time.Duration) {
 // Any problem with the file is returned here, before the listener is
 // ever served: a dialled service fails fast at startup naming the
 // offending field rather than serving an unknown curve.
-func Middleware(service, path string) ([]func(http.Handler) http.Handler, error) {
+//
+// **This call BLOCKS for the configured startup burn**, so ctx must
+// already be cancellable by the time it is reached -- in all three
+// dialled binaries that means signal.NotifyContext is installed ABOVE
+// this call. With the dial off (an empty path) there is no burn, no
+// middleware and no use made of ctx at all.
+func Middleware(ctx context.Context, service, path string) ([]func(http.Handler) http.Handler, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -925,7 +1186,7 @@ func Middleware(service, path string) ([]func(http.Handler) http.Handler, error)
 	if err != nil {
 		return nil, err
 	}
-	mw, err := New(service, cfg)
+	mw, err := New(ctx, service, cfg)
 	if err != nil {
 		return nil, err
 	}

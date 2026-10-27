@@ -177,7 +177,7 @@ func post() io.Reader { return strings.NewReader(`{"product_id":"widget-1"}`) }
 func TestWarmupDial_SlowsTheDomainRouteButNotTheProbes(t *testing.T) {
 	const route = "POST /checkout"
 
-	dial, err := warmup.Middleware("checkout", writeDialConfig(t))
+	dial, err := warmup.Middleware(context.Background(), "checkout", writeDialConfig(t))
 	if err != nil {
 		t.Fatalf("warmup.Middleware() error = %v, want nil", err)
 	}

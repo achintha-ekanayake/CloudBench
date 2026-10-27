@@ -1,3 +1,15 @@
+{{- /*
+The six probe fields below come from .Values (AD-26, SPEC-autoscaler-
+readiness CAP-2): the warm-up dial's startup CPU burn is bounded at
+render time against this service's own probe budgets, and a guard cannot
+read a literal. The include validates the whole block's shape first, so
+an absent or half-overridden `probes` gives one of templates/_warmup.tpl's
+named failures instead of a raw Helm nil-pointer error naming an
+expression -- and it runs on every render, dial on or off, because these
+fields render unconditionally. See values.yaml's "Probe timings" for the
+budget arithmetic and for why the fields are values at all.
+*/ -}}
+{{- include "cloudbench.warmup.validateProbes" (dict "cfgFile" "templates/_warmup.tpl" "Values" .Values "service" "frontend") -}}
 # Literal Service/Deployment name "frontend" (AD-20) -- see
 # control-plane-deployment.yaml for why no fullname prefixing is used.
 apiVersion: apps/v1
@@ -74,14 +86,16 @@ spec:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 2
-            periodSeconds: 5
+            initialDelaySeconds: {{ .Values.frontend.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.frontend.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.frontend.probes.readiness.failureThreshold }}
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            initialDelaySeconds: {{ .Values.frontend.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.frontend.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.frontend.probes.liveness.failureThreshold }}
       {{- if (default dict .Values.frontend.warmup).enabled }}
       # Only this service's own key is projected, under the fixed name
       # warmup.yaml, so --warmup-config is the same literal path in all

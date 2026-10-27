@@ -1,3 +1,15 @@
+{{- /*
+The six probe fields below come from .Values (AD-26, SPEC-autoscaler-
+readiness CAP-2): the warm-up dial's startup CPU burn is bounded at
+render time against this service's own probe budgets, and a guard cannot
+read a literal. The include validates the whole block's shape first, so
+an absent or half-overridden `probes` gives one of templates/_warmup.tpl's
+named failures instead of a raw Helm nil-pointer error naming an
+expression -- and it runs on every render, dial on or off, because these
+fields render unconditionally. See values.yaml's "Probe timings" for the
+budget arithmetic and for why the fields are values at all.
+*/ -}}
+{{- include "cloudbench.warmup.validateProbes" (dict "cfgFile" "templates/_warmup.tpl" "Values" .Values "service" "checkout") -}}
 # Literal Service/Deployment name "checkout" (AD-20) -- see
 # control-plane-deployment.yaml for why no fullname prefixing is used.
 # --nats-url points at this chart's own "nats" Service (AD-9) by its
@@ -82,8 +94,9 @@ spec:
             httpGet:
               path: /readyz
               port: http
-            initialDelaySeconds: 2
-            periodSeconds: 5
+            initialDelaySeconds: {{ .Values.checkout.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.checkout.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.checkout.probes.readiness.failureThreshold }}
           # livenessProbe's own initialDelaySeconds is sized past checkout's
           # worst-case startup budget, not the generic default: /healthz
           # only starts answering once cmd/checkout's startup.Retry chain
@@ -95,9 +108,9 @@ spec:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 65
-            periodSeconds: 10
-            failureThreshold: 3
+            initialDelaySeconds: {{ .Values.checkout.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.checkout.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.checkout.probes.liveness.failureThreshold }}
       {{- if (default dict .Values.checkout.warmup).enabled }}
       # Only this service's own key is projected, under the fixed name
       # warmup.yaml, so --warmup-config is the same literal path in all

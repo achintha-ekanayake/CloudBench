@@ -90,11 +90,20 @@ func run(args []string) error {
 		return err
 	}
 
+	// Installed ABOVE the warm-up dial -- see cmd/catalog/main.go for
+	// why the order of these two is load-bearing, and for the fact that
+	// it is NOT pinned by a test in either of these two binaries: only
+	// cmd/frontend's run() is invoked under test, so reordering these two
+	// statements here reinstates an un-interruptible burn with the whole
+	// suite green.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Validated before the listener is served -- see cmd/catalog/main.go
 	// for why, and for why the dial goes inside checkout.NewHandler's own
 	// mux (inside metricsmw's measurement boundary, around the
 	// POST /checkout route only, clear of the probe and scrape routes).
-	dial, err := warmup.Middleware("checkout", *warmupConfig)
+	dial, err := warmup.Middleware(ctx, "checkout", *warmupConfig)
 	if err != nil {
 		return fmt.Errorf("checkout: %w", err)
 	}
@@ -102,9 +111,6 @@ func run(args []string) error {
 	publisher := &jetstreamPublisher{js: js}
 
 	log.Printf("checkout: listening on %s", ln.Addr())
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	err = httpserver.Serve(ctx, ln, newHandler(publisher, nc, dial...), shutdownTimeout)
 	log.Printf("checkout: stopped (err=%v)", err)

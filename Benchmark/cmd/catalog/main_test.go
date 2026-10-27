@@ -391,7 +391,7 @@ func durationSum(t *testing.T, h http.Handler, route string) float64 {
 func TestWarmupDial_SlowsTheDomainRouteButNotTheProbes(t *testing.T) {
 	const route = "GET /catalog/{id}"
 
-	dial, err := warmup.Middleware("catalog", writeDialConfig(t))
+	dial, err := warmup.Middleware(context.Background(), "catalog", writeDialConfig(t))
 	if err != nil {
 		t.Fatalf("warmup.Middleware() error = %v, want nil", err)
 	}

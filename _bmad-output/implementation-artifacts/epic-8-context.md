@@ -14,6 +14,7 @@ Spec story `N` is sprint-status story `8.N`; commit subjects for this spec read 
 - Story 8.2: CPU requests and limits on domain Deployments
 - Story 8.3: Prometheus limits, allowlist, retention, scrape interval
 - Story 8.4: Warm-up dial with logs
+- Story 8.11: Startup CPU burn with probe-derived bounds -- split out of 8.4 at that story's token gate (2026-10-27). 8.4 ships the per-request knobs, their ramps and the stage logs; 8.11 ships the dial's optional startup CPU burn, the move of the three dialled services' six probe fields into `values.yaml`, and AD-26's render-time guard bounding the burn against those fields. It does NOT own the per-request CPU cost's missing numeric ceiling, which was split off again and is tracked in `deferred-work.md` with no story.
 - Story 8.5: G3 scale-out delay tool with HTML report
 - Story 8.6: Port catalog to Java Spring Boot, Node and Python
 - Story 8.7: Calibration runs, presets and dial overlay
@@ -52,7 +53,7 @@ The scale-out delay report is one self-contained HTML page generated from the JS
 ## Cross-Story Dependencies
 
 - Story 8.1 is the foundation and blocks 8.3, 8.4 and 8.5 — per-pod rates are how everything downstream is verified.
-- Story 8.4 depends on 8.1 for per-pod verification and ships the dial mechanism only, no preset values.
+- Story 8.4 depends on 8.1 for per-pod verification and ships the per-request dial mechanism only -- no preset values, and (corrected 2026-10-27) not the startup CPU burn or AD-26's probe-derived guard, which are Story 8.11's. Story 8.11 depends on 8.4, since it adds a key and a guard to the dial 8.4 shipped.
 - Story 8.5 depends on 8.1 and 8.4, and must work against a single pod of any runtime, since 8.7 uses it as the calibration instrument.
 - Story 8.7 depends on 8.4, 8.5 and 8.6; needs a live cluster, a pilot run to set the repeat count from observed spread, and human review of the curves before anything relies on the presets.
 - Story 8.9 depends on 8.5 (its warmed judgement drives the wait step) and 8.8 (the flag detects "a run is active").
