@@ -5,6 +5,19 @@
 IMAGE_TAG ?= dev
 SERVICES  := control-plane frontend catalog checkout orders
 
+# The cluster every load target targets by name. Both tools default to a
+# cluster named after themselves -- `kind` and `k3s-default` -- and this
+# project's cluster is neither, so without these the load targets fail
+# with `no nodes found for cluster "kind"` after building every image
+# successfully. That cost Stories 8.5 and 8.6 a hand-run
+# `kind load docker-image ... --name cloudbench` each, and AGENTS.md
+# names `make load-images-kind` as the prerequisite for *any*
+# live-cluster verification, so every story's live check hit it.
+# Override for a differently-named cluster:
+#   make load-images-kind KIND_CLUSTER=other
+KIND_CLUSTER ?= cloudbench
+K3D_CLUSTER  ?= cloudbench
+
 .PHONY: build-images
 build-images:
 	@for svc in $(SERVICES); do \
@@ -17,15 +30,15 @@ build-images:
 .PHONY: load-images-kind
 load-images-kind: build-images
 	@for svc in $(SERVICES) fault-daemon; do \
-		echo "loading cloudbench/$$svc:$(IMAGE_TAG) into kind"; \
-		kind load docker-image cloudbench/$$svc:$(IMAGE_TAG) || exit 1; \
+		echo "loading cloudbench/$$svc:$(IMAGE_TAG) into kind cluster $(KIND_CLUSTER)"; \
+		kind load docker-image cloudbench/$$svc:$(IMAGE_TAG) --name $(KIND_CLUSTER) || exit 1; \
 	done
 
 .PHONY: load-images-k3d
 load-images-k3d: build-images
 	@for svc in $(SERVICES) fault-daemon; do \
-		echo "loading cloudbench/$$svc:$(IMAGE_TAG) into k3d"; \
-		k3d image import cloudbench/$$svc:$(IMAGE_TAG) || exit 1; \
+		echo "loading cloudbench/$$svc:$(IMAGE_TAG) into k3d cluster $(K3D_CLUSTER)"; \
+		k3d image import cloudbench/$$svc:$(IMAGE_TAG) --cluster $(K3D_CLUSTER) || exit 1; \
 	done
 
 # ---------------------------------------------------------------------------
@@ -55,15 +68,15 @@ build-calibration-images:
 .PHONY: load-calibration-images-kind
 load-calibration-images-kind: build-calibration-images
 	@for rt in $(CALIBRATION_RUNTIMES); do \
-		echo "loading cloudbench/catalog-$$rt:$(IMAGE_TAG) into kind"; \
-		kind load docker-image cloudbench/catalog-$$rt:$(IMAGE_TAG) || exit 1; \
+		echo "loading cloudbench/catalog-$$rt:$(IMAGE_TAG) into kind cluster $(KIND_CLUSTER)"; \
+		kind load docker-image cloudbench/catalog-$$rt:$(IMAGE_TAG) --name $(KIND_CLUSTER) || exit 1; \
 	done
 
 .PHONY: load-calibration-images-k3d
 load-calibration-images-k3d: build-calibration-images
 	@for rt in $(CALIBRATION_RUNTIMES); do \
-		echo "importing cloudbench/catalog-$$rt:$(IMAGE_TAG) into k3d"; \
-		k3d image import cloudbench/catalog-$$rt:$(IMAGE_TAG) || exit 1; \
+		echo "importing cloudbench/catalog-$$rt:$(IMAGE_TAG) into k3d cluster $(K3D_CLUSTER)"; \
+		k3d image import cloudbench/catalog-$$rt:$(IMAGE_TAG) --cluster $(K3D_CLUSTER) || exit 1; \
 	done
 
 # ---------------------------------------------------------------------------
