@@ -152,6 +152,36 @@ which is why the script refuses rather than warns. Both pre-existing pods
 must be warm before the scale -- the ladder and `--settle` have to deliver
 that for two pods, and the JVM is the binding case.
 
+Scaling 2 -> 3 is necessary but not sufficient, and the second half is a
+change to the recorder (Finding 7). The judge starts each run with nothing
+latched, and the only reference available before anything is latched is the
+single-pod baseline -- which the pre-existing pods cannot clear at their
+shared load, for exactly the reason above. They would therefore never
+latch, the median would never be reached, and the newcomer would be judged
+against the baseline after all. So a `scale` run passes
+`--seed-prewindow-warm true`: every pod already Ready before the recording
+window opens is treated as warm from the first tick, and becomes the
+reference instead of the stored figure. The assumption is the operator's to
+make and this script makes it honestly -- those pods were warmed by its own
+ladder and settle, and it refuses to record a run whose generator never
+reached the rate or whose pods restarted on the way up.
+
+Such a pod is written as **`warm-at-start`** with source
+**`assumed-pre-window`**, never as `warmed`/`measured`: it has no observed
+warming transition and no Ready-to-warmed gap, and a reader counting
+`event == "warmed" && source == "measured"` must not be able to pick it up.
+A `bootstrap` run never passes the flag -- its single pod predates the
+window too, and seeding it would fill the deliberately-inert stage column
+with false `warm`.
+
+**Run-acceptance rule.** A scale run is a valid measurement only if the row
+where the newcomer latches `warm` names authority `median-warm-pod`. The
+authority is per-round, so if one reference pod is unscrapable in precisely
+the latching round the judge falls back to the baseline for that round and
+the gap is confounded again (Finding 6). Check it against the retained
+events JSONL; a run that latched under `supplied-baseline` is discarded and
+re-run, not interpreted.
+
 A run is discarded, not kept, if its conditions drifted -- co-scheduled
 work, a cold image, or any restart inside the window, since a restart
 resets the counters the sampler reads. The raw JSONL of every run is

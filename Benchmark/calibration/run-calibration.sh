@@ -282,7 +282,15 @@ RECORDER_ARGS=(
         --output-dir "$OUT"
 )
 [ -n "$INTERVAL" ] && RECORDER_ARGS+=(--interval "$INTERVAL")
-[ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO")
+# --seed-prewindow-warm: the pods that predate the recording window are
+# the reference this run judges the newcomer against, instead of the
+# single-pod warmBaseline that a load-sharing pod cannot clear (Finding
+# 7). Sound here and only here: this script warmed those pods itself,
+# via the ladder and --settle above, and refuses to start if the
+# generator never reached the rate. A bootstrap passes it NEVER -- its
+# one pod predates the window too, and seeding it would fill the
+# deliberately-inert stage column with false `warm`.
+[ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO" --seed-prewindow-warm true)
 
 ( cd "$BENCHMARK" && go run ./cmd/scaleout-recorder "${RECORDER_ARGS[@]}" ) 2>&1 | tee "$OUT/recorder.log"
 RECORDER_EXIT="${PIPESTATUS[0]}"

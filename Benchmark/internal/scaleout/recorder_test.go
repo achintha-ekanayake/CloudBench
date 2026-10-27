@@ -1100,3 +1100,117 @@ func TestScaleHook_SurfacesARefusalNamingTheReplicaCount(t *testing.T) {
 		t.Fatalf("Run() = %q, want it to name both the flag value and the refusal", err)
 	}
 }
+
+// scrapePair programmes a pod whose rate-per-CPU is exactly ratePerCPU:
+// the derived figure is the served delta over the CPU delta, so a CPU delta
+// of one second makes the served delta the rate itself.
+func scrapePair(base time.Time, ratePerCPU float64) []Scrape {
+	return []Scrape{
+		{At: base, ServedTotal: 5000, CPUSeconds: 50, Buckets: buckets(5000)},
+		{At: base.Add(time.Second), ServedTotal: 5000 + ratePerCPU, CPUSeconds: 51, Buckets: buckets(5000 + ratePerCPU)},
+	}
+}
+
+// Finding 7 end to end. The fixture baseline wants 50 rate-per-CPU (40
+// after the 0.2 epsilon); pods sharing the offered rate read 30-32, which
+// is how a warm pod reads against a baseline measured on one pod carrying
+// the whole rate. Seeding makes those pods the reference, so the newcomer
+// is judged under the median against pods at its own per-pod load.
+func TestRecorder_SeedingMakesThePreWindowPodsTheReference(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+			warmPod("catalog-3", base.Add(-2*time.Second)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+			"catalog-3": scrapePair(base, 31),
+		},
+		func(o *Options) { o.SeedPreWindowWarm = true })
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	byPodEvent := map[string]EventRow{}
+	for _, row := range h.eventRows(t) {
+		if row.Event == EventWarmed || row.Event == EventWarmAtStart {
+			byPodEvent[row.Pod] = row
+		}
+	}
+
+	// The two pods that predate the run: assumed, not measured, and
+	// carrying no reference figures because nothing was compared.
+	for _, pod := range []string{"catalog-1", "catalog-2"} {
+		row, ok := byPodEvent[pod]
+		if !ok {
+			t.Fatalf("%s: no warm event, want %q", pod, EventWarmAtStart)
+		}
+		if row.Event != EventWarmAtStart {
+			t.Fatalf("%s: event = %q, want %q -- a reference pod is not an observed warming transition", pod, row.Event, EventWarmAtStart)
+		}
+		if row.Source != SourceAssumedPreWindow {
+			t.Fatalf("%s: source = %q, want %q", pod, row.Source, SourceAssumedPreWindow)
+		}
+		if row.Authority != "" {
+			t.Fatalf("%s: authority = %q, want empty -- nothing was judged", pod, row.Authority)
+		}
+	}
+
+	// The newcomer: measured, and against the seeded pods' median (31)
+	// rather than the baseline's 50.
+	fresh, ok := byPodEvent["catalog-3"]
+	if !ok {
+		t.Fatal("catalog-3: no warm event, want a measured one")
+	}
+	if fresh.Event != EventWarmed || fresh.Source != SourceMeasured {
+		t.Fatalf("catalog-3: event/source = %q/%q, want %q/%q", fresh.Event, fresh.Source, EventWarmed, SourceMeasured)
+	}
+	if fresh.Authority != warmjudge.AuthorityMedian {
+		t.Fatalf("catalog-3: authority = %q, want %q -- this is the whole point of seeding", fresh.Authority, warmjudge.AuthorityMedian)
+	}
+	if fresh.RefServedRatePerCPU != 31 {
+		t.Fatalf("catalog-3: reference rate-per-CPU = %v, want the seeded pods' median 31", fresh.RefServedRatePerCPU)
+	}
+}
+
+// The same run with seeding off, which is the default: nothing latches, so
+// the median is never reached and the run would report a gap measured
+// against a bar no pod at this load can hold. Pins the old behaviour so the
+// flag cannot change it by accident.
+func TestRecorder_WithoutSeedingSharedLoadPodsNeverLatch(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+			warmPod("catalog-3", base.Add(-2*time.Second)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+			"catalog-3": scrapePair(base, 31),
+		}, nil)
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	for _, row := range h.eventRows(t) {
+		if row.Event == EventWarmed || row.Event == EventWarmAtStart {
+			t.Fatalf("unseeded run emitted %q for %s, want no warm event at all", row.Event, row.Pod)
+		}
+	}
+	for _, row := range h.sampleRows(t) {
+		if row.Stage == warmup.StageWarm {
+			t.Fatalf("unseeded run judged %s warm, want %q", row.Pod, warmup.StageReadyWarming)
+		}
+	}
+}

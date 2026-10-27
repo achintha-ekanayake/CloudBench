@@ -348,3 +348,96 @@ func writeArtifact(t *testing.T, body string) string {
 	}
 	return path
 }
+
+// The Finding 7 scenario, reduced to its mechanics: pods sharing the
+// offered rate read BELOW the single-pod baseline, so without seeding they
+// never latch, the median is never reached, and a newcomer is judged
+// against that same unclearable baseline. Seeding them makes the median
+// reachable and the reference load-matched.
+func TestJudge_SeedingMakesTheMedianReachableWhenTheBaselineIsUnclearable(t *testing.T) {
+	// 70 is below the baseline's warm bar (100 * 0.8 = 80), the way a warm
+	// pod sharing the offered rate reads against a baseline measured on one
+	// pod carrying all of it.
+	shared := map[string]Sample{
+		"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 70},
+		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 72},
+	}
+
+	// Unseeded: neither latches, so the baseline still governs and a
+	// newcomer at the same honest load is judged against it too.
+	unseeded := New(validThresholds(t))
+	got := unseeded.Judge(shared)
+	if got["pod-a"].Stage != warmup.StageReadyWarming {
+		t.Fatalf("unseeded stage = %q, want %q -- the premise of this test is that it cannot clear the baseline", got["pod-a"].Stage, warmup.StageReadyWarming)
+	}
+	if warm := unseeded.WarmPods(); len(warm) != 0 {
+		t.Fatalf("unseeded WarmPods() = %v, want none latched", warm)
+	}
+	withNewcomer := map[string]Sample{
+		"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 70},
+		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 72},
+		"pod-c": {P95LatencyMs: 9, ServedRatePerCPU: 71},
+	}
+	if a := unseeded.Judge(withNewcomer)["pod-c"].Authority; a != AuthorityBaseline {
+		t.Fatalf("unseeded newcomer authority = %q, want %q", a, AuthorityBaseline)
+	}
+
+	// Seeded: the two pods that predate the run are the reference, so the
+	// newcomer is judged against their median (71) and not the baseline.
+	seeded := New(validThresholds(t))
+	seeded.SeedPreWindowWarm("pod-a", "pod-b")
+	if warm := seeded.WarmPods(); len(warm) != 2 {
+		t.Fatalf("seeded WarmPods() = %v, want both latched without being judged", warm)
+	}
+	v := seeded.Judge(withNewcomer)["pod-c"]
+	if v.Authority != AuthorityMedian {
+		t.Fatalf("seeded newcomer authority = %q, want %q", v.Authority, AuthorityMedian)
+	}
+	if v.RefServedRatePerCPU != 71 {
+		t.Fatalf("reference rate-per-CPU = %v, want the median of the two seeded pods (71)", v.RefServedRatePerCPU)
+	}
+	if v.Stage != warmup.StageWarm {
+		t.Fatalf("stage = %q, want %q -- 71 is at the median, so it is warm", v.Stage, warmup.StageWarm)
+	}
+}
+
+// A seeded pod must be reportable as an assumption. Without the flag on the
+// verdict the recorder would write it as an observed `warmed` transition.
+func TestJudge_SeededPodIsMarkedPreWindowAndAJudgedOneIsNot(t *testing.T) {
+	j := New(validThresholds(t))
+	j.SeedPreWindowWarm("pod-seeded")
+
+	got := j.Judge(map[string]Sample{
+		"pod-seeded": {P95LatencyMs: 9, ServedRatePerCPU: 70},
+		"pod-judged": {P95LatencyMs: 9, ServedRatePerCPU: 110},
+	})
+	if !got["pod-seeded"].PreWindowWarm {
+		t.Fatal("seeded pod: PreWindowWarm = false, want true")
+	}
+	if got["pod-seeded"].Stage != warmup.StageWarm {
+		t.Fatalf("seeded pod stage = %q, want %q", got["pod-seeded"].Stage, warmup.StageWarm)
+	}
+	if got["pod-judged"].PreWindowWarm {
+		t.Fatal("judged pod: PreWindowWarm = true, want false -- it cleared the bar on its own")
+	}
+	if got["pod-judged"].Stage != warmup.StageWarm {
+		t.Fatalf("judged pod stage = %q, want %q", got["pod-judged"].Stage, warmup.StageWarm)
+	}
+}
+
+// Seeding latches, it does not fabricate figures: an idle seeded pod has no
+// rate-per-CPU to contribute and must stay out of the reference, the same
+// rule comparable() already applies to a judged warm pod.
+func TestJudge_SeededIdlePodDoesNotEnterTheReference(t *testing.T) {
+	j := New(validThresholds(t))
+	j.SeedPreWindowWarm("pod-a", "pod-idle")
+
+	v := j.Judge(map[string]Sample{
+		"pod-a":    {P95LatencyMs: 9, ServedRatePerCPU: 70},
+		"pod-idle": {P95LatencyMs: 9, ServedRatePerCPU: 0},
+		"pod-c":    {P95LatencyMs: 9, ServedRatePerCPU: 71},
+	})["pod-c"]
+	if v.Authority != AuthorityBaseline {
+		t.Fatalf("authority = %q, want %q -- one comparable seeded pod is below minWarmPodsForMedian", v.Authority, AuthorityBaseline)
+	}
+}

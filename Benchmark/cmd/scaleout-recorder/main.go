@@ -59,6 +59,10 @@ func run(args []string) error {
 	conditions := fs.String("conditions", "", "comma-separated condition names recorded verbatim into every row (e.g. image-cached,node-idle,one-pod-at-once) -- declared by the operator, since node load and image-cache state have no honest reading from inside this tool")
 	outputDir := fs.String("output-dir", ".", "directory to write the two JSONL files into")
 	scaleTo := fs.String("scale-to", "", "optionally scale --service to this replica count once the pre-scale baseline is recorded. For calibration runs only: the autoscaler-owned flag (`control-plane lifecycle autoscaler-owned`) refuses a scale with 409 autoscaler_owned during a real autoscaler run, which is expected")
+	// A string rather than a flag.Bool, to keep this file's stated
+	// convention that no flag.Bool exists anywhere in the module. Parsed
+	// by hand below, like --interval and --duration.
+	seedPreWindowWarm := fs.String("seed-prewindow-warm", "false", "true treats pods already Ready before the run starts as warm from the first tick, so they are the reference a scale-out verdict is judged against instead of the supplied single-pod baseline. Only sound when the caller warmed those pods itself (a warm-up ladder and a settle period); a bootstrap run must leave it false")
 	kubeconfig := fs.String("kubeconfig", "", "path to the kubeconfig; defaults to the usual discovery (KUBECONFIG, then ~/.kube/config)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -135,11 +139,17 @@ func run(args []string) error {
 	}
 	defer samplesFile.Close()
 
+	seedWarm, err := strconv.ParseBool(*seedPreWindowWarm)
+	if err != nil {
+		return fmt.Errorf("--seed-prewindow-warm %q: must be true or false", *seedPreWindowWarm)
+	}
+
 	opts := scaleout.Options{
-		Service:    *service,
-		Conditions: splitConditions(*conditions),
-		Interval:   tick,
-		Window:     window,
+		Service:           *service,
+		Conditions:        splitConditions(*conditions),
+		Interval:          tick,
+		Window:            window,
+		SeedPreWindowWarm: seedWarm,
 	}
 	if *scaleTo != "" {
 		// Through the Cluster, so the kubeconfig is loaded once for the

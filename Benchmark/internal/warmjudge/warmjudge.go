@@ -166,6 +166,11 @@ type Verdict struct {
 	Authority           string
 	RefP95LatencyMs     float64
 	RefServedRatePerCPU float64
+	// PreWindowWarm marks a pod that is warm because it was already
+	// serving before the run began, not because this tool watched it
+	// warm. The caller needs the distinction to avoid writing a `warmed`
+	// event for a transition nobody observed -- see SeedPreWindowWarm.
+	PreWindowWarm bool
 }
 
 // Judge holds the per-pod latch across rounds. AD-24 latches `warm` for a
@@ -181,6 +186,11 @@ type Verdict struct {
 type Judge struct {
 	th   Thresholds
 	warm map[string]bool
+	// preWindow is the subset of warm that was seeded rather than judged.
+	// Kept separate from warm instead of as a tri-state because every
+	// read of warm asks "is this pod warm", and exactly one place asks
+	// "and how do we know".
+	preWindow map[string]bool
 }
 
 // New returns a Judge over th. th is expected to have passed Validate --
@@ -188,7 +198,43 @@ type Judge struct {
 // silently judging on zero, which is the louder and therefore safer of the
 // two failures.
 func New(th Thresholds) *Judge {
-	return &Judge{th: th, warm: map[string]bool{}}
+	return &Judge{th: th, warm: map[string]bool{}, preWindow: map[string]bool{}}
+}
+
+// SeedPreWindowWarm latches pods warm without comparing them to anything.
+//
+// It exists for the one case where measurement cannot answer the question
+// it is being asked. A scale-out run judges a new pod against a reference,
+// and the only reference available before anything is latched is the
+// supplied single-pod baseline -- but a baseline measured on one pod
+// carrying the whole offered rate is not a valid reference for pods that
+// share that rate, because per-pod overhead that does not scale with
+// requests is amortised over fewer requests (Story 8.7, Finding 5:
+// measured at -2.2% for Go, -5.3% Python, -11.5% Java, -15.8% Node, which
+// puts three of the four below their own warm threshold while fully warm).
+// Those pods therefore never latch, minWarmPodsForMedian is never reached,
+// and the newcomer is judged against the baseline anyway -- the confound
+// the median authority exists to remove (Finding 7).
+//
+// Seeding the pods that predate the run breaks that circle: they enter
+// reference() as soon as they carry a comparable sample, so the newcomer
+// is judged under AuthorityMedian against pods at its OWN per-pod load,
+// and the supplied baseline is never consulted as a reference at all.
+//
+// This does not weaken AD-24's "measurement is the sole authority", and it
+// is not a declared marker: the figures a seeded pod contributes are read
+// off that pod live, this tick, under the same load. What is assumed is
+// only that a pod which was already serving before the run began was warm
+// when it began -- which the caller establishes by construction and not by
+// guessing (scaleout seeds on Ready preceding the run's start, after the
+// operator's own warm-up ladder and settle). A verdict for a seeded pod
+// carries PreWindowWarm so a caller never reports it as an observed
+// warming transition.
+func (j *Judge) SeedPreWindowWarm(pods ...string) {
+	for _, pod := range pods {
+		j.warm[pod] = true
+		j.preWindow[pod] = true
+	}
 }
 
 // Judge evaluates one round of samples and returns a verdict per pod, keyed
@@ -214,6 +260,7 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 			Authority:           authority,
 			RefP95LatencyMs:     refP95,
 			RefServedRatePerCPU: refRate,
+			PreWindowWarm:       j.preWindow[pod],
 		}
 		switch {
 		case j.warm[pod]:
@@ -281,7 +328,10 @@ func (j *Judge) reference(samples map[string]Sample) (p95, rate float64, authori
 	for _, pod := range sortedPods(samples) {
 		// Latched warm AND carrying both signals: a warm pod with nothing
 		// to report this round contributes nothing to the reference rather
-		// than contributing a zero.
+		// than contributing a zero. A pod latched by SeedPreWindowWarm
+		// counts here exactly like a judged one, which is the point of
+		// seeding: the figures it contributes are read off it live, this
+		// tick, at the same per-pod load as the pod being judged.
 		if j.warm[pod] && comparable(samples[pod]) {
 			p95s = append(p95s, samples[pod].P95LatencyMs)
 			rates = append(rates, samples[pod].ServedRatePerCPU)

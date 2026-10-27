@@ -34,6 +34,25 @@ type Options struct {
 	// Now is the clock seam, so a run's timing is testable without
 	// sleeping through it.
 	Now func() time.Time
+	// SeedPreWindowWarm treats every pod that was already Ready before the
+	// run started as warm from the first tick, without judging it.
+	//
+	// It is what makes a scale-out run measure the thing it claims to.
+	// With it off, nothing is latched when the first verdict is formed, so
+	// the reference is the supplied single-pod baseline -- which pods
+	// sharing the offered rate cannot clear (Story 8.7, Findings 5 and 7),
+	// so they never latch, the median is never reached, and the new pod is
+	// judged against that baseline too. With it on, the pods that predate
+	// the run are the reference, read live at the same per-pod load as the
+	// pod being judged.
+	//
+	// Off by default: it is an assumption about pods this run never saw
+	// start, sound only when the caller established their warmth itself
+	// (a warm-up ladder and a settle period, as calibration/run-calibration.sh
+	// does before a `scale` run). A bootstrap run must leave it off -- its
+	// single pod predates the window too, and seeding it would turn a
+	// deliberately inert stage column into a stream of false `warm`.
+	SeedPreWindowWarm bool
 	// AfterFirstTick runs once, after the first observation is recorded and
 	// before any further tick. It exists so an optional --scale-to can fire
 	// *after* the pre-scale baseline is already in the files: scaling first
@@ -230,6 +249,24 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		rows[pod.Name] = row
 	}
 
+	// Seeding runs before the round is judged, so the pods that predate
+	// the run are available as its reference from the very first verdict.
+	//
+	// Applied every tick rather than only the first: "Ready before the run
+	// started" is a property of a fixed instant, so it cannot become true
+	// later for a pod that did not have it, and re-checking costs a map
+	// lookup. That also catches a pre-existing pod the apiserver did not
+	// list on the first tick. The pod a scale-out adds is excluded by
+	// construction -- AfterFirstTick fires --scale-to after the first tick,
+	// so its Ready necessarily follows r.start.
+	if r.opts.SeedPreWindowWarm {
+		for _, pod := range pods {
+			if !pod.Ready.IsZero() && pod.Ready.Before(r.start) {
+				r.judge.SeedPreWindowWarm(pod.Name)
+			}
+		}
+	}
+
 	// One judgement for the whole round, so every pod in it is compared
 	// against the same reference.
 	verdicts := r.judge.Judge(samples)
@@ -239,21 +276,32 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		rows[pod] = row
 		r.lastVerdict[pod] = verdict
 		if verdict.Stage == warmup.StageWarm {
-			if err := r.emitOnce(pod, EventWarmed, EventRow{
-				TS:                         rfc3339(r.opts.Now()),
-				Service:                    r.opts.Service,
-				Pod:                        pod,
-				Event:                      EventWarmed,
-				Stage:                      warmup.StageWarm,
-				Source:                     SourceMeasured,
-				Conditions:                 r.opts.Conditions,
-				SecondsSinceStart:          r.opts.Now().Sub(r.start).Seconds(),
-				TimestampResolutionSeconds: r.opts.Interval.Seconds(),
-				Authority:                  verdict.Authority,
-				RefP95LatencyMs:            verdict.RefP95LatencyMs,
-				RefServedRatePerCPU:        verdict.RefServedRatePerCPU,
-				Detail:                     "measured: p95 and served-rate-per-CPU within thresholds; latched for this pod's lifetime",
-			}); err != nil {
+			// A seeded pod gets its own event, with no authority and no
+			// reference figures: nothing was compared, so quoting a
+			// reference would dress an assumption up as a judgement. See
+			// EventWarmAtStart.
+			event, source, detail := EventWarmed, SourceMeasured, "measured: p95 and served-rate-per-CPU within thresholds; latched for this pod's lifetime"
+			row := EventRow{
+				Authority:           verdict.Authority,
+				RefP95LatencyMs:     verdict.RefP95LatencyMs,
+				RefServedRatePerCPU: verdict.RefServedRatePerCPU,
+			}
+			if verdict.PreWindowWarm {
+				event, source = EventWarmAtStart, SourceAssumedPreWindow
+				detail = "assumed: Ready before the run started, so it serves as the load-matched reference for pods judged during it; no warming transition was observed and this pod has no Ready-to-warmed gap"
+				row = EventRow{}
+			}
+			row.TS = rfc3339(r.opts.Now())
+			row.Service = r.opts.Service
+			row.Pod = pod
+			row.Event = event
+			row.Stage = warmup.StageWarm
+			row.Source = source
+			row.Conditions = r.opts.Conditions
+			row.SecondsSinceStart = r.opts.Now().Sub(r.start).Seconds()
+			row.TimestampResolutionSeconds = r.opts.Interval.Seconds()
+			row.Detail = detail
+			if err := r.emitOnce(pod, event, row); err != nil {
 				return err
 			}
 		}
