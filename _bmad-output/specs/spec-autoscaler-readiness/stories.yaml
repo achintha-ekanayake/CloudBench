@@ -103,11 +103,13 @@
     guard.
 
 - id: "5"
-  title: G3 scale-out delay tool with HTML report
+  title: G3 scale-out delay recorder
   description: >-
     Builds the per-pod timestamp recorder (created, scheduled, started, Ready,
-    warmed) with JSONL output and a self-contained HTML timeline report
-    (SPEC.md CAP-3). Depends on Stories 1 and 4.
+    warmed) with JSONL output, plus internal/warmjudge -- the one shared warmed
+    judgement AD-24 requires, which Story 9 also calls (SPEC.md CAP-3).
+    Depends on Stories 1 and 4. The HTML report was split into Story 12 at this
+    story's scope gate (2026-10-27).
   spec_checkpoint: true
   invoke_dev_with: >-
     Warmed is judged on p95 latency and served-rate-per-CPU against the median
@@ -116,6 +118,23 @@
     re-apply offline. Pod-level only. The report is one HTML file, no server.
     The tool must also work against a single pod of any runtime, since
     Story 7 uses it for calibration.
+
+- id: "12"
+  title: G3 HTML timeline report
+  description: >-
+    Renders Story 5's JSONL into one self-contained HTML page: the capacity
+    curve against time since start, latency and CPU against time, the per-pod
+    created/scheduled/started/Ready/warmed timeline, and the Ready-to-warmed
+    gap as a sensitivity curve over the warmed thresholds (SPEC.md CAP-3).
+    Split out of Story 5 at its scope gate (2026-10-27). Depends on Story 5.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    One HTML file, no server, no CDN reference and no new module dependency --
+    the module has no charting library, so hand-built inline SVG via
+    html/template, which is its first use of it. Read the two JSONL files only;
+    never re-derive a warmed verdict, since internal/warmjudge owns that rule.
+    The dial-overlay view needs Story 7's configured curve and cannot be
+    finished here.
 
 - id: "6"
   title: Port catalog to Java Spring Boot, Node and Python

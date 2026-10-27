@@ -44,9 +44,13 @@ Adds a Helm-configurable warm-up dial to `frontend`, `catalog` and `checkout`, o
 
 Adds the warm-up dial's optional startup CPU burn and the render-time guard bounding it against each service's own probe budget, moving the chart's probe timings into `values.yaml` so the guard can read them (SPEC.md CAP-2). Split from Story 8.4 at planning time; depends on Story 8.4. Listed fifth to mirror `stories.yaml`'s execution order, where spec story id `11` runs directly after id `4`; the id is non-sequential because ids 5-10 are referenced from six `sprint-status.yaml` keys, the architecture spine and several story specs, and renumbering them would invalidate all of it.
 
-### Story 8.5: G3 scale-out delay tool with HTML report
+### Story 8.5: G3 scale-out delay recorder
 
-Builds the per-pod timestamp recorder (created, scheduled, started, Ready, warmed) with JSONL output and a self-contained HTML timeline report (SPEC.md CAP-3). Depends on Stories 8.1 and 8.4.
+Builds the per-pod timestamp recorder (created, scheduled, started, Ready, warmed) with JSONL output, plus `internal/warmjudge` -- the one shared warmed judgement AD-24 requires, which Story 8.9 also calls (SPEC.md CAP-3). Depends on Stories 8.1 and 8.4. **Narrowed 2026-10-27:** the HTML timeline report was split into Story 8.12 at this story's own scope gate, the same gate that split 8.11 out of 8.4; the recorder and the judgement are what Stories 8.7 and 8.9 depend on, and the report is presentation over files that already exist.
+
+### Story 8.12: G3 HTML timeline report
+
+Renders Story 8.5's JSONL into one self-contained HTML page -- the capacity curve against time since start, latency and CPU against time, the per-pod created/scheduled/started/Ready/warmed timeline, and the Ready-to-warmed gap as a sensitivity curve over the warmed thresholds (SPEC.md CAP-3). No server, no CDN, no new module dependency; the module has no charting library, so inline SVG via `html/template`. Depends on Story 8.5. Its fifth view -- the dial's configured curve overlaid on the measured one -- needs Story 8.7, which supplies that curve, so that view cannot be completed by this story alone. Id non-sequential for the reason Story 8.11's entry gives.
 
 ### Story 8.6: Port catalog to Java Spring Boot, Node and Python
 
