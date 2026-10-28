@@ -152,14 +152,36 @@ def ramp(pooled, gap, points=None):
     return [p for p in table if p[0] < round(gap)] + [(round(gap), 1.0)]
 
 
-def tolerance(gap, window):
-    """The agreed rule: max(20% of the measured gap, half the window).
+def tolerance(gap, window, gaps=()):
+    """max(20% of the measured gap, half the window, half the observed range).
 
-    Human decision 2026-10-28. One rule rather than four hand-picked
-    numbers, with a floor that keeps it from claiming precision this
-    instrument does not have below about half a window.
+    Human decision 2026-10-28, amended the same day. The first two terms
+    were the original rule: a relative term, and a floor that keeps it
+    from claiming precision this instrument does not have below about
+    half a window.
+
+    The third term was added because the rule was set against a
+    three-repeat spread and node's spread turned out to be 5.7x wider at
+    five repeats (9.8% -> 55.9% of the mean, Finding 18), leaving the
+    tolerance TIGHTER than the measurement's own reproducibility -- a
+    tolerance a measurement cannot itself hit is not a tolerance. Half
+    the observed range is the weakest honest form of that: it is the
+    spread the runs actually showed, not a distribution fitted to five
+    points.
+
+    It is a floor on all four runtimes and binds only on node. The
+    literature says to expect this and to report the spread rather than a
+    mean: Barrett et al., "Virtual Machine Warmup Blows Hot and Cold"
+    (OOPSLA 2017), measuring V8 among other VMs, found none of them warms
+    up consistently and only 43.3-56.5% of (VM, benchmark) pairs warm up
+    the way the two-phase model assumes. Their method used 30 fresh
+    process executions per configuration; five bounds a spread, it does
+    not characterise one.
     """
-    return max(0.2 * gap, window / 2)
+    terms = [0.2 * gap, window / 2]
+    if len(gaps) > 1:
+        terms.append((max(gaps) - min(gaps)) / 2)
+    return max(terms)
 
 
 def window(runtime):
@@ -183,7 +205,7 @@ def main(argv):
     gaps, pooled = pool(runs)
     mean_gap = statistics.mean(gaps)
     win = window(runtime)
-    tol = tolerance(mean_gap, win)
+    tol = tolerance(mean_gap, win, gaps)
 
     print(f"runtime:   {runtime}")
     print(f"runs:      {len(gaps)}  ({', '.join(os.path.basename(r).split('-')[0] for r in runs)})")
@@ -191,13 +213,18 @@ def main(argv):
     print(f"mean gap:  {mean_gap:.2f}s   range {max(gaps) - min(gaps):.2f}s "
           f"({100 * (max(gaps) - min(gaps)) / mean_gap:.1f}% of mean)")
     print(f"window:    {win:.0f}s   mean gap / window = {mean_gap / win:.2f}")
+    half_range = (max(gaps) - min(gaps)) / 2
+    which = "20% of the gap"
+    if win / 2 >= max(0.2 * mean_gap, half_range):
+        which = "half the window"
+    elif half_range >= max(0.2 * mean_gap, win / 2):
+        which = "half the observed range"
     notes = []
-    if tol > 0.2 * mean_gap:
-        notes.append("floor binds")
     if mean_gap < win:
         notes.append("gap is below its own window -- read it as a bound, not a figure")
-    print(f"tolerance: +/-{tol:.0f}s   = max(20% of gap, half the window)"
-          f"{'  [' + '; '.join(notes) + ']' if notes else ''}")
+    print(f"tolerance: +/-{tol:.0f}s   = max(20% of gap {0.2 * mean_gap:.0f}s, "
+          f"half the window {win / 2:.0f}s, half the observed range {half_range:.0f}s) "
+          f"-> {which}{'  [' + '; '.join(notes) + ']' if notes else ''}")
     print()
     first = pooled[0]
     print(f"first derivable reading: t={first[0]}s  capacity {first[1]:.2f}")

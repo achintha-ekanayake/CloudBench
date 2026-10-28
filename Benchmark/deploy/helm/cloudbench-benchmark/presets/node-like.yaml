@@ -27,15 +27,38 @@
 # is the test that catches the false latch of Finding 10). Node's warm-up
 # simply varies run to run.
 #
-# TOLERANCE -- AND ONE THING THE HUMAN SHOULD KNOW. The agreed rule is
-# `max(20% of the measured gap, half the window)`, which here is +/-52s
-# (the floor binds; 20% of the mean is 43s). But half the observed
-# run-to-run range is +/-60s, so **the rule is tighter than this
-# measurement's own reproducibility** -- the one runtime of the four where
-# that happens. The rule was agreed against the three-rep spread, before
-# reps 4 and 5 widened it. The figure is left as the rule states it,
-# flagged here rather than silently widened, because the rule is the
-# human's to amend.
+# TOLERANCE: +/-60s. The rule is
+# `max(20% of the measured gap, half the window, half the observed range)`
+# -- here 43s, 52s and 60s respectively, so the observed range sets it.
+# Node is the only runtime of the four where that third term binds.
+#
+# It was added for this runtime. The original rule had two terms and gave
+# +/-52s, which was TIGHTER than the measurement's own reproducibility:
+# the rule had been set against the three-repeat spread, before reps 4 and
+# 5 widened it 5.7-fold. A tolerance a measurement cannot itself hit is
+# not a tolerance, so the human amended the rule rather than this figure.
+#
+# The literature says to expect exactly this and to report the spread
+# rather than a mean. Barrett, Bolz-Tereick, Killick, Mount and Tratt,
+# "Virtual Machine Warmup Blows Hot and Cold" (OOPSLA 2017,
+# doi:10.1145/3133876), measured V8 among other VMs and found that only
+# 43.3-56.5% of (VM, benchmark) pairs warm up the way the two-phase model
+# assumes, and that none of the VMs warms up consistently. The mechanism
+# fits: V8 promotes code through tiers on accumulated call counts, and
+# with connection balancing deciding the traffic split (AD-3) a pod
+# accumulates those calls at a rate that differs run to run.
+#
+# Their method used **30 fresh process executions** per configuration.
+# Five bounds a spread; it does not characterise one. Treat +/-60s as the
+# weakest honest tolerance this measurement supports, not as a
+# distribution.
+#
+# One documented mitigation is deliberately NOT applied: Node's
+# `NODE_COMPILE_CACHE` persists V8 code cache to disk and speeds later
+# loads. Enabling it would reduce the very warm-up this preset exists to
+# describe, it slows the first load, and its cache is tied to the Node
+# version. It belongs in a researcher's own experiment design, not in the
+# calibration subject.
 #
 # PROVENANCE -- every figure above comes from these runs and nothing else:
 #   Benchmark/calibration/runs/20261028T060514Z-node-scale-r1  gap 244.92s

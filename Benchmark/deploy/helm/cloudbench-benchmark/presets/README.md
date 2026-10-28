@@ -19,8 +19,23 @@ carry five repeats rather than three, because they are the two that encode an
 actual delay figure rather than a bound — and that mattered: three repeats put
 Node's run-to-run spread at 9.8% of the mean, five put it at **55.9%**. Read
 `node-like`'s 215.6s as a central value with wide spread, not a figure good to
-the second; its own header says so and names the one place the agreed
-tolerance rule is tighter than the measurement's reproducibility.
+the second; its own header says so, and cites the literature that says a
+tiered JIT behaving this way is the norm rather than a measurement fault.
+
+**Tolerance**, used by the overlay reports in
+`Benchmark/calibration/overlays/`:
+`max(20% of the mean gap, half the window, half the observed range)` —
+±30s `go-like`, ±60s `node-like`, ±75s `jvm-like`. The third term was added
+after five repeats showed Node's real spread, because the two-term rule had
+left the tolerance tighter than the measurement could itself hit.
+
+**One limit of the one-preset-per-class decision, stated plainly.** Python
+measures ~18.5s faster than `go-like` declares. Both figures are upper
+bounds and 7.5s is consistent with "at most 26s", so the overlay reports it
+as `within-bound` — but a researcher dialling Python with `go-like` gets a
+warm-up slower than real Python. If that matters for your experiment,
+measure Python and write your own values file; the dial has never needed a
+shipped preset.
 
 **Read `go-like` as a bound, not a figure.** Its mean Ready-to-warmed gap is
 26.2s with a run-to-run range of 62.3% of the mean, against a 60s measurement

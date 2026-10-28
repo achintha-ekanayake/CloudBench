@@ -188,6 +188,67 @@ resets the counters the sampler reads. The raw JSONL of every run is
 retained either way, so changing a threshold re-applies offline with no new
 cluster run.
 
+**The acceptance rules are a script, not a checklist.** `check-run.py`
+accepts or rejects a run by the same rules every time: the authority above,
+a stated sustained streak, two seeded reference pods with no contradicting
+`never-warmed` row, the achieved rate within 5% of the offered one, zero
+restarts either side of the window, and -- added after a run passed every
+other rule and was still wrong -- that **the latch HELD**. `warm` latches
+for a pod's lifetime (AD-24), so a pod that falls back well below warm
+capacity afterwards was never warm: the criterion was cleared by an
+excursion. That rule rejects `runs/20261028T015124Z-java-scale-r1`
+automatically, where only a human reading the series had caught it.
+
+**From a run to a preset.** `derive-preset.py <runtime>` pools a runtime's
+accepted runs and reads the ramp off them: capacity(t) is the newcomer's
+served-rate-per-CPU as a fraction of the median of the warm pods beside it,
+sampled from its own Ready instant, which is exactly what the dial's `cpu`
+knob moves. Nothing is fitted. Only `cpu` gets a ramp -- p95 latency at this
+rate sits inside `metricsmw`'s first histogram bucket, so there is no
+measured request-time curve and inventing one is what CAP-8 forbids.
+
+**Which runs may be cited is `runs/citable.txt`, not a glob.** Deriving by
+filename pattern silently pooled four superseded runs on the first attempt
+and produced a mean half the real figure. Three retained runs are
+structurally indistinguishable from the citable ones -- same method, same
+`replicas_from`, a real `warmed` row -- and are invalid for reasons only the
+ledger knows, so `derive-preset.py` refuses any run the ledger does not
+list.
+
+**Repeat counts are per class, and the fast ones are bounds.** Go and
+Python are measured three times; Node and Java five. Below roughly half its
+window this instrument measures its own estimator settling rather than the
+pod warming, so Go's and Python's figures are *upper bounds* and more
+repeats of them would not change that. Node's and Java's gaps exceed their
+windows, so those are quantities -- and they needed the extra repeats:
+three put Node's run-to-run spread at 9.8% of the mean, five put it at
+**55.9%**.
+
+**Expect a JIT runtime's warm-up to vary, and report the spread.** Barrett,
+Bolz-Tereick, Killick, Mount and Tratt, *Virtual Machine Warmup Blows Hot
+and Cold* (OOPSLA 2017, doi:10.1145/3133876), measured V8 among other VMs
+and found only 43.3-56.5% of (VM, benchmark) pairs warm up the way the
+two-phase model assumes, and that **none of the VMs warms up
+consistently**. The mechanism fits what we measured: V8 promotes code
+through tiers on accumulated call counts, and with connection balancing
+deciding the traffic split (AD-3) a pod accumulates those calls at a rate
+that differs run to run. Their method used 30 fresh process executions per
+configuration -- five bounds a spread, it does not characterise one, and
+every overlay artifact says so.
+
+Node's `NODE_COMPILE_CACHE` is a documented way to cut that variance by
+persisting V8 code cache to disk. It is deliberately **not** used here: it
+would reduce the very warm-up these presets exist to describe, it slows the
+first load, and its cache is tied to the Node version. It belongs in a
+researcher's experiment design, not in the calibration subject.
+
+**The overlay artifacts** (`overlays/`, written by `overlay.py`) report the
+configured curve against the measured one, point by point, with the
+deviation and a verdict. See `overlays/README.md` for the one distinction
+that matters there: a preset checked against the runs it came from proves
+nothing about the dial, and is marked `"circular": true` so a reader cannot
+mistake it for the run that does.
+
 ## The shared contract
 
 Every port reproduces the Go service's **observable surface** on the paths
