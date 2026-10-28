@@ -50,7 +50,17 @@ def check(run):
             out.append(("FAIL", "sustained", "the warmed row does not state a sustained streak: it latched on a single round (Findings 10, 12)"))
         else:
             out.append(("PASS", "sustained", w["detail"].split(";")[0].split(", ")[-1]))
-        out.append(("INFO", "gap", f"Ready-to-warmed {w['seconds_since_start']:.2f}s (dated to the first round of the streak)"))
+        # The gap is Ready -> warm FOR THAT POD, not the warmed row's
+        # seconds_since_start: that is measured from the run's start, and
+        # since the scale is held until the reference has a full window it
+        # carries the whole window as an offset. Getting this wrong
+        # overstated every figure in this run set by the window length.
+        ready = {r["pod"]: r["seconds_since_start"] for r in events if r["event"] == "ready"}
+        if w["pod"] in ready:
+            gap = w["seconds_since_start"] - ready[w["pod"]]
+            out.append(("INFO", "gap", f"Ready-to-warmed {gap:.2f}s for {w['pod'][-5:]} (Ready +{ready[w['pod']]:.2f}s, warm +{w['seconds_since_start']:.2f}s from run start)"))
+        else:
+            out.append(("FAIL", "gap", f"no ready event for the warmed pod {w['pod']}, so no gap can be computed"))
 
     # 2. the reference pods must be seeded and must not also be reported never-warmed
     if len(seeded) < 2:
