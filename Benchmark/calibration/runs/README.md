@@ -108,6 +108,39 @@ so is not comparable with the runs the presets will cite.
 | `215122Z-go-scale-r1` | 1.5s (Ready +2.51s, warm +4.01s) | **NOT citable (downgraded 2026-10-28, Finding 12)** -- replaying the series under `derive`'s own windowing shows the latch at t=4 held for a single tick, one of 19 separate pass stretches with transients up to 25 ticks. The run is clean in every other respect -- the first clean run of the repaired method on the fixed recorder. Authority `median-warm-pod`, reference 3152.2 read live off the two pods beside the newcomer, achieved 199.96/200, 0 restarts before and after the window, and no `never-warmed` row for either reference pod. |
 | `214332Z-go-scale-r1` | 2.4s (Ready +1.63s, warm +4.01s) | **valid, not cited** -- the measurement is sound and is the proof the method works: authority `median-warm-pod`, reference 3546.4 read live off the two pods beside the newcomer, generator at 199.93/200. But its events file also carries `never-warmed` rows for both reference pods at +180s, written by a close-out defect this run exposed (Finding 8, since fixed). A preset may not cite a run whose own ledger contradicts itself. |
 
+### Stage 2 under the repaired method -- three reps, all twelve valid
+
+Every run below passes `../check-run.py`: authority `median-warm-pod`, the
+sustained criterion held for 30 consecutive rounds, two reference pods with a
+`warm-at-start` row and no `never-warmed` row, the generator within 0.1% of
+200 req/s, and 0 restarts either side of the window. **These are the runs a
+preset may cite.**
+
+| runtime | rep 1 | rep 2 | rep 3 |
+|---|---|---|---|
+| go | `052333Z` 20.38s | `080930Z` 36.70s | `085606Z` 21.54s |
+| python | `053025Z` 11.07s | `081630Z` 7.83s | `090306Z` 3.64s |
+| node | `060514Z` 244.92s | `082225Z` 256.73s | `090906Z` 232.68s |
+| java | `054426Z` 364.39s | `083715Z` 416.27s | `092406Z` 361.15s |
+
+All timestamps are `20261028T<shown>`. `20261028T053626Z-node-scale-r1` is
+rep 1's **first** node attempt and is superseded, not invalid: its 5m
+recording ended with the newcomer still climbing at 0.90 of the reference, so
+it never produced a gap. It is retained as the evidence that node's run
+duration had to go to 12m.
+
+Run-to-run range as a share of the mean: python **98.9%**, go **62.3%**,
+node **9.8%**, java **14.5%**. The split is on whether the mean gap exceeds
+the runtime's window (node 2.33x, java 2.54x; go 0.44x, python 0.25x) -- above
+it the instrument measures the pod, below about half a window it measures its
+own estimator settling. **So python's and go's figures are bounds**, and a
+preset must say so rather than quote them as gaps. The conditions themselves
+reproduce: Ready time varies by 0.33s (go), 0.43s (python), 0.80s (node) and
+5.88s (java) across the three reps.
+
+The repeat count and the overlay tolerance are the human's to set from this
+spread and were not chosen here.
+
 Everything a reader should check on a scale run, in order: the newcomer's
 `warmed` row names authority **`median-warm-pod`** (not `supplied-baseline`
 -- Finding 6), each pre-existing pod has a `warm-at-start` row and **no**

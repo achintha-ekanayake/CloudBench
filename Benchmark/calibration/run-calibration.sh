@@ -142,15 +142,21 @@ scale)
         # newcomer's warm-up + the 30s sustained confirmation, with
         # margin. The recorder refuses a run no longer than its window,
         # since the scale is held until the reference pods have a full
-        # window of history. Java's is long because its window is 150s
-        # and its warm-up at this per-pod load is not yet known to be
-        # bounded at all -- that is the open question jvm-like turns on.
+        # window of history.
+        #
+        # These are measured, not guessed: Stage 2's three reps put the
+        # mean Ready-to-warmed gap at 7.5s (python), 26.2s (go), 244.8s
+        # (node) and 380.6s (java), and each duration is that plus the
+        # window, the 30s confirmation and the ladder, with margin. Node's
+        # was 5m until rep 1 ran out of recording with the pod still
+        # climbing at 0.90 of the reference and produced no gap at all --
+        # the one duration here that has been wrong in practice.
         if [ -z "$DURATION" ]; then
                 case "$RUNTIME" in
-                go) DURATION=4m ;;       # window 60s
-                python) DURATION=3m ;;   # window 30s
-                node) DURATION=5m ;;     # window 105s
-                java) DURATION=15m ;;    # window 150s
+                go) DURATION=4m ;;       # window 60s,  mean gap 26.2s
+                python) DURATION=3m ;;   # window 30s,  mean gap 7.5s
+                node) DURATION=12m ;;    # window 105s, mean gap 244.8s
+                java) DURATION=15m ;;    # window 150s, mean gap 380.6s
                 esac
         fi
         # Under two pre-existing warm pods `warmjudge` falls back from
