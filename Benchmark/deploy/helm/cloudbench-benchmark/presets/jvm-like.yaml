@@ -73,10 +73,21 @@
 # The curve was measured on `catalog` and is applied to all three dialled
 # services, on the stated assumption that a runtime's warm-up at a fixed
 # CPU limit is a property of the runtime rather than of the route.
-# `frontend` and `checkout` were not separately measured. Nothing before
-# Ready is encoded -- and for the JVM there is a real cost there, ~177s
-# from creation to Ready, which `startupBurn` cannot reproduce because
-# AD-26 bounds it to a few CPU-seconds against the probe budget.
+# `frontend` and `checkout` were not separately measured.
+#
+# Nothing before Ready is encoded, and for the JVM there is a real cost
+# there: **29.4s from creation to Ready**, against 6-7s for each of the
+# other three runtimes (measured over these five runs: 32, 33, 27, 28,
+# 27s). `startupBurn` reproduces at most 12s of that at the shipped probe
+# timings -- AD-26 bounds the burn by the TIGHTER probe budget, which is
+# readiness at `initialDelaySeconds 2 + (failureThreshold 3 - 1) x
+# periodSeconds 5 = 12s`, or 3 CPU-seconds at a 250m limit. The remaining
+# ~17s is reachable only by widening `probes.readiness.initialDelaySeconds`
+# itself, which delays Ready without charging any CPU for it.
+#
+# (An earlier version of this comment said ~177s, which was wrong: 177s is
+# the newcomer's Ready time measured from the RUN's start, and the run
+# holds the scale for a full 150s window before creating the pod at all.)
 
 frontend: &curve
   warmup:
