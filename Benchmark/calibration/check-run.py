@@ -120,6 +120,35 @@ def check(run):
         if len(vals) > 5:
             spread = 100 * (max(vals) - min(vals)) / statistics.median(vals)
             out.append(("INFO", "reference spread", f"{spread:.1f}% over the run (cumulative, not windowed)"))
+
+    # 5. the latch HELD -- Finding 10's own test, which that false latch
+    #    would have failed and every acceptance rule above passed. `warm`
+    #    latches for a pod's lifetime (AD-24), so a pod that falls back
+    #    well below warm capacity after latching was never warm: the
+    #    criterion was cleared by an excursion. Checked here rather than
+    #    left to a reader, because the eye that spots it is exactly the
+    #    one a script is meant to replace.
+    if w is not None and len(seeded) >= 2:
+        ticks = {}
+        for r in samples:
+            if r.get("served_rate_per_cpu", -1) > 0:
+                ticks.setdefault(r["ts"], {})[r["pod"]] = r["served_rate_per_cpu"]
+        after = []
+        for ts in sorted(ticks):
+            at_tick = ticks[ts]
+            ref = [v for p, v in at_tick.items() if p in seeded]
+            if w["pod"] in at_tick and len(ref) >= 2:
+                for r in samples:
+                    if r["ts"] == ts and r["pod"] == w["pod"]:
+                        if r["seconds_since_start"] >= w["seconds_since_start"]:
+                            after.append(min(at_tick[w["pod"]] / statistics.median(ref), 1.0))
+                        break
+        if not after:
+            out.append(("INFO", "post-latch hold", "no samples after the latch: the run ended at it, so the latch is unconfirmed"))
+        elif min(after) < 0.75:
+            out.append(("FAIL", "post-latch hold", f"the pod fell to {min(after):.2f} of the reference after latching warm for life: the criterion was cleared by an excursion, not by warming (Finding 10)"))
+        else:
+            out.append(("PASS", "post-latch hold", f"stayed at >= {min(after):.2f} of the reference over {len(after)} samples after the latch (median {statistics.median(after):.2f})"))
     return out
 
 

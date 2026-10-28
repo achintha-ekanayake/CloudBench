@@ -129,8 +129,9 @@ recording ended with the newcomer still climbing at 0.90 of the reference, so
 it never produced a gap. It is retained as the evidence that node's run
 duration had to go to 12m.
 
-Run-to-run range as a share of the mean: python **98.9%**, go **62.3%**,
-node **9.8%**, java **14.5%**. The split is on whether the mean gap exceeds
+Run-to-run range as a share of the mean, at three reps: python **98.9%**,
+go **62.3%**, node **9.8%**, java **14.5%**. **Node's 9.8% was luck** --
+see the five-rep table below. The split is on whether the mean gap exceeds
 the runtime's window (node 2.33x, java 2.54x; go 0.44x, python 0.25x) -- above
 it the instrument measures the pod, below about half a window it measures its
 own estimator settling. **So python's and go's figures are bounds**, and a
@@ -140,6 +141,28 @@ reproduce: Ready time varies by 0.33s (go), 0.43s (python), 0.80s (node) and
 
 The repeat count and the overlay tolerance are the human's to set from this
 spread and were not chosen here.
+
+### Node and Java at five reps -- the count the human set
+
+n=3 for go and python (both instrument-limited, so more repeats measure the
+estimator rather than the pod) and **n=5 for node and java**, the two presets
+that encode a figure rather than a bound.
+
+| runtime | rep 4 | rep 5 | n=5 mean | n=5 range | n=3 said |
+|---|---|---|---|---|---|
+| node | `110518Z` 136.25s | `113901Z` 207.62s | **215.64s** | 120.48s (**55.9%**) | 24.05s (9.8%) |
+| java | `112013Z` 322.67s | `115351Z` 421.15s | **377.13s** | 98.48s (26.1%) | 55.12s (14.5%) |
+
+**Three reps understated node's spread nearly sixfold**, which is the whole
+argument for having run 4 and 5. Node's 136.25s is a genuinely fast warm-up,
+not a premature latch: every one of the sixteen citable runs holds its latch
+at >= 0.88 of the reference (median >= 0.97) for the remainder of the run,
+which `../check-run.py` now tests as an acceptance rule rather than leaving
+to a reader. That same rule rejects `20261028T015124Z-java-scale-r1`
+automatically, where every earlier rule passed it.
+
+So node's warm-up varies run to run by nearly a factor of two, and that is a
+property of the runtime rather than of the instrument.
 
 Everything a reader should check on a scale run, in order: the newcomer's
 `warmed` row names authority **`median-warm-pod`** (not `supplied-baseline`

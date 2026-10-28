@@ -11,12 +11,16 @@ helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
 |---|---|---|
 | `off.yaml` | **shipped** | The dial off, written out explicitly so a control arm is named like every other arm. Needs no measurement: it asserts the absence of a curve. |
 | `go-like.yaml` | **shipped, measured 2026-10-28** | The fast-runtime class, measured on Go `catalog` with Python `catalog` as corroboration. Deliberately shallow: a Go pod reads 0.97 of a warm pod the first instant that figure is derivable, so there is no deep ramp to encode. |
-| `node-like` | not yet measured | Node `catalog`'s curve — a real climb from 0.54, and **a slow-warming runtime**, which this table used to imply it was not. |
-| `jvm-like` | not yet measured | Java Spring Boot `catalog`'s curve — the slowest, an S-curve flat near 0.11–0.37 for ~230s before climbing steeply, and the interesting case for an autoscaler. |
+| `node-like.yaml` | **shipped, measured 2026-10-28** | Node `catalog`'s curve, from five runs — a real climb from 0.53 to parity in ~3.6 minutes. **Node is a slow-warming runtime**, which this table used to imply it was not. |
+| `jvm-like.yaml` | **shipped, measured 2026-10-28** | Java Spring Boot `catalog`'s curve, from five runs — the slowest, an S-curve flat near 0.11–0.37 for ~230s before climbing steeply to parity at ~6.3 minutes. The interesting case for an autoscaler. |
 
-**`node-like` and `jvm-like` are measured but not yet written**: their figures
-are being confirmed over five repeats rather than three, because they are the
-two presets that carry an actual delay figure rather than a bound.
+**All four presets are now measured and shipped.** `node-like` and `jvm-like`
+carry five repeats rather than three, because they are the two that encode an
+actual delay figure rather than a bound — and that mattered: three repeats put
+Node's run-to-run spread at 9.8% of the mean, five put it at **55.9%**. Read
+`node-like`'s 215.6s as a central value with wide spread, not a figure good to
+the second; its own header says so and names the one place the agreed
+tolerance rule is tighter than the measurement's reproducibility.
 
 **Read `go-like` as a bound, not a figure.** Its mean Ready-to-warmed gap is
 26.2s with a run-to-run range of 62.3% of the mean, against a 60s measurement

@@ -18,6 +18,11 @@
 #   20261028T053626Z-node-scale-r1  5m recording, newcomer never latched
 #                                   -- superseded by the 12m re-run
 #
+# go and python stop at three reps: both are instrument-limited, so more
+# repeats of them measure the estimator rather than the pod. node and java
+# carry five, because they are the two presets that encode a figure rather
+# than a bound (human decision 2026-10-28).
+#
 # Format: <runtime> <run-id>
 
 go      20261028T052333Z-go-scale-r1
@@ -31,7 +36,11 @@ python  20261028T090306Z-python-scale-r3
 node    20261028T060514Z-node-scale-r1
 node    20261028T082225Z-node-scale-r2
 node    20261028T090906Z-node-scale-r3
+node    20261028T110518Z-node-scale-r4
+node    20261028T113901Z-node-scale-r5
 
 java    20261028T054426Z-java-scale-r1
 java    20261028T083715Z-java-scale-r2
 java    20261028T092406Z-java-scale-r3
+java    20261028T112013Z-java-scale-r4
+java    20261028T115351Z-java-scale-r5
