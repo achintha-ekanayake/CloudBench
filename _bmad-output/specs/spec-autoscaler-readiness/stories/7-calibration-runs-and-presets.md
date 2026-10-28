@@ -226,6 +226,35 @@ What it exposed: at +180.03s the run's close-out wrote **`never-warmed` for both
 
 *Finding 9 -- under the repaired method the reference itself varies run to run, which is the quantity the overlay tolerance has to absorb.* Two Go runs, same image digest, same offered rate, same node, minutes apart: reference 3546.4 then 3152.2, an **11.1% difference**, and gaps of 2.4s then 1.5s. This is not drift in a stored figure -- the reference is now the live median of the pods beside the newcomer, so it moves with whatever those two pods happen to be doing in the latching round. That is the correct behaviour and the reason the method is sound, but it changes what the pilot is measuring: the spread the human is asked to set a repeat count and an overlay tolerance from is now **the spread of a live comparison**, not the spread of a pod against a fixed bar. Two runs are not a spread, so no count or tolerance is proposed here; the figure to watch across the pilot is the gap, with the per-run reference recorded beside it so a wide gap can be told from a wandering reference.
 
+*Finding 10 -- the Java run's 91.5s gap is a false latch, and the cause is the reference's own noise rather than the method.* Run `20261028T015124Z-java-scale-r1` passes every acceptance check this story has written down -- authority `median-warm-pod`, both reference pods `warm-at-start` with no `never-warmed`, achieved 199.97/200, zero restarts -- and its headline figure is still wrong. The newcomer reached Ready at +31.5s and was declared warm at +123.0s, a 91.5s gap. Read against the per-tick series, that latch is a crossing of two noisy curves and not a convergence:
+
+| t | reference (median of the two warm pods) | newcomer | ratio |
+|---|---|---|---|
+| 114 | 3297.3 | 609.1 | 0.18 |
+| 122 | 2217.2 | 1223.3 | 0.55 |
+| **123** | **1100.7** | **1382.3** | **1.26 -- latches** |
+| 144 | 2120.6 | 781.0 | 0.37 |
+| 156 | 3398.8 | 619.1 | 0.18 |
+
+The reference **halved** between t=122 and t=123 while the newcomer was climbing, and the newcomer was back at 0.18 of the reference thirty seconds after being declared warm for the rest of its life. Over the run the reference ranged 934.6 to 3562.2 -- a **120% spread around its own median** -- so the first tick at which a still-cold JVM clears it is a question about when the reference dipped, not about when the pod warmed. This is Finding 6's hazard arriving through a route Finding 6 did not anticipate: not a scrape gap, but a reference that is itself too noisy to be a bar.
+
+*Finding 11 -- quantified offline from the retained series, and this is the part that decides the story.* The window is a threshold field, so the series can be re-read at any window with no new cluster run. Reference spread, same calculation, per runtime:
+
+| window | Go (2 pods) | Java (2 pods) | Java, ONE pod at 200 req/s (the bootstrap condition) |
+|---|---|---|---|
+| 10s | 15.7% | 115.8% | 44.9-53.6% |
+| 30s | **5.3%** | 89.1% | 31.7-37.3% |
+| 60s | **2.1%** | 49.0% | 20.8-27.0% |
+| 90s | -- | 29.5% | -- |
+
+Three conclusions, in order of how much they cost:
+
+1. **The 10s window is too short for everyone.** Even Go, the calmest runtime, moves 15.7% at 10s against a 5% epsilon -- so every gap measured so far, Go's included, was judged against a bar wobbling three times wider than its own tolerance. At 30s Go is 5.3% and at 60s 2.1%. Raising the window is cheap, costs no re-measurement in principle, and makes Go, Node and Python defensible.
+2. **No window rescues the JVM.** 29.5% at 90s is still six times the epsilon.
+3. **Raising the per-pod load does not rescue it either, and this retires Finding 5's option 3 on the real evidence rather than the stated one.** The spec rejected option 3 saying "400 req/s is twice what a JVM pod sustains" -- which conflates the total offered rate with the per-pod load, since 400 across two pods is 200 each, exactly what Finding 3 measured as sustainable. The correct objection is the measured one above: a single JVM pod at the full 200 req/s, the very condition its baseline was derived under, still swings 44.9-53.6% at 10s and 20.8-27.0% at 60s. The JVM's served-rate-per-CPU instability is **intrinsic** -- GC and JIT CPU that does not scale with requests -- not an artifact of sharing load. So the per-pod load is not the lever.
+
+*What this means for the story, stated plainly.* `go-like`, `node-like` and `python-like` look reachable once the window is raised. `jvm-like` is not reachable by latching on the first tick that clears a reference, at any window or load tested, because the signal the judge uses is noisier than the tolerance by an order of magnitude. The likely fix for the whole class -- and the only one that makes a JVM verdict mean anything -- is to stop latching on the *first* qualifying tick and require the criterion to hold for several consecutive ticks, which is a change to `warmjudge`'s latch rule and sits close enough to AD-24 to be the human's call, not mine. The alternatives are a JVM-only epsilon (which the threshold files' own reasoning rejects, because identical epsilons are what keep the four gaps comparable, and which would be latching on noise by permission), or shipping three presets and deferring `jvm-like` (which this story already rejected once, on the grounds that the JVM is the runtime a delay-aware dial has most to say about).
+
 *Correction to this story's own earlier note.* Stage 1 recorded that the 0.05 epsilons were sized to "the largest observed run-to-run drift (3.6%, Go) without admitting a pod materially below warm efficiency". That remains true of the bootstrap condition the figure was derived under, and is wrong as a claim about scale runs: Finding 5 shows the per-pod load shift alone moves a warm pod by up to 15.8%, far past the tolerance. The epsilons are not the defect, but they were justified against the wrong condition set, and each threshold file now says so.
 
 *Documentation propagated (2026-10-28).* `calibration/README.md` carries the procedure with each non-obvious condition tied to the measurement that forced it. `epic-8-context.md` gained four shared decisions later stories inherit: the measured condition set and why p95 is dead at it, the warm-JVM-matches-Go result, **Finding 5's load-dependent baseline, named as affecting 8.9 and 8.12**, and `timeoutSeconds` as a known limit wanting its own story. Story 8.9's dependency line now states the constraint directly, since "reset to a warm baseline" has to say at what per-pod load that baseline was recorded. The task stays `[~]`: the presets' own provenance and the 250m caveat cannot be written into either file until the presets exist.

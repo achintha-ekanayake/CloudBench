@@ -95,6 +95,12 @@ method; every run above stays in the tree as Finding 5's evidence and
 whose gap is unconfounded but was measured under the superseded method and
 so is not comparable with the runs the presets will cite.
 
+### Java, first run under the repaired method
+
+| Run | Gap | Status |
+|---|---|---|
+| `015124Z-java-scale-r1` | 91.5s (Ready +31.5s, warm +123.0s) | **invalid for derivation, retained as evidence** -- passes every acceptance check (authority `median-warm-pod`, both reference pods `warm-at-start`, no `never-warmed`, 199.97/200, 0 restarts) and the gap is still a false latch: the reference halved between t=122 and t=123 while the newcomer climbed, and the newcomer was back at 0.18 of the reference at t=156, long after being latched warm for life. The reference's own spread over the run is 120% of its median (Findings 10 and 11). |
+
 ### First run under the repaired method
 
 | Run | Gap | Status |
