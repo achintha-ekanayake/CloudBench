@@ -172,6 +172,46 @@ def check(run):
             out.append(("FAIL", "post-latch hold", f"the pod fell to {min(after):.2f} of the reference after latching warm for life: the criterion was cleared by an excursion, not by warming (Finding 10)"))
         else:
             out.append(("PASS", "post-latch hold", f"stayed at >= {min(after):.2f} of the reference over {len(after)} samples after the latch (median {statistics.median(after):.2f})"))
+
+    # 6. the service actually CARRIED the load it was offered.
+    #
+    # Bought with 20261028T205446Z-go-scale-r1, where three dialled
+    # services on one request path at capacity 0.11 left the newcomer
+    # serving 85 requests in 25 minutes -- and rule 3 above passed it at
+    # "199.96 of 200 req/s", because run.json's achieved_rate is the
+    # generator's OPEN-LOOP SEND rate, not successful responses. The
+    # generator reported success while the service was down. Nothing here
+    # tested the one thing that would have caught it, so this does: sum
+    # each pod's own served rate over its own span and compare the total
+    # against the offered rate.
+    #
+    # The floor is 0.5, set from the data rather than picked: the sixteen
+    # citable runs land between 1.053 and 1.116 (above 1 because a
+    # frontend request fans out to catalog), the collapsed run at 0.001.
+    # That leaves ~500x of margin below the lowest sound run and ~500x
+    # above the failure, so this separates a dead service from a slow one
+    # without policing ordinary variation.
+    per_pod = {}
+    for r in samples:
+        if "request_count" in r and not r.get("error"):
+            per_pod.setdefault(r["pod"], []).append((r["seconds_since_start"], r["request_count"]))
+    total = 0.0
+    for v in per_pod.values():
+        v.sort()
+        if len(v) > 1 and v[-1][0] > v[0][0]:
+            total += (v[-1][1] - v[0][1]) / (v[-1][0] - v[0][0])
+    if not offered:
+        out.append(("FAIL", "served load", "run.json records no offered rate, so the load carried cannot be compared to the load asked for"))
+    else:
+        share = total / offered
+        if share < 0.5:
+            out.append(("FAIL", "served load", f"the pods served {total:.1f} req/s against {offered} offered ({share:.3f} of it): the service did not carry the load, so nothing measured here is a measurement of it at {offered} req/s -- note achieved_rate is the generator's send rate and passes anyway"))
+        else:
+            out.append(("PASS", "served load", f"the pods served {total:.1f} req/s against {offered} offered ({share:.3f} of it)"))
+
+    errs = sum(1 for r in samples if r.get("error"))
+    if samples:
+        out.append(("INFO", "scrape health", f"{errs}/{len(samples)} samples failed to scrape ({errs / len(samples):.3f}); the citable set runs at <= 0.018"))
     return out
 
 

@@ -1,0 +1,120 @@
+{
+  "artifact": "warmup-overlay",
+  "version": 1,
+  "runtime": "go",
+  "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/jvm-like.yaml",
+  "cross_runtime": true,
+  "mode": "dial-on",
+  "label": "jvm-like applied to the Go catalog only",
+  "circular": false,
+  "note": "Dial-on mode compares the configured curve against fresh runs recorded with it applied, so agreement here is a real result.",
+  "runs": [
+    "20261028T220226Z-go-scale-r1"
+  ],
+  "repeats": 1,
+  "conditions": {
+    "offered_rate_rps": 200,
+    "cpu_limit": "250m",
+    "scale": "2 -> 3",
+    "authority": "median-warm-pod",
+    "window_seconds": 60.0,
+    "sustained_seconds": 30
+  },
+  "measured": {
+    "gaps_seconds": [
+      400.73
+    ],
+    "mean_gap_seconds": 400.73,
+    "range_seconds": 0.0,
+    "range_pct_of_mean": 0.0,
+    "is_bound_not_figure": false
+  },
+  "tolerance": {
+    "rule": "max(20% of mean gap, half the window, half the observed range)",
+    "seconds": 80.1,
+    "terms_seconds": {
+      "relative": 80.1,
+      "window_floor": 30.0,
+      "observed_range_floor": 0.0
+    }
+  },
+  "declared_warm_seconds": 371.46,
+  "declared_warm_seconds_on_ramp_clock": 377.0,
+  "dial_clock_offset_seconds": 5.54,
+  "deviation_seconds": 29.27,
+  "comparison": "equality",
+  "verdict": "within-tolerance",
+  "worst_point_deviation": 0.183,
+  "points": [
+    {
+      "at_seconds": 0.0,
+      "at_seconds_since_ready": -5.54,
+      "configured_capacity": 0.11,
+      "measured_capacity": 0.253,
+      "deviation": 0.143
+    },
+    {
+      "at_seconds": 47.0,
+      "at_seconds_since_ready": 41.46,
+      "configured_capacity": 0.21,
+      "measured_capacity": 0.299,
+      "deviation": 0.089
+    },
+    {
+      "at_seconds": 94.0,
+      "at_seconds_since_ready": 88.46,
+      "configured_capacity": 0.26,
+      "measured_capacity": 0.395,
+      "deviation": 0.135
+    },
+    {
+      "at_seconds": 141.0,
+      "at_seconds_since_ready": 135.46,
+      "configured_capacity": 0.26,
+      "measured_capacity": 0.443,
+      "deviation": 0.183
+    },
+    {
+      "at_seconds": 189.0,
+      "at_seconds_since_ready": 183.46,
+      "configured_capacity": 0.35,
+      "measured_capacity": 0.492,
+      "deviation": 0.142
+    },
+    {
+      "at_seconds": 236.0,
+      "at_seconds_since_ready": 230.46,
+      "configured_capacity": 0.4,
+      "measured_capacity": 0.558,
+      "deviation": 0.158
+    },
+    {
+      "at_seconds": 283.0,
+      "at_seconds_since_ready": 277.46,
+      "configured_capacity": 0.55,
+      "measured_capacity": 0.65,
+      "deviation": 0.1
+    },
+    {
+      "at_seconds": 330.0,
+      "at_seconds_since_ready": 324.46,
+      "configured_capacity": 0.8,
+      "measured_capacity": 0.771,
+      "deviation": -0.029
+    },
+    {
+      "at_seconds": 377.0,
+      "at_seconds_since_ready": 371.46,
+      "configured_capacity": 1.0,
+      "measured_capacity": 0.906,
+      "deviation": -0.094
+    }
+  ],
+  "caveats": [
+    "The table is the monotonic envelope of the measurement: the measured curve is not monotonic and the schema requires non-decreasing capacity.",
+    "Only the cpu knob is encoded. p95 latency at this rate is inside metricsmw's first histogram bucket, so no request-time curve was measured (AD-4).",
+    "Measured on catalog and applied to the three dialled services on the stated assumption that warm-up at a fixed CPU limit is a property of the runtime, not the route.",
+    "A preset calibrated at 250m describes only 250m.",
+    "1 repeats bound the spread but do not characterise it. Barrett et al., 'Virtual Machine Warmup Blows Hot and Cold' (OOPSLA 2017), used 30 fresh process executions per configuration and found no VM warms up consistently."
+  ]
+}

@@ -52,8 +52,18 @@ def seconds(at):
     return float(str(at).rstrip("s"))
 
 
-def configured(runtime):
-    path = os.path.join(PRESETS, PRESET_FOR[runtime] + ".yaml")
+def configured(runtime, preset=None):
+    """The ramp a run was recorded under.
+
+    `preset` overrides the runtime's own default, which is what a
+    CROSS-RUNTIME dial-on run needs: applying `jvm-like` to the Go service
+    is the configuration the dial exists for -- a fast runtime made to
+    behave like a slow one -- and it is the only way to put a curve large
+    enough to measure against a host whose own warm-up is a bound
+    (Finding 25). Comparing such a run against `go-like` would overlay the
+    wrong curve entirely.
+    """
+    path = os.path.join(PRESETS, (preset or PRESET_FOR[runtime]) + ".yaml")
     with open(path) as f:
         doc = yaml.safe_load(f)
     ramp = doc["catalog"]["warmup"]["cpu"]["rampByTime"]
@@ -69,6 +79,9 @@ def main(argv):
     ap.add_argument("--runs", nargs="*", default=None,
                     help="run directories; defaults to the runtime's citable runs")
     ap.add_argument("--label", default=None)
+    ap.add_argument("--preset", default=None,
+                    help="preset name to compare against, for a cross-runtime dial-on run "
+                         "(e.g. --preset jvm-like with runtime go); defaults to the runtime's own")
     ap.add_argument("-o", "--out", default=None)
     args = ap.parse_args(argv)
 
@@ -76,7 +89,7 @@ def main(argv):
     if args.mode == "dial-on" and not args.runs:
         raise SystemExit("--mode dial-on needs --runs: the citable runs were recorded with the dial OFF")
 
-    preset_path, ramp = configured(args.runtime)
+    preset_path, ramp = configured(args.runtime, args.preset)
     gaps, pooled = dp.pool(runs)
     mean_gap = statistics.mean(gaps)
     win = dp.window(args.runtime)
@@ -138,6 +151,7 @@ def main(argv):
         "version": 1,
         "runtime": args.runtime,
         "preset": preset_path.replace(os.sep, "/"),
+        "cross_runtime": bool(args.preset) and args.preset != PRESET_FOR[args.runtime],
         "mode": args.mode,
         "label": args.label,
         "circular": args.mode == "derived",

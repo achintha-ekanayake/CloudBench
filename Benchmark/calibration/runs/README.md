@@ -169,3 +169,35 @@ Everything a reader should check on a scale run, in order: the newcomer's
 -- Finding 6), each pre-existing pod has a `warm-at-start` row and **no**
 `never-warmed` row, and `run.json` records the achieved rate within 5% of
 the offered one.
+
+### Dial-on runs (Findings 21-25) -- none is citable for a preset
+
+Recorded with a preset **applied**, so they test the dial rather than a
+runtime. No preset may be derived from any of them.
+
+| Run | Dialled | Gap | Status |
+|---|---|---|---|
+| `124100Z-go-scale-r1` | `go-like`, 3 services | 56.93s | **valid run, inconclusive.** Passes every rule (`served load` 1.086). `exceeds-bound` +36.28s, delivered 0.723 where 0.97 was configured -- but see the one-dial row: at n=1 these are not separable. |
+| `205446Z-go-scale-r1` | `jvm-like`, 3 services | 717.41s | **INVALID -- kept as evidence, and the one robust negative.** At `capacity: 0.11` on three services the newcomer served **85 requests in 25 minutes**, 308 scrapes failed, all pods fell to ~100 rate-per-CPU against ~3200, reference spread **429.6%**. Fails `post-latch hold` (0.17) and `served load` (**0.001**). Its declared marker landed at Ready+693.82s for a **377s** ramp -- `checkWarm` runs on the request path, so a starved pod's declaration is late, not absent. `achieved_rate` read 199.96/200 throughout, which is why `served load` now exists. |
+| `213257Z-go-scale-r1` | `go-like`, `catalog` only | 15.51s | **CONTAMINATED -- kept as evidence.** Ran **concurrently** with `213338Z` (21:35:57-21:39:57 against 21:36:23-21:40:24). Both carry `serialised-runs`, which is false for both. |
+| `213338Z-go-scale-r1` | `go-like`, `catalog` only | 13.00s | **CONTAMINATED -- kept as evidence.** The twin of the above. The two recorders watched the **same** newcomer pod and reported 15.51s and 13.00s for one physical event, while both drove the workload generator and both scaled the Deployment. Superseded by `224206Z`, whose clean figure is **48.74s** -- so neither contaminated figure was representative, and a reading built on the 13.00s was withdrawn. |
+| `224206Z-go-scale-r1` | `go-like`, `catalog` only | **48.74s** | **valid, the clean replacement.** Reference 3359.7, reference spread 7.6%, post-latch hold >= 0.95 (median 0.99), served load 1.084, 1 failed scrape in 660. `within-bound` +24.24s, worst point deviation 0.195. Still **inconclusive about the dial**: 48.74s against the three-dial 56.93s is a smaller difference than the dial-off three-rep range of 16.32s. |
+| `220226Z-go-scale-r1` | `jvm-like`, **`catalog` only** | **400.73s** | **valid, and the story's one positive non-circular result.** `WITHIN-TOLERANCE` against a declared 371.5s (+29.27s, +7.9%, +/-80.1s) under the **equality** test, since the gap exceeds the window. Cleanest run recorded for this story: reference 3334.2, reference spread **6.2%**, post-latch hold >= 0.92 with median 1.00 over **1033** samples, served load 1.015, 2 failed scrapes in 4436. Cross-runtime by design. |
+
+**Why the two contaminated runs happened**, recorded because it is the
+second instance of one class of defect in this story. The launch wrapper
+was waited on instead of the script, and `setsid` detaches the script from
+that wrapper -- so the wrapper exited at once, the wait returned, a `>`
+redirect truncated the live run's log, and a healthy run looked dead and was
+relaunched on top of itself. Finding 15's self-matching `pgrep` was the same
+class: **a wait condition that does not track the thing being waited for.**
+Wait on the pid whose own args are the script.
+
+**Why a cross-runtime run is the right validation**, against this tree's own
+`Design Notes` claim that checking a preset against a different runtime
+"measures nothing but the difference between two runtimes": that holds for
+asking *does this preset describe that runtime*, but not for asking *does
+the dial reproduce a configured curve at all*. For the second question the
+host's own warm-up must be small relative to the declared curve, and Go's
+~26s bound against `jvm-like`'s 377s is the largest such ratio available.
+The note is amended in the story spec rather than contradicted silently.

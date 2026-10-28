@@ -66,38 +66,90 @@ and Cold* (OOPSLA 2017, doi:10.1145/3133876) used 30 fresh process
 executions per configuration and found no VM warms up consistently. Five
 bounds a spread; it does not characterise one.
 
-## The dial-on result, 2026-10-29: `go-like` on Go FAILS
+## The dial-on results, 2026-10-29
 
-The first `dial-on` artifact (`go-dial-on.json`) is a **failure**, and it is
-the only non-circular evidence this directory holds, so it is worth reading
-before any `derived` artifact:
+Four dial-on artifacts exist. Only one supports a conclusion about the dial,
+and saying which is the point of this section.
 
-| | dial off (3 reps) | dial on (1 run) |
-|---|---|---|
-| Ready → warm gap | 26.20s (bound) | **56.93s** |
-| capacity at t=0 | 0.969 | **0.723** (configured 0.97) |
-| capacity at t=26s | 0.966 | 0.891 |
-| verdict | `within-bound` +0.20s | **`exceeds-bound` +36.28s** |
-| worst point deviation | 0.034 | **0.247** |
+| configuration | reps | gap | capacity at t=0 | worst dev | verdict |
+|---|---|---|---|---|---|
+| dial off (`go-derived`) | 3 | 26.20s, **range 16.32s** | 0.969 (cfg 0.97) | 0.034 | `within-bound` |
+| `go-like`, 1 dial (`go-dial-on-catalog-only`) | 1 | 48.74s | 0.981 | 0.195 | `within-bound` |
+| `go-like`, 3 dials (`go-dial-on`) | 1 | 56.93s | 0.723 | 0.247 | `exceeds-bound` |
+| **`jvm-like`, 1 dial** (`go-dial-on-jvm-like`) | 1 | **400.73s** | 0.253 (cfg 0.11) | 0.183 | **`within-tolerance`** |
 
-`capacity` is a **cost multiplier, not a capacity target.** `internal/warmup`
-charges `extraCost(f, s) = (1/f - 1) * s` where `s` is an EWMA of the inner
-handler's *wall-clock* duration — AD-25's deliberate choice to use the pod's
-own measurement rather than an invented constant. So `capacity: 0.97` means
-"charge 3.1% more than this pod currently appears to cost", not "serve at
-0.97 of warm served-rate-per-CPU". The two coincide only if `s` is stable,
-and under load at a 250m limit it is not: concurrent requests' burns contend
-for the same CPU limit, inflating `s` and so the next burn. A declared 3%
-cut measured as 27.7%.
+**The three `go-like` rows are not distinguishable.** 48.74s and 56.93s
+differ by less than the dial-off three-rep spread of 16.32s, and their
+capacity curves run in opposite directions — the three-dial run climbs
+(0.723 → 0.867 → 0.887), the one-dial run falls (0.981 → 0.842 → 0.805).
+Go's gap is a bound below its own 60s window by construction, so at one rep
+per dialled configuration this instrument separates none of them.
+**`go-like` dial-on is unresolvable and supports no conclusion about the
+dial in either direction** — which is exactly what its ±30s window-floor
+tolerance already asserts.
 
-The dial also **composes with** the host runtime's real warm-up rather than
-replacing it, which makes Go-on-Go the weakest possible test — a 3% declared
-curve against Go's own ~3% residual leaves no dialled signal to dominate.
+**One result is robust rather than marginal:** `jvm-like` applied to all
+three services at `capacity: 0.11` **kills the request path** — 85 requests
+served in 25 minutes, 308 failed scrapes, every pod at ~100 rate-per-CPU
+against ~3200, reference spread 429.6%, `served load` 0.001. Three orders of
+magnitude is not a spread. The same curve on `catalog` alone ran clean, so
+the compounding is the cause; `internal/warmup`'s `observe` comment calls a
+multi-hop dialled path "not two independent treatments."
 
-**So: nothing here yet shows that configuring a preset reproduces the runtime
-it describes.** The `derived` artifacts cannot carry that claim (they are
-marked `"circular": true` precisely so they cannot), and `node-like`'s 0.53
-and `jvm-like`'s 0.11 have never been exercised as *inputs* at all.
+Two details from that collapse outlive it. A starved pod's **declared**
+marker is **late, not absent** (Ready+693.82s for a 377s ramp), because
+`checkWarm` runs on the request path by design. And `run.json`'s
+`achieved_rate` read 199.96/200 while the service served 0.2 req/s, because
+it is the generator's **open-loop send rate** — which is why `check-run.py`
+now has a `served load` rule (floor 0.5, from citable runs at 1.053–1.116
+against that run's 0.001).
+
+## The validated result: `jvm-like` on the Go catalog, one dial
+
+`go-dial-on-jvm-like.json` (`cross_runtime: true`) is the story's one piece
+of positive, non-circular evidence, and the cleanest run recorded for it:
+reference spread **6.2%**, post-latch hold median 1.00 over **1033**
+samples, served load 1.015, 2 failed scrapes in 4436.
+
+**`WITHIN-TOLERANCE`: 400.73s measured against 371.5s declared, +29.27s
+(7.9%) at ±80.1s** — and under the **equality** test, not containment,
+because the gap exceeds the window. The dial had to reproduce the delay
+rather than stay under a bound, and it did.
+
+The per-point shape is a systematic **flattening**, not noise:
+
+| ramp t | configured | measured | deviation |
+|---|---|---|---|
+| 0s | 0.11 | 0.253 | +0.143 |
+| 141s | 0.26 | 0.443 | **+0.183** |
+| 283s | 0.55 | 0.650 | +0.100 |
+| 330s | 0.80 | 0.771 | −0.029 |
+| 377s | 1.00 | 0.906 | −0.094 |
+
+The delivered curve does not go as low early and does not reach 1.0 as
+fast. A mechanism fits and is recorded as a hypothesis rather than a cause:
+`extraCost(f, s) = (1/f − 1)·s` sizes the burn from the **inner handler's**
+EWMA, while served-rate-per-CPU is set by the pod's **total** per-request
+CPU — which predicts both the sign and the convergence as `f → 1`. Solving
+`capacity = 1/(1 + k(1/f − 1))` for `k = s/T` per point gives a median
+0.547, six of eight points in 0.44–0.66. So it explains most but not all of
+the magnitude; the residue is the non-stationary EWMA `observe` warns about.
+
+**Read a preset's `capacity` as a control input, not a promise about
+measured capacity.** Its *gap* is what was validated.
+
+## What the three runs establish, separately
+
+Three different statements, and only the first is about fidelity:
+
+1. **The dial reproduces a declared curve within tolerance** when one
+   service is dialled and the curve is large enough to resolve.
+2. **It is unresolvable** for a near-no-op curve — not broken, just below
+   the floor the tolerance rule already encodes.
+3. **It is destructive** when three services are dialled at a low capacity.
+
+`node-like`'s 0.53 has still not been tested as an input in isolation, and
+the **shipped** three-service configuration remains unvalidated.
 
 ## Two clocks, and `dial_clock_offset_seconds`
 

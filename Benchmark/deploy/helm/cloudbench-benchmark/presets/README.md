@@ -147,3 +147,39 @@ in this project (epic-2 Finding A, epic-3 Finding A, AD-26's own guard, and
 this story's Stage 0), the first caused by a runtime being genuinely slow
 rather than a chart timing being stale, and the first where the probe kills
 a pod that is already warm and serving.
+
+## Applying one of these dials THREE services — and that is the configuration not validated
+
+Every preset here carries a `warmup` block for `frontend`, `catalog` **and**
+`checkout`, so `helm upgrade -f <preset>.yaml` puts three dials on one
+request path. `internal/warmup`'s own `observe` comment says what that
+means:
+
+> a dialled catalog inflates frontend's `s`, and therefore frontend's own
+> burn, even with frontend's dial left at a mild factor; **a run that dials
+> two services on the same edge is not two independent treatments**
+
+Measured, 2026-10-29 (Story 8.7, Findings 23–25):
+
+| configuration | result |
+|---|---|
+| `go-like`, three services | `exceeds-bound` +36.28s; delivered 0.723 where 0.97 was configured |
+| `go-like`, `catalog` only | `within-bound` −7.22s; delivered 1.000. Below the instrument's resolution — the right answer for a near-no-op curve |
+| **`jvm-like`, `catalog` only** | **`within-tolerance`** — 400.73s measured against 371.5s declared, +7.9% under the *equality* test |
+| `jvm-like`, three services | **service died.** 85 requests served in 25 minutes, 308 failed scrapes, all pods at ~100 rate-per-CPU against ~3200 |
+
+**So: the dial is validated for one dialled service with a curve large
+enough to resolve, and the shipped three-service default is not.** If you
+apply a preset as it ships, you are in the unvalidated configuration, and at
+a low first capacity (`jvm-like`'s 0.11) you should expect the request path
+to collapse rather than slow down. Dial one service at a time, or widen the
+CPU limit and re-derive.
+
+**Expect a flatter curve than you configure.** On the validated run the
+delivered capacity ran +0.09 to +0.18 **above** configured through the low
+range — `0.11` delivered about `0.25` — and −0.03 to −0.09 below it near the
+top. The burn is sized from an EWMA of the inner handler's duration while
+served-rate-per-CPU is set by the pod's total per-request CPU, which
+accounts for the sign and most of the magnitude. A preset's `capacity`
+numbers are therefore a *control input*, not a promise about measured
+capacity; its **gap** is what was validated.
