@@ -32,13 +32,21 @@ def check(run):
         return [("FAIL", "artifacts", "events, samples or run.json missing")]
 
     out = []
-    newcomers = [r for r in events if r["event"] == "warmed"]
+    # Filtered on `source`, which is NOT optional here. A dialled pod also
+    # emits a `warmed` row with source `declared` when its configured ramps
+    # reach capacity 1 -- the marker AD-24 requires be reported beside the
+    # measured verdict, never instead of it. This list used to take every
+    # `warmed` row and relied on the measured one happening to be written
+    # first; that held only because the dial flushes its rows at close-out
+    # (Finding 21).
+    newcomers = [r for r in events if r["event"] == "warmed" and r.get("source") == "measured"]
+    declared = [r for r in events if r["event"] == "warmed" and r.get("source") == "declared"]
     seeded = {r["pod"] for r in events if r["event"] == "warm-at-start"}
     never = {r["pod"] for r in events if r["event"] == "never-warmed"}
 
     # 1. the reference must have been the live median, not the stored baseline
     if not newcomers:
-        out.append(("FAIL", "warmed", "no pod was ever judged warm: the run is too short, or the newcomer never held the criterion"))
+        out.append(("FAIL", "warmed", "no pod was MEASURED warm: the run is too short, or the newcomer never held the criterion" + (f" ({len(declared)} declared row(s) present -- the dial's own claim, which is not a measurement)" if declared else "")))
     else:
         w = newcomers[0]
         auth = w.get("authority")
@@ -61,6 +69,21 @@ def check(run):
             out.append(("INFO", "gap", f"Ready-to-warmed {gap:.2f}s for {w['pod'][-5:]} (Ready +{ready[w['pod']]:.2f}s, warm +{w['seconds_since_start']:.2f}s from run start)"))
         else:
             out.append(("FAIL", "gap", f"no ready event for the warmed pod {w['pod']}, so no gap can be computed"))
+
+    # 1b. AD-24's report: the declared marker BESIDE the measured verdict.
+    #     Only a dial-on run has these, and the whole point of the dial-on
+    #     validation run is the size and sign of this difference.
+    if newcomers and declared:
+        w0 = newcomers[0]
+        ready_all = {r["pod"]: r["seconds_since_start"] for r in events if r["event"] == "ready"}
+        mine = [r for r in declared if r["pod"] == w0["pod"]]
+        if mine and w0["pod"] in ready_all:
+            d = mine[0]["seconds_since_start"] - ready_all[w0["pod"]]
+            m = w0["seconds_since_start"] - ready_all[w0["pod"]]
+            sign = "optimistic" if d < m else "pessimistic"
+            out.append(("INFO", "declared vs measured", f"the dial declared warm at Ready+{d:.2f}s, measurement at Ready+{m:.2f}s: the declaration is {sign} by {abs(m - d):.2f}s (AD-24: measurement is the sole authority)"))
+        else:
+            out.append(("INFO", "declared vs measured", f"{len(declared)} declared row(s), none for the measured newcomer {w0['pod'][-5:]}"))
 
     # 2. the reference pods must be seeded and must not also be reported never-warmed
     if len(seeded) < 2:

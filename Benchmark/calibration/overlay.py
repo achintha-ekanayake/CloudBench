@@ -82,17 +82,28 @@ def main(argv):
     win = dp.window(args.runtime)
     tol = dp.tolerance(mean_gap, win, gaps)
 
+    # The two curves do not share a clock origin. A ramp's `at` counts from
+    # the dial's start, which is inside the pod's own startup; the measured
+    # curve counts from Ready, the first instant the pod is in the load
+    # balancer and has a rate at all. Aligning them is not cosmetic: in the
+    # first dial-on run the offset was 5.35s against a 26s ramp, so a fifth
+    # of the declared curve had already elapsed before the measurement could
+    # begin (Finding 22). Dial-off runs have no dial-started row and get 0.
+    offset = max((dp.dial_offset(r) for r in runs), default=0.0) if args.mode == "dial-on" else 0.0
+
     points = []
     for at, cap in ramp:
-        meas = dp.at(pooled, at) if pooled else None
+        since_ready = at - offset
+        meas = dp.at(pooled, since_ready) if pooled else None
         points.append({
             "at_seconds": at,
+            "at_seconds_since_ready": round(since_ready, 2),
             "configured_capacity": cap,
             "measured_capacity": round(meas, 3) if meas is not None else None,
             "deviation": round(meas - cap, 3) if meas is not None else None,
         })
 
-    declared_warm = ramp[-1][0]
+    declared_warm = ramp[-1][0] - offset
     delta = mean_gap - declared_warm
     is_bound = mean_gap < win
 
@@ -163,7 +174,9 @@ def main(argv):
                 "observed_range_floor": round((max(gaps) - min(gaps)) / 2, 1),
             },
         },
-        "declared_warm_seconds": declared_warm,
+        "declared_warm_seconds": round(declared_warm, 2),
+        "declared_warm_seconds_on_ramp_clock": ramp[-1][0],
+        "dial_clock_offset_seconds": round(offset, 2),
         "deviation_seconds": round(delta, 2),
         "comparison": comparison,
         "verdict": verdict,

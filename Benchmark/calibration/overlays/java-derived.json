@@ -4,7 +4,7 @@
   "runtime": "java",
   "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/jvm-like.yaml",
   "mode": "derived",
-  "label": null,
+  "label": "derived from its own runs",
   "circular": true,
   "note": "Derived mode compares a preset against the runs it came from, so near-zero deviation is a consistency check and NOT evidence the dial works.",
   "runs": [
@@ -46,6 +46,8 @@
     }
   },
   "declared_warm_seconds": 377.0,
+  "declared_warm_seconds_on_ramp_clock": 377.0,
+  "dial_clock_offset_seconds": 0.0,
   "deviation_seconds": 0.13,
   "comparison": "equality",
   "verdict": "within-tolerance",
@@ -53,54 +55,63 @@
   "points": [
     {
       "at_seconds": 0.0,
+      "at_seconds_since_ready": 0.0,
       "configured_capacity": 0.11,
       "measured_capacity": 0.108,
       "deviation": -0.002
     },
     {
       "at_seconds": 47.0,
+      "at_seconds_since_ready": 47.0,
       "configured_capacity": 0.21,
       "measured_capacity": 0.206,
       "deviation": -0.004
     },
     {
       "at_seconds": 94.0,
+      "at_seconds_since_ready": 94.0,
       "configured_capacity": 0.26,
       "measured_capacity": 0.258,
       "deviation": -0.002
     },
     {
       "at_seconds": 141.0,
+      "at_seconds_since_ready": 141.0,
       "configured_capacity": 0.26,
       "measured_capacity": 0.259,
       "deviation": -0.001
     },
     {
       "at_seconds": 189.0,
+      "at_seconds_since_ready": 189.0,
       "configured_capacity": 0.35,
       "measured_capacity": 0.352,
       "deviation": 0.002
     },
     {
       "at_seconds": 236.0,
+      "at_seconds_since_ready": 236.0,
       "configured_capacity": 0.4,
       "measured_capacity": 0.397,
       "deviation": -0.003
     },
     {
       "at_seconds": 283.0,
+      "at_seconds_since_ready": 283.0,
       "configured_capacity": 0.55,
       "measured_capacity": 0.548,
       "deviation": -0.002
     },
     {
       "at_seconds": 330.0,
+      "at_seconds_since_ready": 330.0,
       "configured_capacity": 0.8,
       "measured_capacity": 0.803,
       "deviation": 0.003
     },
     {
       "at_seconds": 377.0,
+      "at_seconds_since_ready": 377.0,
       "configured_capacity": 1.0,
       "measured_capacity": 0.963,
       "deviation": -0.037

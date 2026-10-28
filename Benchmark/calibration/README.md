@@ -249,6 +249,22 @@ that matters there: a preset checked against the runs it came from proves
 nothing about the dial, and is marked `"circular": true` so a reader cannot
 mistake it for the run that does.
 
+**The run that does says the dial fails.** `go-like` applied to Go
+(`runs/20261028T124100Z-go-scale-r1`, clean by every rule in
+`check-run.py`) measured a **56.93s** Ready-to-warm gap against the 26.2s
+measured with the dial off, and `EXCEEDS-BOUND` by 36.28s. Configured at
+`capacity: 0.97` the pod delivered **0.723** of the reference. The reason is
+that `capacity` is a **cost multiplier, not a capacity target**:
+`internal/warmup` charges `extraCost(f, s) = (1/f - 1) * s` against an EWMA
+of the handler's *wall-clock* duration (AD-25's choice of the pod's own
+measurement over an invented constant), and under load at 250m concurrent
+burns contend for the same CPU limit, so `s` inflates the next burn. A
+declared 3% cut measured as 27.7%. The dial also **composes with** the host
+runtime's own warm-up instead of replacing it, so Go-on-Go is the weakest
+test there is. **Nothing here yet shows that configuring a preset reproduces
+the runtime it describes** -- `node-like`'s 0.53 and `jvm-like`'s 0.11 have
+never been exercised as inputs. `overlays/README.md` carries the numbers.
+
 ## The shared contract
 
 Every port reproduces the Go service's **observable surface** on the paths

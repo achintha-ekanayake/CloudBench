@@ -67,11 +67,22 @@ def one(run_dir):
             ready[r["pod"]] = r["seconds_since_start"]
         elif r["event"] == "warm-at-start":
             seeded.add(r["pod"])
-        elif r["event"] == "warmed":
+        elif r["event"] == "warmed" and r.get("source") == "measured":
+            # `source` is the discriminator, and it is not optional. With
+            # the dial on, every dialled pod ALSO emits a `warmed` row with
+            # source `declared` when its last ramp reaches capacity 1 --
+            # the marker AD-24 requires be reported beside the measured
+            # verdict, never instead of it. Taking the last `warmed` row
+            # regardless of source read a REFERENCE pod's declared marker
+            # (-147.94s, i.e. 20.98s after its own Ready) and reported it
+            # as the newcomer's measured gap, so the first dial-on overlay
+            # compared the configured curve against the dial's own
+            # declaration and called it WITHIN-BOUND. That is the
+            # circularity --mode dial-on exists to rule out (Finding 21).
             newcomer = r["pod"]
             gap = r["seconds_since_start"] - ready[r["pod"]]
     if newcomer is None:
-        raise SystemExit(f"{os.path.basename(run_dir)}: no warmed row -- the newcomer never latched")
+        raise SystemExit(f"{os.path.basename(run_dir)}: no warmed row with source `measured` -- the newcomer never latched (a `declared` row is the dial's own claim and is not a measurement)")
 
     # Grouped by tick, so the reference median is read at the same instant
     # as the newcomer's own reading rather than across ticks.
@@ -95,6 +106,41 @@ def one(run_dir):
             continue
         curve.append((t, min(at_tick[newcomer] / statistics.median(refs), 1.0)))
     return gap, curve
+
+
+def dial_offset(run_dir):
+    """Seconds the dial's ramp clock runs AHEAD of the pod's Ready instant.
+
+    The two clocks in a dial-on run have different origins, and comparing
+    the curves without saying so misaligns them. A ramp's `at` is time
+    since the dial STARTED, which is inside the process's own startup --
+    warmup.elapsed() is `now - d.start - startupDelay`, and readiness is
+    never gated on warm-up (AD-24), so the pod is Ready some seconds
+    AFTER its dial began. The measured curve's origin is Ready, because
+    that is the first instant the pod is in the load balancer and has a
+    rate to measure at all.
+
+    In 20261028T124100Z-go-scale-r1 the newcomer's dial started 5.35s
+    before it was Ready, so a ramp point at `26s` is 20.65s after Ready
+    and the dial's own declared marker landed at Ready+21.11s, not
+    Ready+26s. Returns 0 for a dial-off run, which has no such row
+    (Finding 22).
+    """
+    events = glob.glob(os.path.join(run_dir, "scaleout-events-*.jsonl"))
+    if not events:
+        raise SystemExit(f"{run_dir}: missing events")
+    ready, started, newcomer = {}, {}, None
+    for line in open(events[0]):
+        r = json.loads(line)
+        if r["event"] == "ready":
+            ready[r["pod"]] = r["seconds_since_start"]
+        elif r["event"] == "dial-started":
+            started[r["pod"]] = r["seconds_since_start"]
+        elif r["event"] == "warmed" and r.get("source") == "measured":
+            newcomer = r["pod"]
+    if newcomer is None or newcomer not in started or newcomer not in ready:
+        return 0.0
+    return ready[newcomer] - started[newcomer]
 
 
 def pool(runs):

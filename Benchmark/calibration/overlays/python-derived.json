@@ -4,7 +4,7 @@
   "runtime": "python",
   "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/go-like.yaml",
   "mode": "derived",
-  "label": null,
+  "label": "derived from its own runs",
   "circular": true,
   "note": "Derived mode compares a preset against the runs it came from, so near-zero deviation is a consistency check and NOT evidence the dial works.",
   "runs": [
@@ -42,6 +42,8 @@
     }
   },
   "declared_warm_seconds": 26.0,
+  "declared_warm_seconds_on_ramp_clock": 26.0,
+  "dial_clock_offset_seconds": 0.0,
   "deviation_seconds": -18.49,
   "comparison": "containment",
   "verdict": "within-bound",
@@ -49,18 +51,21 @@
   "points": [
     {
       "at_seconds": 0.0,
+      "at_seconds_since_ready": 0.0,
       "configured_capacity": 0.97,
       "measured_capacity": 1.0,
       "deviation": 0.03
     },
     {
       "at_seconds": 13.0,
+      "at_seconds_since_ready": 13.0,
       "configured_capacity": 0.97,
       "measured_capacity": 1.0,
       "deviation": 0.03
     },
     {
       "at_seconds": 26.0,
+      "at_seconds_since_ready": 26.0,
       "configured_capacity": 1.0,
       "measured_capacity": 0.999,
       "deviation": -0.001
