@@ -1,0 +1,37 @@
+# Which retained runs a preset may be derived from -- the machine-readable
+# half of README.md's ledger, so a derivation cannot quietly pool a
+# superseded run that happens to match a glob.
+#
+# A run is listed here only if it was taken under the current method
+# (scale 2 -> 3, judge seeded from the pre-scale observation, per-runtime
+# window, sustained latch, scale held for a full window) AND passes every
+# rule in ../check-run.py. Everything else in this tree stays as evidence
+# and is deliberately absent -- including runs that are structurally
+# indistinguishable from these, which is why this file exists rather than
+# a filter on run.json:
+#
+#   20261027T214332Z-go-scale-r1    valid measurement, self-contradicting
+#                                   ledger (Finding 8, since fixed)
+#   20261027T215122Z-go-scale-r1    single-tick latch (Finding 12)
+#   20261028T015124Z-java-scale-r1  false latch against a halving
+#                                   reference (Findings 10, 11)
+#   20261028T053626Z-node-scale-r1  5m recording, newcomer never latched
+#                                   -- superseded by the 12m re-run
+#
+# Format: <runtime> <run-id>
+
+go      20261028T052333Z-go-scale-r1
+go      20261028T080930Z-go-scale-r2
+go      20261028T085606Z-go-scale-r3
+
+python  20261028T053025Z-python-scale-r1
+python  20261028T081630Z-python-scale-r2
+python  20261028T090306Z-python-scale-r3
+
+node    20261028T060514Z-node-scale-r1
+node    20261028T082225Z-node-scale-r2
+node    20261028T090906Z-node-scale-r3
+
+java    20261028T054426Z-java-scale-r1
+java    20261028T083715Z-java-scale-r2
+java    20261028T092406Z-java-scale-r3

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Read the measured capacity curve a warm-up preset encodes off the
+retained runs, and derive nothing that was not measured.
+
+A preset's `cpu` ramp is a table of points on a time axis (internal/warmup,
+presets/README.md). What a scale run measures is exactly what that knob
+moves: the newcomer's served-rate-per-CPU as a fraction of the median of
+the already-warm reference pods beside it, sampled every second from the
+newcomer's own Ready instant. So the ramp is read off the run rather than
+fitted -- capacity(t) IS that ratio.
+
+Only the `cpu` ramp is derived. `requestTime` is deliberately absent: p95
+latency at the calibration rate sits inside metricsmw's first histogram
+bucket (Finding 1, AD-4), so no measured request-time curve exists and
+inventing one is the thing CAP-8 forbids.
+
+Which runs may be pooled is `runs/citable.txt`'s decision, not this
+script's and not a glob's -- three retained runs are structurally
+indistinguishable from the citable ones and are invalid for derivation for
+reasons only the ledger knows.
+
+Usage:
+  derive-preset.py <runtime>              pool that runtime's citable runs
+  derive-preset.py --curve <runtime>      also print the full pooled curve
+
+Prints. Writes nothing.
+"""
+import glob
+import json
+import os
+import statistics
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LEDGER = os.path.join(HERE, "runs", "citable.txt")
+
+
+def citable(runtime):
+    runs = []
+    for raw in open(LEDGER):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        rt, run_id = line.split()
+        if rt == runtime:
+            runs.append(os.path.join(HERE, "runs", run_id))
+    if not runs:
+        raise SystemExit(
+            f"no citable runs for {runtime!r} in runs/citable.txt -- "
+            "a preset may not be derived until the ledger lists one"
+        )
+    return runs
+
+
+def one(run_dir):
+    """One run -> (gap, [(seconds since the newcomer's Ready, capacity)])."""
+    events = glob.glob(os.path.join(run_dir, "scaleout-events-*.jsonl"))
+    samples = glob.glob(os.path.join(run_dir, "scaleout-samples-*.jsonl"))
+    if not events or not samples:
+        raise SystemExit(f"{run_dir}: missing events or samples")
+
+    ready, seeded = {}, set()
+    newcomer = gap = None
+    for line in open(events[0]):
+        r = json.loads(line)
+        if r["event"] == "ready":
+            ready[r["pod"]] = r["seconds_since_start"]
+        elif r["event"] == "warm-at-start":
+            seeded.add(r["pod"])
+        elif r["event"] == "warmed":
+            newcomer = r["pod"]
+            gap = r["seconds_since_start"] - ready[r["pod"]]
+    if newcomer is None:
+        raise SystemExit(f"{os.path.basename(run_dir)}: no warmed row -- the newcomer never latched")
+
+    # Grouped by tick, so the reference median is read at the same instant
+    # as the newcomer's own reading rather than across ticks.
+    ticks, clock = {}, {}
+    for line in open(samples[0]):
+        r = json.loads(line)
+        if r["pod"] == newcomer:
+            clock[r["ts"]] = r["seconds_since_start"] - ready[newcomer]
+        if r["served_rate_per_cpu"] <= 0:
+            continue
+        ticks.setdefault(r["ts"], {})[r["pod"]] = r["served_rate_per_cpu"]
+
+    curve = []
+    for ts in sorted(ticks):
+        at_tick = ticks[ts]
+        refs = [v for p, v in at_tick.items() if p in seeded]
+        if newcomer not in at_tick or len(refs) < 2 or ts not in clock:
+            continue
+        t = clock[ts]
+        if t < 0:
+            continue
+        curve.append((t, min(at_tick[newcomer] / statistics.median(refs), 1.0)))
+    return gap, curve
+
+
+def pool(runs):
+    """Median capacity across runs, binned on whole seconds since Ready."""
+    bins, gaps = {}, []
+    for run_dir in runs:
+        gap, curve = one(run_dir)
+        gaps.append(gap)
+        for t, cap in curve:
+            bins.setdefault(round(t), []).append(cap)
+    pooled = sorted((t, statistics.median(v), len(v)) for t, v in bins.items())
+    return gaps, pooled
+
+
+def at(pooled, mark):
+    """Pooled capacity nearest `mark`, within a second where one exists."""
+    near = [cap for t, cap, _ in pooled if abs(t - mark) <= 1]
+    if near:
+        return statistics.median(near)
+    return min(pooled, key=lambda r: abs(r[0] - mark))[1]
+
+
+def ramp(pooled, gap, points=None):
+    """Reduce the pooled curve to a table the chart will accept.
+
+    The render refuses a non-monotonic table, a last point other than
+    exactly 1, and a table whose every point is 1 (presets/README.md), so
+    the curve is sampled at `points` instants up to the mean gap, forced
+    non-decreasing, and terminated at capacity 1.0 at the gap.
+
+    Two consequences worth naming rather than hiding. The point count is
+    chosen from the curve's own shape: a runtime already near warm
+    capacity at its first measurable instant has no shape to sample and
+    gets three points, while a real ramp gets nine, because Java's is an
+    S-curve (flat to ~0.37 for 230s, then steep) that four segments
+    misrepresent badly. And the measured curve is NOT monotonic -- Java
+    dips from 0.27 at t=90s to 0.24 at t=110s, GC and JIT against a
+    rising trend -- while the schema requires non-decreasing capacity, so
+    what a table encodes is the monotonic envelope of the measurement, not
+    the measurement tick for tick. The raw series is retained either way.
+    """
+    if not pooled:
+        return []
+    if points is None:
+        points = 3 if pooled[0][1] >= 0.9 else 9
+    table = []
+    for i in range(points - 1):
+        mark = round(gap * i / (points - 1))
+        cap = min(round(at(pooled, mark), 2), 0.99)
+        if table and mark <= table[-1][0]:
+            continue
+        if table and cap < table[-1][1]:
+            cap = table[-1][1]
+        table.append((mark, cap))
+    return [p for p in table if p[0] < round(gap)] + [(round(gap), 1.0)]
+
+
+def tolerance(gap, window):
+    """The agreed rule: max(20% of the measured gap, half the window).
+
+    Human decision 2026-10-28. One rule rather than four hand-picked
+    numbers, with a floor that keeps it from claiming precision this
+    instrument does not have below about half a window.
+    """
+    return max(0.2 * gap, window / 2)
+
+
+def window(runtime):
+    path = os.path.join(HERE, "thresholds", f"{runtime}.yaml")
+    for raw in open(path):
+        line = raw.split("#", 1)[0].strip()
+        if line.startswith("window:"):
+            value = line.split(":", 1)[1].strip().strip("'\"")
+            return float(value.rstrip("s"))
+    raise SystemExit(f"{path}: no window")
+
+
+def main(argv):
+    show_curve = "--curve" in argv
+    argv = [a for a in argv if a != "--curve"]
+    if len(argv) != 1:
+        raise SystemExit(__doc__)
+    runtime = argv[0]
+
+    runs = citable(runtime)
+    gaps, pooled = pool(runs)
+    mean_gap = statistics.mean(gaps)
+    win = window(runtime)
+    tol = tolerance(mean_gap, win)
+
+    print(f"runtime:   {runtime}")
+    print(f"runs:      {len(gaps)}  ({', '.join(os.path.basename(r).split('-')[0] for r in runs)})")
+    print(f"gaps:      {', '.join(f'{g:.2f}s' for g in gaps)}")
+    print(f"mean gap:  {mean_gap:.2f}s   range {max(gaps) - min(gaps):.2f}s "
+          f"({100 * (max(gaps) - min(gaps)) / mean_gap:.1f}% of mean)")
+    print(f"window:    {win:.0f}s   mean gap / window = {mean_gap / win:.2f}")
+    notes = []
+    if tol > 0.2 * mean_gap:
+        notes.append("floor binds")
+    if mean_gap < win:
+        notes.append("gap is below its own window -- read it as a bound, not a figure")
+    print(f"tolerance: +/-{tol:.0f}s   = max(20% of gap, half the window)"
+          f"{'  [' + '; '.join(notes) + ']' if notes else ''}")
+    print()
+    first = pooled[0]
+    print(f"first derivable reading: t={first[0]}s  capacity {first[1]:.2f}")
+    if first[1] >= 0.95:
+        print("  ^ the newcomer is already at warm capacity when it first becomes")
+        print("    measurable: there is no measured ramp here to encode.")
+    if show_curve:
+        print()
+        for t, cap, n in pooled:
+            if t % 5 == 0 or t <= 5:
+                print(f"  t={t:6}s  capacity {cap:5.2f}  (n={n})")
+    print()
+    table = ramp(pooled, mean_gap)
+    print(f"ramp table (cpu.rampByTime, {len(table)} points):")
+    for a, cap in table:
+        print(f"  - {{at: {a}s, capacity: {cap}}}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

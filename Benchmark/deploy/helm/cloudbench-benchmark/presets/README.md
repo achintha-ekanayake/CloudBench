@@ -10,16 +10,31 @@ helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
 | Preset | State | What it is |
 |---|---|---|
 | `off.yaml` | **shipped** | The dial off, written out explicitly so a control arm is named like every other arm. Needs no measurement: it asserts the absence of a curve. |
-| `go-like` | not yet measured | Go `catalog`'s own warm-up curve. |
-| `node-like` | not yet measured | Node `catalog`'s curve. |
-| `jvm-like` | not yet measured | Java Spring Boot `catalog`'s curve — the slowest, and the interesting case for an autoscaler. |
+| `go-like.yaml` | **shipped, measured 2026-10-28** | The fast-runtime class, measured on Go `catalog` with Python `catalog` as corroboration. Deliberately shallow: a Go pod reads 0.97 of a warm pod the first instant that figure is derivable, so there is no deep ramp to encode. |
+| `node-like` | not yet measured | Node `catalog`'s curve — a real climb from 0.54, and **a slow-warming runtime**, which this table used to imply it was not. |
+| `jvm-like` | not yet measured | Java Spring Boot `catalog`'s curve — the slowest, an S-curve flat near 0.11–0.37 for ~230s before climbing steeply, and the interesting case for an autoscaler. |
 
-**Why three files are missing rather than estimated.** A preset is a table of
+**`node-like` and `jvm-like` are measured but not yet written**: their figures
+are being confirmed over five repeats rather than three, because they are the
+two presets that carry an actual delay figure rather than a bound.
+
+**Read `go-like` as a bound, not a figure.** Its mean Ready-to-warmed gap is
+26.2s with a run-to-run range of 62.3% of the mean, against a 60s measurement
+window. A gap that is 0.44 of its own window is dominated by the measuring
+estimator settling rather than by the pod warming. The overlay tolerance for
+every preset follows one rule — `max(20% of the measured gap, half the
+window)` — which for the fast class collapses to the floor, correctly saying
+the instrument cannot do better.
+
+**Why a missing file is better than an estimated one.** A preset is a table of
 *measured* points. `values.yaml` ships no ramp point for the same reason:
 a delay figure nobody measured makes an experiment report a delay that was
 never real. The measurement procedure is
-`Benchmark/calibration/run-calibration.sh`, its subjects are the four
-`catalog` runtimes of Story 8.6, and the progress and findings live in
+`Benchmark/calibration/run-calibration.sh`, the derivation from a run to the
+table below it is `Benchmark/calibration/derive-preset.py` (and which runs may
+be cited at all is `Benchmark/calibration/runs/citable.txt`, not a glob), its
+subjects are the four `catalog` runtimes of Story 8.6, and the progress and
+findings live in
 `_bmad-output/specs/spec-autoscaler-readiness/stories/7-calibration-runs-and-presets.md`.
 Until a runtime has been measured, its file does not exist — an absent file
 is an honest "not known yet" where a plausible-looking one is not.
