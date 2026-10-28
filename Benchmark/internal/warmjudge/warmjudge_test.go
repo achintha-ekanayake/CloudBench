@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cloudbench/internal/warmup"
 )
@@ -17,6 +18,7 @@ func validThresholds(t *testing.T) Thresholds {
 	latency, rate := 0.2, 0.2
 	return Thresholds{
 		Window:            "10s",
+		WarmSustainedFor:  "1s",
 		LatencyEpsilon:    &latency,
 		RatePerCPUEpsilon: &rate,
 		WarmBaseline: &Baseline{
@@ -55,6 +57,9 @@ func TestValidate_RejectsIncompleteArtifactNamingTheField(t *testing.T) {
 		{"zero baseline p95", func(th *Thresholds) { th.WarmBaseline.P95LatencyMs = zero }, "warmBaseline.p95LatencyMs"},
 		{"zero baseline rate", func(th *Thresholds) { th.WarmBaseline.ServedRatePerCPU = zero }, "warmBaseline.servedRatePerCPU"},
 		{"missing provenance", func(th *Thresholds) { th.WarmBaseline.RecordedFrom = "" }, "warmBaseline.recordedFrom is required"},
+		{"missing warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "" }, "warmSustainedFor is required"},
+		{"unparseable warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "half a minute" }, "not a valid duration"},
+		{"zero warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "0s" }, "must be > 0"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,6 +131,7 @@ func TestLoad_ReadsACompleteArtifact(t *testing.T) {
 	path := writeArtifact(t, `window: 10s
 latencyEpsilon: 0.15
 ratePerCPUEpsilon: 0.15
+warmSustainedFor: 30s
 warmBaseline:
   p95LatencyMs: 12.0
   servedRatePerCPU: 40.0
@@ -145,13 +151,17 @@ warmBaseline:
 	if err != nil || window.Seconds() != 10 {
 		t.Fatalf("WindowDuration() = %v, %v, want 10s", window, err)
 	}
+	sustained, err := th.WarmSustainedForDuration()
+	if err != nil || sustained.Seconds() != 30 {
+		t.Fatalf("WarmSustainedForDuration() = %v, %v, want 30s", sustained, err)
+	}
 }
 
 // With no pod warm there is no median, so the supplied baseline governs --
 // AD-24's base case, which is what makes a cold release, a scale from zero
 // and CAP-8's single-pod calibration judgeable at all.
 func TestJudge_UsesTheBaselineBelowTwoWarmPods(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 
 	// Comfortably better than the baseline (10ms / 100 rate-per-CPU).
 	v := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}})["pod-a"]
@@ -177,7 +187,7 @@ func TestJudge_UsesTheBaselineBelowTwoWarmPods(t *testing.T) {
 
 // Once two pods are warm the live median takes over from the baseline.
 func TestJudge_SwitchesToTheMedianAtTwoWarmPods(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 
 	warmSamples := map[string]Sample{
 		"pod-a": {P95LatencyMs: 8, ServedRatePerCPU: 120},
@@ -231,7 +241,7 @@ func TestJudge_RequiresBothSignals(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			j := New(validThresholds(t))
+			j := New(validThresholds(t), 1)
 			if got := j.Judge(map[string]Sample{"pod": tc.sample})["pod"].Stage; got != tc.want {
 				t.Fatalf("stage = %q, want %q", got, tc.want)
 			}
@@ -243,7 +253,7 @@ func TestJudge_RequiresBothSignals(t *testing.T) {
 // declare every pod warm the instant it reported zeros, before it had served
 // anything at all.
 func TestJudge_IdlePodIsNeverWarm(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 	got := j.Judge(map[string]Sample{"pod": {P95LatencyMs: 0, ServedRatePerCPU: 0}})["pod"]
 	if got.Stage != warmup.StageReadyWarming {
 		t.Fatalf("stage of an idle pod = %q, want %q", got.Stage, warmup.StageReadyWarming)
@@ -254,7 +264,7 @@ func TestJudge_IdlePodIsNeverWarm(t *testing.T) {
 // load, so without this a spike would send warmed pods back and the
 // Ready-to-warmed gap would depend on which sample landed last.
 func TestJudge_LatchHoldsThroughADegradedSample(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 	if got := j.Judge(map[string]Sample{"pod": {P95LatencyMs: 9, ServedRatePerCPU: 110}})["pod"].Stage; got != warmup.StageWarm {
 		t.Fatalf("stage = %q, want %q", got, warmup.StageWarm)
 	}
@@ -272,7 +282,7 @@ func TestJudge_LatchHoldsThroughADegradedSample(t *testing.T) {
 // A pod with no sample this round gets no verdict at all, rather than a
 // guessed one: a pod cannot be judged warm across a gap in its series.
 func TestJudge_NoSampleMeansNoVerdict(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 	verdicts := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}})
 	if _, ok := verdicts["pod-b"]; ok {
 		t.Fatal("got a verdict for a pod that reported no sample")
@@ -291,9 +301,9 @@ func TestJudge_IsDeterministicWithinARound(t *testing.T) {
 		"pod-b": {P95LatencyMs: 9, ServedRatePerCPU: 130},
 		"pod-c": {P95LatencyMs: 40, ServedRatePerCPU: 20},
 	}
-	first := New(validThresholds(t)).Judge(samples)
+	first := New(validThresholds(t), 1).Judge(samples)
 	for i := 0; i < 20; i++ {
-		got := New(validThresholds(t)).Judge(samples)
+		got := New(validThresholds(t), 1).Judge(samples)
 		for pod, want := range first {
 			if got[pod] != want {
 				t.Fatalf("pod %q verdict %+v on repeat %d, want %+v", pod, got[pod], i, want)
@@ -308,7 +318,7 @@ func TestJudge_IsDeterministicWithinARound(t *testing.T) {
 func TestJudge_AnIdleWarmPodDoesNotPoisonTheMedian(t *testing.T) {
 	th := validThresholds(t)
 	th.WarmBaseline.ServedRatePerCPU = 1000
-	j := New(th)
+	j := New(th, 1)
 
 	j.Judge(map[string]Sample{
 		"a": {P95LatencyMs: 9, ServedRatePerCPU: 1000},
@@ -365,7 +375,7 @@ func TestJudge_SeedingMakesTheMedianReachableWhenTheBaselineIsUnclearable(t *tes
 
 	// Unseeded: neither latches, so the baseline still governs and a
 	// newcomer at the same honest load is judged against it too.
-	unseeded := New(validThresholds(t))
+	unseeded := New(validThresholds(t), 1)
 	got := unseeded.Judge(shared)
 	if got["pod-a"].Stage != warmup.StageReadyWarming {
 		t.Fatalf("unseeded stage = %q, want %q -- the premise of this test is that it cannot clear the baseline", got["pod-a"].Stage, warmup.StageReadyWarming)
@@ -384,7 +394,7 @@ func TestJudge_SeedingMakesTheMedianReachableWhenTheBaselineIsUnclearable(t *tes
 
 	// Seeded: the two pods that predate the run are the reference, so the
 	// newcomer is judged against their median (71) and not the baseline.
-	seeded := New(validThresholds(t))
+	seeded := New(validThresholds(t), 1)
 	seeded.SeedPreWindowWarm("pod-a", "pod-b")
 	if warm := seeded.WarmPods(); len(warm) != 2 {
 		t.Fatalf("seeded WarmPods() = %v, want both latched without being judged", warm)
@@ -404,7 +414,7 @@ func TestJudge_SeedingMakesTheMedianReachableWhenTheBaselineIsUnclearable(t *tes
 // A seeded pod must be reportable as an assumption. Without the flag on the
 // verdict the recorder would write it as an observed `warmed` transition.
 func TestJudge_SeededPodIsMarkedPreWindowAndAJudgedOneIsNot(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 	j.SeedPreWindowWarm("pod-seeded")
 
 	got := j.Judge(map[string]Sample{
@@ -429,7 +439,7 @@ func TestJudge_SeededPodIsMarkedPreWindowAndAJudgedOneIsNot(t *testing.T) {
 // rate-per-CPU to contribute and must stay out of the reference, the same
 // rule comparable() already applies to a judged warm pod.
 func TestJudge_SeededIdlePodDoesNotEnterTheReference(t *testing.T) {
-	j := New(validThresholds(t))
+	j := New(validThresholds(t), 1)
 	j.SeedPreWindowWarm("pod-a", "pod-idle")
 
 	v := j.Judge(map[string]Sample{
@@ -439,5 +449,109 @@ func TestJudge_SeededIdlePodDoesNotEnterTheReference(t *testing.T) {
 	})["pod-c"]
 	if v.Authority != AuthorityBaseline {
 		t.Fatalf("authority = %q, want %q -- one comparable seeded pod is below minWarmPodsForMedian", v.Authority, AuthorityBaseline)
+	}
+}
+
+// The rule Findings 10 and 12 bought: meeting the criterion once is a noise
+// crossing, not a warm pod. Replayed against the real series, Go's reported
+// 1.5s gap was a single qualifying tick and Java's 91.5s was three.
+func TestJudge_LatchesOnlyAfterTheCriterionHoldsForSustainedRounds(t *testing.T) {
+	j := New(validThresholds(t), 3)
+	good := map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}}
+	bad := map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 10}}
+
+	for round, want := range []int{1, 2} {
+		v := j.Judge(good)["pod-a"]
+		if v.Stage != warmup.StageReadyWarming {
+			t.Fatalf("round %d: stage = %q, want %q -- 3 rounds are required", round+1, v.Stage, warmup.StageReadyWarming)
+		}
+		if v.WarmStreak != want {
+			t.Fatalf("round %d: streak = %d, want %d", round+1, v.WarmStreak, want)
+		}
+	}
+	v := j.Judge(good)["pod-a"]
+	if v.Stage != warmup.StageWarm {
+		t.Fatalf("third qualifying round: stage = %q, want %q", v.Stage, warmup.StageWarm)
+	}
+	if v.WarmStreak != 0 {
+		t.Fatalf("streak after latching = %d, want 0", v.WarmStreak)
+	}
+	// Latched for the pod's lifetime, as before.
+	if j.Judge(bad)["pod-a"].Stage != warmup.StageWarm {
+		t.Fatal("a latched pod must stay warm through a degraded sample")
+	}
+}
+
+// A dip discards the progress: the criterion has to hold continuously, so
+// the transient crossings the real runs produced can never accumulate into
+// a latch across the gaps between them.
+func TestJudge_OneFailingRoundResetsTheStreak(t *testing.T) {
+	j := New(validThresholds(t), 3)
+	good := map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}}
+	bad := map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 10}}
+
+	j.Judge(good)
+	j.Judge(good)
+	if s := j.Judge(bad)["pod-a"].WarmStreak; s != 0 {
+		t.Fatalf("streak after a failing round = %d, want 0", s)
+	}
+	// Two more good rounds must not be enough: the count restarted.
+	j.Judge(good)
+	if v := j.Judge(good)["pod-a"]; v.Stage == warmup.StageWarm {
+		t.Fatal("latched after 2 rounds following a reset, want still ready-warming")
+	}
+	if v := j.Judge(good)["pod-a"]; v.Stage != warmup.StageWarm {
+		t.Fatal("not latched after 3 rounds following a reset")
+	}
+}
+
+// A round the pod is absent from breaks the streak too: sustained warmth
+// means uninterrupted evidence, and an unscrapable round is the gap a pod
+// "cannot be judged warm across".
+func TestJudge_AGapResetsTheStreak(t *testing.T) {
+	j := New(validThresholds(t), 3)
+	good := map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 110}}
+
+	j.Judge(good)
+	j.Judge(good)
+	j.Judge(map[string]Sample{}) // pod unscrapable this round: no verdict at all
+	if v := j.Judge(good)["pod-a"]; v.WarmStreak != 1 {
+		t.Fatalf("streak after a gap = %d, want 1 -- the gap discarded the earlier rounds", v.WarmStreak)
+	}
+}
+
+// A seeded reference pod is warm immediately: it is not being judged, so
+// there is nothing for a sustained criterion to apply to.
+func TestJudge_SeedingIgnoresTheSustainedRequirement(t *testing.T) {
+	j := New(validThresholds(t), 10)
+	j.SeedPreWindowWarm("pod-a")
+	v := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 9, ServedRatePerCPU: 70}})["pod-a"]
+	if v.Stage != warmup.StageWarm || !v.PreWindowWarm {
+		t.Fatalf("seeded pod: stage %q, preWindow %v -- want warm immediately", v.Stage, v.PreWindowWarm)
+	}
+}
+
+func TestThresholds_SustainedRoundsRoundsUpAndNeverReturnsZero(t *testing.T) {
+	th := validThresholds(t)
+	th.WarmSustainedFor = "30s"
+	for _, tc := range []struct {
+		interval time.Duration
+		want     int
+	}{
+		{time.Second, 30},
+		{2 * time.Second, 15},
+		{4 * time.Second, 8}, // 7.5 rounds up: the duration is a floor
+		{time.Minute, 1},     // a coarser interval than the duration still judges once
+	} {
+		got, err := th.SustainedRounds(tc.interval)
+		if err != nil {
+			t.Fatalf("SustainedRounds(%s) = %v", tc.interval, err)
+		}
+		if got != tc.want {
+			t.Fatalf("SustainedRounds(%s) = %d, want %d", tc.interval, got, tc.want)
+		}
+	}
+	if _, err := th.SustainedRounds(0); err == nil {
+		t.Fatal("SustainedRounds(0) = nil error, want a refusal")
 	}
 }

@@ -85,6 +85,7 @@ func thresholds(t *testing.T) warmjudge.Thresholds {
 	eps := 0.2
 	th := warmjudge.Thresholds{
 		Window:            "10s",
+		WarmSustainedFor:  "1s",
 		LatencyEpsilon:    &eps,
 		RatePerCPUEpsilon: &eps,
 		WarmBaseline: &warmjudge.Baseline{
@@ -131,7 +132,7 @@ func newHarness(t *testing.T, pods []PodState, scrapes map[string][]Scrape, muta
 	if mutate != nil {
 		mutate(&opts)
 	}
-	h.rec = New(h.cluster, warmjudge.New(thresholds(t)), NewWriter(h.events, h.samples), opts)
+	h.rec = New(h.cluster, warmjudge.New(thresholds(t), 1), NewWriter(h.events, h.samples), opts)
 	return h
 }
 

@@ -68,6 +68,19 @@ type Thresholds struct {
 	LatencyEpsilon    *float64  `json:"latencyEpsilon"`
 	RatePerCPUEpsilon *float64  `json:"ratePerCPUEpsilon"`
 	WarmBaseline      *Baseline `json:"warmBaseline"`
+	// WarmSustainedFor is how long the warm criterion must hold
+	// CONTINUOUSLY before a pod latches warm, as a Go duration.
+	//
+	// Latching on the first qualifying tick is what produced every bogus
+	// gap this instrument has reported (Story 8.7, Findings 10 and 12):
+	// replayed against the retained series, Go's 1.5s gap was a ONE-tick
+	// crossing out of 19 separate pass stretches, and Java's 91.5s gap was
+	// a three-tick crossing that happened while the reference halved. Both
+	// pods read far below the reference again seconds after being latched
+	// warm for life. A duration rather than a tick count because the
+	// author is reasoning about the runtime's noise timescale, not about
+	// the sampling cadence; the caller converts using its own interval.
+	WarmSustainedFor string `json:"warmSustainedFor"`
 }
 
 // Load reads and unmarshals the threshold artifact at path. A missing file
@@ -125,7 +138,48 @@ func (t Thresholds) Validate() error {
 	if t.WarmBaseline.RecordedFrom == "" {
 		return errors.New("warmBaseline.recordedFrom is required: it names the run the baseline figures came from, without which they are indistinguishable from invented numbers")
 	}
+	if _, err := t.WarmSustainedForDuration(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// WarmSustainedForDuration parses WarmSustainedFor. Mandatory like every
+// other field here: a missing value would have to default either to one
+// tick -- the behaviour Findings 10 and 12 showed produces false gaps -- or
+// to a duration nobody measured.
+func (t Thresholds) WarmSustainedForDuration() (time.Duration, error) {
+	if t.WarmSustainedFor == "" {
+		return 0, errors.New("warmSustainedFor is required (there is no default: it decides how long the warm criterion must hold before a pod is latched warm, and a single qualifying tick is a noise crossing rather than a warm pod)")
+	}
+	dur, err := time.ParseDuration(t.WarmSustainedFor)
+	if err != nil {
+		return 0, fmt.Errorf("warmSustainedFor %q is not a valid duration: %w", t.WarmSustainedFor, err)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("warmSustainedFor %q must be > 0", t.WarmSustainedFor)
+	}
+	return dur, nil
+}
+
+// SustainedRounds converts WarmSustainedFor into a number of consecutive
+// qualifying rounds at the given sampling interval, which is what the Judge
+// counts. Rounds are rounded UP so the configured duration is a floor and
+// never silently shortened, and the result is at least 1 because zero
+// rounds would latch a pod warm without judging it at all.
+func (t Thresholds) SustainedRounds(interval time.Duration) (int, error) {
+	dur, err := t.WarmSustainedForDuration()
+	if err != nil {
+		return 0, err
+	}
+	if interval <= 0 {
+		return 0, fmt.Errorf("interval %s must be > 0 to convert warmSustainedFor into rounds", interval)
+	}
+	rounds := int((dur + interval - 1) / interval)
+	if rounds < 1 {
+		rounds = 1
+	}
+	return rounds, nil
 }
 
 // WindowDuration parses Window. Callers normally reach it through
@@ -166,6 +220,11 @@ type Verdict struct {
 	Authority           string
 	RefP95LatencyMs     float64
 	RefServedRatePerCPU float64
+	// WarmStreak is how many consecutive rounds this pod has met the warm
+	// criterion, including this one, and 0 once it is latched. It is
+	// recorded so a reader can see a pod approaching warm, and tell "two
+	// rounds short of the bar" apart from "nowhere near it".
+	WarmStreak int
 	// PreWindowWarm marks a pod that is warm because it was already
 	// serving before the run began, not because this tool watched it
 	// warm. The caller needs the distinction to avoid writing a `warmed`
@@ -186,6 +245,13 @@ type Verdict struct {
 type Judge struct {
 	th   Thresholds
 	warm map[string]bool
+	// sustained is how many consecutive qualifying rounds latch a pod, and
+	// streak counts progress toward it. A streak is reset by a failing
+	// round AND by a round the pod is absent from: a pod cannot
+	// demonstrate sustained warmth across a gap in its own series, which
+	// is the same rule comparable() applies within a round.
+	sustained int
+	streak    map[string]int
 	// preWindow is the subset of warm that was seeded rather than judged.
 	// Kept separate from warm instead of as a tri-state because every
 	// read of warm asks "is this pod warm", and exactly one place asks
@@ -197,8 +263,17 @@ type Judge struct {
 // an unvalidated Thresholds has nil epsilons and would panic rather than
 // silently judging on zero, which is the louder and therefore safer of the
 // two failures.
-func New(th Thresholds) *Judge {
-	return &Judge{th: th, warm: map[string]bool{}, preWindow: map[string]bool{}}
+func New(th Thresholds, sustainedRounds int) *Judge {
+	if sustainedRounds < 1 {
+		sustainedRounds = 1
+	}
+	return &Judge{
+		th:        th,
+		warm:      map[string]bool{},
+		preWindow: map[string]bool{},
+		sustained: sustainedRounds,
+		streak:    map[string]int{},
+	}
 }
 
 // SeedPreWindowWarm latches pods warm without comparing them to anything.
@@ -252,6 +327,16 @@ func (j *Judge) SeedPreWindowWarm(pods ...string) {
 func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 	refP95, refRate, authority := j.reference(samples)
 
+	// A pod that reported nothing this round gets no verdict, and its
+	// streak does not survive the silence: sustained warmth means
+	// uninterrupted evidence, and an unscrapable round is exactly the gap
+	// a pod "cannot be judged warm across".
+	for pod := range j.streak {
+		if _, ok := samples[pod]; !ok {
+			delete(j.streak, pod)
+		}
+	}
+
 	verdicts := make(map[string]Verdict, len(samples))
 	for _, pod := range sortedPods(samples) {
 		s := samples[pod]
@@ -267,8 +352,22 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 			// Latched: no sample can take `warm` away again.
 			v.Stage = warmup.StageWarm
 		case j.isWarm(s, refP95, refRate):
-			v.Stage = warmup.StageWarm
-			j.warm[pod] = true
+			// Meeting the criterion is necessary but not sufficient: it has
+			// to hold for sustained consecutive rounds. See
+			// Thresholds.WarmSustainedFor for what latching on the first
+			// qualifying round actually measured.
+			j.streak[pod]++
+			v.WarmStreak = j.streak[pod]
+			if j.streak[pod] >= j.sustained {
+				v.Stage = warmup.StageWarm
+				j.warm[pod] = true
+				v.WarmStreak = 0
+				delete(j.streak, pod)
+			}
+		default:
+			// One failing round discards the progress: the criterion has to
+			// hold continuously, so a pod that dips is starting over.
+			delete(j.streak, pod)
 		}
 		verdicts[pod] = v
 	}

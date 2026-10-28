@@ -157,7 +157,15 @@ func run(args []string) error {
 		opts.AfterFirstTick = scaleout.ScaleHook(cluster, *service, int32(replicas))
 	}
 
-	recorder := scaleout.New(cluster, warmjudge.New(thresholds), scaleout.NewWriter(eventsFile, samplesFile), opts)
+	// Converted here rather than inside the Judge: the artifact states a
+	// duration, because that is what an author reasons about, and only this
+	// layer knows the sampling interval it has to be expressed in.
+	sustainedRounds, err := thresholds.SustainedRounds(tick)
+	if err != nil {
+		return err
+	}
+
+	recorder := scaleout.New(cluster, warmjudge.New(thresholds, sustainedRounds), scaleout.NewWriter(eventsFile, samplesFile), opts)
 	if err := recorder.Run(ctx, runFor); err != nil {
 		return err
 	}

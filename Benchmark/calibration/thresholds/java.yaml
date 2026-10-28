@@ -70,6 +70,22 @@
 # measurement; run-calibration.sh refuses --from below 2 to keep that
 # from happening silently. As a bootstrap baseline for a SINGLE pod at
 # 200 req/s, which is what it was measured as, it remains exact.
+# warmSustainedFor -- how long the warm criterion must hold continuously
+# before a pod latches warm. Measured, not chosen: replaying the retained
+# series under the recorder's own windowing (Story 7, Finding 12), the
+# longest TRANSIENT crossing -- a stretch where the criterion held and was
+# then broken -- was 25 ticks at a 1s interval for Go at the 10s window,
+# and 4 ticks for Java. 30s clears the longest observed transient with
+# margin. It is what stops a gap figure from being the moment two noisy
+# curves happened to cross: on the runs already in ../runs/, latching on
+# the first qualifying tick gave Go a 1.5s gap from a ONE-tick crossing and
+# Java a 91.5s gap from a three-tick one, both with the pod reading far
+# below the reference again seconds later.
+#
+# Revisit this together with `window`: a different window changes the
+# transient lengths it was derived from.
+warmSustainedFor: 30s
+
 window: 10s
 latencyEpsilon: 0.05
 ratePerCPUEpsilon: 0.05
