@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""check-run.py -- accept or reject one calibration run, Story 7 (CAP-8).
+
+Every rule here was bought with a run that looked fine and was not. A run
+is a measurement only if all of them hold, and the point of a script is
+that the same checks are applied to every run instead of whichever ones
+the reader remembered.
+
+Usage: check-run.py <run-dir> [...]
+"""
+import json
+import glob
+import os
+import statistics
+import sys
+
+
+def load(run):
+    ev = glob.glob(os.path.join(run, "scaleout-events-*.jsonl"))
+    sa = glob.glob(os.path.join(run, "scaleout-samples-*.jsonl"))
+    rj = os.path.join(run, "run.json")
+    if not ev or not sa or not os.path.exists(rj):
+        return None, None, None
+    events = [json.loads(l) for l in open(ev[0]) if l.strip()]
+    samples = [json.loads(l) for l in open(sa[0]) if l.strip()]
+    return events, samples, json.load(open(rj))
+
+
+def check(run):
+    events, samples, meta = load(run)
+    if events is None:
+        return [("FAIL", "artifacts", "events, samples or run.json missing")]
+
+    out = []
+    newcomers = [r for r in events if r["event"] == "warmed"]
+    seeded = {r["pod"] for r in events if r["event"] == "warm-at-start"}
+    never = {r["pod"] for r in events if r["event"] == "never-warmed"}
+
+    # 1. the reference must have been the live median, not the stored baseline
+    if not newcomers:
+        out.append(("FAIL", "warmed", "no pod was ever judged warm: the run is too short, or the newcomer never held the criterion"))
+    else:
+        w = newcomers[0]
+        auth = w.get("authority")
+        if auth != "median-warm-pod":
+            out.append(("FAIL", "authority", f"newcomer latched under {auth!r}, not median-warm-pod (Finding 6)"))
+        else:
+            out.append(("PASS", "authority", f"median-warm-pod, reference {w.get('ref_served_rate_per_cpu', 0):.1f}"))
+        if "held for" not in w.get("detail", ""):
+            out.append(("FAIL", "sustained", "the warmed row does not state a sustained streak: it latched on a single round (Findings 10, 12)"))
+        else:
+            out.append(("PASS", "sustained", w["detail"].split(";")[0].split(", ")[-1]))
+        out.append(("INFO", "gap", f"Ready-to-warmed {w['seconds_since_start']:.2f}s (dated to the first round of the streak)"))
+
+    # 2. the reference pods must be seeded and must not also be reported never-warmed
+    if len(seeded) < 2:
+        out.append(("FAIL", "seeding", f"{len(seeded)} pod(s) seeded as warm-at-start, want 2 for median authority"))
+    else:
+        out.append(("PASS", "seeding", f"{len(seeded)} reference pods warm-at-start"))
+    if seeded & never:
+        out.append(("FAIL", "contradiction", f"pods both warm-at-start and never-warmed: {sorted(seeded & never)} (Finding 8)"))
+
+    # 3. conditions: the generator held the rate and nothing restarted
+    # The achieved rate lives inside the recorded workload status envelope,
+    # not as a top-level key: read it from there rather than silently
+    # skipping the check, which is what a .get() on a guessed key would do.
+    offered = meta.get("offered_rate")
+    status = meta.get("workload_status_before") or {}
+    if isinstance(status, str):
+        try:
+            status = json.loads(status)
+        except ValueError:
+            status = {}
+    rate = status.get("achieved_rate")
+    if rate is None:
+        out.append(("FAIL", "rate", "run.json records no achieved rate, so the run cannot be shown to have happened at its offered rate"))
+    elif offered and rate < 0.95 * offered:
+        out.append(("FAIL", "rate", f"achieved {rate:.1f} of {offered} req/s"))
+    else:
+        out.append(("PASS", "rate", f"achieved {rate:.1f} of {offered} req/s"))
+    for k in ("restarts_before_record", "restarts_after_record"):
+        if meta.get(k, 0) != 0:
+            out.append(("FAIL", "restarts", f"{k} = {meta[k]}: a restart resets the counters the sampler reads (Finding 2)"))
+
+    # 4. the reference's own stability over the judged part of the run,
+    #    which is what the window was chosen to deliver
+    series = {}
+    for r in samples:
+        if "request_count" not in r or r.get("error"):
+            continue
+        series.setdefault(r["pod"], []).append((r["seconds_since_start"], r["request_count"], r["cpu_seconds"]))
+    for p in series:
+        series[p].sort()
+    refs = [p for p in series if p in seeded]
+    if len(refs) >= 2:
+        vals = []
+        for t in range(0, int(max(x[0] for p in refs for x in series[p])) + 1):
+            per = []
+            for p in refs:
+                cur = [x for x in series[p] if x[0] <= t + 0.01]
+                if len(cur) < 2:
+                    continue
+                latest = cur[-1]
+                older = [x for x in cur if latest[0] - x[0] <= 1e9]
+                e = older[0]
+                if latest[0] - e[0] > 0 and latest[2] - e[2] > 0:
+                    per.append((latest[1] - e[1]) / (latest[2] - e[2]))
+            if len(per) == len(refs):
+                vals.append(statistics.median(per))
+        if len(vals) > 5:
+            spread = 100 * (max(vals) - min(vals)) / statistics.median(vals)
+            out.append(("INFO", "reference spread", f"{spread:.1f}% over the run (cumulative, not windowed)"))
+    return out
+
+
+def main(argv):
+    worst = 0
+    for run in argv:
+        print(f"== {os.path.basename(run.rstrip('/'))}")
+        for level, name, detail in check(run):
+            print(f"   [{level:<4}] {name}: {detail}")
+            if level == "FAIL":
+                worst = 1
+        print()
+    print("VERDICT:", "at least one run is NOT a measurement" if worst else "every run checked is a valid measurement")
+    return worst
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
