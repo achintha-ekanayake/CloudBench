@@ -58,6 +58,22 @@ type Options struct {
 	// *after* the pre-scale baseline is already in the files: scaling first
 	// would lose the very pod-creation events the run is there to measure.
 	AfterFirstTick func(context.Context) error
+	// ScaleAfter delays AfterFirstTick until the run has been observing for
+	// at least this long. Zero keeps the original behaviour of firing after
+	// the first tick.
+	//
+	// It exists because a verdict's reference is only as smooth as the
+	// history behind it. Window is a maximum lookback, so a reference pod
+	// one tick into the run is judged over one tick however long the window
+	// is -- and the pod a scale-out adds does its warming in exactly that
+	// period. The windows in this project's threshold artifacts were each
+	// measured as the spread of a reference holding a FULL window of
+	// history (Story 8.7, Finding 13), so firing the scale before that much
+	// has accumulated applies a window that was never measured and hands
+	// the newcomer a reference as noisy as the one the window was chosen to
+	// smooth. Setting this to the window is what makes the artifact's
+	// figure describe the run it is used in.
+	ScaleAfter time.Duration
 }
 
 // Recorder watches one service's pods and writes the two JSONL streams.
@@ -124,7 +140,7 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 	ticker := time.NewTicker(r.opts.Interval)
 	defer ticker.Stop()
 
-	first := true
+	scaled := false
 	for {
 		if err := r.Tick(ctx); err != nil {
 			// An interrupt landing mid-tick surfaces here as a wrapped
@@ -138,8 +154,10 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 			}
 			return err
 		}
-		if first {
-			first = false
+		// Fires on the first tick at or past ScaleAfter, which with the
+		// zero default is the first tick.
+		if !scaled && r.opts.Now().Sub(r.start) >= r.opts.ScaleAfter {
+			scaled = true
 			if r.opts.AfterFirstTick != nil {
 				if err := r.opts.AfterFirstTick(ctx); err != nil {
 					return err

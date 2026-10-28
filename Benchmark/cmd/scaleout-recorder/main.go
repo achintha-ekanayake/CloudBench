@@ -155,6 +155,14 @@ func run(args []string) error {
 		// Through the Cluster, so the kubeconfig is loaded once for the
 		// whole run and the hook is the same code a test exercises.
 		opts.AfterFirstTick = scaleout.ScaleHook(cluster, *service, int32(replicas))
+		// Held until the pods already present have a full window behind
+		// them, so the reference the newcomer is judged against is as
+		// smooth as the artifact's own window figure assumes. See
+		// Options.ScaleAfter.
+		opts.ScaleAfter = window
+		if runFor <= window {
+			return fmt.Errorf("--duration %s must exceed the thresholds' window %s: the scale is held until the reference pods have a full window of history, so a shorter run would never scale at all", runFor, window)
+		}
 	}
 
 	// Converted here rather than inside the Judge: the artifact states a

@@ -137,7 +137,22 @@ esac
 case "$MODE" in
 bootstrap) [ -n "$DURATION" ] || DURATION=4m ;;
 scale)
-        [ -n "$DURATION" ] || DURATION=3m
+        # Per-runtime default, because the window is now per runtime
+        # (Finding 13) and a scale run has to outlast window + the
+        # newcomer's warm-up + the 30s sustained confirmation, with
+        # margin. The recorder refuses a run no longer than its window,
+        # since the scale is held until the reference pods have a full
+        # window of history. Java's is long because its window is 150s
+        # and its warm-up at this per-pod load is not yet known to be
+        # bounded at all -- that is the open question jvm-like turns on.
+        if [ -z "$DURATION" ]; then
+                case "$RUNTIME" in
+                go) DURATION=4m ;;       # window 60s
+                python) DURATION=3m ;;   # window 30s
+                node) DURATION=5m ;;     # window 105s
+                java) DURATION=15m ;;    # window 150s
+                esac
+        fi
         # Under two pre-existing warm pods `warmjudge` falls back from
         # AuthorityMedian to AuthorityBaseline, and the single-pod baseline
         # is not a valid reference for a pod sharing the offered rate

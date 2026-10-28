@@ -1304,3 +1304,50 @@ func TestRecorder_WarmIsDatedToTheFirstRoundOfTheStreak(t *testing.T) {
 		t.Fatalf("detail = %q, want it to state when the streak completed", warmed.Detail)
 	}
 }
+
+// The scale is held until the pods already present have a full window
+// behind them. Without the hold, a 60s window still hands the newcomer a
+// one-tick reference during exactly the period it is warming, so the
+// window the artifact was measured at is not the window the run applies.
+func TestRecorder_ScaleIsHeldUntilTheReferenceHasAFullWindow(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	var scaledAt time.Duration
+	fired := false
+	scrapes := []Scrape{}
+	for i := 0; i <= 12; i++ {
+		scrapes = append(scrapes, Scrape{
+			At:          base.Add(time.Duration(i) * time.Second),
+			ServedTotal: float64(1000 + 100*i),
+			CPUSeconds:  float64(10 + i),
+			Buckets:     buckets(float64(1000 + 100*i)),
+		})
+	}
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": scrapes},
+		func(o *Options) { o.ScaleAfter = 10 * time.Second })
+	h.rec.opts.AfterFirstTick = func(context.Context) error {
+		scaledAt = h.now.Sub(base)
+		fired = true
+		return nil
+	}
+
+	for i := 0; i <= 12; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+		// Mirror Run's own firing condition.
+		if !fired && h.now.Sub(h.rec.start) >= h.rec.opts.ScaleAfter {
+			if err := h.rec.opts.AfterFirstTick(context.Background()); err != nil {
+				t.Fatalf("hook = %v", err)
+			}
+		}
+	}
+
+	if !fired {
+		t.Fatal("the scale never fired")
+	}
+	if scaledAt < 10*time.Second {
+		t.Fatalf("scale fired at +%s, want not before +10s (the configured window)", scaledAt)
+	}
+}
