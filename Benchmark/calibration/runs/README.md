@@ -105,7 +105,7 @@ so is not comparable with the runs the presets will cite.
 
 | Run | Gap | Status |
 |---|---|---|
-| `215122Z-go-scale-r1` | 1.5s (Ready +2.51s, warm +4.01s) | **valid and citable** -- the first clean run of the repaired method on the fixed recorder. Authority `median-warm-pod`, reference 3152.2 read live off the two pods beside the newcomer, achieved 199.96/200, 0 restarts before and after the window, and no `never-warmed` row for either reference pod. |
+| `215122Z-go-scale-r1` | 1.5s (Ready +2.51s, warm +4.01s) | **NOT citable (downgraded 2026-10-28, Finding 12)** -- replaying the series under `derive`'s own windowing shows the latch at t=4 held for a single tick, one of 19 separate pass stretches with transients up to 25 ticks. The run is clean in every other respect -- the first clean run of the repaired method on the fixed recorder. Authority `median-warm-pod`, reference 3152.2 read live off the two pods beside the newcomer, achieved 199.96/200, 0 restarts before and after the window, and no `never-warmed` row for either reference pod. |
 | `214332Z-go-scale-r1` | 2.4s (Ready +1.63s, warm +4.01s) | **valid, not cited** -- the measurement is sound and is the proof the method works: authority `median-warm-pod`, reference 3546.4 read live off the two pods beside the newcomer, generator at 199.93/200. But its events file also carries `never-warmed` rows for both reference pods at +180s, written by a close-out defect this run exposed (Finding 8, since fixed). A preset may not cite a run whose own ledger contradicts itself. |
 
 Everything a reader should check on a scale run, in order: the newcomer's
