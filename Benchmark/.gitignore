@@ -9,3 +9,9 @@
 /checkout
 /orders
 /profile-runner
+
+# scaleout-recorder writes its two JSONL streams to --output-dir, which
+# defaults to the working directory: a validation run from the module root
+# leaves them here. Ten were committed by accident once (Story 8.7).
+/scaleout-events-*.jsonl
+/scaleout-samples-*.jsonl

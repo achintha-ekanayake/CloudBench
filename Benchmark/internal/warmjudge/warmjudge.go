@@ -221,9 +221,14 @@ type Verdict struct {
 	RefP95LatencyMs     float64
 	RefServedRatePerCPU float64
 	// WarmStreak is how many consecutive rounds this pod has met the warm
-	// criterion, including this one, and 0 once it is latched. It is
-	// recorded so a reader can see a pod approaching warm, and tell "two
-	// rounds short of the bar" apart from "nowhere near it".
+	// criterion, including this one. On the round a pod latches it holds
+	// the full sustained count, which is what lets the caller date `warm`
+	// to the FIRST round of the streak rather than to the round the streak
+	// completed: a sustained criterion cannot be confirmed in less time
+	// than it requires, so without back-dating every gap would be inflated
+	// by the sustained duration and a runtime that warms in three seconds
+	// would be indistinguishable from one that takes thirty. It is 0 for a
+	// pod not currently meeting the criterion, and for a seeded pod.
 	WarmStreak int
 	// PreWindowWarm marks a pod that is warm because it was already
 	// serving before the run began, not because this tool watched it
@@ -361,7 +366,8 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 			if j.streak[pod] >= j.sustained {
 				v.Stage = warmup.StageWarm
 				j.warm[pod] = true
-				v.WarmStreak = 0
+				// Left at the streak length, not cleared: it is how far
+				// back the caller dates `warm`. See Verdict.WarmStreak.
 				delete(j.streak, pod)
 			}
 		default:

@@ -74,7 +74,22 @@
 # transient lengths it was derived from.
 warmSustainedFor: 30s
 
-window: 10s
+# window -- sized to THIS runtime's measured noise, not shared across the
+# matrix (Story 7, Finding 13, human decision 2026-10-28). The reference a
+# scale verdict is judged against is the live median of the pods beside the
+# newcomer, so the window has to be long enough that the reference holds
+# still inside the epsilon below. Measured on this runtime's own reference
+# pod, served-rate-per-CPU spread by window: 10s 66.0% / 30s 12.8% / 60s 6.6% / 90s 5.1% / 105s 3.3%. 105s is the smallest
+# tested window inside the 0.05 epsilon at 3.3%.
+#
+# RESOLUTION FLOOR. The window is also the longest smoothing applied to the
+# reference, so a gap much shorter than it is reported as a bound rather
+# than a figure. `warm` itself is dated to the first round of the sustained
+# streak rather than to the round that confirmed it, so the floor is the
+# sampling interval and not 105s -- but a gap of the same order as the
+# window should be read as "within one window" and the preset derived from
+# it should say so.
+window: 105s
 latencyEpsilon: 0.05
 ratePerCPUEpsilon: 0.05
 warmBaseline:

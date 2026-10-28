@@ -1254,3 +1254,53 @@ func TestRecorder_SeededPodIsNotReportedNeverWarmedAtExit(t *testing.T) {
 		}
 	}
 }
+
+// `warm` is dated to the first round of the sustained streak. Without this
+// every gap carries the sustained duration as a constant offset, which
+// would make a runtime that warms in seconds read like one that takes half
+// a minute -- the distinction the whole story exists to measure.
+func TestRecorder_WarmIsDatedToTheFirstRoundOfTheStreak(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	// Four pods' worth of scrapes is unnecessary: one pod, judged against
+	// the baseline, latching after 3 sustained rounds.
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": {
+			{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)},
+			{At: base.Add(1 * time.Second), ServedTotal: 1100, CPUSeconds: 11, Buckets: buckets(1100)},
+			{At: base.Add(2 * time.Second), ServedTotal: 1200, CPUSeconds: 12, Buckets: buckets(1200)},
+			{At: base.Add(3 * time.Second), ServedTotal: 1300, CPUSeconds: 13, Buckets: buckets(1300)},
+			{At: base.Add(4 * time.Second), ServedTotal: 1400, CPUSeconds: 14, Buckets: buckets(1400)},
+		}}, nil)
+	h.rec.judge = warmjudge.New(thresholds(t), 3)
+
+	// Advance the clock with the scrapes so the back-dating has something
+	// to subtract from.
+	for i := 0; i < 5; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	var warmed *EventRow
+	for i, row := range h.eventRows(t) {
+		if row.Event == EventWarmed {
+			warmed = &h.eventRows(t)[i]
+		}
+	}
+	if warmed == nil {
+		t.Fatal("no warmed event after 3 sustained qualifying rounds")
+	}
+	// Rate-per-CPU is 100 against the fixture baseline's 50, so the pod
+	// qualifies from its first derivable tick (t=1s) and latches on the
+	// third (t=3s). Dated to the first: +1s, not +3s.
+	if warmed.SecondsSinceStart != 1 {
+		t.Fatalf("warmed at +%.2fs, want +1.00s -- the first round of the streak, not the round that confirmed it", warmed.SecondsSinceStart)
+	}
+	if !strings.Contains(warmed.Detail, "held for 3 consecutive rounds") {
+		t.Fatalf("detail = %q, want it to state the sustained confirmation", warmed.Detail)
+	}
+	if !strings.Contains(warmed.Detail, "confirmed at +3.00s") {
+		t.Fatalf("detail = %q, want it to state when the streak completed", warmed.Detail)
+	}
+}

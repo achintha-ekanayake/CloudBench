@@ -473,8 +473,8 @@ func TestJudge_LatchesOnlyAfterTheCriterionHoldsForSustainedRounds(t *testing.T)
 	if v.Stage != warmup.StageWarm {
 		t.Fatalf("third qualifying round: stage = %q, want %q", v.Stage, warmup.StageWarm)
 	}
-	if v.WarmStreak != 0 {
-		t.Fatalf("streak after latching = %d, want 0", v.WarmStreak)
+	if v.WarmStreak != 3 {
+		t.Fatalf("streak on the latching round = %d, want the full sustained count 3 so the caller can date warm to the first of them", v.WarmStreak)
 	}
 	// Latched for the pod's lifetime, as before.
 	if j.Judge(bad)["pod-a"].Stage != warmup.StageWarm {

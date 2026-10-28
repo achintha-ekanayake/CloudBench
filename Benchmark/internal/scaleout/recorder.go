@@ -291,14 +291,28 @@ func (r *Recorder) Tick(ctx context.Context) error {
 				detail = "assumed: Ready before the run started, so it serves as the load-matched reference for pods judged during it; no warming transition was observed and this pod has no Ready-to-warmed gap"
 				row = EventRow{}
 			}
-			row.TS = rfc3339(r.opts.Now())
+			// `warm` is dated to the FIRST round of the sustained streak,
+			// not to the round that confirmed it. The criterion holding for
+			// N rounds means the pod was warm N rounds ago; dating it at
+			// confirmation would add the sustained duration to every gap
+			// and bury the difference between a runtime that warms in
+			// seconds and one that takes half a minute. The detail says how
+			// long it was confirmed over, so the delay is stated rather
+			// than hidden either way.
+			at := r.opts.Now()
+			if !verdict.PreWindowWarm && verdict.WarmStreak > 1 {
+				at = at.Add(-time.Duration(verdict.WarmStreak-1) * r.opts.Interval)
+				detail = fmt.Sprintf("measured: p95 and served-rate-per-CPU within thresholds, held for %d consecutive rounds (%s); dated to the first of them, confirmed at +%.2fs; latched for this pod's lifetime",
+					verdict.WarmStreak, time.Duration(verdict.WarmStreak-1)*r.opts.Interval, r.opts.Now().Sub(r.start).Seconds())
+			}
+			row.TS = rfc3339(at)
 			row.Service = r.opts.Service
 			row.Pod = pod
 			row.Event = event
 			row.Stage = warmup.StageWarm
 			row.Source = source
 			row.Conditions = r.opts.Conditions
-			row.SecondsSinceStart = r.opts.Now().Sub(r.start).Seconds()
+			row.SecondsSinceStart = at.Sub(r.start).Seconds()
 			row.TimestampResolutionSeconds = r.opts.Interval.Seconds()
 			row.Detail = detail
 			if err := r.emitOnce(pod, event, row); err != nil {

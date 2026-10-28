@@ -276,6 +276,23 @@ But the 60s column is where the premise breaks. Go's first sustained pass is at 
 2. **One window across the matrix cannot work.** A window sized for the JVM's noise destroys Go's resolution; one sized for Go's resolution leaves the JVM's reference wobbling 116%. The options are a per-runtime window sized to that runtime's measured noise -- with each preset's provenance naming its window and its resolution floor -- or a single long window with every fast runtime's gap reported as "below resolution".
 3. **For a fast runtime that may be the honest and sufficient answer anyway.** A preset is a ramp table, and what `go-like` has to encode is "warms almost immediately", not a figure precise to two seconds. The precision matters where the delay is large, which is the JVM -- and there the fix is a longer recording window per run (the 3m window is simply too short for a JVM at ~67 req/s per pod), not a shorter smoothing window.
 
+*Finding 13 -- the window is now per runtime, sized to that runtime's measured noise, and the resolution problem is solved by dating `warm` differently rather than by the window (human decision, 2026-10-28).* Two parts.
+
+**The windows.** Measured on each runtime's own reference pod at the scale-run per-pod load, served-rate-per-CPU spread by window, with the smallest window inside the 0.05 epsilon in bold:
+
+| runtime | 10s | 30s | 60s | 90s | 105s | 150s | chosen |
+|---|---|---|---|---|---|---|---|
+| Go | 79.5% | 9.7% | **4.3%** | 3.2% | | | **60s** |
+| Python | 11.0% | **4.7%** | 2.9% | 1.7% | | | **30s** |
+| Node | 66.0% | 12.8% | 6.6% | 5.1% | **3.3%** | | **105s** |
+| Java | 108.3% | 98.9% | 69.8% | 42.3% | 40.2% | 14.3% | **150s, and still outside** |
+
+**Java is outside its epsilon at every tested window**, by about threefold at 150s, and 150s of a 180s run leaves roughly 31 judgeable ticks. Its file now says so in block capitals. The window is not the lever for the JVM: what it needs is a recording window of 10-15 minutes rather than 3, because the instability is intrinsic rather than a product of the smoothing length.
+
+**The resolution floor turned out not to be the window.** I had this wrong when I raised it: a sustained criterion cannot be *confirmed* in less time than it requires, but it can be *dated* earlier than it is confirmed. `Verdict.WarmStreak` now carries the full streak length on the latching round, and the recorder dates `warm` to the **first** round of the streak while reporting in `detail` how long it was held and when it completed. Without that, every gap would carry the sustained duration as a constant 30s offset and a runtime warming in three seconds would be indistinguishable from one taking thirty -- the exact distinction this story exists to measure. With it, the floor is the sampling interval again, and a gap of the same order as the window is the only case that must be read as a bound rather than a figure. Each threshold file states its own floor.
+
+*A mistake of mine, recorded because the tree shows it.* Validating the five artifacts by running `scaleout-recorder` from the module root wrote its two JSONL streams into `Benchmark/` -- `--output-dir` defaults to the working directory -- and a `git add -A` swept ten of them into commit `958513a`. Removed in the following commit, and `Benchmark/.gitignore` now covers the pattern so the next person validating an artifact cannot repeat it.
+
 *Correction to this story's own earlier note.* Stage 1 recorded that the 0.05 epsilons were sized to "the largest observed run-to-run drift (3.6%, Go) without admitting a pod materially below warm efficiency". That remains true of the bootstrap condition the figure was derived under, and is wrong as a claim about scale runs: Finding 5 shows the per-pod load shift alone moves a warm pod by up to 15.8%, far past the tolerance. The epsilons are not the defect, but they were justified against the wrong condition set, and each threshold file now says so.
 
 *Documentation propagated (2026-10-28).* `calibration/README.md` carries the procedure with each non-obvious condition tied to the measurement that forced it. `epic-8-context.md` gained four shared decisions later stories inherit: the measured condition set and why p95 is dead at it, the warm-JVM-matches-Go result, **Finding 5's load-dependent baseline, named as affecting 8.9 and 8.12**, and `timeoutSeconds` as a known limit wanting its own story. Story 8.9's dependency line now states the constraint directly, since "reset to a warm baseline" has to say at what per-pod load that baseline was recorded. The task stays `[~]`: the presets' own provenance and the 250m caveat cannot be written into either file until the presets exist.
