@@ -25,8 +25,8 @@
       400.73
     ],
     "mean_gap_seconds": 400.73,
-    "range_seconds": 0.0,
-    "range_pct_of_mean": 0.0,
+    "range_seconds": null,
+    "range_pct_of_mean": null,
     "is_bound_not_figure": false
   },
   "tolerance": {
@@ -50,8 +50,8 @@
       "at_seconds": 0.0,
       "at_seconds_since_ready": -5.54,
       "configured_capacity": 0.11,
-      "measured_capacity": 0.253,
-      "deviation": 0.143
+      "measured_capacity": null,
+      "deviation": null
     },
     {
       "at_seconds": 47.0,

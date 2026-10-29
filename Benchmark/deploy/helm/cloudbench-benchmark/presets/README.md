@@ -42,8 +42,9 @@ shipped preset.
 window. A gap that is 0.44 of its own window is dominated by the measuring
 estimator settling rather than by the pod warming. The overlay tolerance for
 every preset follows one rule — `max(20% of the measured gap, half the
-window)` — which for the fast class collapses to the floor, correctly saying
-the instrument cannot do better.
+window, half the observed run-to-run range)` — which for the fast class
+collapses to the window floor, correctly saying the instrument cannot do
+better.
 
 **Why a missing file is better than an estimated one.** A preset is a table of
 *measured* points. `values.yaml` ships no ramp point for the same reason:
@@ -83,7 +84,7 @@ catalog:                        # frontend, catalog and checkout only
 The figures above are **illustrative, not measured** — that is why they
 live in a code block here and not in a file you can apply by accident.
 
-What the render refuses, every case of it silent otherwise: fewer than two
+What the render refuses — each of these would otherwise fail silently: fewer than two
 points on an axis; `capacity` outside (0, 1] or quoted; `at` not strictly
 increasing; `capacity` decreasing; a last point other than exactly 1 (every
 ramp must converge to warm); a ramp whose every point is capacity 1 (a
@@ -148,7 +149,7 @@ this story's Stage 0), the first caused by a runtime being genuinely slow
 rather than a chart timing being stale, and the first where the probe kills
 a pod that is already warm and serving.
 
-## Applying one of these dials THREE services — and that is the configuration not validated
+## Every preset dials three services, and that configuration is not validated
 
 Every preset here carries a `warmup` block for `frontend`, `catalog` **and**
 `checkout`, so `helm upgrade -f <preset>.yaml` puts three dials on one
@@ -159,13 +160,13 @@ means:
 > burn, even with frontend's dial left at a mild factor; **a run that dials
 > two services on the same edge is not two independent treatments**
 
-Measured, 2026-10-29 (Story 8.7, Findings 23–25):
+Measured, 2026-10-29 (Story 8.7, Findings 24b and 25; Findings 23 and 24 record two readings that were withdrawn):
 
 | configuration | result |
 |---|---|
-| `go-like`, three services | `exceeds-bound` +36.28s; delivered 0.723 where 0.97 was configured |
-| `go-like`, `catalog` only | `within-bound` −7.22s; delivered 1.000. Below the instrument's resolution — the right answer for a near-no-op curve |
-| **`jvm-like`, `catalog` only** | **`within-tolerance`** — 400.73s measured against 371.5s declared, +7.9% under the *equality* test |
+| `go-like`, three services | `exceeds-bound` +36.28s, worst point deviation 0.113 (run `20261028T124100Z`) |
+| `go-like`, `catalog` only | `within-bound` +24.24s, worst point deviation 0.195 (run `20261028T224206Z`). Still below the instrument's resolution: 48.74s against a 26.2s dial-off mean whose own 3-rep range is 16.32s |
+| **`jvm-like`, `catalog` only** | **`within-tolerance`** — 400.73s measured against 371.5s declared, +7.9% under the *equality* test, in **one run** |
 | `jvm-like`, three services | **service died.** 85 requests served in 25 minutes, 308 failed scrapes, all pods at ~100 rate-per-CPU against ~3200 |
 
 **So: the dial is validated for one dialled service with a curve large
@@ -176,9 +177,11 @@ to collapse rather than slow down. Dial one service at a time, or widen the
 CPU limit and re-derive.
 
 **Expect a flatter curve than you configure.** On the validated run the
-delivered capacity ran +0.09 to +0.18 **above** configured through the low
-range — `0.11` delivered about `0.25` — and −0.03 to −0.09 below it near the
-top. The burn is sized from an EWMA of the inner handler's duration while
+delivered capacity ran above configured through the low range — `0.11`
+delivered about `0.25` at the first *measured* instant — and −0.03 to −0.09
+below it near the top. The ramp's own `at: 0s` falls before the pod is Ready
+and is therefore not measured at all; an earlier version of this table read
+a figure there by extrapolation, which is withdrawn. The burn is sized from an EWMA of the inner handler's duration while
 served-rate-per-CPU is set by the pod's total per-request CPU, which
 accounts for the sign and most of the magnitude. A preset's `capacity`
 numbers are therefore a *control input*, not a promise about measured

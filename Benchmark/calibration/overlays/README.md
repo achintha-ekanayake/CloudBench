@@ -68,15 +68,23 @@ bounds a spread; it does not characterise one.
 
 ## The dial-on results, 2026-10-29
 
-Four dial-on artifacts exist. Only one supports a conclusion about the dial,
-and saying which is the point of this section.
+Seven artifacts exist: **four `derived`** (one per runtime, `circular: true`,
+no evidence about the dial) and **three `dial-on`**. Only one supports a
+conclusion about the dial, and saying which is the point of this section.
 
-| configuration | reps | gap | capacity at t=0 | worst dev | verdict |
+| configuration | mode | reps | gap | worst dev | verdict |
 |---|---|---|---|---|---|
-| dial off (`go-derived`) | 3 | 26.20s, **range 16.32s** | 0.969 (cfg 0.97) | 0.034 | `within-bound` |
-| `go-like`, 1 dial (`go-dial-on-catalog-only`) | 1 | 48.74s | 0.981 | 0.195 | `within-bound` |
-| `go-like`, 3 dials (`go-dial-on`) | 1 | 56.93s | 0.723 | 0.247 | `exceeds-bound` |
-| **`jvm-like`, 1 dial** (`go-dial-on-jvm-like`) | 1 | **400.73s** | 0.253 (cfg 0.11) | 0.183 | **`within-tolerance`** |
+| dial off (`go-derived`) | `derived` | 3 | 26.20s, **range 16.32s** | 0.034 | `within-bound` |
+| `go-like`, 1 dial (`go-dial-on-catalog-only`) | `dial-on` | 1 | 48.74s | 0.195 | `within-bound` |
+| `go-like`, 3 dials (`go-dial-on`) | `dial-on` | 1 | 56.93s | 0.113 | `exceeds-bound` |
+| **`jvm-like`, 1 dial** (`go-dial-on-jvm-like`) | `dial-on` | 1 | **400.73s** | 0.183 | **`within-tolerance`** |
+
+A `capacity at t=0` column stood here and is gone: a ramp's `at: 0s` falls
+**before** the pod's Ready instant (the two clocks differ by the dial
+offset), so nothing is measured there. `dp.at` used to fall back to the
+nearest reading, which is where a "delivered 0.723 where 0.97 was
+configured" came from — and that invented point *was* the 0.247 worst
+deviation this table used to show. Out-of-range points are now `null`.
 
 **The three `go-like` rows are not distinguishable.** 48.74s and 56.93s
 differ by less than the dial-off three-rep spread of 16.32s, and their
@@ -87,6 +95,14 @@ per dialled configuration this instrument separates none of them.
 **`go-like` dial-on is unresolvable and supports no conclusion about the
 dial in either direction** — which is exactly what its ±30s window-floor
 tolerance already asserts.
+
+**Each `dial-on` artifact's premise is now verified, not asserted.** The mode
+stamps `circular: false` and the note "agreement here is a real result", and
+it used to accept a **dial-off** run without complaint — pointed at a citable
+run it emitted a `within-bound` verdict at exit 0, so the one artifact relied
+on to rule out circularity could not tell a non-circular run from the most
+circular one available. `overlay.py` now requires a `dial-started` event in
+every run it is given.
 
 **One result is robust rather than marginal:** `jvm-like` applied to all
 three services at `capacity: 0.11` **kills the request path** — 85 requests
@@ -107,9 +123,20 @@ against that run's 0.001).
 ## The validated result: `jvm-like` on the Go catalog, one dial
 
 `go-dial-on-jvm-like.json` (`cross_runtime: true`) is the story's one piece
-of positive, non-circular evidence, and the cleanest run recorded for it:
-reference spread **6.2%**, post-latch hold median 1.00 over **1033**
-samples, served load 1.015, 2 failed scrapes in 4436.
+of positive, non-circular evidence, from **one run**: reference spread
+**7.4% windowed** over 1498 ticks, post-latch hold at >= 0.92 (uncapped
+median 1.01) over **1033** samples, served load 1.015, 2 failed scrapes in
+4436.
+
+Two cleanliness claims about this run are withdrawn. It was called "the
+cleanest run recorded" on a **6.2%** spread computed from *cumulative*
+counters, which converges mechanically with run length and cannot rank runs
+of different durations; windowed it is level with another run's 7.7%, and
+one citable run reaches 5.5%. And its "median 1.00" was a capping artifact —
+each ratio was clamped at 1.0 before the median, so any pod at or above the
+reference contributed exactly 1.00, and 13 of the 16 citable runs read
+1.00. Only the **minimum** is a quality signal. Neither correction touches
+the verdict.
 
 **`WITHIN-TOLERANCE`: 400.73s measured against 371.5s declared, +29.27s
 (7.9%) at ±80.1s** — and under the **equality** test, not containment,
@@ -118,13 +145,14 @@ rather than stay under a bound, and it did.
 
 The per-point shape is a systematic **flattening**, not noise:
 
-| ramp t | configured | measured | deviation |
-|---|---|---|---|
-| 0s | 0.11 | 0.253 | +0.143 |
-| 141s | 0.26 | 0.443 | **+0.183** |
-| 283s | 0.55 | 0.650 | +0.100 |
-| 330s | 0.80 | 0.771 | −0.029 |
-| 377s | 1.00 | 0.906 | −0.094 |
+| ramp t | t since Ready | configured | measured | deviation |
+|---|---|---|---|---|
+| 0s | −5.54s | 0.11 | *not measured* | — |
+| 47s | 41.5s | 0.21 | 0.299 | +0.089 |
+| 141s | 135.5s | 0.26 | 0.443 | **+0.183** |
+| 283s | 277.5s | 0.55 | 0.650 | +0.100 |
+| 330s | 324.5s | 0.80 | 0.771 | −0.029 |
+| 377s | 371.5s | 1.00 | 0.906 | −0.094 |
 
 The delivered curve does not go as low early and does not reach 1.0 as
 fast. A mechanism fits and is recorded as a hypothesis rather than a cause:
@@ -155,8 +183,11 @@ the **shipped** three-service configuration remains unvalidated.
 
 A ramp's `at` counts from the instant the **dial** started; the measured
 curve counts from **Ready**. Readiness is never gated on warm-up (AD-24), so
-the dial starts first — 5.35s first in the run above, against a 26s ramp, so
-a fifth of the declared curve elapsed before the measurement could begin.
+the dial starts first. In `go-dial-on.json` (run `20261028T124100Z`) that is
+5.35s against a **26s** ramp, so a fifth of the declared curve elapsed before
+the measurement could begin; in `go-dial-on-jvm-like.json` it is 5.54s
+against a **377s** ramp, which is 1.5%. The offset matters in proportion to
+the ramp, so it is quoted per run rather than once.
 `dial-on` artifacts record the offset and both readings of the declared
 figure (`declared_warm_seconds`, aligned to Ready, and
 `declared_warm_seconds_on_ramp_clock`). Dial-off runs have no `dial-started`

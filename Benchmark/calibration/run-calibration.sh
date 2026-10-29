@@ -164,7 +164,15 @@ scale)
         # is not a valid reference for a pod sharing the offered rate
         # (Finding 5). Refuse rather than record a run under the authority
         # the measurement method was changed to avoid.
-        [ "$FROM" -ge 2 ] || die "scale runs need --from >= 2 (got $FROM): below warmjudge's minWarmPodsForMedian=2 the newcomer is judged against the single-pod warmBaseline, which Finding 5 measured as up to 15.8% too high for a load-sharing pod"
+        # Numeric before use: `--settle 30s` is accepted by sleep and then written
+# into run.json as `"settle_seconds": 30s`, which is invalid JSON.
+for pair in "RATE:$RATE" "SETTLE:$SETTLE" "REPEAT:$REPEAT" "FROM:$FROM" "TO:$TO"; do
+        name="${pair%%:*}"; val="${pair#*:}"
+        case "$val" in
+        ""|*[!0-9]*) die "--$(printf %s "$name" | tr "[:upper:]" "[:lower:]") must be a whole number (got \"$val\"): a non-numeric value is written into run.json and makes it unparseable" ;;
+        esac
+done
+[ "$FROM" -ge 2 ] || die "scale runs need --from >= 2 (got $FROM): below warmjudge's minWarmPodsForMedian=2 the newcomer is judged against the single-pod warmBaseline, which Finding 5 measured as up to 15.8% too high for a load-sharing pod"
         [ "$TO" -gt "$FROM" ] || die "--to ($TO) must exceed --from ($FROM): a scale run has to add a pod"
         ;;
 *) die "mode must be bootstrap|scale (got \"$MODE\")" ;;
@@ -294,6 +302,14 @@ RESTARTS_AT_RECORD="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERV
         awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
 [ "$RESTARTS_AT_RECORD" = "0" ] ||
         die "pod restarted $RESTARTS_AT_RECORD time(s) before the recording window -- it did not survive the climb to $RATE req/s, so this is not a measurement of a warm pod at $RATE"
+# run.json is assembled by the heredoc below, which interpolates these
+# kubectl/curl reads RAW and unquoted. An empty read makes the file
+# unparseable JSON ("liveness_probe": ,) and then check-run.py and
+# derive-preset.py both die on json.load -- so a long cluster run becomes
+# unrecoverable as a measurement, discovered only at derivation time.
+# Every raw-JSON interpolation gets a literal `null` fallback.
+[ -n "$LIVENESS_PROBE" ] || LIVENESS_PROBE=null
+[ -n "$STATUS_BEFORE" ] || STATUS_BEFORE=null
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RECORDER_ARGS=(
         --thresholds "$THRESHOLDS"
@@ -318,6 +334,7 @@ RECORDER_EXIT="${PIPESTATUS[0]}"
 ENDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 STATUS_AFTER="$(api GET /api/workload/status)"
+[ -n "$STATUS_AFTER" ] || STATUS_AFTER=null
 # Re-read restarts: a pod killed and restarted mid-run resets the counters
 # the sampler reads, so the pair before/after is what says whether the
 # series is one continuous measurement. A JVM saturated past its /healthz

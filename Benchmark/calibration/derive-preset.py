@@ -61,7 +61,10 @@ def one(run_dir):
 
     ready, seeded = {}, set()
     newcomer = gap = None
-    for line in open(events[0]):
+    found = []
+    with open(events[0]) as fh:
+        lines_ev = fh.readlines()
+    for line in lines_ev:
         r = json.loads(line)
         if r["event"] == "ready":
             ready[r["pod"]] = r["seconds_since_start"]
@@ -79,15 +82,34 @@ def one(run_dir):
             # compared the configured curve against the dial's own
             # declaration and called it WITHIN-BOUND. That is the
             # circularity --mode dial-on exists to rule out (Finding 21).
-            newcomer = r["pod"]
-            gap = r["seconds_since_start"] - ready[r["pod"]]
-    if newcomer is None:
-        raise SystemExit(f"{os.path.basename(run_dir)}: no warmed row with source `measured` -- the newcomer never latched (a `declared` row is the dial's own claim and is not a measurement)")
+            #
+            # Collected rather than assigned: filtering on `source` was
+            # necessary but not sufficient. This loop kept the LAST
+            # measured row while check-run.py took the FIRST, and five
+            # retained runs carry two of them -- on 20261027T191806Z the
+            # two tools reported 5.40s and 540.39s for the same run. The
+            # selection below is the rule check-run.py now applies too, so
+            # the tools cannot disagree about which pod a run is about.
+            found.append(r)
+    # A seeded pod is a reference, not a newcomer, and a pod Ready before
+    # t=0 has no observed warming transition, so its "gap" would be its age.
+    candidates = [r for r in found
+                  if r["pod"] not in seeded and ready.get(r["pod"], -1.0) >= 0.0]
+    if len(candidates) > 1:
+        raise SystemExit(f"{os.path.basename(run_dir)}: {len(candidates)} pods were measured warm inside the run -- no single gap can be attributed, so nothing may be derived from it")
+    if not candidates:
+        raise SystemExit(f"{os.path.basename(run_dir)}: no measured-warm pod that was Ready inside the run (a `declared` row is the dial's own claim, and a seeded or pre-window pod has no warming transition)")
+    newcomer = candidates[0]["pod"]
+    gap = candidates[0]["seconds_since_start"] - ready[newcomer]
+    if gap <= 0:
+        raise SystemExit(f"{os.path.basename(run_dir)}: Ready-to-warmed gap is {gap:.2f}s -- a non-positive gap is not a warm-up")
 
     # Grouped by tick, so the reference median is read at the same instant
     # as the newcomer's own reading rather than across ticks.
     ticks, clock = {}, {}
-    for line in open(samples[0]):
+    with open(samples[0]) as fh:
+        lines_sa = fh.readlines()
+    for line in lines_sa:
         r = json.loads(line)
         if r["pod"] == newcomer:
             clock[r["ts"]] = r["seconds_since_start"] - ready[newcomer]
@@ -130,7 +152,9 @@ def dial_offset(run_dir):
     if not events:
         raise SystemExit(f"{run_dir}: missing events")
     ready, started, newcomer = {}, {}, None
-    for line in open(events[0]):
+    with open(events[0]) as fh:
+        lines_ev = fh.readlines()
+    for line in lines_ev:
         r = json.loads(line)
         if r["event"] == "ready":
             ready[r["pod"]] = r["seconds_since_start"]
@@ -152,6 +176,11 @@ def pool(runs):
         for t, cap in curve:
             bins.setdefault(round(t), []).append(cap)
     pooled = sorted((t, statistics.median(v), len(v)) for t, v in bins.items())
+    # Raised rather than returned empty: an empty curve made ramp() raise
+    # IndexError, and made overlay.py emit a verdict whose every measured
+    # point was null -- which reads as agreement.
+    if not pooled:
+        raise SystemExit("no derivable curve: no tick carried both the newcomer and two seeded reference pods")
     return gaps, pooled
 
 

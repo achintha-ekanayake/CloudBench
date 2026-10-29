@@ -3,6 +3,7 @@
   "version": 1,
   "runtime": "go",
   "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/go-like.yaml",
+  "cross_runtime": false,
   "mode": "derived",
   "label": "derived from its own runs",
   "circular": true,
@@ -53,8 +54,8 @@
       "at_seconds": 0.0,
       "at_seconds_since_ready": 0.0,
       "configured_capacity": 0.97,
-      "measured_capacity": 0.969,
-      "deviation": -0.001
+      "measured_capacity": null,
+      "deviation": null
     },
     {
       "at_seconds": 13.0,

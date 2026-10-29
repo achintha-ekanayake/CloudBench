@@ -250,26 +250,50 @@ nothing about the dial, and is marked `"circular": true` so a reader cannot
 mistake it for the run that does.
 
 **Only one dial-on run supports a conclusion.** `jvm-like` applied to the
-Go `catalog` **alone** is `within-tolerance` -- 400.73s measured against
-371.5s declared, +7.9%, under the equality test -- and it is the cleanest
-run of the set (reference spread 6.2%, post-latch hold median 1.00 over 1033
+Go `catalog` **alone** measured `within-tolerance` in the one run recorded
+-- 400.73s against 371.5s declared, +7.9%, under the equality test
+(reference spread 7.4% windowed, post-latch hold at >= 0.92 over 1033
 samples). The delivered curve is systematically flatter than configured
-(`0.11` delivers ~`0.25`), so read a preset's `capacity` as a control input
-and its **gap** as the thing validated.
+(`0.11` delivers ~`0.25` at the first measured instant), so read a preset's
+`capacity` as a control input and its **gap** as the thing validated.
+
+Two cleanliness claims about that run are withdrawn, and the verdict is
+unaffected by either. It was called the cleanest run of the set on a 6.2%
+reference spread computed from **cumulative** counters, which converges
+mechanically with run length and so cannot rank runs of different
+durations; windowed it is 7.4%, level with another run's 7.7%, and one
+citable run reaches 5.5%. And its "post-latch median 1.00" was a capping
+artifact -- the ratios were clamped at 1.0 before the median, so 13 of the
+16 citable runs read 1.00. Only the **minimum** of that series is a quality
+signal.
 
 **The `go-like` dial-on runs are unresolvable.** Dial off 26.20s over 3 reps
 with a 16.32s range; one dial 48.74s; three dials 56.93s -- single reps
-differing by less than that range, with capacity curves running in opposite
-directions. A near-no-op curve is indistinguishable from no curve at this
-instrument's resolution, which is what `go-like`'s window-floor tolerance
-already says.
+differing by less than that range. A near-no-op curve is indistinguishable
+from no curve at this instrument's resolution, which is what `go-like`'s
+window-floor tolerance already says.
 
 **A preset dials three services, and that configuration is not validated.**
 `-f jvm-like.yaml` at `capacity: 0.11` on all three killed the request path:
 85 requests in 25 minutes, 308 failed scrapes, `served load` 0.001. That run
 also showed `achieved_rate` to be the generator's open-loop **send** rate --
 it read 199.96/200 while nothing was served -- so `check-run.py` now has a
-`served load` rule. `overlays/README.md` carries the full comparison.
+`served load` rule. Read that rule for what it is: it separates a **dead**
+service from a live one (~2.1x of margin below the lowest sound run, ~500x
+above the collapse) and has no calibrated behaviour between 0.5 and 1.0, so
+it does not catch a merely degraded one. `overlays/README.md` carries the
+full comparison.
+
+**The analysis tools are now inside the gate.** `make verify` runs
+`make check-calibration`, a stdlib-`unittest` suite over the committed
+artifacts (~1.5s, `calibration/test_calibration.py`) that pins: every run in
+`citable.txt` passes every rule; the post-latch rule still rejects Finding
+10's false latch; the served-load rule still rejects the collapsed run; no
+retained run crashes the checker; `check-run.py` and `derive-preset.py`
+agree on which pod a run is about; and each shipped preset's ramp still
+equals what `derive-preset.py` derives. Until a review of this story these
+scripts had no test at all, and a crash on 16 of the 48 retained runs plus a
+535s disagreement between the two tools had gone unnoticed.
 
 ## The shared contract
 

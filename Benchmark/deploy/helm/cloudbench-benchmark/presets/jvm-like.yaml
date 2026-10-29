@@ -24,8 +24,11 @@
 #
 # Five runs: 364.39s, 416.27s, 361.15s, 322.67s, 421.15s. Mean 377.1s,
 # run-to-run range 98.5s (26.1% of the mean). Tolerance by the agreed rule
-# `max(20% of the measured gap, half the window)` is **+/-75s**, which
-# covers the observed half-range of 49s with margin.
+# `max(20% of the measured gap, half the window, half the observed range)`
+# is **+/-75s** -- here the relative term binds (20% of 377.1s = 75.4s) and
+# it covers the observed half-range of 49s with margin. The third term was
+# added on 2026-10-28 after five Node reps widened its spread; this comment
+# stated the superseded two-term rule until a review caught it.
 #
 # Every one of the five latches HELD: the newcomer stayed at >= 0.88 of
 # the reference for the remainder of every run. That matters more here than

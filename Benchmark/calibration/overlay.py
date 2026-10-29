@@ -25,6 +25,7 @@ Usage:
              [--label TEXT] [-o PATH]
 """
 import argparse
+import glob
 import json
 import os
 import statistics
@@ -47,9 +48,28 @@ PRESETS = os.path.join(HERE, "..", "deploy", "helm", "cloudbench-benchmark", "pr
 PRESET_FOR = {"go": "go-like", "python": "go-like", "node": "node-like", "java": "jvm-like"}
 
 
+_UNITS = (("ns", 1e-9), ("us", 1e-6), ("\u00b5s", 1e-6), ("ms", 1e-3), ("s", 1.0), ("m", 60.0), ("h", 3600.0))
+
+
 def seconds(at):
-    """`at` is a Go duration string in the schema; only seconds occur here."""
-    return float(str(at).rstrip("s"))
+    """Parse a chart-legal duration into seconds.
+
+    `_warmup.tpl` accepts ns/us/ms/s/m/h, so a preset authored as `2m` --
+    natural for jvm-like's 377s tail -- renders and validates cleanly.
+    This used to be `float(str(at).rstrip("s"))`, which raised ValueError
+    on `2m`, mangled `1500ms` (rstrip strips every trailing `s`), and
+    silently accepted a unit-less `60` that the chart itself rejects. The
+    only validation tool refusing a valid artifact is worse than useless.
+    """
+    raw = str(at).strip()
+    for suffix, scale in _UNITS:
+        if raw.endswith(suffix):
+            head = raw[: -len(suffix)]
+            try:
+                return float(head) * scale
+            except ValueError:
+                break
+    raise SystemExit(f"cannot parse duration {at!r}: expected a number with a ns/us/ms/s/m/h unit, as _warmup.tpl requires")
 
 
 def configured(runtime, preset=None):
@@ -64,12 +84,32 @@ def configured(runtime, preset=None):
     wrong curve entirely.
     """
     path = os.path.join(PRESETS, (preset or PRESET_FOR[runtime]) + ".yaml")
+    if not os.path.exists(path):
+        raise SystemExit(f"no such preset: {path}")
     with open(path) as f:
-        doc = yaml.safe_load(f)
-    ramp = doc["catalog"]["warmup"]["cpu"]["rampByTime"]
-    return os.path.relpath(path, os.path.join(HERE, "..", "..")), [
-        (seconds(p["at"]), float(p["capacity"])) for p in ramp
-    ]
+        doc = yaml.safe_load(f) or {}
+
+    # Every dialled service is read, not just `catalog`. A preset carries a
+    # block for frontend, catalog and checkout, and `go-like` writes the
+    # table out three times verbatim rather than using the `&curve` anchor
+    # node-like and jvm-like use -- so the three can diverge, and an
+    # overlay that read only one would describe a curve two services are
+    # not running.
+    tables = {}
+    for svc, block in doc.items():
+        wu = (block or {}).get("warmup") or {}
+        ramp = ((wu.get("cpu") or {}).get("rampByTime")) or []
+        if not wu.get("enabled") or not ramp:
+            continue
+        tables[svc] = [(seconds(q["at"]), float(q["capacity"])) for q in ramp]
+    if not tables:
+        raise SystemExit(f"{os.path.basename(path)} enables no cpu ramp on any service: there is no configured curve to overlay")
+    if len({tuple(v) for v in tables.values()}) > 1:
+        raise SystemExit(f"{os.path.basename(path)} dials {len(tables)} services with DIFFERENT curves ({sorted(tables)}): an overlay cannot describe them with one table")
+    table = tables.get("catalog") or next(iter(tables.values()))
+    if sorted(table) != table:
+        raise SystemExit(f"{os.path.basename(path)}: rampByTime is not sorted by `at`, so its last point is not its declared warm instant")
+    return os.path.relpath(path, os.path.join(HERE, "..", "..")), table
 
 
 def main(argv):
@@ -89,6 +129,26 @@ def main(argv):
     if args.mode == "dial-on" and not args.runs:
         raise SystemExit("--mode dial-on needs --runs: the citable runs were recorded with the dial OFF")
 
+    # The mode's premise is VERIFIED, not asserted by whoever typed the
+    # flag. `--mode dial-on` stamps `circular: false` and the note
+    # "agreement here is a real result", and it used to accept a dial-OFF
+    # run without complaint: pointed at a citable run it emitted a
+    # `within-bound` verdict at exit 0. The one artifact relied on to rule
+    # out circularity could not tell a non-circular run from the most
+    # circular one available. A dialled pod always logs `dial-started`, so
+    # its absence is proof the dial was off.
+    if args.mode == "dial-on":
+        for r in runs:
+            ev = glob.glob(os.path.join(r, "scaleout-events-*.jsonl"))
+            if not ev:
+                raise SystemExit(f"{os.path.basename(r.rstrip(os.sep))}: no events file")
+            if not any(json.loads(l).get("event") == "dial-started" for l in open(ev[0]) if l.strip()):
+                raise SystemExit(f"{os.path.basename(r.rstrip(os.sep))} has no `dial-started` event, so it was recorded with the dial OFF: it cannot support a dial-on verdict (that is the circularity this mode exists to rule out)")
+
+    offsets = [dp.dial_offset(r) for r in runs] if args.mode == "dial-on" else [0.0]
+    if max(offsets) - min(offsets) > 1.0:
+        raise SystemExit(f"the runs' dial clocks start {min(offsets):.2f}s to {max(offsets):.2f}s before Ready: pooling them would misalign the configured curve by their difference")
+
     preset_path, ramp = configured(args.runtime, args.preset)
     gaps, pooled = dp.pool(runs)
     mean_gap = statistics.mean(gaps)
@@ -102,12 +162,17 @@ def main(argv):
     # first dial-on run the offset was 5.35s against a 26s ramp, so a fifth
     # of the declared curve had already elapsed before the measurement could
     # begin (Finding 22). Dial-off runs have no dial-started row and get 0.
-    offset = max((dp.dial_offset(r) for r in runs), default=0.0) if args.mode == "dial-on" else 0.0
+    offset = statistics.mean(offsets) if args.mode == "dial-on" else 0.0
 
     points = []
     for at, cap in ramp:
         since_ready = at - offset
-        meas = dp.at(pooled, since_ready) if pooled else None
+        # Outside the measured span there IS no measurement, and `dp.at`
+        # falls back to the nearest reading -- so go-dial-on.json reported
+        # a measured 0.723 at t=-5.35s, before the pod was Ready, and that
+        # invented point was its worst_point_deviation of 0.247.
+        in_range = bool(pooled) and pooled[0][0] <= since_ready <= pooled[-1][0]
+        meas = dp.at(pooled, since_ready) if in_range else None
         points.append({
             "at_seconds": at,
             "at_seconds_since_ready": round(since_ready, 2),
@@ -175,8 +240,10 @@ def main(argv):
         "measured": {
             "gaps_seconds": [round(g, 2) for g in gaps],
             "mean_gap_seconds": round(mean_gap, 2),
-            "range_seconds": round(max(gaps) - min(gaps), 2),
-            "range_pct_of_mean": round(100 * (max(gaps) - min(gaps)) / mean_gap, 1),
+            # null, not 0.0, at n=1: one run does not measure a spread,
+            # and 0.0 renders as perfect reproducibility.
+            "range_seconds": round(max(gaps) - min(gaps), 2) if len(gaps) > 1 else None,
+            "range_pct_of_mean": round(100 * (max(gaps) - min(gaps)) / mean_gap, 1) if len(gaps) > 1 and mean_gap else None,
             "is_bound_not_figure": mean_gap < win,
         },
         "tolerance": {
@@ -226,8 +293,14 @@ def main(argv):
             "per configuration and found no VM warms up consistently." % len(gaps)
         )
 
-    out = args.out or os.path.join(HERE, "overlays", f"{args.runtime}-{args.mode}.json")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    # The preset goes in the default name. Without it a cross-runtime run
+    # overwrote the same-runtime artifact silently -- which happened here:
+    # a dial-off test run clobbered go-dial-on.json.
+    stem = f"{args.runtime}-{args.mode}"
+    if args.preset and args.preset != PRESET_FOR[args.runtime]:
+        stem += f"-{args.preset}"
+    out = args.out or os.path.join(HERE, "overlays", f"{stem}.json")
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w") as f:
         json.dump(artifact, f, indent=2)
         f.write("\n")

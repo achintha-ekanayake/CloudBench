@@ -3,8 +3,9 @@
   "version": 1,
   "runtime": "go",
   "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/go-like.yaml",
+  "cross_runtime": false,
   "mode": "dial-on",
-  "label": "go-like applied",
+  "label": "go-like applied to all three dialled services",
   "circular": false,
   "note": "Dial-on mode compares the configured curve against fresh runs recorded with it applied, so agreement here is a real result.",
   "runs": [
@@ -24,8 +25,8 @@
       56.93
     ],
     "mean_gap_seconds": 56.93,
-    "range_seconds": 0.0,
-    "range_pct_of_mean": 0.0,
+    "range_seconds": null,
+    "range_pct_of_mean": null,
     "is_bound_not_figure": true
   },
   "tolerance": {
@@ -43,14 +44,14 @@
   "deviation_seconds": 36.28,
   "comparison": "containment",
   "verdict": "exceeds-bound",
-  "worst_point_deviation": 0.247,
+  "worst_point_deviation": 0.113,
   "points": [
     {
       "at_seconds": 0.0,
       "at_seconds_since_ready": -5.35,
       "configured_capacity": 0.97,
-      "measured_capacity": 0.723,
-      "deviation": -0.247
+      "measured_capacity": null,
+      "deviation": null
     },
     {
       "at_seconds": 13.0,

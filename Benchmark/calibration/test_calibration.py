@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Golden tests for the calibration analysis tools (Story 8.7).
+
+Why this file exists. `check-run.py` decides which runs are measurements,
+`runs/citable.txt` lists the runs that passed it, and `derive-preset.py`
+turns those runs into the ramp tables three shipped Helm presets carry. So
+these scripts decide what ships -- and until this file they sat outside
+`make verify` entirely, with no test of any kind. Two of the story's own
+acceptance claims ("rule 5 rejects Finding 10's run automatically", "the
+served-load floor was set from the data") were true but pinned by nothing,
+and a late review found a crash on 16 of the 48 retained runs plus two
+tools disagreeing by 535s about the same run.
+
+Run directly, or through `make check-calibration` from Benchmark/.
+Fixtures are the committed artifacts under runs/ -- the whole suite is
+about a second, because the measurements are already on disk.
+"""
+import importlib.util
+import os
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cr = _load("cr", "check-run.py")
+dp = _load("dp", "derive-preset.py")
+
+
+def run_dir(run_id):
+    return os.path.join(HERE, "runs", run_id)
+
+
+def names(rows, level):
+    return {name for lvl, name, _ in rows if lvl == level}
+
+
+class CitableRunsAreAccepted(unittest.TestCase):
+    """Every run the ledger lists must pass every rule, or a shipped
+    preset cites a run its own gate rejects."""
+
+    def test_every_citable_run_has_no_failures(self):
+        listed = []
+        with open(os.path.join(HERE, "runs", "citable.txt")) as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                parts = line.split()
+                self.assertEqual(len(parts), 2, f"malformed ledger line: {line!r}")
+                listed.append(parts)
+        self.assertEqual(len(listed), 16, "the ledger's size changed; update this test deliberately")
+        for runtime, run_id in listed:
+            with self.subTest(run=run_id):
+                self.assertTrue(os.path.isdir(run_dir(run_id)), "listed run is missing")
+                rows = cr.check(run_dir(run_id))
+                self.assertEqual(names(rows, "FAIL"), set(), f"{run_id} ({runtime}) must pass every rule")
+
+
+class RulesRejectWhatTheyWereBoughtWith(unittest.TestCase):
+    """Each rule is pinned by the run that forced it into existence."""
+
+    def test_post_latch_hold_rejects_the_false_latch(self):
+        # Finding 10: every earlier rule passed this run; the pod was back
+        # at 0.18 of the reference long after latching warm for life.
+        rows = cr.check(run_dir("20261028T015124Z-java-scale-r1"))
+        self.assertIn("post-latch hold", names(rows, "FAIL"))
+
+    def test_served_load_rejects_the_collapsed_service(self):
+        # Finding 24b: three dials at capacity 0.11; the newcomer served 85
+        # requests in 25 minutes while `achieved_rate` read 199.96/200,
+        # because that figure is the generator's open-loop SEND rate.
+        rows = cr.check(run_dir("20261028T205446Z-go-scale-r1"))
+        self.assertIn("served load", names(rows, "FAIL"))
+
+    def test_a_never_latched_run_fails_without_crashing(self):
+        # This used to raise UnboundLocalError and abort the whole argv
+        # list, on the one class of run the ledger excludes for never
+        # latching -- 16 of the 48 retained runs hit it.
+        rows = cr.check(run_dir("20261028T053626Z-node-scale-r1"))
+        self.assertIn("warmed", names(rows, "FAIL"))
+
+    def test_no_retained_run_crashes_the_checker(self):
+        root = os.path.join(HERE, "runs")
+        checked = 0
+        for entry in sorted(os.listdir(root)):
+            d = os.path.join(root, entry)
+            if not os.path.isdir(d):
+                continue
+            with self.subTest(run=entry):
+                rows = cr.check(d)  # must return rows, never raise
+                self.assertTrue(rows)
+                checked += 1
+        self.assertGreater(checked, 40)
+
+
+class ToolsAgreeOnTheNewcomer(unittest.TestCase):
+    """check-run.py and derive-preset.py must attribute a run to the same
+    pod. They once differed by 535s on the run below."""
+
+    def test_gap_matches_between_the_two_tools(self):
+        for run_id in ("20261027T191806Z-go-scale-r1", "20261028T224206Z-go-scale-r1"):
+            with self.subTest(run=run_id):
+                gap, _ = dp.one(run_dir(run_id))
+                rows = cr.check(run_dir(run_id))
+                stated = [d for lvl, name, d in rows if name == "gap"]
+                self.assertTrue(stated, "check-run.py reported no gap")
+                self.assertIn(f"{gap:.2f}s", stated[0])
+
+    def test_a_pre_window_pod_is_not_a_newcomer(self):
+        # Its "gap" would be its age: 540.39s on this run.
+        gap, _ = dp.one(run_dir("20261027T191806Z-go-scale-r1"))
+        self.assertLess(gap, 60.0)
+
+
+class ShippedPresetsMatchTheirDerivation(unittest.TestCase):
+    """The preset files are this script's output, copied by hand. Either
+    side can drift, and nothing else would notice."""
+
+    PRESETS = os.path.join(HERE, "..", "deploy", "helm", "cloudbench-benchmark", "presets")
+    FOR = {"go": "go-like", "node": "node-like", "java": "jvm-like"}
+
+    def test_ramp_tables_are_identical(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("pyyaml not installed")
+        ov = _load("ov", "overlay.py")
+        for runtime, preset in self.FOR.items():
+            with self.subTest(runtime=runtime):
+                gaps, pooled = dp.pool(dp.citable(runtime))
+                import statistics
+                derived = dp.ramp(pooled, statistics.mean(gaps))
+                with open(os.path.join(self.PRESETS, preset + ".yaml")) as f:
+                    doc = yaml.safe_load(f)
+                for svc in ("frontend", "catalog", "checkout"):
+                    shipped = [(ov.seconds(p["at"]), float(p["capacity"]))
+                               for p in doc[svc]["warmup"]["cpu"]["rampByTime"]]
+                    self.assertEqual([(float(t), float(c)) for t, c in derived], shipped,
+                                     f"{preset}.yaml's {svc} ramp no longer matches derive-preset.py")
+
+    def test_citable_refuses_a_run_absent_from_the_ledger(self):
+        self.assertNotIn("20261028T053626Z-node-scale-r1",
+                         [os.path.basename(r) for r in dp.citable("node")])
+
+
+class ToleranceRuleHasThreeTerms(unittest.TestCase):
+    """The third term is the amendment the whole Node story turns on."""
+
+    def test_observed_range_term_binds_for_node(self):
+        self.assertAlmostEqual(dp.tolerance(215.64, 105.0, [136.25, 256.73]), 60.24, places=6)
+
+    def test_window_floor_binds_for_a_fast_runtime(self):
+        self.assertAlmostEqual(dp.tolerance(26.2, 60.0, [20.38, 36.7]), 30.0, places=6)
+
+
+class DialOnModeVerifiesItsPremise(unittest.TestCase):
+    """`--mode dial-on` stamps `circular: false`; it must not accept a
+    dial-off run, which it used to do at exit 0."""
+
+    def test_a_dial_off_run_has_no_dial_started_event(self):
+        import glob as g
+        import json
+        ev = g.glob(os.path.join(run_dir("20261028T052333Z-go-scale-r1"), "scaleout-events-*.jsonl"))[0]
+        started = [l for l in open(ev) if l.strip() and json.loads(l).get("event") == "dial-started"]
+        self.assertEqual(started, [], "fixture assumption: this citable run was recorded dial-off")
+
+    def test_a_dial_on_run_does(self):
+        import glob as g
+        import json
+        ev = g.glob(os.path.join(run_dir("20261028T220226Z-go-scale-r1"), "scaleout-events-*.jsonl"))[0]
+        started = [l for l in open(ev) if l.strip() and json.loads(l).get("event") == "dial-started"]
+        self.assertTrue(started)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -3,6 +3,7 @@
   "version": 1,
   "runtime": "java",
   "preset": "Benchmark/deploy/helm/cloudbench-benchmark/presets/jvm-like.yaml",
+  "cross_runtime": false,
   "mode": "derived",
   "label": "derived from its own runs",
   "circular": true,
@@ -57,8 +58,8 @@
       "at_seconds": 0.0,
       "at_seconds_since_ready": 0.0,
       "configured_capacity": 0.11,
-      "measured_capacity": 0.108,
-      "deviation": -0.002
+      "measured_capacity": null,
+      "deviation": null
     },
     {
       "at_seconds": 47.0,
