@@ -82,6 +82,219 @@ No cluster and no Helm are needed. This is also Story 8.7's pre-flight
 check: a runtime that fails here cannot be measured, because the thing
 being compared across runtimes is exactly this surface.
 
+## The calibration procedure (Story 8.7)
+
+`run-calibration.sh` is one run of one runtime, so a repeat is a re-run of
+one command rather than a remembered sequence of steps. Everything that
+identifies a run goes into `runs/<run-id>/run.json` beside the raw JSONL,
+and `runs/README.md` is the ledger saying which runs are authoritative.
+
+    ./run-calibration.sh <go|java|node|python> <bootstrap|scale> --rate 200 [...]
+
+**The condition set every run shares**, recorded verbatim into every row:
+200 req/s offered, 250m CPU / 256Mi, a single node with nothing else
+scheduled, runs serialised one runtime at a time, all four images
+pre-loaded so nothing is pulled mid-run, the liveness runway widened to
+`initialDelaySeconds` 180 / `failureThreshold` 6, and a 50+100+150 req/s
+warm-up ladder at 45s per rung ahead of the measurement window.
+
+Three of those are not obvious and each was forced by a measurement:
+
+- **200 req/s** is not a comfortable rate chosen for headroom. It is the
+  highest rate a JVM pod sustains at 250m before it saturates (measured:
+  150 and 200 req/s clean, 250 req/s achieves only 201). Go, Node and
+  Python use 0.056, 0.061 and 0.142 of 0.25 cores there. A higher rate
+  buys nothing: at every rate the JVM survives, all four runtimes'
+  latencies fall inside `internal/metricsmw`'s first histogram bucket, so
+  p95 carries no signal and warm detection rests on served-rate-per-CPU
+  regardless.
+- **The widened liveness runway** lets a *cold* JVM reach Ready while load
+  flows, which every scale run needs. It does not save a *saturated* one:
+  the field that fails is `timeoutSeconds`, which this chart's three-key
+  probe block deliberately does not expose. The widening is a `kubectl
+  patch` on the live Deployment, never a chart default.
+- **The warm-up ladder** exists because a pod that is Ready is not a pod
+  that can carry the offered rate. Spring Boot's `/readyz` returns as soon
+  as its context is up, so a cold JVM taking 100% of 200 req/s saturates
+  immediately and its liveness probe kills it -- measured as two restarts
+  inside one unladdered window, with 104 usable rows against the 241 every
+  other run produced. The script now also refuses to open the recording
+  window at all if the pod restarted on the way up. The ladder is applied
+  to all four runtimes, not the JVM alone: the other three are warm within
+  seconds either way, and one procedure across the matrix is what
+  "identical conditions" means.
+
+**`bootstrap` mode** produces a runtime's warm baseline and nothing else.
+It runs one pod with no scale, and its output is the steady tail of the raw
+series -- never the `stage` column, which is inert by construction because
+`thresholds/bootstrap.yaml` supplies a baseline nothing can match. Each
+`thresholds/<runtime>.yaml` is then written from two independent bootstrap
+runs pooled, naming both.
+
+**`scale` mode** records a scale-out against that runtime's own measured
+thresholds, which is where the Ready-to-warmed gap and the capacity curve
+come from. It needs `thresholds/<runtime>.yaml` to exist, so a runtime's
+bootstrap always comes first.
+
+It scales **2 -> 3** by default, and refuses `--from` below 2. That is the
+fourth non-obvious condition forced by a measurement (Finding 5, decided
+2026-10-28): a warm baseline measured on one pod carrying the whole rate is
+not a valid reference for a pod that shares it, because per-pod overhead
+that does not scale with requests is amortised over fewer requests. After a
+1 -> 2 scale an already-warm pod read 2.2% (Go), 5.3% (Python), 11.5%
+(Java) and 15.8% (Node) below its own baseline -- three of the four below
+their own warm threshold while fully warm, so `warm` latched on noise
+rather than on warming. Leaving two warm pods in place instead reaches
+`warmjudge`'s `minWarmPodsForMedian = 2`, so the newcomer is judged under
+`AuthorityMedian` against pods at its own per-pod load. Below two the judge
+falls back to the single-pod baseline and the confound returns silently,
+which is why the script refuses rather than warns. Both pre-existing pods
+must be warm before the scale -- the ladder and `--settle` have to deliver
+that for two pods, and the JVM is the binding case.
+
+Scaling 2 -> 3 is necessary but not sufficient, and the second half is a
+change to the recorder (Finding 7). The judge starts each run with nothing
+latched, and the only reference available before anything is latched is the
+single-pod baseline -- which the pre-existing pods cannot clear at their
+shared load, for exactly the reason above. They would therefore never
+latch, the median would never be reached, and the newcomer would be judged
+against the baseline after all. So a `scale` run passes
+`--seed-prewindow-warm true`: every pod already Ready before the recording
+window opens is treated as warm from the first tick, and becomes the
+reference instead of the stored figure. The assumption is the operator's to
+make and this script makes it honestly -- those pods were warmed by its own
+ladder and settle, and it refuses to record a run whose generator never
+reached the rate or whose pods restarted on the way up.
+
+Such a pod is written as **`warm-at-start`** with source
+**`assumed-pre-window`**, never as `warmed`/`measured`: it has no observed
+warming transition and no Ready-to-warmed gap, and a reader counting
+`event == "warmed" && source == "measured"` must not be able to pick it up.
+A `bootstrap` run never passes the flag -- its single pod predates the
+window too, and seeding it would fill the deliberately-inert stage column
+with false `warm`.
+
+**Run-acceptance rule.** A scale run is a valid measurement only if the row
+where the newcomer latches `warm` names authority `median-warm-pod`. The
+authority is per-round, so if one reference pod is unscrapable in precisely
+the latching round the judge falls back to the baseline for that round and
+the gap is confounded again (Finding 6). Check it against the retained
+events JSONL; a run that latched under `supplied-baseline` is discarded and
+re-run, not interpreted.
+
+A run is discarded, not kept, if its conditions drifted -- co-scheduled
+work, a cold image, or any restart inside the window, since a restart
+resets the counters the sampler reads. The raw JSONL of every run is
+retained either way, so changing a threshold re-applies offline with no new
+cluster run.
+
+**The acceptance rules are a script, not a checklist.** `check-run.py`
+accepts or rejects a run by the same rules every time: the authority above,
+a stated sustained streak, two seeded reference pods with no contradicting
+`never-warmed` row, the achieved rate within 5% of the offered one, zero
+restarts either side of the window, and -- added after a run passed every
+other rule and was still wrong -- that **the latch HELD**. `warm` latches
+for a pod's lifetime (AD-24), so a pod that falls back well below warm
+capacity afterwards was never warm: the criterion was cleared by an
+excursion. That rule rejects `runs/20261028T015124Z-java-scale-r1`
+automatically, where only a human reading the series had caught it.
+
+**From a run to a preset.** `derive-preset.py <runtime>` pools a runtime's
+accepted runs and reads the ramp off them: capacity(t) is the newcomer's
+served-rate-per-CPU as a fraction of the median of the warm pods beside it,
+sampled from its own Ready instant, which is exactly what the dial's `cpu`
+knob moves. Nothing is fitted. Only `cpu` gets a ramp -- p95 latency at this
+rate sits inside `metricsmw`'s first histogram bucket, so there is no
+measured request-time curve and inventing one is what CAP-8 forbids.
+
+**Which runs may be cited is `runs/citable.txt`, not a glob.** Deriving by
+filename pattern silently pooled four superseded runs on the first attempt
+and produced a mean half the real figure. Three retained runs are
+structurally indistinguishable from the citable ones -- same method, same
+`replicas_from`, a real `warmed` row -- and are invalid for reasons only the
+ledger knows, so `derive-preset.py` refuses any run the ledger does not
+list.
+
+**Repeat counts are per class, and the fast ones are bounds.** Go and
+Python are measured three times; Node and Java five. Below roughly half its
+window this instrument measures its own estimator settling rather than the
+pod warming, so Go's and Python's figures are *upper bounds* and more
+repeats of them would not change that. Node's and Java's gaps exceed their
+windows, so those are quantities -- and they needed the extra repeats:
+three put Node's run-to-run spread at 9.8% of the mean, five put it at
+**55.9%**.
+
+**Expect a JIT runtime's warm-up to vary, and report the spread.** Barrett,
+Bolz-Tereick, Killick, Mount and Tratt, *Virtual Machine Warmup Blows Hot
+and Cold* (OOPSLA 2017, doi:10.1145/3133876), measured V8 among other VMs
+and found only 43.3-56.5% of (VM, benchmark) pairs warm up the way the
+two-phase model assumes, and that **none of the VMs warms up
+consistently**. The mechanism fits what we measured: V8 promotes code
+through tiers on accumulated call counts, and with connection balancing
+deciding the traffic split (AD-3) a pod accumulates those calls at a rate
+that differs run to run. Their method used 30 fresh process executions per
+configuration -- five bounds a spread, it does not characterise one, and
+every overlay artifact says so.
+
+Node's `NODE_COMPILE_CACHE` is a documented way to cut that variance by
+persisting V8 code cache to disk. It is deliberately **not** used here: it
+would reduce the very warm-up these presets exist to describe, it slows the
+first load, and its cache is tied to the Node version. It belongs in a
+researcher's experiment design, not in the calibration subject.
+
+**The overlay artifacts** (`overlays/`, written by `overlay.py`) report the
+configured curve against the measured one, point by point, with the
+deviation and a verdict. See `overlays/README.md` for the one distinction
+that matters there: a preset checked against the runs it came from proves
+nothing about the dial, and is marked `"circular": true` so a reader cannot
+mistake it for the run that does.
+
+**Only one dial-on run supports a conclusion.** `jvm-like` applied to the
+Go `catalog` **alone** measured `within-tolerance` in the one run recorded
+-- 400.73s against 371.5s declared, +7.9%, under the equality test
+(reference spread 7.4% windowed, post-latch hold at >= 0.92 over 1033
+samples). The delivered curve is systematically flatter than configured
+(`0.11` delivers ~`0.25` at the first measured instant), so read a preset's
+`capacity` as a control input and its **gap** as the thing validated.
+
+Two cleanliness claims about that run are withdrawn, and the verdict is
+unaffected by either. It was called the cleanest run of the set on a 6.2%
+reference spread computed from **cumulative** counters, which converges
+mechanically with run length and so cannot rank runs of different
+durations; windowed it is 7.4%, level with another run's 7.7%, and one
+citable run reaches 5.5%. And its "post-latch median 1.00" was a capping
+artifact -- the ratios were clamped at 1.0 before the median, so 13 of the
+16 citable runs read 1.00. Only the **minimum** of that series is a quality
+signal.
+
+**The `go-like` dial-on runs are unresolvable.** Dial off 26.20s over 3 reps
+with a 16.32s range; one dial 48.74s; three dials 56.93s -- single reps
+differing by less than that range. A near-no-op curve is indistinguishable
+from no curve at this instrument's resolution, which is what `go-like`'s
+window-floor tolerance already says.
+
+**A preset dials three services, and that configuration is not validated.**
+`-f jvm-like.yaml` at `capacity: 0.11` on all three killed the request path:
+85 requests in 25 minutes, 308 failed scrapes, `served load` 0.001. That run
+also showed `achieved_rate` to be the generator's open-loop **send** rate --
+it read 199.96/200 while nothing was served -- so `check-run.py` now has a
+`served load` rule. Read that rule for what it is: it separates a **dead**
+service from a live one (~2.1x of margin below the lowest sound run, ~500x
+above the collapse) and has no calibrated behaviour between 0.5 and 1.0, so
+it does not catch a merely degraded one. `overlays/README.md` carries the
+full comparison.
+
+**The analysis tools are now inside the gate.** `make verify` runs
+`make check-calibration`, a stdlib-`unittest` suite over the committed
+artifacts (~1.5s, `calibration/test_calibration.py`) that pins: every run in
+`citable.txt` passes every rule; the post-latch rule still rejects Finding
+10's false latch; the served-load rule still rejects the collapsed run; no
+retained run crashes the checker; `check-run.py` and `derive-preset.py`
+agree on which pod a run is about; and each shipped preset's ramp still
+equals what `derive-preset.py` derives. Until a review of this story these
+scripts had no test at all, and a crash on 16 of the 48 retained runs plus a
+535s disagreement between the two tools had gone unnoticed.
+
 ## The shared contract
 
 Every port reproduces the Go service's **observable surface** on the paths

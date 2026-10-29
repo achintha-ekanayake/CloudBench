@@ -1,0 +1,113 @@
+# jvm-like -- the Java Spring Boot `catalog`'s measured warm-up curve
+# (SPEC-autoscaler-readiness CAP-8, Story 7).
+#
+#   helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
+#     -f deploy/helm/cloudbench-benchmark/presets/jvm-like.yaml
+#
+# This is the slowest of the four and the case a delay-aware autoscaler has
+# most to say about: a fresh JVM pod serves **0.11** of a warm pod's
+# served-rate-per-CPU at its first measurable instant and takes **~6.3
+# minutes** to reach parity.
+#
+# THE SHAPE IS AN S, NOT A RAMP, AND THAT IS THE INTERESTING PART
+#
+# The pooled curve sits near 0.11-0.37 for the first ~230 seconds, then
+# climbs steeply to parity between ~250s and ~370s. That is why this table
+# carries nine points rather than four: a straight line from 0.11 to 1.0
+# would overstate capacity through the whole flat stretch, which is
+# precisely the stretch an autoscaler would be adding pods during.
+#
+# `jvm-like` is therefore not "a slow runtime's curve" but a STEEP one.
+# Stage 1 measured a warm JVM at 3529 served-rate-per-CPU against the Go
+# original's 3505 -- within Go's own run-to-run drift. The warm target is
+# the same; the entire difference is how long the climb takes.
+#
+# Five runs: 364.39s, 416.27s, 361.15s, 322.67s, 421.15s. Mean 377.1s,
+# run-to-run range 98.5s (26.1% of the mean). Tolerance by the agreed rule
+# `max(20% of the measured gap, half the window, half the observed range)`
+# is **+/-75s** -- here the relative term binds (20% of 377.1s = 75.4s) and
+# it covers the observed half-range of 49s with margin. The third term was
+# added on 2026-10-28 after five Node reps widened its spread; this comment
+# stated the superseded two-term rule until a review caught it.
+#
+# Every one of the five latches HELD: the newcomer stayed at >= 0.88 of
+# the reference for the remainder of every run. That matters more here than
+# anywhere else, because an earlier JVM run (20261028T015124Z, retained as
+# evidence and NOT cited) passed every other acceptance rule and was still
+# a false latch -- it was back at 0.18 of the reference long after being
+# latched warm for life. `calibration/check-run.py` now tests the hold
+# directly and rejects that run.
+#
+# PROVENANCE -- every figure above comes from these runs and nothing else:
+#   Benchmark/calibration/runs/20261028T054426Z-java-scale-r1  gap 364.39s
+#   Benchmark/calibration/runs/20261028T083715Z-java-scale-r2  gap 416.27s
+#   Benchmark/calibration/runs/20261028T092406Z-java-scale-r3  gap 361.15s
+#   Benchmark/calibration/runs/20261028T112013Z-java-scale-r4  gap 322.67s
+#   Benchmark/calibration/runs/20261028T115351Z-java-scale-r5  gap 421.15s
+# Conditions, identical across all five and across the other three
+# runtimes: 200 req/s offered, 250m CPU / 256Mi, image cached, single
+# node, runs serialised, scale 2 -> 3 with the newcomer judged under
+# `median-warm-pod` authority against the two warm pods beside it, 150s
+# window, warm latched only after the criterion held 30 consecutive
+# rounds. Re-derive with
+# `Benchmark/calibration/derive-preset.py java`; which runs may be cited
+# is `Benchmark/calibration/runs/citable.txt`.
+#
+# A preset calibrated at 250m describes only 250m -- and for the JVM that
+# caveat is load-bearing rather than formulaic: at 250m a cold JVM taking
+# 100% of 200 req/s saturated and was killed by its own liveness probe
+# twice (Finding 4), which is why these runs are preceded by a warm-up
+# ladder and a widened probe runway.
+#
+# WHAT THE TABLE IS, EXACTLY
+#
+# Capacity is the pooled median, across the five runs, of the newcomer's
+# served-rate-per-CPU as a fraction of the median of the two warm pods
+# beside it, sampled at nine instants from its own Ready moment. Two
+# honest limits: the measured curve is NOT monotonic -- it dips from 0.27
+# at t=90s to 0.24 at t=110s, GC and JIT against a rising trend -- while
+# the schema requires non-decreasing capacity, so this is the monotonic
+# ENVELOPE of the measurement rather than the measurement tick for tick
+# (the raw series is retained in full under calibration/runs/); and only
+# `cpu` carries a ramp, because p95 latency at this rate sits inside
+# metricsmw's first histogram bucket, so no request-time curve was
+# measured and inventing one is what CAP-8 forbids.
+#
+# The curve was measured on `catalog` and is applied to all three dialled
+# services, on the stated assumption that a runtime's warm-up at a fixed
+# CPU limit is a property of the runtime rather than of the route.
+# `frontend` and `checkout` were not separately measured.
+#
+# Nothing before Ready is encoded, and for the JVM there is a real cost
+# there: **29.4s from creation to Ready**, against 6-7s for each of the
+# other three runtimes (measured over these five runs: 32, 33, 27, 28,
+# 27s). `startupBurn` reproduces at most 12s of that at the shipped probe
+# timings -- AD-26 bounds the burn by the TIGHTER probe budget, which is
+# readiness at `initialDelaySeconds 2 + (failureThreshold 3 - 1) x
+# periodSeconds 5 = 12s`, or 3 CPU-seconds at a 250m limit. The remaining
+# ~17s is reachable only by widening `probes.readiness.initialDelaySeconds`
+# itself, which delays Ready without charging any CPU for it.
+#
+# (An earlier version of this comment said ~177s, which was wrong: 177s is
+# the newcomer's Ready time measured from the RUN's start, and the run
+# holds the scale for a full 150s window before creating the pod at all.)
+
+frontend: &curve
+  warmup:
+    enabled: true
+    startupDelay: 0s
+    cpu:
+      rampByTime:
+        - {at: 0s, capacity: 0.11}
+        - {at: 47s, capacity: 0.21}
+        - {at: 94s, capacity: 0.26}
+        - {at: 141s, capacity: 0.26}
+        - {at: 189s, capacity: 0.35}
+        - {at: 236s, capacity: 0.4}
+        - {at: 283s, capacity: 0.55}
+        - {at: 330s, capacity: 0.8}
+        - {at: 377s, capacity: 1.0}
+
+catalog: *curve
+
+checkout: *curve

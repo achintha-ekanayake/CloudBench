@@ -59,6 +59,10 @@ func run(args []string) error {
 	conditions := fs.String("conditions", "", "comma-separated condition names recorded verbatim into every row (e.g. image-cached,node-idle,one-pod-at-once) -- declared by the operator, since node load and image-cache state have no honest reading from inside this tool")
 	outputDir := fs.String("output-dir", ".", "directory to write the two JSONL files into")
 	scaleTo := fs.String("scale-to", "", "optionally scale --service to this replica count once the pre-scale baseline is recorded. For calibration runs only: the autoscaler-owned flag (`control-plane lifecycle autoscaler-owned`) refuses a scale with 409 autoscaler_owned during a real autoscaler run, which is expected")
+	// A string rather than a flag.Bool, to keep this file's stated
+	// convention that no flag.Bool exists anywhere in the module. Parsed
+	// by hand below, like --interval and --duration.
+	seedPreWindowWarm := fs.String("seed-prewindow-warm", "false", "true treats pods already Ready before the run starts as warm from the first tick, so they are the reference a scale-out verdict is judged against instead of the supplied single-pod baseline. Only sound when the caller warmed those pods itself (a warm-up ladder and a settle period); a bootstrap run must leave it false")
 	kubeconfig := fs.String("kubeconfig", "", "path to the kubeconfig; defaults to the usual discovery (KUBECONFIG, then ~/.kube/config)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -135,19 +139,41 @@ func run(args []string) error {
 	}
 	defer samplesFile.Close()
 
+	seedWarm, err := strconv.ParseBool(*seedPreWindowWarm)
+	if err != nil {
+		return fmt.Errorf("--seed-prewindow-warm %q: must be true or false", *seedPreWindowWarm)
+	}
+
 	opts := scaleout.Options{
-		Service:    *service,
-		Conditions: splitConditions(*conditions),
-		Interval:   tick,
-		Window:     window,
+		Service:           *service,
+		Conditions:        splitConditions(*conditions),
+		Interval:          tick,
+		Window:            window,
+		SeedPreWindowWarm: seedWarm,
 	}
 	if *scaleTo != "" {
 		// Through the Cluster, so the kubeconfig is loaded once for the
 		// whole run and the hook is the same code a test exercises.
 		opts.AfterFirstTick = scaleout.ScaleHook(cluster, *service, int32(replicas))
+		// Held until the pods already present have a full window behind
+		// them, so the reference the newcomer is judged against is as
+		// smooth as the artifact's own window figure assumes. See
+		// Options.ScaleAfter.
+		opts.ScaleAfter = window
+		if runFor <= window {
+			return fmt.Errorf("--duration %s must exceed the thresholds' window %s: the scale is held until the reference pods have a full window of history, so a shorter run would never scale at all", runFor, window)
+		}
 	}
 
-	recorder := scaleout.New(cluster, warmjudge.New(thresholds), scaleout.NewWriter(eventsFile, samplesFile), opts)
+	// Converted here rather than inside the Judge: the artifact states a
+	// duration, because that is what an author reasons about, and only this
+	// layer knows the sampling interval it has to be expressed in.
+	sustainedRounds, err := thresholds.SustainedRounds(tick)
+	if err != nil {
+		return err
+	}
+
+	recorder := scaleout.New(cluster, warmjudge.New(thresholds, sustainedRounds), scaleout.NewWriter(eventsFile, samplesFile), opts)
 	if err := recorder.Run(ctx, runFor); err != nil {
 		return err
 	}

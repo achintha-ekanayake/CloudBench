@@ -17,6 +17,7 @@ func TestRun_RejectsBadInputBeforeAnyClusterCall(t *testing.T) {
 	good := writeThresholds(t, `window: 10s
 latencyEpsilon: 0.15
 ratePerCPUEpsilon: 0.15
+warmSustainedFor: 30s
 warmBaseline:
   p95LatencyMs: 12.0
   servedRatePerCPU: 40.0

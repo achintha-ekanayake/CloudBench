@@ -85,6 +85,7 @@ func thresholds(t *testing.T) warmjudge.Thresholds {
 	eps := 0.2
 	th := warmjudge.Thresholds{
 		Window:            "10s",
+		WarmSustainedFor:  "1s",
 		LatencyEpsilon:    &eps,
 		RatePerCPUEpsilon: &eps,
 		WarmBaseline: &warmjudge.Baseline{
@@ -131,7 +132,7 @@ func newHarness(t *testing.T, pods []PodState, scrapes map[string][]Scrape, muta
 	if mutate != nil {
 		mutate(&opts)
 	}
-	h.rec = New(h.cluster, warmjudge.New(thresholds(t)), NewWriter(h.events, h.samples), opts)
+	h.rec = New(h.cluster, warmjudge.New(thresholds(t), 1), NewWriter(h.events, h.samples), opts)
 	return h
 }
 
@@ -1098,5 +1099,255 @@ func TestScaleHook_SurfacesARefusalNamingTheReplicaCount(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--scale-to 2") || !strings.Contains(err.Error(), "autoscaler_owned") {
 		t.Fatalf("Run() = %q, want it to name both the flag value and the refusal", err)
+	}
+}
+
+// scrapePair programmes a pod whose rate-per-CPU is exactly ratePerCPU:
+// the derived figure is the served delta over the CPU delta, so a CPU delta
+// of one second makes the served delta the rate itself.
+func scrapePair(base time.Time, ratePerCPU float64) []Scrape {
+	return []Scrape{
+		{At: base, ServedTotal: 5000, CPUSeconds: 50, Buckets: buckets(5000)},
+		{At: base.Add(time.Second), ServedTotal: 5000 + ratePerCPU, CPUSeconds: 51, Buckets: buckets(5000 + ratePerCPU)},
+	}
+}
+
+// Finding 7 end to end. The fixture baseline wants 50 rate-per-CPU (40
+// after the 0.2 epsilon); pods sharing the offered rate read 30-32, which
+// is how a warm pod reads against a baseline measured on one pod carrying
+// the whole rate. Seeding makes those pods the reference, so the newcomer
+// is judged under the median against pods at its own per-pod load.
+func TestRecorder_SeedingMakesThePreWindowPodsTheReference(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+			warmPod("catalog-3", base.Add(-2*time.Second)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+			"catalog-3": scrapePair(base, 31),
+		},
+		func(o *Options) { o.SeedPreWindowWarm = true })
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	byPodEvent := map[string]EventRow{}
+	for _, row := range h.eventRows(t) {
+		if row.Event == EventWarmed || row.Event == EventWarmAtStart {
+			byPodEvent[row.Pod] = row
+		}
+	}
+
+	// The two pods that predate the run: assumed, not measured, and
+	// carrying no reference figures because nothing was compared.
+	for _, pod := range []string{"catalog-1", "catalog-2"} {
+		row, ok := byPodEvent[pod]
+		if !ok {
+			t.Fatalf("%s: no warm event, want %q", pod, EventWarmAtStart)
+		}
+		if row.Event != EventWarmAtStart {
+			t.Fatalf("%s: event = %q, want %q -- a reference pod is not an observed warming transition", pod, row.Event, EventWarmAtStart)
+		}
+		if row.Source != SourceAssumedPreWindow {
+			t.Fatalf("%s: source = %q, want %q", pod, row.Source, SourceAssumedPreWindow)
+		}
+		if row.Authority != "" {
+			t.Fatalf("%s: authority = %q, want empty -- nothing was judged", pod, row.Authority)
+		}
+	}
+
+	// The newcomer: measured, and against the seeded pods' median (31)
+	// rather than the baseline's 50.
+	fresh, ok := byPodEvent["catalog-3"]
+	if !ok {
+		t.Fatal("catalog-3: no warm event, want a measured one")
+	}
+	if fresh.Event != EventWarmed || fresh.Source != SourceMeasured {
+		t.Fatalf("catalog-3: event/source = %q/%q, want %q/%q", fresh.Event, fresh.Source, EventWarmed, SourceMeasured)
+	}
+	if fresh.Authority != warmjudge.AuthorityMedian {
+		t.Fatalf("catalog-3: authority = %q, want %q -- this is the whole point of seeding", fresh.Authority, warmjudge.AuthorityMedian)
+	}
+	if fresh.RefServedRatePerCPU != 31 {
+		t.Fatalf("catalog-3: reference rate-per-CPU = %v, want the seeded pods' median 31", fresh.RefServedRatePerCPU)
+	}
+}
+
+// The same run with seeding off, which is the default: nothing latches, so
+// the median is never reached and the run would report a gap measured
+// against a bar no pod at this load can hold. Pins the old behaviour so the
+// flag cannot change it by accident.
+func TestRecorder_WithoutSeedingSharedLoadPodsNeverLatch(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+			warmPod("catalog-3", base.Add(-2*time.Second)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+			"catalog-3": scrapePair(base, 31),
+		}, nil)
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	for _, row := range h.eventRows(t) {
+		if row.Event == EventWarmed || row.Event == EventWarmAtStart {
+			t.Fatalf("unseeded run emitted %q for %s, want no warm event at all", row.Event, row.Pod)
+		}
+	}
+	for _, row := range h.sampleRows(t) {
+		if row.Stage == warmup.StageWarm {
+			t.Fatalf("unseeded run judged %s warm, want %q", row.Pod, warmup.StageReadyWarming)
+		}
+	}
+}
+
+// A seeded reference pod is warm for the run's whole duration, so the
+// close-out must not report it as never-warmed. The first live 2 -> 3 run
+// did exactly that: both reference pods wrote warm-at-start at +1s and
+// never-warmed at +180s, two contradictory rows about the same pod.
+func TestRecorder_SeededPodIsNotReportedNeverWarmedAtExit(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t,
+		[]PodState{
+			warmPod("catalog-1", base.Add(-5*time.Minute)),
+			warmPod("catalog-2", base.Add(-5*time.Minute)),
+		},
+		map[string][]Scrape{
+			"catalog-1": scrapePair(base, 30),
+			"catalog-2": scrapePair(base, 32),
+		},
+		func(o *Options) { o.SeedPreWindowWarm = true })
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+	if err := h.rec.finish(); err != nil {
+		t.Fatalf("finish() = %v", err)
+	}
+
+	seen := map[string][]string{}
+	for _, row := range h.eventRows(t) {
+		seen[row.Pod] = append(seen[row.Pod], row.Event)
+	}
+	for _, pod := range []string{"catalog-1", "catalog-2"} {
+		for _, event := range seen[pod] {
+			if event == EventNeverWarmed {
+				t.Fatalf("%s: close-out wrote %q for a pod that wrote %q, events = %v", pod, EventNeverWarmed, EventWarmAtStart, seen[pod])
+			}
+		}
+	}
+}
+
+// `warm` is dated to the first round of the sustained streak. Without this
+// every gap carries the sustained duration as a constant offset, which
+// would make a runtime that warms in seconds read like one that takes half
+// a minute -- the distinction the whole story exists to measure.
+func TestRecorder_WarmIsDatedToTheFirstRoundOfTheStreak(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	// Four pods' worth of scrapes is unnecessary: one pod, judged against
+	// the baseline, latching after 3 sustained rounds.
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": {
+			{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)},
+			{At: base.Add(1 * time.Second), ServedTotal: 1100, CPUSeconds: 11, Buckets: buckets(1100)},
+			{At: base.Add(2 * time.Second), ServedTotal: 1200, CPUSeconds: 12, Buckets: buckets(1200)},
+			{At: base.Add(3 * time.Second), ServedTotal: 1300, CPUSeconds: 13, Buckets: buckets(1300)},
+			{At: base.Add(4 * time.Second), ServedTotal: 1400, CPUSeconds: 14, Buckets: buckets(1400)},
+		}}, nil)
+	h.rec.judge = warmjudge.New(thresholds(t), 3)
+
+	// Advance the clock with the scrapes so the back-dating has something
+	// to subtract from.
+	for i := 0; i < 5; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	var warmed *EventRow
+	for i, row := range h.eventRows(t) {
+		if row.Event == EventWarmed {
+			warmed = &h.eventRows(t)[i]
+		}
+	}
+	if warmed == nil {
+		t.Fatal("no warmed event after 3 sustained qualifying rounds")
+	}
+	// Rate-per-CPU is 100 against the fixture baseline's 50, so the pod
+	// qualifies from its first derivable tick (t=1s) and latches on the
+	// third (t=3s). Dated to the first: +1s, not +3s.
+	if warmed.SecondsSinceStart != 1 {
+		t.Fatalf("warmed at +%.2fs, want +1.00s -- the first round of the streak, not the round that confirmed it", warmed.SecondsSinceStart)
+	}
+	if !strings.Contains(warmed.Detail, "held for 3 consecutive rounds") {
+		t.Fatalf("detail = %q, want it to state the sustained confirmation", warmed.Detail)
+	}
+	if !strings.Contains(warmed.Detail, "confirmed at +3.00s") {
+		t.Fatalf("detail = %q, want it to state when the streak completed", warmed.Detail)
+	}
+}
+
+// The scale is held until the pods already present have a full window
+// behind them. Without the hold, a 60s window still hands the newcomer a
+// one-tick reference during exactly the period it is warming, so the
+// window the artifact was measured at is not the window the run applies.
+func TestRecorder_ScaleIsHeldUntilTheReferenceHasAFullWindow(t *testing.T) {
+	base := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	var scaledAt time.Duration
+	fired := false
+	scrapes := []Scrape{}
+	for i := 0; i <= 12; i++ {
+		scrapes = append(scrapes, Scrape{
+			At:          base.Add(time.Duration(i) * time.Second),
+			ServedTotal: float64(1000 + 100*i),
+			CPUSeconds:  float64(10 + i),
+			Buckets:     buckets(float64(1000 + 100*i)),
+		})
+	}
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": scrapes},
+		func(o *Options) { o.ScaleAfter = 10 * time.Second })
+	h.rec.opts.AfterFirstTick = func(context.Context) error {
+		scaledAt = h.now.Sub(base)
+		fired = true
+		return nil
+	}
+
+	for i := 0; i <= 12; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+		// Mirror Run's own firing condition.
+		if !fired && h.now.Sub(h.rec.start) >= h.rec.opts.ScaleAfter {
+			if err := h.rec.opts.AfterFirstTick(context.Background()); err != nil {
+				t.Fatalf("hook = %v", err)
+			}
+		}
+	}
+
+	if !fired {
+		t.Fatal("the scale never fired")
+	}
+	if scaledAt < 10*time.Second {
+		t.Fatalf("scale fired at +%s, want not before +10s (the configured window)", scaledAt)
 	}
 }

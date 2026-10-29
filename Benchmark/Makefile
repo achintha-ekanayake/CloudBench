@@ -98,7 +98,22 @@ load-calibration-images-k3d: build-calibration-images
 GO_PKGS ?= ./...
 
 .PHONY: verify
-verify: build vet fmt-check test
+verify: build vet fmt-check test check-calibration
+
+# The calibration analysis tools decide what ships: check-run.py decides
+# which runs are measurements, runs/citable.txt lists the ones that passed,
+# and derive-preset.py turns those into the ramp tables three Helm presets
+# carry. They are Python, so `go test` never saw them, and they had no test
+# of any kind until a late review of Story 8.7 found a crash on 16 of the 48
+# retained runs and two tools disagreeing by 535s about the same run. The
+# suite runs off the committed artifacts in about a second.
+#
+# Skipped, loudly, when python3 is absent rather than failing the Go gate on
+# a missing interpreter.
+.PHONY: check-calibration
+check-calibration:
+	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }
+	cd calibration && python3 test_calibration.py
 
 .PHONY: build
 build:

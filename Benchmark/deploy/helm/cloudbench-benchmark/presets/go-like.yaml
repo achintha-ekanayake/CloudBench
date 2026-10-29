@@ -1,0 +1,96 @@
+# go-like -- the fast-runtime arm, measured on the Go `catalog`
+# (SPEC-autoscaler-readiness CAP-8, Story 7).
+#
+#   helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
+#     -f deploy/helm/cloudbench-benchmark/presets/go-like.yaml
+#
+# WHAT THIS ENCODES, AND WHY IT IS SO SHALLOW
+#
+# The curve below is the measured one, and the measurement is that a Go
+# pod is already at 0.97 of a warm pod's served-rate-per-CPU at the first
+# instant that figure can be derived for it at all (t=3s after Ready,
+# pooled median of three runs). There is no deep ramp here to encode
+# because Go does not have one.
+#
+# So `go-like` is a near-no-op by measurement, not by omission, and the
+# contrast between it and `off` is deliberately weak. An experiment
+# wanting a visible warm-up delay wants `node-like` or `jvm-like`; what
+# this arm is for is exercising the dial's full machinery -- ConfigMap,
+# volume, middleware, the declared `warm` transition -- on a runtime whose
+# real warm-up is too fast to see, so that a report can tell "the dial did
+# nothing because it was configured not to" from "the dial did nothing
+# because this runtime warms instantly".
+#
+# READ THE FIGURE AS A BOUND. The mean Ready-to-warmed gap over the three
+# runs was 26.2s with a run-to-run range of 16.3s -- 62.3% of the mean --
+# against a 60s measurement window. A gap that is 0.44 of its own window
+# is dominated by the newcomer's rate estimator settling rather than by
+# the pod warming, so the true warm-up is somewhere at or below 26s and
+# this instrument cannot say where. Python measures the same way (mean
+# 7.5s, range 98.9% of mean, first reading 1.00) and informs no preset of
+# its own: at this resolution the two are one class, and this is its file.
+# Agreed tolerance for the overlay: +/-30s, which is the resolution floor
+# (half the window), not 20% of the gap.
+#
+# PROVENANCE -- every figure above comes from these runs and nothing else:
+#   Benchmark/calibration/runs/20261028T052333Z-go-scale-r1   gap 20.38s
+#   Benchmark/calibration/runs/20261028T080930Z-go-scale-r2   gap 36.70s
+#   Benchmark/calibration/runs/20261028T085606Z-go-scale-r3   gap 21.54s
+# corroborated by the Python runs of the same class:
+#   Benchmark/calibration/runs/20261028T053025Z-python-scale-r1  gap 11.07s
+#   Benchmark/calibration/runs/20261028T081630Z-python-scale-r2  gap  7.83s
+#   Benchmark/calibration/runs/20261028T090306Z-python-scale-r3  gap  3.64s
+# Conditions, identical across all six: 200 req/s offered, 250m CPU /
+# 256Mi, image cached, single node, runs serialised, scale 2 -> 3 with the
+# newcomer judged under `median-warm-pod` authority against the two warm
+# pods beside it. Re-derive with
+# `Benchmark/calibration/derive-preset.py go`; which runs may be cited is
+# `Benchmark/calibration/runs/citable.txt`.
+#
+# A preset calibrated at 250m describes only 250m.
+#
+# TWO LIMITS, STATED RATHER THAN HIDDEN
+#
+# Only `cpu` carries a ramp. `requestTime` is absent because it was not
+# measured: p95 latency at this rate sits inside metricsmw's first
+# histogram bucket (5ms), so there is no request-time curve to encode and
+# a plausible-looking one would be exactly the invented figure CAP-8
+# forbids.
+#
+# The curve was measured on `catalog` and is applied to all three dialled
+# services, on the stated assumption that a runtime's warm-up at a fixed
+# CPU limit is a property of the runtime rather than of the route.
+# `frontend` and `checkout` were not separately measured. Nothing before
+# Ready is encoded either -- the measurement starts at the pod's Ready
+# instant, and `startupBurn` is bounded by AD-26's probe budget to a few
+# CPU-seconds regardless.
+
+frontend:
+  warmup:
+    enabled: true
+    startupDelay: 0s
+    cpu:
+      rampByTime:
+        - {at: 0s, capacity: 0.97}
+        - {at: 13s, capacity: 0.97}
+        - {at: 26s, capacity: 1.0}
+
+catalog:
+  warmup:
+    enabled: true
+    startupDelay: 0s
+    cpu:
+      rampByTime:
+        - {at: 0s, capacity: 0.97}
+        - {at: 13s, capacity: 0.97}
+        - {at: 26s, capacity: 1.0}
+
+checkout:
+  warmup:
+    enabled: true
+    startupDelay: 0s
+    cpu:
+      rampByTime:
+        - {at: 0s, capacity: 0.97}
+        - {at: 13s, capacity: 0.97}
+        - {at: 26s, capacity: 1.0}

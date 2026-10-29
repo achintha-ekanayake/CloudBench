@@ -23,13 +23,60 @@
 #   --duration D      recorder duration, Go duration (default 4m bootstrap,
 #                     3m scale)
 #   --interval D      sampling cadence (default: the recorder's own)
-#   --from N          replicas before a scale run (default 1)
-#   --to N            replicas to scale to in a scale run (default 2)
+#   --from N          replicas before a scale run (default 2, see below)
+#   --to N            replicas to scale to in a scale run (default 3)
 #   --settle D        seconds of load before the recorder starts (default 30)
 #   --repeat N        repeat number, recorded in the run id (default 1)
 #   --conditions CSV  extra condition names, appended to the derived ones
 #   --run-id ID       override the generated run id
 #   --cp URL          control-plane base URL (default http://127.0.0.1:18080)
+#   --liveness-initial-delay N    liveness initialDelaySeconds (default 180)
+#   --liveness-failure-threshold N  liveness failureThreshold (default 6)
+#   --warm-ladder CSV rates to step through before the measurement rate
+#                     (default 50,100,150; empty string disables)
+#   --ladder-step N   seconds held at each ladder rung (default 45)
+#
+# Why the ladder: a pod that is Ready is not necessarily a pod that can
+# carry the full offered rate. A cold JVM is declared Ready by /readyz as
+# soon as its context is up, but it is still JIT-compiling, so taking 100%
+# of the offered rate immediately saturates it, /healthz goes past its 1s
+# timeout, and the liveness probe kills it -- measured: two restarts inside
+# one 200 req/s bootstrap window, a series of mostly-unscrapable samples,
+# and p95 up to 3.6s. The ladder walks the rate up so the pod reaches the
+# measurement rate alive and warm. It is applied to EVERY runtime, not just
+# the JVM: Go, Node and Python are warm within seconds either way, so it
+# costs them nothing, and one procedure across the matrix is what
+# "identical conditions" means. The recorded window is still the full
+# measurement rate in every case -- the ladder is how the pod gets there,
+# not what is measured.
+#
+# Why a scale run goes 2 -> 3 and not 1 -> 2 (Finding 5, human decision
+# 2026-10-28): a pod's served-rate-per-CPU is not independent of its load,
+# because per-pod overhead that does not scale with requests is amortised
+# over fewer requests when the load is split. A baseline measured on ONE pod
+# carrying the whole rate is therefore the wrong reference for a pod that
+# shares it -- measured, an already-warm pod read 2.2% (Go), 5.3% (Python),
+# 11.5% (Java) and 15.8% (Node) below its own baseline after a 1 -> 2 scale,
+# putting three of the four below their own warm threshold while fully warm,
+# so `warm` latched on a noise excursion instead of on the pod warming.
+# Scaling 2 -> 3 leaves two already-warm pods in place, which is
+# `warmjudge`'s `minWarmPodsForMedian`, so the newcomer is judged under
+# AuthorityMedian against pods carrying ITS OWN per-pod load -- load-matched
+# by construction rather than by arithmetic (AD-24). Below two the judge
+# falls back to AuthorityBaseline and silently reproduces the confound,
+# which is why --from under 2 is refused rather than warned about.
+#
+# The liveness runway is widened from the chart's 65s/3 for EVERY run, not
+# just the JVM's (frozen-bullet amendment, 2026-10-27). At 350 req/s a cold
+# JVM at 250m exceeds the kubelet's 1s `timeoutSeconds` on /healthz while it
+# is still JIT-compiling and is restarted before it ever joins the Service;
+# 180s/6 is what Stage 0 measured as sufficient (Ready in 52s, 0 restarts).
+# It is applied to all four because a 180s liveness delay never fires on a
+# runtime that is Ready in seconds, so one probe spec holds across the whole
+# matrix instead of the JVM being measured under a different one. This
+# patches the live Deployment only -- the chart's own defaults are unchanged
+# -- and the figures are recorded in `conditions` and `run.json` because a
+# preset describes the probe runway it was measured under.
 #
 # The control-plane must be reachable (a port-forward is fine) and all four
 # images must already be loaded into the cluster:
@@ -48,13 +95,17 @@ shift 2 2>/dev/null || true
 RATE=""
 DURATION=""
 INTERVAL=""
-FROM=1
-TO=2
+FROM=2
+TO=3
 SETTLE=30
 REPEAT=1
 EXTRA_CONDITIONS=""
 RUN_ID=""
 CP="http://127.0.0.1:18080"
+LIVENESS_DELAY=180
+LIVENESS_FAILURES=6
+WARM_LADDER="50,100,150"
+LADDER_STEP=45
 
 while [ $# -gt 0 ]; do
         case "$1" in
@@ -68,6 +119,10 @@ while [ $# -gt 0 ]; do
         --conditions) EXTRA_CONDITIONS="$2"; shift 2 ;;
         --run-id) RUN_ID="$2"; shift 2 ;;
         --cp) CP="$2"; shift 2 ;;
+        --liveness-initial-delay) LIVENESS_DELAY="$2"; shift 2 ;;
+        --liveness-failure-threshold) LIVENESS_FAILURES="$2"; shift 2 ;;
+        --warm-ladder) WARM_LADDER="$2"; shift 2 ;;
+        --ladder-step) LADDER_STEP="$2"; shift 2 ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
         esac
 done
@@ -81,7 +136,45 @@ java | node | python) IMAGE="cloudbench/catalog-$RUNTIME:dev" ;;
 esac
 case "$MODE" in
 bootstrap) [ -n "$DURATION" ] || DURATION=4m ;;
-scale) [ -n "$DURATION" ] || DURATION=3m ;;
+scale)
+        # Per-runtime default, because the window is now per runtime
+        # (Finding 13) and a scale run has to outlast window + the
+        # newcomer's warm-up + the 30s sustained confirmation, with
+        # margin. The recorder refuses a run no longer than its window,
+        # since the scale is held until the reference pods have a full
+        # window of history.
+        #
+        # These are measured, not guessed: Stage 2's three reps put the
+        # mean Ready-to-warmed gap at 7.5s (python), 26.2s (go), 244.8s
+        # (node) and 380.6s (java), and each duration is that plus the
+        # window, the 30s confirmation and the ladder, with margin. Node's
+        # was 5m until rep 1 ran out of recording with the pod still
+        # climbing at 0.90 of the reference and produced no gap at all --
+        # the one duration here that has been wrong in practice.
+        if [ -z "$DURATION" ]; then
+                case "$RUNTIME" in
+                go) DURATION=4m ;;       # window 60s,  mean gap 26.2s
+                python) DURATION=3m ;;   # window 30s,  mean gap 7.5s
+                node) DURATION=12m ;;    # window 105s, mean gap 244.8s
+                java) DURATION=15m ;;    # window 150s, mean gap 380.6s
+                esac
+        fi
+        # Under two pre-existing warm pods `warmjudge` falls back from
+        # AuthorityMedian to AuthorityBaseline, and the single-pod baseline
+        # is not a valid reference for a pod sharing the offered rate
+        # (Finding 5). Refuse rather than record a run under the authority
+        # the measurement method was changed to avoid.
+        # Numeric before use: `--settle 30s` is accepted by sleep and then written
+# into run.json as `"settle_seconds": 30s`, which is invalid JSON.
+for pair in "RATE:$RATE" "SETTLE:$SETTLE" "REPEAT:$REPEAT" "FROM:$FROM" "TO:$TO"; do
+        name="${pair%%:*}"; val="${pair#*:}"
+        case "$val" in
+        ""|*[!0-9]*) die "--$(printf %s "$name" | tr "[:upper:]" "[:lower:]") must be a whole number (got \"$val\"): a non-numeric value is written into run.json and makes it unparseable" ;;
+        esac
+done
+[ "$FROM" -ge 2 ] || die "scale runs need --from >= 2 (got $FROM): below warmjudge's minWarmPodsForMedian=2 the newcomer is judged against the single-pod warmBaseline, which Finding 5 measured as up to 15.8% too high for a load-sharing pod"
+        [ "$TO" -gt "$FROM" ] || die "--to ($TO) must exceed --from ($FROM): a scale run has to add a pod"
+        ;;
 *) die "mode must be bootstrap|scale (got \"$MODE\")" ;;
 esac
 [ -n "$RATE" ] || die "--rate is required: CAP-8 compares runtimes at ONE offered rate"
@@ -94,11 +187,16 @@ THRESHOLDS="$HERE/thresholds/$RUNTIME.yaml"
 OUT="$HERE/runs/$RUN_ID"
 mkdir -p "$OUT" || die "cannot create $OUT"
 
+# The ladder is a list inside a comma-separated list, so its own commas
+# have to go: `warm-ladder-50,100,150` would split into three bogus
+# conditions (`warm-ladder-50`, `100`, `150@45s`) in every recorded row.
+LADDER_TAG="$(printf '%s' "${WARM_LADDER:-none}" | tr ',' '+')"
+
 # Conditions the operator declares because the recorder cannot read them
 # (its own --conditions doc says so). image-cached is true by construction:
 # every image is loaded into the node before the first run and never
 # pulled during one.
-CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE"
+CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE,liveness-initial-${LIVENESS_DELAY}s,liveness-failures-$LIVENESS_FAILURES,warm-ladder-${LADDER_TAG}@${LADDER_STEP}s"
 [ -n "$EXTRA_CONDITIONS" ] && CONDITIONS="$CONDITIONS,$EXTRA_CONDITIONS"
 
 api() { # api <method> <path> [body]
@@ -123,16 +221,40 @@ echo "   runtime=$RUNTIME image=$IMAGE mode=$MODE rate=$RATE duration=$DURATION"
 # Image override on the shipped Deployment, which is the whole deployment
 # difference (calibration/README.md): nothing else about the pod changes,
 # so a comparison across runtimes is not also a comparison of pod specs.
+# The liveness runway goes in the SAME patch as the image so a run costs one
+# rollout and not two; see the header for why it is widened at all.
 kubectl -n "$NS" scale "deployment/$SERVICE" --replicas="$FROM" >/dev/null || die "scale to $FROM failed"
-kubectl -n "$NS" set image "deployment/$SERVICE" "$SERVICE=$IMAGE" >/dev/null || die "set image failed"
-kubectl -n "$NS" rollout status "deployment/$SERVICE" --timeout=300s >/dev/null || die "rollout did not complete"
+kubectl -n "$NS" patch "deployment/$SERVICE" --type=strategic -p "$(cat <<PATCH
+{"spec":{"template":{"spec":{"containers":[{"name":"$SERVICE","image":"$IMAGE","livenessProbe":{"initialDelaySeconds":$LIVENESS_DELAY,"failureThreshold":$LIVENESS_FAILURES}}]}}}}
+PATCH
+)" >/dev/null || die "patch (image + liveness runway) failed"
+kubectl -n "$NS" rollout status "deployment/$SERVICE" --timeout=420s >/dev/null || die "rollout did not complete"
 READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyReplicas}')"
 [ "$READY" = "$FROM" ] || die "expected $FROM ready replicas, got ${READY:-0}"
 
-IMAGE_DIGEST="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
-        -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+# Identify the pods by the image under test, NOT by `.items[0]`: a pod that
+# is Terminating still reports phase Running, so during a rollout the first
+# item can be the OUTGOING pod -- which is how the first python run recorded
+# the node image's digest. A preset names the digest it was measured on, so
+# this has to be the pod that actually served the load.
+PODS="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
+        --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].imageID}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$2 == img')"
+[ -n "$PODS" ] || die "no Running pod carries $IMAGE -- refusing to record a run whose runtime cannot be identified"
+IMAGE_DIGEST="$(printf '%s\n' "$PODS" | awk -F'\t' 'NR==1 {print $3}')"
+DIGEST_COUNT="$(printf '%s\n' "$PODS" | awk -F'\t' '{print $3}' | sort -u | wc -l)"
+[ "$DIGEST_COUNT" = "1" ] || die "pods disagree on image digest ($DIGEST_COUNT distinct) -- a run spanning two images measures neither"
+# Restarts across every pod of the runtime under test. A restart mid-run
+# resets the counters the sampler reads, so a non-zero count is a reason to
+# discard the run rather than a detail.
+RESTARTS="$(printf '%s\n' "$PODS" | awk -F'\t' '{t += $4} END {print t+0}')"
 CPU_LIMIT="$(kubectl -n "$NS" get deployment "$SERVICE" \
         -o jsonpath='{.spec.template.spec.containers[0].resources.limits.cpu}')"
+# Read the probe back off the Deployment rather than echoing the flags: what
+# a preset must cite is the runway the pods actually ran under.
+LIVENESS_PROBE="$(kubectl -n "$NS" get deployment "$SERVICE" \
+        -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}')"
 
 # --- load -------------------------------------------------------------
 # start BEFORE set_rate: set_rate is rejected with `workload_not_running`
@@ -141,6 +263,19 @@ CPU_LIMIT="$(kubectl -n "$NS" get deployment "$SERVICE" \
 # this story's first rate ladder came back with four identical rungs.
 api POST /api/workload/stop >/dev/null 2>&1
 api POST /api/workload/start >/dev/null || die "start failed"
+# Walk the rate up before asking for the measurement rate; see the header.
+if [ -n "$WARM_LADDER" ]; then
+        OLD_IFS="$IFS"; IFS=','
+        for rung in $WARM_LADDER; do
+                IFS="$OLD_IFS"
+                api POST /api/workload/rate "{\"rate\":$rung}" >/dev/null ||
+                        die "ladder rung $rung: set_rate failed"
+                echo "   ladder: ${rung} req/s for ${LADDER_STEP}s"
+                sleep "$LADDER_STEP"
+                IFS=','
+        done
+        IFS="$OLD_IFS"
+fi
 RATE_SET="$(api POST /api/workload/rate "{\"rate\":$RATE}")"
 case "$RATE_SET" in
 *'"rate":'*) : ;;
@@ -158,6 +293,23 @@ awk -v a="$ACHIEVED" -v r="$RATE" 'BEGIN { exit (a >= 0.95 * r) ? 0 : 1 }' ||
         die "generator achieved only $ACHIEVED of $RATE req/s after ${SETTLE}s -- the backend is saturated at this rate, so this is not a run at $RATE"
 
 # --- record -----------------------------------------------------------
+# A pod that has already been restarted getting to the measurement rate is
+# not the pod the ladder was meant to deliver: its counters were reset and
+# its warm-up clock restarted under load. Refuse rather than record it.
+RESTARTS_AT_RECORD="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
+        --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
+[ "$RESTARTS_AT_RECORD" = "0" ] ||
+        die "pod restarted $RESTARTS_AT_RECORD time(s) before the recording window -- it did not survive the climb to $RATE req/s, so this is not a measurement of a warm pod at $RATE"
+# run.json is assembled by the heredoc below, which interpolates these
+# kubectl/curl reads RAW and unquoted. An empty read makes the file
+# unparseable JSON ("liveness_probe": ,) and then check-run.py and
+# derive-preset.py both die on json.load -- so a long cluster run becomes
+# unrecoverable as a measurement, discovered only at derivation time.
+# Every raw-JSON interpolation gets a literal `null` fallback.
+[ -n "$LIVENESS_PROBE" ] || LIVENESS_PROBE=null
+[ -n "$STATUS_BEFORE" ] || STATUS_BEFORE=null
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RECORDER_ARGS=(
         --thresholds "$THRESHOLDS"
@@ -167,13 +319,30 @@ RECORDER_ARGS=(
         --output-dir "$OUT"
 )
 [ -n "$INTERVAL" ] && RECORDER_ARGS+=(--interval "$INTERVAL")
-[ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO")
+# --seed-prewindow-warm: the pods that predate the recording window are
+# the reference this run judges the newcomer against, instead of the
+# single-pod warmBaseline that a load-sharing pod cannot clear (Finding
+# 7). Sound here and only here: this script warmed those pods itself,
+# via the ladder and --settle above, and refuses to start if the
+# generator never reached the rate. A bootstrap passes it NEVER -- its
+# one pod predates the window too, and seeding it would fill the
+# deliberately-inert stage column with false `warm`.
+[ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO" --seed-prewindow-warm true)
 
 ( cd "$BENCHMARK" && go run ./cmd/scaleout-recorder "${RECORDER_ARGS[@]}" ) 2>&1 | tee "$OUT/recorder.log"
 RECORDER_EXIT="${PIPESTATUS[0]}"
 ENDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 STATUS_AFTER="$(api GET /api/workload/status)"
+[ -n "$STATUS_AFTER" ] || STATUS_AFTER=null
+# Re-read restarts: a pod killed and restarted mid-run resets the counters
+# the sampler reads, so the pair before/after is what says whether the
+# series is one continuous measurement. A JVM saturated past its /healthz
+# budget is the live case -- see the header on the liveness runway.
+RESTARTS_AFTER="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
+        --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
 stop_load
 
 # --- provenance -------------------------------------------------------
@@ -187,6 +356,9 @@ cat > "$OUT/run.json" <<JSON
   "image": "$IMAGE",
   "image_digest": "$IMAGE_DIGEST",
   "cpu_limit": "$CPU_LIMIT",
+  "liveness_probe": $LIVENESS_PROBE,
+  "restarts_before_record": ${RESTARTS:-0},
+  "restarts_after_record": ${RESTARTS_AFTER:-0},
   "offered_rate": $RATE,
   "replicas_from": $FROM,
   "replicas_to": $([ "$MODE" = "scale" ] && echo "$TO" || echo "$FROM"),

@@ -1,0 +1,116 @@
+# node-like -- the Node `catalog`'s measured warm-up curve
+# (SPEC-autoscaler-readiness CAP-8, Story 7).
+#
+#   helm upgrade --install cloudbench-benchmark deploy/helm/cloudbench-benchmark \
+#     -f deploy/helm/cloudbench-benchmark/presets/node-like.yaml
+#
+# NODE IS A SLOW-WARMING RUNTIME. Story 7 assumed throughout that the JVM
+# was the slow one and the other three were fast; the measurement says
+# otherwise. A fresh Node pod serves 0.53 of a warm pod's
+# served-rate-per-CPU at its first measurable instant and takes ~3.6
+# minutes to reach parity -- V8's JIT and the event loop give it a warm-up
+# of the same KIND as the JVM's, an order of magnitude slower than Go's.
+# A dial treating Node as near-instant would misrepresent it.
+#
+# THE SPREAD IS WIDE, AND THREE REPEATS SAID OTHERWISE
+#
+# Five runs: 244.92s, 256.73s, 232.68s, 136.25s, 207.62s. Mean 215.6s,
+# run-to-run range 120.5s -- **55.9% of the mean**. The first three reps
+# alone gave a range of 9.8% and that was luck: reps 4 and 5 widened it
+# nearly sixfold. Do not treat 215.6s as a figure good to the second.
+#
+# The variance is real and not an instrument artefact. Every one of the
+# five latches HELD -- the newcomer stayed at >= 0.95 of the reference for
+# the rest of its run in four of them and >= 0.88 in the fifth -- so the
+# 136s run is a genuinely fast warm-up rather than a premature latch
+# (`../../../../calibration/check-run.py` now tests this directly, and it
+# is the test that catches the false latch of Finding 10). Node's warm-up
+# simply varies run to run.
+#
+# TOLERANCE: +/-60s. The rule is
+# `max(20% of the measured gap, half the window, half the observed range)`
+# -- here 43s, 52s and 60s respectively, so the observed range sets it.
+# Node is the only runtime of the four where that third term binds.
+#
+# It was added for this runtime. The original rule had two terms and gave
+# +/-52s, which was TIGHTER than the measurement's own reproducibility:
+# the rule had been set against the three-repeat spread, before reps 4 and
+# 5 widened it 5.7-fold. A tolerance a measurement cannot itself hit is
+# not a tolerance, so the human amended the rule rather than this figure.
+#
+# The literature says to expect exactly this and to report the spread
+# rather than a mean. Barrett, Bolz-Tereick, Killick, Mount and Tratt,
+# "Virtual Machine Warmup Blows Hot and Cold" (OOPSLA 2017,
+# doi:10.1145/3133876), measured V8 among other VMs and found that only
+# 43.3-56.5% of (VM, benchmark) pairs warm up the way the two-phase model
+# assumes, and that none of the VMs warms up consistently. The mechanism
+# fits: V8 promotes code through tiers on accumulated call counts, and
+# with connection balancing deciding the traffic split (AD-3) a pod
+# accumulates those calls at a rate that differs run to run.
+#
+# Their method used **30 fresh process executions** per configuration.
+# Five bounds a spread; it does not characterise one. Treat +/-60s as the
+# weakest honest tolerance this measurement supports, not as a
+# distribution.
+#
+# One documented mitigation is deliberately NOT applied: Node's
+# `NODE_COMPILE_CACHE` persists V8 code cache to disk and speeds later
+# loads. Enabling it would reduce the very warm-up this preset exists to
+# describe, it slows the first load, and its cache is tied to the Node
+# version. It belongs in a researcher's own experiment design, not in the
+# calibration subject.
+#
+# PROVENANCE -- every figure above comes from these runs and nothing else:
+#   Benchmark/calibration/runs/20261028T060514Z-node-scale-r1  gap 244.92s
+#   Benchmark/calibration/runs/20261028T082225Z-node-scale-r2  gap 256.73s
+#   Benchmark/calibration/runs/20261028T090906Z-node-scale-r3  gap 232.68s
+#   Benchmark/calibration/runs/20261028T110518Z-node-scale-r4  gap 136.25s
+#   Benchmark/calibration/runs/20261028T113901Z-node-scale-r5  gap 207.62s
+# Conditions, identical across all five: 200 req/s offered, 250m CPU /
+# 256Mi, image cached, single node, runs serialised, scale 2 -> 3 with the
+# newcomer judged under `median-warm-pod` authority against the two warm
+# pods beside it, 105s window, warm latched only after the criterion held
+# 30 consecutive rounds. Re-derive with
+# `Benchmark/calibration/derive-preset.py node`; which runs may be cited
+# is `Benchmark/calibration/runs/citable.txt`.
+#
+# A preset calibrated at 250m describes only 250m.
+#
+# WHAT THE TABLE IS, EXACTLY
+#
+# Capacity is the pooled median, across the five runs, of the newcomer's
+# served-rate-per-CPU as a fraction of the median of the two warm pods
+# beside it, sampled at nine instants from its own Ready moment. Two
+# honest limits: the measured curve is not monotonic while the schema
+# requires non-decreasing capacity, so this is the monotonic ENVELOPE of
+# the measurement rather than the measurement tick for tick (the raw
+# series is retained in full under calibration/runs/); and only `cpu`
+# carries a ramp, because p95 latency at this rate sits inside
+# metricsmw's first histogram bucket, so no request-time curve was
+# measured and inventing one is what CAP-8 forbids.
+#
+# The curve was measured on `catalog` and is applied to all three dialled
+# services, on the stated assumption that a runtime's warm-up at a fixed
+# CPU limit is a property of the runtime rather than of the route.
+# `frontend` and `checkout` were not separately measured. Nothing before
+# Ready is encoded: the measurement starts at the pod's Ready instant.
+
+frontend: &curve
+  warmup:
+    enabled: true
+    startupDelay: 0s
+    cpu:
+      rampByTime:
+        - {at: 0s, capacity: 0.53}
+        - {at: 27s, capacity: 0.71}
+        - {at: 54s, capacity: 0.78}
+        - {at: 81s, capacity: 0.81}
+        - {at: 108s, capacity: 0.86}
+        - {at: 135s, capacity: 0.87}
+        - {at: 162s, capacity: 0.91}
+        - {at: 189s, capacity: 0.92}
+        - {at: 216s, capacity: 1.0}
+
+catalog: *curve
+
+checkout: *curve

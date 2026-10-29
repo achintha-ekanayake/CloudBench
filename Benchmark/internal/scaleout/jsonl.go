@@ -15,6 +15,14 @@ import (
 // only thing this package does.
 const SourceMeasured = "measured"
 
+// SourceAssumedPreWindow marks the one row this package writes that is not
+// measured: a pod recorded as warm because it was already serving before
+// the run began. It is a third value rather than a reuse of SourceMeasured
+// for the reason EventNeverWarmed gives below -- a consumer filtering on
+// `source == "measured"` is asking for observations, and an assumption
+// must fall out of that filter rather than hide inside it.
+const SourceAssumedPreWindow = "assumed-pre-window"
+
 // The five events CAP-3 requires, spelled once here so the recorder and any
 // reader agree. EventWarmed is the only one this tool decides itself; the
 // other four are read from the Kubernetes API.
@@ -40,6 +48,16 @@ const (
 	// longer present -- a scale-down, an eviction, a restart. Without it a
 	// disappearance is indistinguishable from "never warmed".
 	EventPodGone = "pod-gone"
+	// EventWarmAtStart is written for a pod that was already serving
+	// before the run began and is therefore treated as warm from the
+	// first tick, so it can act as the load-matched reference a scale-out
+	// verdict needs (Options.SeedPreWindowWarm). It is deliberately NOT
+	// EventWarmed with source assumed-pre-window, for the same reason
+	// EventNeverWarmed is not EventWarmed with a ready-warming stage: the
+	// obvious consumer query is on the event name, and a reference pod is
+	// not a warming transition -- it has no Ready-to-warmed gap to report
+	// and must never contribute one.
+	EventWarmAtStart = "warm-at-start"
 )
 
 // EventRow is one pod reaching one stage: the machine-readable row per pod

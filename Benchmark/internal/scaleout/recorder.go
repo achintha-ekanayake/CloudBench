@@ -34,11 +34,46 @@ type Options struct {
 	// Now is the clock seam, so a run's timing is testable without
 	// sleeping through it.
 	Now func() time.Time
+	// SeedPreWindowWarm treats every pod that was already Ready before the
+	// run started as warm from the first tick, without judging it.
+	//
+	// It is what makes a scale-out run measure the thing it claims to.
+	// With it off, nothing is latched when the first verdict is formed, so
+	// the reference is the supplied single-pod baseline -- which pods
+	// sharing the offered rate cannot clear (Story 8.7, Findings 5 and 7),
+	// so they never latch, the median is never reached, and the new pod is
+	// judged against that baseline too. With it on, the pods that predate
+	// the run are the reference, read live at the same per-pod load as the
+	// pod being judged.
+	//
+	// Off by default: it is an assumption about pods this run never saw
+	// start, sound only when the caller established their warmth itself
+	// (a warm-up ladder and a settle period, as calibration/run-calibration.sh
+	// does before a `scale` run). A bootstrap run must leave it off -- its
+	// single pod predates the window too, and seeding it would turn a
+	// deliberately inert stage column into a stream of false `warm`.
+	SeedPreWindowWarm bool
 	// AfterFirstTick runs once, after the first observation is recorded and
 	// before any further tick. It exists so an optional --scale-to can fire
 	// *after* the pre-scale baseline is already in the files: scaling first
 	// would lose the very pod-creation events the run is there to measure.
 	AfterFirstTick func(context.Context) error
+	// ScaleAfter delays AfterFirstTick until the run has been observing for
+	// at least this long. Zero keeps the original behaviour of firing after
+	// the first tick.
+	//
+	// It exists because a verdict's reference is only as smooth as the
+	// history behind it. Window is a maximum lookback, so a reference pod
+	// one tick into the run is judged over one tick however long the window
+	// is -- and the pod a scale-out adds does its warming in exactly that
+	// period. The windows in this project's threshold artifacts were each
+	// measured as the spread of a reference holding a FULL window of
+	// history (Story 8.7, Finding 13), so firing the scale before that much
+	// has accumulated applies a window that was never measured and hands
+	// the newcomer a reference as noisy as the one the window was chosen to
+	// smooth. Setting this to the window is what makes the artifact's
+	// figure describe the run it is used in.
+	ScaleAfter time.Duration
 }
 
 // Recorder watches one service's pods and writes the two JSONL streams.
@@ -105,7 +140,7 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 	ticker := time.NewTicker(r.opts.Interval)
 	defer ticker.Stop()
 
-	first := true
+	scaled := false
 	for {
 		if err := r.Tick(ctx); err != nil {
 			// An interrupt landing mid-tick surfaces here as a wrapped
@@ -119,8 +154,10 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 			}
 			return err
 		}
-		if first {
-			first = false
+		// Fires on the first tick at or past ScaleAfter, which with the
+		// zero default is the first tick.
+		if !scaled && r.opts.Now().Sub(r.start) >= r.opts.ScaleAfter {
+			scaled = true
 			if r.opts.AfterFirstTick != nil {
 				if err := r.opts.AfterFirstTick(ctx); err != nil {
 					return err
@@ -230,6 +267,24 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		rows[pod.Name] = row
 	}
 
+	// Seeding runs before the round is judged, so the pods that predate
+	// the run are available as its reference from the very first verdict.
+	//
+	// Applied every tick rather than only the first: "Ready before the run
+	// started" is a property of a fixed instant, so it cannot become true
+	// later for a pod that did not have it, and re-checking costs a map
+	// lookup. That also catches a pre-existing pod the apiserver did not
+	// list on the first tick. The pod a scale-out adds is excluded by
+	// construction -- AfterFirstTick fires --scale-to after the first tick,
+	// so its Ready necessarily follows r.start.
+	if r.opts.SeedPreWindowWarm {
+		for _, pod := range pods {
+			if !pod.Ready.IsZero() && pod.Ready.Before(r.start) {
+				r.judge.SeedPreWindowWarm(pod.Name)
+			}
+		}
+	}
+
 	// One judgement for the whole round, so every pod in it is compared
 	// against the same reference.
 	verdicts := r.judge.Judge(samples)
@@ -239,21 +294,46 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		rows[pod] = row
 		r.lastVerdict[pod] = verdict
 		if verdict.Stage == warmup.StageWarm {
-			if err := r.emitOnce(pod, EventWarmed, EventRow{
-				TS:                         rfc3339(r.opts.Now()),
-				Service:                    r.opts.Service,
-				Pod:                        pod,
-				Event:                      EventWarmed,
-				Stage:                      warmup.StageWarm,
-				Source:                     SourceMeasured,
-				Conditions:                 r.opts.Conditions,
-				SecondsSinceStart:          r.opts.Now().Sub(r.start).Seconds(),
-				TimestampResolutionSeconds: r.opts.Interval.Seconds(),
-				Authority:                  verdict.Authority,
-				RefP95LatencyMs:            verdict.RefP95LatencyMs,
-				RefServedRatePerCPU:        verdict.RefServedRatePerCPU,
-				Detail:                     "measured: p95 and served-rate-per-CPU within thresholds; latched for this pod's lifetime",
-			}); err != nil {
+			// A seeded pod gets its own event, with no authority and no
+			// reference figures: nothing was compared, so quoting a
+			// reference would dress an assumption up as a judgement. See
+			// EventWarmAtStart.
+			event, source, detail := EventWarmed, SourceMeasured, "measured: p95 and served-rate-per-CPU within thresholds; latched for this pod's lifetime"
+			row := EventRow{
+				Authority:           verdict.Authority,
+				RefP95LatencyMs:     verdict.RefP95LatencyMs,
+				RefServedRatePerCPU: verdict.RefServedRatePerCPU,
+			}
+			if verdict.PreWindowWarm {
+				event, source = EventWarmAtStart, SourceAssumedPreWindow
+				detail = "assumed: Ready before the run started, so it serves as the load-matched reference for pods judged during it; no warming transition was observed and this pod has no Ready-to-warmed gap"
+				row = EventRow{}
+			}
+			// `warm` is dated to the FIRST round of the sustained streak,
+			// not to the round that confirmed it. The criterion holding for
+			// N rounds means the pod was warm N rounds ago; dating it at
+			// confirmation would add the sustained duration to every gap
+			// and bury the difference between a runtime that warms in
+			// seconds and one that takes half a minute. The detail says how
+			// long it was confirmed over, so the delay is stated rather
+			// than hidden either way.
+			at := r.opts.Now()
+			if !verdict.PreWindowWarm && verdict.WarmStreak > 1 {
+				at = at.Add(-time.Duration(verdict.WarmStreak-1) * r.opts.Interval)
+				detail = fmt.Sprintf("measured: p95 and served-rate-per-CPU within thresholds, held for %d consecutive rounds (%s); dated to the first of them, confirmed at +%.2fs; latched for this pod's lifetime",
+					verdict.WarmStreak, time.Duration(verdict.WarmStreak-1)*r.opts.Interval, r.opts.Now().Sub(r.start).Seconds())
+			}
+			row.TS = rfc3339(at)
+			row.Service = r.opts.Service
+			row.Pod = pod
+			row.Event = event
+			row.Stage = warmup.StageWarm
+			row.Source = source
+			row.Conditions = r.opts.Conditions
+			row.SecondsSinceStart = at.Sub(r.start).Seconds()
+			row.TimestampResolutionSeconds = r.opts.Interval.Seconds()
+			row.Detail = detail
+			if err := r.emitOnce(pod, event, row); err != nil {
 				return err
 			}
 		}
@@ -507,6 +587,17 @@ func (r *Recorder) finish() error {
 	for _, pod := range sortedEmittedPods(r.emitted) {
 		events := r.emitted[pod]
 		if events[EventWarmed+"/"+SourceMeasured] {
+			continue
+		}
+		// A seeded reference pod is warm for the whole run, so the
+		// close-out has nothing to report about it. Checked explicitly
+		// rather than folded into the line above because the two are
+		// different claims: one pod was measured warm, the other was warm
+		// before the run began. Without this a run would end by declaring
+		// its own reference pods never-warmed -- observed on the first
+		// 2 -> 3 Go run, where both pods wrote warm-at-start at +1s and
+		// never-warmed at +180s.
+		if events[EventWarmAtStart+"/"+SourceAssumedPreWindow] {
 			continue
 		}
 
