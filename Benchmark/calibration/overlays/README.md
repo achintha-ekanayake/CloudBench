@@ -176,8 +176,11 @@ Three different statements, and only the first is about fidelity:
    the floor the tolerance rule already encodes.
 3. **It is destructive** when three services are dialled at a low capacity.
 
-`node-like`'s 0.53 has still not been tested as an input in isolation, and
-the **shipped** three-service configuration remains unvalidated.
+`node-like`'s 0.53 has still not been tested as an input in isolation. The
+three-service configuration remains unvalidated and is for that reason no
+longer what the presets ship (2026-10-29): each measured preset now dials
+`catalog` alone, which is statement 1's configuration, and reaching
+statement 3's takes uncommenting two lines.
 
 ## Two clocks, and `dial_clock_offset_seconds`
 

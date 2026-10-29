@@ -89,13 +89,27 @@
 # metricsmw's first histogram bucket, so no request-time curve was
 # measured and inventing one is what CAP-8 forbids.
 #
-# The curve was measured on `catalog` and is applied to all three dialled
-# services, on the stated assumption that a runtime's warm-up at a fixed
-# CPU limit is a property of the runtime rather than of the route.
-# `frontend` and `checkout` were not separately measured. Nothing before
-# Ready is encoded: the measurement starts at the pod's Ready instant.
+# THIS FILE DIALS `catalog` ONLY, BECAUSE THAT IS THE VALIDATED
+# CONFIGURATION. Until 2026-10-29 every preset shipped a dial on
+# `frontend`, `catalog` AND `checkout` at once -- three dials on one
+# request path, which is not three independent treatments, and which was
+# never validated: `go-like` on three services read `exceeds-bound`
+# +36.28s, and `jvm-like` on three services killed the service outright
+# (85 requests served in 25 minutes). The commented blocks at the foot of
+# this file restore that configuration if an experiment wants it; read
+# README.md's three-service section first, and expect the request path to
+# collapse rather than slow down.
+#
+# The curve was measured on `catalog`. `frontend` and `checkout` were
+# never separately measured, so applying it to them rests on the
+# assumption that a runtime's warm-up at a fixed CPU limit is a property
+# of the runtime rather than of the route -- an assumption the measurement
+# above does not support and the three-service runs contradict.
+#
+# Nothing before Ready is encoded: the measurement starts at the pod's
+# Ready instant.
 
-frontend: &curve
+catalog: &curve
   warmup:
     enabled: true
     startupDelay: 0s
@@ -111,6 +125,7 @@ frontend: &curve
         - {at: 189s, capacity: 0.92}
         - {at: 216s, capacity: 1.0}
 
-catalog: *curve
-
-checkout: *curve
+# UNVALIDATED -- see the header. Uncomment both to restore the
+# three-service configuration this file shipped until 2026-10-29.
+# frontend: *curve
+# checkout: *curve
