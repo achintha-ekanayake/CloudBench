@@ -102,6 +102,26 @@ const workloadStateRunning = "running"
 // in the safe direction -- it never gates or alters a run.
 const generatorWakePeriod = 100 * time.Millisecond
 
+// generatorMinWakePeriod is the other end of the same clamp (workloadgen's
+// minWakePeriod, 1ms). Both ends are needed to reproduce
+// workloadgen.wakePeriod below, which is what the third floor turns on.
+const generatorMinWakePeriod = 1 * time.Millisecond
+
+// generatorWakePeriodFor mirrors workloadgen.wakePeriod: the pacer's ticker
+// runs at the per-request interval clamped into [minWakePeriod,
+// maxWakePeriod]. Duplicated by value for the same reason the two constants
+// above are -- this binary is a pure client of the documented HTTP contract
+// and never imports control-plane internals.
+func generatorWakePeriodFor(interval time.Duration) time.Duration {
+	switch {
+	case interval < generatorMinWakePeriod:
+		return generatorMinWakePeriod
+	case interval > generatorWakePeriod:
+		return generatorWakePeriod
+	}
+	return interval
+}
+
 // warnShortStages reports stages whose duration sits below one of the two
 // floors the generator imposes on how briefly a rate can be held (epic-7
 // retro A9/A48). Both were undocumented and unvalidated, and Epic 8's
@@ -120,6 +140,40 @@ const generatorWakePeriod = 100 * time.Millisecond
 // generator ever notices its rate -- the stage runs at the previous stage's
 // rate and the artifact still records it as if it ran at its own.
 //
+// Floor 3, the two composed -- MEASURED by Story 10's trace replay
+// (spec-autoscaler-readiness CAP-9, 2026-10-30), which is what added this
+// warning. Floor 1 alone under-warns: the pacer's epoch does not restart
+// when SetRate lands, it restarts on the pacing loop's next wake-up, and
+// until then the ticker is still running at the PREVIOUS rate's wake
+// period. So the first request of a stage is not due until
+// 1/rate + wakePeriod(previous interval) has elapsed, and a stage that
+// clears 1/rate by less than that still fires ZERO requests. Measured on
+// the run of record (Benchmark/trace-replay/runs/20261030T192237Z-trace-replay,
+// whose report.json carries the per-run counts -- they are deliberately not
+// quoted here, where they would go stale). The shape of it: 12 req/s for
+// 149ms directly after a 1.1 req/s stage, where 1/12 = 83ms clears floor 1
+// but the previous stage's 100ms wake period pushes the first due request
+// past the stage's end. Figure 2 of that run (the achieved-rate series) is
+// what exposed it.
+//
+// Reported only when NEITHER documented floor already fired. Floor 1
+// already says the stage fires nothing, and floor 2 already says its rate
+// may never take effect and the previous stage's may run instead -- which
+// is the same pacer behaviour seen from the other side, and an author who
+// has been told that learns nothing from a second line about it. On the
+// retained trace that suppression is most of the difference: almost every
+// composed-floor stage there is also below the wake period, so warning
+// unconditionally would print a redundant line for each of them and bury
+// the handful of stages that clear both documented floors -- which are the
+// only ones this warning exists to catch.
+//
+// The previous stage's rate is known here for every stage but the first,
+// because this function sees the whole ordered sequence. For the first
+// stage it is not: Generator.Start() deliberately does not reset the
+// interval, so whatever an earlier run left configured governs the first
+// wake period. That case assumes the worst (generatorWakePeriod) and says
+// so, which is why the wording is "may".
+//
 // Warnings, not errors, deliberately: a very short stage is legitimate (a
 // replayed trace is made of them), the thresholds are approximate, and
 // rejecting them would make this runner refuse profiles the Workload API
@@ -127,11 +181,31 @@ const generatorWakePeriod = 100 * time.Millisecond
 func warnShortStages(w io.Writer, stages []parsedStage) {
 	for i, stage := range stages {
 		interval := time.Duration(float64(time.Second) / stage.Rate)
-		if interval > 0 && stage.Duration < interval {
+		belowInterval := interval > 0 && stage.Duration < interval
+		belowWake := stage.Duration < generatorWakePeriod
+		if belowInterval {
 			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) holds %v req/s for %v, shorter than one request interval (%v) -- it will fire no requests at all\n", i+1, stage.origin(), stage.Rate, stage.Duration, interval)
 		}
-		if stage.Duration < generatorWakePeriod {
+		if belowWake {
 			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) lasts %v, shorter than the generator's %v wake period -- its rate may never take effect, and the preceding stage's rate may run instead\n", i+1, stage.origin(), stage.Duration, generatorWakePeriod)
+		}
+		// Floor 3, reported only when NEITHER documented floor fired --
+		// see the doc comment above for why floor 2 suppresses it too.
+		if interval <= 0 || belowInterval || belowWake {
+			continue
+		}
+		prevWake := generatorWakePeriod
+		prevKnown := false
+		if i > 0 && stages[i-1].Rate > 0 {
+			prevWake = generatorWakePeriodFor(time.Duration(float64(time.Second) / stages[i-1].Rate))
+			prevKnown = true
+		}
+		if stage.Duration < interval+prevWake {
+			because := fmt.Sprintf("the preceding stage's %v wake period", prevWake)
+			if !prevKnown {
+				because = fmt.Sprintf("up to a %v wake period (the rate in effect before this run is unknown to this runner, so the worst case is assumed)", prevWake)
+			}
+			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) holds %v req/s for %v, which clears one request interval (%v) but not that plus %s -- the pacer's epoch restarts only on its next wake-up, so this stage may fire no requests at all (measured, Story 10/CAP-9)\n", i+1, stage.origin(), stage.Rate, stage.Duration, interval, because)
 		}
 	}
 }

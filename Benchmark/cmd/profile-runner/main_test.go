@@ -1664,3 +1664,163 @@ func TestWarnShortStages(t *testing.T) {
 		})
 	}
 }
+
+// TestWarnShortStages_ComposedFloor covers the third floor, which Story 10's
+// trace replay measured (spec-autoscaler-readiness CAP-9, 2026-10-30) and
+// which floor 1 alone misses: the pacer's epoch restarts on the pacing
+// loop's next wake-up, not when SetRate lands, and until then the ticker is
+// still running at the PREVIOUS rate's wake period -- so the first request
+// of a stage is not due until 1/rate + wakePeriod(previous interval), and a
+// stage that clears 1/rate by less than that fires zero requests anyway. In
+// the retained run 2 of the 3 stages meeting this condition fired nothing
+// while being above both documented floors, so before this warning existed
+// nothing told the profile's author.
+//
+// Written against the ordered SEQUENCE, not a single stage: the previous
+// stage's rate is the input, so a per-stage table (as TestWarnShortStages
+// above uses) structurally cannot exercise it.
+func TestWarnShortStages_ComposedFloor(t *testing.T) {
+	const composed = "but not that plus"
+
+	tests := []struct {
+		name string
+		// stages is the ordered sequence; the assertion is about the LAST one.
+		stages       []parsedStage
+		wantComposed bool
+		wantFires    bool
+	}{
+		{
+			// The exact shape the retained run caught: 12 req/s for 149ms
+			// after a 1.1 req/s stage. 1/12 = 83ms clears floor 1, but the
+			// previous stage's wake period is clamped to 100ms, so the
+			// first request is not due until ~183ms -- past the end.
+			// The setup stage is held 2s, comfortably above its own 909ms
+			// interval, so the only warnings in the output belong to the
+			// stage under test.
+			name: "clears one interval but not the previous stage's wake period",
+			stages: []parsedStage{
+				{Rate: 1.1, Duration: 2 * time.Second, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 12, Duration: 149 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: true,
+			wantFires:    false,
+		},
+		{
+			// Same stage, but after a FAST stage: the previous wake period
+			// is ~6.7ms, so 149ms clears 83ms + 6.7ms comfortably. This is
+			// the case that proves the warning reads the previous rate
+			// rather than always assuming the 100ms worst case.
+			name: "the same stage after a fast stage is fine",
+			stages: []parsedStage{
+				{Rate: 150, Duration: 300 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 12, Duration: 149 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: false,
+			wantFires:    false,
+		},
+		{
+			// Floor 1 already says this one fires nothing. Saying it twice
+			// would bury the cases floor 1 misses, which is the whole
+			// point of the third warning.
+			name: "a stage below one interval is not warned about twice",
+			stages: []parsedStage{
+				{Rate: 100, Duration: 300 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 1, Duration: 500 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: false,
+			wantFires:    true,
+		},
+		{
+			// The first stage has no predecessor in the profile, and
+			// Generator.Start() does not reset the interval, so the rate in
+			// effect before the run is unknown here. The worst case is
+			// assumed and the warning has to say so.
+			name: "the first stage assumes the worst case and says so",
+			stages: []parsedStage{
+				{Rate: 12, Duration: 149 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 1},
+			},
+			wantComposed: true,
+			wantFires:    false,
+		},
+		{
+			// Floor 2 already says this stage's rate may never take
+			// effect and the preceding stage's may run instead, which is
+			// the same pacer behaviour seen from the other side. Almost
+			// every composed-floor stage on the retained trace is also
+			// below the wake period, so warning here as well would print
+			// a redundant line for each of them and bury the stages that
+			// clear both documented floors -- the only ones this warning
+			// exists to catch.
+			name: "a stage below the wake period is not warned about twice either",
+			stages: []parsedStage{
+				{Rate: 1.1, Duration: 2 * time.Second, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 140, Duration: 50 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: false,
+			wantFires:    false,
+		},
+		{
+			name: "a comfortable stage after a slow one stays silent",
+			stages: []parsedStage{
+				{Rate: 1, Duration: 2 * time.Second, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 100, Duration: time.Second, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: false,
+			wantFires:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out strings.Builder
+			warnShortStages(&out, tt.stages)
+			got := out.String()
+			last := tt.stages[len(tt.stages)-1]
+
+			if has := strings.Contains(got, composed); has != tt.wantComposed {
+				t.Errorf("composed-floor warning present = %v, want %v; output:\n%s", has, tt.wantComposed, got)
+			}
+			if fires := strings.Contains(got, "will fire no requests at all"); fires != tt.wantFires {
+				t.Errorf("interval-floor warning present = %v, want %v; output:\n%s", fires, tt.wantFires, got)
+			}
+			if tt.wantComposed {
+				if !strings.Contains(got, last.origin()) {
+					t.Errorf("composed-floor warning does not name the stage's origin %q; output:\n%s", last.origin(), got)
+				}
+				// The warning has to name which wake period it used, or an
+				// author cannot tell a measured predecessor from the
+				// assumed worst case.
+				wantUnknown := len(tt.stages) == 1
+				if unknown := strings.Contains(got, "unknown to this runner"); unknown != wantUnknown {
+					t.Errorf("worst-case wording present = %v, want %v; output:\n%s", unknown, wantUnknown, got)
+				}
+			}
+		})
+	}
+}
+
+// TestGeneratorWakePeriodFor pins the clamp against workloadgen's own
+// minWakePeriod/maxWakePeriod. It is duplicated by value across the package
+// boundary (this binary never imports control-plane internals), so nothing
+// else would notice it drifting -- and the composed floor above is computed
+// from it.
+func TestGeneratorWakePeriodFor(t *testing.T) {
+	tests := []struct {
+		interval time.Duration
+		want     time.Duration
+	}{
+		{interval: time.Second, want: 100 * time.Millisecond}, // clamped high
+		{interval: 150 * time.Millisecond, want: 100 * time.Millisecond},
+		{interval: 50 * time.Millisecond, want: 50 * time.Millisecond}, // inside
+		{interval: 500 * time.Microsecond, want: time.Millisecond},     // clamped low
+		{interval: 0, want: time.Millisecond},
+	}
+	for _, tt := range tests {
+		if got := generatorWakePeriodFor(tt.interval); got != tt.want {
+			t.Errorf("generatorWakePeriodFor(%v) = %v, want %v", tt.interval, got, tt.want)
+		}
+	}
+	if generatorWakePeriod != 100*time.Millisecond || generatorMinWakePeriod != time.Millisecond {
+		t.Errorf("the duplicated clamp bounds moved: [%v, %v], want [1ms, 100ms] (workloadgen's own)", generatorMinWakePeriod, generatorWakePeriod)
+	}
+}

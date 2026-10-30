@@ -1,0 +1,48 @@
+# Inert thresholds for a trace-replay recording, Story 10 (CAP-9).
+#
+# `cmd/scaleout-recorder` is reused here as a SAMPLER and nothing else.
+# This check needs exactly one thing from it: the raw per-pod
+# `request_count` in its sample JSONL, which consecutive rows difference
+# into a served rate at the scrape interval's resolution. It needs no
+# warmed judgement at all -- CAP-9 is about the generator's pacing, not
+# about whether a pod is warm -- but the recorder refuses to start without
+# a thresholds artifact, and `internal/warmjudge` makes `warmBaseline`
+# mandatory with no default (AD-24).
+#
+# So, exactly like `calibration/thresholds/bootstrap.yaml`, this file
+# supplies a baseline NOTHING can match: an impossibly fast p95 and an
+# impossibly high served-rate-per-CPU, both with zero slack. Every verdict
+# the run emits is therefore `ready-warming` under authority
+# `supplied-baseline`, and every one of them is MEANINGLESS BY
+# CONSTRUCTION. `analyse-run.py` reads only `request_count`,
+# `seconds_since_start`, `ts`, `pod` and `error` from the sample rows, and
+# never the stage column, the derived rates or the events file.
+#
+# Why writing a second, smaller sampler would have been wrong: AD-24's
+# reasoning and Story 8.9's precedent both say reuse this one. A second
+# scrape path would be a second definition of "what the pod served", and
+# this spec allows exactly one.
+#
+# Do not copy these figures anywhere. They are a sentinel, not a
+# measurement.
+#
+# window -- only has to satisfy the recorder's own `--interval <= window`
+# and `--duration > window` guards. 10s is the shortest value that leaves
+# a sub-second scrape interval legal while keeping the pre-roll short.
+window: 10s
+# warmSustainedFor -- irrelevant here (nothing can ever qualify), set to
+# the same 30s every calibration thresholds file carries so this file is
+# not mistaken for a differently-tuned one.
+warmSustainedFor: 30s
+latencyEpsilon: 0.0
+ratePerCPUEpsilon: 0.0
+warmBaseline:
+  p95LatencyMs: 0.000001
+  servedRatePerCPU: 1000000000.0
+  recordedFrom: "none -- inert sentinel for a trace-replay recording, not a measurement (Story 10)"
+  # recordedAtPerPodRate -- required and must be > 0. A replay trace has no
+  # single offered rate by construction (that is the point of it), so this
+  # states the trace's own mean offered rate rather than a condition
+  # anything is judged against. The figures above are unmatchable, so this
+  # one carries no weight either.
+  recordedAtPerPodRate: 67
