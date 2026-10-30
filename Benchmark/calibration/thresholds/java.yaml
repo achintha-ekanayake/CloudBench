@@ -60,7 +60,7 @@
 # cannot hold. Do not derive a preset from a 1 -> 2 scale run judged
 # with this file. RESOLVED (human decision, 2026-10-28): calibration
 # scale runs go 2 -> 3, so two already-warm pods remain in place,
-# warmjudge reaches minWarmPodsForMedian=2 and judges the newcomer under
+# warmjudge reaches MinWarmPodsForMedian=2 and judges the newcomer under
 # AuthorityMedian against pods carrying ITS OWN per-pod load. The
 # figures below are unchanged and need no re-measurement, but their
 # standing has: in a scale run this warmBaseline is now a FALLBACK --
@@ -120,3 +120,13 @@ warmBaseline:
   p95LatencyMs: 4.7598
   servedRatePerCPU: 3529.0
   recordedFrom: "20261027T183226Z-java-bootstrap-r2 + 20261027T190124Z-java-bootstrap-r3 (pooled steady tails; java catalog, image sha256:d6bf283401c0, 200 req/s, 250m)"
+  # recordedAtPerPodRate -- the per-pod offered rate the two figures above
+  # were measured at, in req/s. A transcription of the condition
+  # recordedFrom already states in prose (200 req/s offered, single pod),
+  # not a new measurement: it exists because a consumer has to CHECK the
+  # load before using this baseline, and recordedFrom is free text that
+  # must never be parsed. Finding 5 is why the check matters -- the same
+  # warm pod reads up to 15.8% below these figures once it shares the
+  # offered rate -- and CAP-4's reset refuses rather than stretch the
+  # baseline to another rate.
+  recordedAtPerPodRate: 200

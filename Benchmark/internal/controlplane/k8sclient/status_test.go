@@ -505,3 +505,132 @@ func TestStatusResult_AutoscalerOwnedJSONShape(t *testing.T) {
 		t.Fatalf("autoscalerOwnedSince = %v, want it omitted when unknown", decoded["autoscalerOwnedSince"])
 	}
 }
+
+// -- CAP-4's episode id on status() --
+
+// TestStatusWith_ReportsTheEpisodeID covers the three rows of the episode
+// marker from status()'s side: absent, present with a timestamp, and
+// present with one that did not parse.
+func TestStatusWith_ReportsTheEpisodeID(t *testing.T) {
+	setAt := time.Date(2026, 10, 30, 14, 5, 0, 0, time.UTC)
+
+	t.Run("never reset", func(t *testing.T) {
+		client := fake.NewSimpleClientset(deploymentFixture("control-plane", 1, 1), deploymentFixture("frontend", 1, 1))
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: true})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if got.EpisodeID != "" || got.EpisodeSince != "" {
+			t.Fatalf("EpisodeID/EpisodeSince = %q/%q, want both empty with no marker", got.EpisodeID, got.EpisodeSince)
+		}
+	})
+
+	t.Run("reset, timestamp known", func(t *testing.T) {
+		client := fake.NewSimpleClientset(
+			deploymentFixture("control-plane", 1, 1),
+			deploymentFixture("frontend", 1, 1),
+			episodeMarker(map[string]string{
+				episodeIDKey:    "20261030T140500Z-abcd1234",
+				episodeSetAtKey: setAt.Format(time.RFC3339),
+			}),
+		)
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: true})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if got.EpisodeID != "20261030T140500Z-abcd1234" {
+			t.Fatalf("EpisodeID = %q, want the marker's id", got.EpisodeID)
+		}
+		if got.EpisodeSince != setAt.Format(time.RFC3339) {
+			t.Fatalf("EpisodeSince = %q, want %q", got.EpisodeSince, setAt.Format(time.RFC3339))
+		}
+		if got.State != StateRunning {
+			t.Fatalf("State = %q, want %q -- an episode id is state, never a health judgment (AD-16)", got.State, StateRunning)
+		}
+	})
+
+	t.Run("reset, timestamp unreadable", func(t *testing.T) {
+		client := fake.NewSimpleClientset(episodeMarker(map[string]string{
+			episodeIDKey:    "20261030T140500Z-abcd1234",
+			episodeSetAtKey: "whenever",
+		}))
+		got, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: false})
+		if err != nil {
+			t.Fatalf("StatusWith() error = %v, want nil", err)
+		}
+		if got.EpisodeID == "" {
+			t.Fatal("EpisodeID is empty, want the id even though its timestamp did not parse")
+		}
+		if got.EpisodeSince != "" {
+			t.Fatalf("EpisodeSince = %q, want it omitted when the marker's own setAt did not parse", got.EpisodeSince)
+		}
+	})
+}
+
+// A transitional state returns before the release check, so it has to
+// carry the episode id too -- otherwise `lifecycle status` would drop the
+// baseline's identity for as long as any operation held the lock.
+func TestStatusWith_ReportsTheEpisodeIDWhileLockHeld(t *testing.T) {
+	client := fake.NewSimpleClientset(episodeMarker(map[string]string{episodeIDKey: "20261030T140500Z-abcd1234"}))
+	release, err := AcquireLock(context.Background(), client, "holder-a", OperationScale)
+	if err != nil {
+		t.Fatalf("failed to seed a held scale lock: %v", err)
+	}
+	defer func() { _ = release(context.Background()) }()
+
+	got, err := StatusWith(context.Background(), client, &mockReleaser{existsErr: errors.New("rel.exists() must not be called in a transitional state")})
+	if err != nil {
+		t.Fatalf("StatusWith() error = %v, want nil", err)
+	}
+	if got.State != StateScaling {
+		t.Fatalf("State = %q, want %q", got.State, StateScaling)
+	}
+	if got.EpisodeID != "20261030T140500Z-abcd1234" {
+		t.Fatalf("EpisodeID = %q, want the marker's id even in a transitional state", got.EpisodeID)
+	}
+}
+
+// Status fails closed on an unreadable episode marker rather than
+// reporting "never reset": claiming no baseline has been reached when the
+// marker simply could not be read would make a run look uncomparable when
+// it is not.
+func TestStatusWith_FailsClosedOnAnUnreadableEpisodeMarker(t *testing.T) {
+	client := fake.NewSimpleClientset(episodeMarker(map[string]string{episodeSetAtKey: "2026-10-30T14:05:00Z"}))
+
+	if _, err := StatusWith(context.Background(), client, &mockReleaser{existsResult: true}); err == nil {
+		t.Fatal("StatusWith() error = nil, want the corrupt marker to surface")
+	}
+}
+
+// TestStatusResult_EpisodeJSONShape pins the wire shape both `lifecycle
+// status` and GET /api/lifecycle/status carry.
+func TestStatusResult_EpisodeJSONShape(t *testing.T) {
+	body, err := json.Marshal(StatusResult{State: StateRunning, EpisodeID: "20261030T140500Z-abcd1234", EpisodeSince: "2026-10-30T14:05:00Z"})
+	if err != nil {
+		t.Fatalf("marshal = %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("unmarshal = %v", err)
+	}
+	if decoded["episodeId"] != "20261030T140500Z-abcd1234" {
+		t.Fatalf("episodeId = %v, want the id", decoded["episodeId"])
+	}
+	if decoded["episodeSince"] != "2026-10-30T14:05:00Z" {
+		t.Fatalf("episodeSince = %v, want the RFC3339 timestamp", decoded["episodeSince"])
+	}
+
+	body, err = json.Marshal(StatusResult{State: StateRunning})
+	if err != nil {
+		t.Fatalf("marshal = %v", err)
+	}
+	decoded = map[string]any{}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("unmarshal = %v", err)
+	}
+	for _, key := range []string{"episodeId", "episodeSince"} {
+		if _, ok := decoded[key]; ok {
+			t.Fatalf("%s = %v, want it omitted when the application has never been reset", key, decoded[key])
+		}
+	}
+}

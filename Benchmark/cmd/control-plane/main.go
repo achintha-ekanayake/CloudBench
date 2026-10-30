@@ -1,11 +1,17 @@
 // Command control-plane is the CloudBench control-plane binary. It is
 // dual-mode: a local one-shot CLI (`lifecycle install`, `lifecycle deploy`,
 // `lifecycle status`, `lifecycle teardown`, `lifecycle scale`,
-// `lifecycle autoscaler-owned`) for pre-deploy cluster preparation,
+// `lifecycle autoscaler-owned`, `lifecycle reset`) for pre-deploy cluster
+// preparation,
 // read-only status queries, teardown, per-service replica scaling via
-// client-go/Helm and the operator's kubeconfig, and setting/clearing
+// client-go/Helm and the operator's kubeconfig, setting/clearing
 // CAP-5's autoscaler-owned flag (Story 8.8) that refuses `scale` while an
-// autoscaler under test owns replicas, and an in-cluster HTTP server
+// autoscaler under test owns replicas, and resetting the application to a
+// declared warm baseline between runs (CAP-4, Story 8.9: scale to N, wait
+// until every pod is Ready and measured warm through internal/warmjudge,
+// purge the message backlog, record a new episode id -- refused while the
+// autoscaler-owned flag is set, which is how an active run is detected),
+// and an in-cluster HTTP server
 // (`serve`) exposing the
 // Standard's other interfaces as they're built (a health endpoint plus
 // Lifecycle's status() -- GET /api/lifecycle/status, Story 1.3 -- and, as
@@ -37,7 +43,9 @@
 // -- Story 6.3 was the last of the Standard's five interfaces (Lifecycle,
 // Metadata, Metrics, Workload, Fault); `serve` now exposes all of them).
 // `install()`/`deploy()`/`teardown()`/`scale()` -- and `autoscaler-owned
-// set`/`clear`, which govern `scale()` and inherit its carve-out -- are a
+// set`/`clear`, which govern `scale()` and inherit its carve-out, and
+// `reset`, which composes `scale()` with a warm wait and a NATS purge
+// over the operator's own port-forward -- are a
 // permanent exception to
 // that HTTP exposure, not a later story pending it: each mutates the
 // cluster the control-plane's own `serve` Deployment runs in, so they stay
@@ -59,6 +67,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -72,6 +81,9 @@ import (
 	"cloudbench/internal/controlplane/k8sclient"
 	"cloudbench/internal/controlplane/metricsquery"
 	"cloudbench/internal/controlplane/workloadgen"
+	"cloudbench/internal/episode"
+	"cloudbench/internal/scaleout"
+	"cloudbench/internal/warmjudge"
 )
 
 // installTimeout bounds how long install() waits on the Kubernetes API
@@ -133,6 +145,33 @@ const cliScaleTimeout = 30 * time.Second
 // comfortable margin over LoadConfig+NewClient plus one quick API call.
 const cliAutoscalerOwnedTimeout = 30 * time.Second
 
+// cliResetOverheadTimeout is what `lifecycle reset`'s outer context gets
+// ON TOP OF the operator's own --timeout, which bounds the warm wait
+// alone.
+//
+// It is additive rather than absolute because the wait's budget is the
+// operator's to choose and the reset's own named failure -- "timed out
+// waiting for N Ready and warmed replicas, still warming: ..." -- is far
+// more useful than a generic context-deadline-exceeded from the CLI. That
+// is cliDeployTimeout's reasoning (stay above the inner budget with
+// margin so the outer timeout never fires first and masks the real error),
+// applied to a budget that is a flag instead of a constant.
+//
+// The figure is the four steps outside the wait, each at the
+// single-quick-API-call budget the constants above already use: the
+// autoscaler-owned read, the Deployment read, the episode write, and the
+// purge -- which is the one with real hang risk, since it opens a
+// port-forward (internal/episode's own forwardReadyTimeout is 30s, with
+// natsOpTimeout 10s per JetStream call inside it).
+const cliResetOverheadTimeout = 2 * time.Minute
+
+// cliResetDefaultInterval is `lifecycle reset`'s sampling cadence when
+// --interval is not given, matching cmd/scaleout-recorder's own default
+// for the same reason: CAP-3's per-second rows, reachable because each pod
+// is scraped directly rather than read from Prometheus. It is spelled as a
+// string because every flag in this file is a string flag.
+const cliResetDefaultInterval = "1s"
+
 // serveShutdownTimeout bounds how long `serve` waits for in-flight
 // requests to finish once asked to shut down.
 const serveShutdownTimeout = 10 * time.Second
@@ -157,7 +196,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "lifecycle scale", "lifecycle autoscaler-owned", "serve")
+		return fmt.Errorf("usage: control-plane <command> ... (commands: %q, %q, %q, %q, %q, %q, %q, %q)", "lifecycle install", "lifecycle deploy", "lifecycle status", "lifecycle teardown", "lifecycle scale", "lifecycle autoscaler-owned", "lifecycle reset", "serve")
 	}
 
 	switch args[0] {
@@ -172,7 +211,7 @@ func run(args []string) error {
 
 func runLifecycle(args []string) error {
 	if len(args) == 0 {
-		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned> [--kubeconfig path]`)
+		return errors.New(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned|reset> [--kubeconfig path]`)
 	}
 
 	switch args[0] {
@@ -188,8 +227,10 @@ func runLifecycle(args []string) error {
 		return runLifecycleScale(args[1:])
 	case "autoscaler-owned":
 		return runLifecycleAutoscalerOwned(args[1:])
+	case "reset":
+		return runLifecycleReset(args[1:])
 	default:
-		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned> [--kubeconfig path] (got %q)`, args[0])
+		return fmt.Errorf(`usage: control-plane lifecycle <install|deploy|status|teardown|scale|autoscaler-owned|reset> [--kubeconfig path] (got %q)`, args[0])
 	}
 }
 
@@ -360,6 +401,7 @@ func status(kubeconfigPath string) error {
 		fmt.Printf("  lock: free\n")
 	}
 	fmt.Print(autoscalerOwnedStatusLine(result))
+	fmt.Print(episodeStatusLine(result))
 	for _, c := range result.Components {
 		fmt.Printf("  component %s: ready=%t (%d/%d)\n", c.Name, c.Ready, c.ReadyReplicas, c.DesiredReplicas)
 	}
@@ -614,6 +656,164 @@ func sinceText(ownership k8sclient.AutoscalerOwnership) string {
 		return "(since an unknown time -- the marker carries no parseable setAt)"
 	}
 	return fmt.Sprintf("(since %s)", ownership.SetAt.Format(time.RFC3339))
+}
+
+// episodeStatusLine renders CAP-4's episode id for `lifecycle status`'s
+// human output. A pure function of the result so every branch is testable
+// without a cluster -- including the middle one, which is a marker whose
+// own timestamp did not parse while its id still identifies the episode.
+func episodeStatusLine(result k8sclient.StatusResult) string {
+	switch {
+	case result.EpisodeID != "" && result.EpisodeSince != "":
+		return fmt.Sprintf("  episode: %s (since %s)\n", result.EpisodeID, result.EpisodeSince)
+	case result.EpisodeID != "":
+		return fmt.Sprintf("  episode: %s (since an unknown time)\n", result.EpisodeID)
+	default:
+		return "  episode: none recorded -- the application has not been reset to a declared baseline\n"
+	}
+}
+
+func runLifecycleReset(args []string) error {
+	// A positional verb with string flags only, matching `lifecycle
+	// autoscaler-owned`'s own shape: no flag.Bool, flag.Int, flag.Float64
+	// or flag.Duration exists anywhere in this module, so --replicas,
+	// --offered-rate, --timeout and --interval are parsed by hand below.
+	fs := flag.NewFlagSet("lifecycle reset", flag.ContinueOnError)
+	kubeconfig := fs.String("kubeconfig", "", "path to kubeconfig file (overrides KUBECONFIG env and ~/.kube/config)")
+	service := fs.String("service", "", "domain service to reset (frontend, catalog, checkout, orders); required")
+	replicas := fs.String("replicas", "", "the baseline replica count to reach (>= 1); required")
+	thresholds := fs.String("thresholds", "", "path to the YAML threshold artifact the warmed judgement reads (required; the same file cmd/scaleout-recorder takes -- there are no defaults and no preset ships with this tool)")
+	offeredRate := fs.String("offered-rate", "", "the whole-service request rate you are offering the application while the reset runs, in req/s (required): the warmed judgement reads served-rate-per-CPU, so a pod receiving no traffic yields no verdict at all. The reset does not drive the load itself")
+	timeout := fs.String("timeout", "", "how long to wait for the N replicas to be Ready and measured warm, as a Go duration (required). Values at or below the artifact's window are refused, since the scale is held for one -- but the real minimum for a pod that has to warm is the artifact's window PLUS its warmSustainedFor plus however long the pod takes, so with the shipped thresholds (60s + 30s) budget minutes rather than seconds")
+	interval := fs.String("interval", cliResetDefaultInterval, "sampling cadence of the warm wait, as a Go duration; must not exceed the artifact's window")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument(s) %q", fs.Args())
+	}
+
+	// Everything is validated client-side before a single cluster call --
+	// the ordering cmd/scaleout-recorder and k8sclient.ScaleWith both
+	// follow. A malformed artifact or an unparseable budget must never
+	// reach the apiserver, and must certainly never scale anything.
+	if *service == "" {
+		return errors.New("--service is required (one of frontend, catalog, checkout, orders)")
+	}
+	if *replicas == "" {
+		return errors.New("--replicas is required")
+	}
+	wanted, err := strconv.ParseInt(*replicas, 10, 32)
+	if err != nil {
+		return fmt.Errorf("--replicas %q is not an integer: %w", *replicas, err)
+	}
+	if *thresholds == "" {
+		return errors.New("--thresholds is required")
+	}
+	if *offeredRate == "" {
+		return errors.New("--offered-rate is required (the reset cannot judge an application nobody is driving)")
+	}
+	rate, err := strconv.ParseFloat(*offeredRate, 64)
+	if err != nil {
+		return fmt.Errorf("--offered-rate %q is not a number: %w", *offeredRate, err)
+	}
+	waitFor, err := parsePositiveDuration("--timeout", *timeout)
+	if err != nil {
+		return err
+	}
+	tick, err := parsePositiveDuration("--interval", *interval)
+	if err != nil {
+		return err
+	}
+
+	th, err := warmjudge.Load(*thresholds)
+	if err != nil {
+		return err
+	}
+	if err := th.Validate(); err != nil {
+		return fmt.Errorf("thresholds %q: %w", *thresholds, err)
+	}
+
+	return reset(*kubeconfig, episode.Options{
+		Service:     *service,
+		Replicas:    int32(wanted),
+		Thresholds:  th,
+		OfferedRate: rate,
+		Timeout:     waitFor,
+		Interval:    tick,
+	})
+}
+
+// reset runs CAP-4's episode reset: it scales the given domain service to
+// the declared replica count, waits until every one of those pods is Ready
+// and MEASURED warm (internal/warmjudge's verdict, never the warm-up
+// dial's declared marker), purges the checkout -> orders backlog, and
+// records a new episode id as cluster state.
+//
+// Deliberately CLI-only, like install()/deploy()/teardown()/scale() and
+// the autoscaler-owned verbs: it mutates the cluster the control-plane's
+// own `serve` Deployment runs in, it needs the operator's kubeconfig to
+// port-forward NATS, and AD-2 keeps `serve`'s Lifecycle surface
+// read-only. Reading the resulting episode id is not restricted -- it is
+// on `lifecycle status` and on GET /api/lifecycle/status.
+//
+// It is refused outright while CAP-5's autoscaler-owned flag is set, which
+// is how "a run is active" is detected, so no reset ever scales during a
+// run. See internal/episode.Reset for the step order and why it is the
+// order it is.
+func reset(kubeconfigPath string, opts episode.Options) error {
+	// The operator's own --timeout bounds the warm wait; this context has
+	// to outlive it so the wait's own named failure is what surfaces. See
+	// cliResetOverheadTimeout.
+	ctx, cancel := context.WithTimeout(context.Background(), opts.Timeout+cliResetOverheadTimeout)
+	defer cancel()
+
+	cfg, err := k8sclient.LoadConfig(kubeconfigPath)
+	if err != nil {
+		return err
+	}
+	client, err := k8sclient.NewClient(cfg)
+	if err != nil {
+		return err
+	}
+	cluster, err := scaleout.NewCluster(kubeconfigPath)
+	if err != nil {
+		return err
+	}
+	purger, err := episode.NewNATSPurger(kubeconfigPath)
+	if err != nil {
+		return err
+	}
+
+	result, resetErr := episode.Reset(ctx, episode.Deps{Client: client, Cluster: cluster, Purger: purger}, opts)
+
+	// The per-step report is printed on both paths, and before the error
+	// is returned: a refusal's value is in which step refused and what
+	// every step before it had already established.
+	fmt.Printf("reset: %s -> %d replicas\n", opts.Service, opts.Replicas)
+	fmt.Print(result.Report())
+	if resetErr != nil {
+		return fmt.Errorf("reset refused at step %q: %w", result.FailedStep(), resetErr)
+	}
+	fmt.Printf("reset: complete -- episode %s is the new baseline\n", result.EpisodeID)
+	return nil
+}
+
+// parsePositiveDuration mirrors cmd/scaleout-recorder's and
+// cmd/profile-runner's helper of the same name, naming the flag being
+// checked so one helper serves every duration flag here.
+func parsePositiveDuration(field, value string) (time.Duration, error) {
+	if value == "" {
+		return 0, fmt.Errorf("%s is required", field)
+	}
+	dur, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q is not a valid duration: %w", field, value, err)
+	}
+	if dur <= 0 {
+		return 0, fmt.Errorf("%s %q must be > 0", field, value)
+	}
+	return dur, nil
 }
 
 // runServe starts the control-plane's in-cluster HTTP server (AD-2). It

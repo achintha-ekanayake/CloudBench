@@ -145,7 +145,7 @@ that does not scale with requests is amortised over fewer requests. After a
 (Java) and 15.8% (Node) below its own baseline -- three of the four below
 their own warm threshold while fully warm, so `warm` latched on noise
 rather than on warming. Leaving two warm pods in place instead reaches
-`warmjudge`'s `minWarmPodsForMedian = 2`, so the newcomer is judged under
+`warmjudge`'s `MinWarmPodsForMedian = 2`, so the newcomer is judged under
 `AuthorityMedian` against pods at its own per-pod load. Below two the judge
 falls back to the single-pod baseline and the confound returns silently,
 which is why the script refuses rather than warns. Both pre-existing pods

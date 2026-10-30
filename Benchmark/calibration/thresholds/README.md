@@ -1,9 +1,21 @@
 # Warmed-judgement thresholds, per runtime
 
 `internal/warmjudge` reads one of these per calibration run
-(`run-calibration.sh --thresholds`). Every field is mandatory and nothing
-has a default: the window, both epsilons, and a `warmBaseline` whose
-`recordedFrom` names the run its figures came from.
+(`run-calibration.sh --thresholds`) and per CAP-4 episode reset
+(`control-plane lifecycle reset --thresholds`). Every field is mandatory and
+nothing has a default: the window, both epsilons, and a `warmBaseline` whose
+`recordedFrom` names the run its figures came from and whose
+`recordedAtPerPodRate` states the per-pod offered rate it was measured at.
+
+`recordedAtPerPodRate` is required because the baseline is **load-specific**
+(Story 7, Finding 5) and that has to be *checkable*, not merely written down:
+`recordedFrom` records the same condition in prose, but it is free text and
+must never be parsed for a number. Every file here carries `200`, which is
+the 200 req/s single-pod condition its own `recordedFrom` already names — a
+transcription, not a new measurement. CAP-4's reset is the consumer: below
+`warmjudge.MinWarmPodsForMedian` warm pods it compares its own offered rate
+per pod against this field and **refuses** if they differ, rather than
+stretching a single-pod baseline to a rate it was never measured at.
 
 | File | State | Purpose |
 |---|---|---|

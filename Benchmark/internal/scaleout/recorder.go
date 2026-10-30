@@ -92,6 +92,88 @@ type Recorder struct {
 	// fell -- the headline finding should not require re-joining the sample
 	// file to interpret.
 	lastVerdict map[string]warmjudge.Verdict
+	// lastRound is the most recent tick as one coherent observation --
+	// pods, rows and the verdicts formed from them -- retained for a caller
+	// that drives Tick itself and needs the round it already paid for. It
+	// is deliberately NOT lastVerdict: that map accumulates across ticks so
+	// a pod absent this tick still has a last-known verdict, while a round
+	// is a single moment and a pod missing from it is missing from it.
+	lastRound Round
+	// hookFired records that AfterFirstTick has run, so FireScheduledHook
+	// is a once-only gate whichever loop is driving it.
+	hookFired bool
+}
+
+// Round is one tick's complete observation: the pods as the Kubernetes API
+// reported them, the sample row written for each Ready pod, and the verdict
+// formed for each pod that contributed a comparable sample.
+//
+// It exists for CAP-4's episode reset (internal/episode), which drives Tick
+// in its own wait loop and needs each round's per-pod stage, served rate
+// and last verdict to decide whether to stop, to fail, or to carry on. The
+// alternative -- re-listing pods and re-scraping from the reset -- would be
+// a second sampler over the same cluster, so the measurement one verdict
+// read would no longer be the measurement the reset reported.
+//
+// Rows and Verdicts are keyed by pod name. A pod has a row but no verdict
+// whenever the tick could not form a comparable sample for it (its first
+// readable tick, a failed scrape, a counter reset); a pod that is not Ready
+// has neither.
+type Round struct {
+	Pods     []PodState
+	Rows     map[string]SampleRow
+	Verdicts map[string]warmjudge.Verdict
+}
+
+// LastRound returns the most recent tick's observation, or a zero Round
+// before the first tick. The two maps and the pod slice are copies, and
+// each row's Conditions slice is copied too, so a caller holding a round
+// cannot reach the recorder's own state -- nor Options.Conditions, whose
+// backing array every row would otherwise alias and which the caller does
+// not own either.
+func (r *Recorder) LastRound() Round {
+	out := Round{
+		Pods:     make([]PodState, len(r.lastRound.Pods)),
+		Rows:     make(map[string]SampleRow, len(r.lastRound.Rows)),
+		Verdicts: make(map[string]warmjudge.Verdict, len(r.lastRound.Verdicts)),
+	}
+	copy(out.Pods, r.lastRound.Pods)
+	for pod, row := range r.lastRound.Rows {
+		if row.Conditions != nil {
+			conditions := make([]string, len(row.Conditions))
+			copy(conditions, row.Conditions)
+			row.Conditions = conditions
+		}
+		out.Rows[pod] = row
+	}
+	for pod, verdict := range r.lastRound.Verdicts {
+		out.Verdicts[pod] = verdict
+	}
+	return out
+}
+
+// FireScheduledHook runs Options.AfterFirstTick exactly once, on the first
+// call at or past Options.ScaleAfter since the run began, and is a no-op
+// before then, afterwards, and when no hook is configured.
+//
+// Exported because the gate is a rule and not a detail of Run's loop: a
+// caller driving Tick itself (CAP-4's episode reset, which has to stop on
+// "all warm" rather than on a duration) has to hold the scale for the same
+// window, for the reason Options.ScaleAfter documents. Without this it
+// would be a copy of the condition -- the very copy this package's own test
+// used to carry, commented "mirror Run's own firing condition".
+func (r *Recorder) FireScheduledHook(ctx context.Context) error {
+	if r.hookFired || r.opts.AfterFirstTick == nil {
+		return nil
+	}
+	// Before the first tick there is no run clock to measure ScaleAfter
+	// against, and firing then is exactly what AfterFirstTick's name
+	// forbids: the pre-scale baseline would not be recorded yet.
+	if r.start.IsZero() || r.opts.Now().Sub(r.start) < r.opts.ScaleAfter {
+		return nil
+	}
+	r.hookFired = true
+	return r.opts.AfterFirstTick(ctx)
 }
 
 // New returns a Recorder. judge is passed in rather than built here
@@ -140,7 +222,6 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 	ticker := time.NewTicker(r.opts.Interval)
 	defer ticker.Stop()
 
-	scaled := false
 	for {
 		if err := r.Tick(ctx); err != nil {
 			// An interrupt landing mid-tick surfaces here as a wrapped
@@ -156,13 +237,8 @@ func (r *Recorder) Run(ctx context.Context, duration time.Duration) error {
 		}
 		// Fires on the first tick at or past ScaleAfter, which with the
 		// zero default is the first tick.
-		if !scaled && r.opts.Now().Sub(r.start) >= r.opts.ScaleAfter {
-			scaled = true
-			if r.opts.AfterFirstTick != nil {
-				if err := r.opts.AfterFirstTick(ctx); err != nil {
-					return err
-				}
-			}
+		if err := r.FireScheduledHook(ctx); err != nil {
+			return err
 		}
 		if !r.opts.Now().Before(deadline) {
 			return r.finish()
@@ -338,6 +414,13 @@ func (r *Recorder) Tick(ctx context.Context) error {
 			}
 		}
 	}
+
+	// Retained once the round is complete and the rows carry their verdict
+	// stage, so a Tick-driving caller reads exactly what the JSONL would
+	// have carried rather than the pre-judgement default. Assigned before
+	// the write loop below, so a writer failure still leaves the round the
+	// caller observed rather than the previous tick's.
+	r.lastRound = Round{Pods: pods, Rows: rows, Verdicts: verdicts}
 
 	// Rows last and in pod order, so the file is deterministic.
 	for _, pod := range sortedRowKeys(rows) {

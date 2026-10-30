@@ -72,6 +72,40 @@ func TestNewLifecycleStatusHandler_RendersJSONOnSuccess(t *testing.T) {
 	}
 }
 
+// TestNewLifecycleStatusHandler_RendersTheEpisodeID pins CAP-4's episode
+// id on the HTTP response itself, not just on StatusResult's marshalling:
+// Story 8.9's acceptance names `GET /api/lifecycle/status` as a surface
+// the new id must be readable from, and nothing else asserts the wire key
+// through this handler.
+func TestNewLifecycleStatusHandler_RendersTheEpisodeID(t *testing.T) {
+	fakeStatus := func(context.Context, string) (k8sclient.StatusResult, error) {
+		return k8sclient.StatusResult{
+			State:        k8sclient.StateRunning,
+			EpisodeID:    "20261030T140500Z-abcd1234",
+			EpisodeSince: "2026-10-30T14:05:00Z",
+		}, nil
+	}
+	handler := newLifecycleStatusHandler("test-kubeconfig", fakeStatus)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/lifecycle/status", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("failed to decode response body: %v", err)
+	}
+	if body["episodeId"] != "20261030T140500Z-abcd1234" {
+		t.Fatalf("episodeId = %v, want the id the reset recorded", body["episodeId"])
+	}
+	if body["episodeSince"] != "2026-10-30T14:05:00Z" {
+		t.Fatalf("episodeSince = %v, want the RFC3339 timestamp", body["episodeSince"])
+	}
+}
+
 // TestNewLifecycleStatusHandler_RendersErrorEnvelopeOnFailure covers the
 // handler's failure path -- statusFn erroring -- rendering it through
 // writeLifecycleError rather than the 200 success path.

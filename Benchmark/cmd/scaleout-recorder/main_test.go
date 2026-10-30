@@ -22,6 +22,7 @@ warmBaseline:
   p95LatencyMs: 12.0
   servedRatePerCPU: 40.0
   recordedFrom: "fixture"
+  recordedAtPerPodRate: 200
 `)
 
 	tests := []struct {

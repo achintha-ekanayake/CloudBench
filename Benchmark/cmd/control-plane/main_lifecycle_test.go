@@ -13,6 +13,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -415,6 +417,216 @@ func TestAutoscalerOwnedStatusLine(t *testing.T) {
 			}
 			if tc.wantNot != "" && strings.Contains(got, tc.wantNot) {
 				t.Errorf("autoscalerOwnedStatusLine() = %q, want it not to contain %q", got, tc.wantNot)
+			}
+		})
+	}
+}
+
+// -- lifecycle reset (CAP-4, Story 8.9) --
+
+// writeResetThresholds writes a complete threshold artifact, so a flag
+// test can exercise the loader without a fixture file in the repo.
+func writeResetThresholds(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "thresholds.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write thresholds: %v", err)
+	}
+	return path
+}
+
+const resetThresholdsFixture = `window: 10s
+latencyEpsilon: 0.05
+ratePerCPUEpsilon: 0.05
+warmSustainedFor: 2s
+warmBaseline:
+  p95LatencyMs: 4.75
+  servedRatePerCPU: 3505.2
+  recordedFrom: "fixture"
+  recordedAtPerPodRate: 200
+`
+
+// TestRunLifecycle_ResetDispatchRejectsUnknownFlag confirms "reset" is
+// wired into runLifecycle's dispatch (it reaches its own flag.FlagSet
+// rather than the unknown-subcommand default) without a live cluster: an
+// unrecognized flag fails during flag.Parse, before any cluster call.
+func TestRunLifecycle_ResetDispatchRejectsUnknownFlag(t *testing.T) {
+	err := runLifecycle([]string{"reset", "--bogus-flag"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"reset", "--bogus-flag"}) error = nil, want a flag-parsing error`)
+	}
+	if strings.Contains(err.Error(), "usage: control-plane lifecycle <install") {
+		t.Fatalf("error = %q, want a flag-parsing error, not the dispatcher's usage message", err.Error())
+	}
+}
+
+// Both usage strings enumerate the verbs, so a new verb that is wired but
+// undocumented is caught here rather than by an operator.
+func TestRunUsage_EnumeratesReset(t *testing.T) {
+	topLevel := run(nil)
+	if topLevel == nil || !strings.Contains(topLevel.Error(), "lifecycle reset") {
+		t.Fatalf("run(nil) = %v, want the top-level usage to name `lifecycle reset`", topLevel)
+	}
+	lifecycle := runLifecycle(nil)
+	if lifecycle == nil || !strings.Contains(lifecycle.Error(), "reset") {
+		t.Fatalf("runLifecycle(nil) = %v, want the lifecycle usage to name reset", lifecycle)
+	}
+	unknown := runLifecycle([]string{"rinse"})
+	if unknown == nil || !strings.Contains(unknown.Error(), "reset") {
+		t.Fatalf("runLifecycle([]string{\"rinse\"}) = %v, want the usage to name reset", unknown)
+	}
+}
+
+func TestRunLifecycleReset_RejectsTrailingArgs(t *testing.T) {
+	err := runLifecycle([]string{"reset", "unexpected"})
+	if err == nil {
+		t.Fatal(`runLifecycle([]string{"reset", "unexpected"}) error = nil, want an error for the trailing argument`)
+	}
+}
+
+// Every flag is validated client-side before a single cluster call -- a
+// malformed artifact or an unparseable budget must never reach the
+// apiserver, and must certainly never scale anything. The kubeconfig
+// deliberately does not exist, so anything that DID reach the cluster
+// would fail with a kubeconfig error instead of the expected message.
+func TestRunLifecycleReset_ValidatesEveryFlagBeforeAnyClusterCall(t *testing.T) {
+	good := writeResetThresholds(t, resetThresholdsFixture)
+	missingField := writeResetThresholds(t, `window: 10s
+latencyEpsilon: 0.05
+ratePerCPUEpsilon: 0.05
+warmSustainedFor: 2s
+warmBaseline:
+  p95LatencyMs: 4.75
+  servedRatePerCPU: 3505.2
+  recordedFrom: "fixture"
+`)
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantMsg string
+	}{
+		{
+			name:    "no service",
+			args:    []string{"reset", "--replicas", "2", "--thresholds", good, "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "--service is required",
+		},
+		{
+			name:    "no replicas",
+			args:    []string{"reset", "--service", "catalog", "--thresholds", good, "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "--replicas is required",
+		},
+		{
+			name:    "replicas not an integer",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "two", "--thresholds", good, "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "--replicas \"two\" is not an integer",
+		},
+		{
+			name:    "no thresholds",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "--thresholds is required",
+		},
+		{
+			name:    "no offered rate",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good, "--timeout", "5m"},
+			wantMsg: "--offered-rate is required",
+		},
+		{
+			name:    "offered rate not a number",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good, "--offered-rate", "lots", "--timeout", "5m"},
+			wantMsg: "--offered-rate \"lots\" is not a number",
+		},
+		{
+			name:    "no timeout",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good, "--offered-rate", "400"},
+			wantMsg: "--timeout is required",
+		},
+		{
+			name:    "unparseable timeout",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good, "--offered-rate", "400", "--timeout", "five minutes"},
+			wantMsg: "--timeout \"five minutes\" is not a valid duration",
+		},
+		{
+			name:    "unparseable interval",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good, "--offered-rate", "400", "--timeout", "5m", "--interval", "fast"},
+			wantMsg: "--interval \"fast\" is not a valid duration",
+		},
+		{
+			name:    "missing thresholds file",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", "/nonexistent/thresholds.yaml", "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "read thresholds",
+		},
+		{
+			// One artifact and one loader, so the new mandatory field is
+			// refused by name here exactly as it is for the recorder.
+			name:    "thresholds missing the baseline's recorded load",
+			args:    []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", missingField, "--offered-rate", "400", "--timeout", "5m"},
+			wantMsg: "recordedAtPerPodRate",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{}, tc.args...)
+			args = append(args, "--kubeconfig", "/nonexistent/kubeconfig")
+			err := runLifecycle(args)
+			if err == nil {
+				t.Fatalf("runLifecycle(%q) error = nil, want %q", args, tc.wantMsg)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("error = %q, want it to contain %q", err.Error(), tc.wantMsg)
+			}
+		})
+	}
+}
+
+// With every flag valid, the command gets past CLI validation and into its
+// cluster call, which then fails on the deliberately nonexistent
+// kubeconfig -- the same technique the autoscaler-owned verbs use to prove
+// a path is wired without needing a cluster.
+func TestRunLifecycleReset_ValidFlagsReachTheClusterCall(t *testing.T) {
+	good := writeResetThresholds(t, resetThresholdsFixture)
+	args := []string{"reset", "--service", "catalog", "--replicas", "2", "--thresholds", good,
+		"--offered-rate", "400", "--timeout", "5m", "--kubeconfig", "/nonexistent/kubeconfig"}
+
+	err := runLifecycle(args)
+	if err == nil {
+		t.Fatal("runLifecycle(reset ...) error = nil, want an error (no real cluster configured)")
+	}
+	if strings.Contains(err.Error(), "usage") || strings.Contains(err.Error(), "is required") {
+		t.Fatalf("error = %q, want a cluster-call error rather than a CLI validation error", err.Error())
+	}
+}
+
+// TestEpisodeStatusLine covers what `lifecycle status` prints for CAP-4's
+// episode marker in all three of its states -- including the
+// unknown-timestamp branch, where the id still identifies the episode.
+func TestEpisodeStatusLine(t *testing.T) {
+	for name, tc := range map[string]struct {
+		result  k8sclient.StatusResult
+		want    string
+		wantNot string
+	}{
+		"never reset": {
+			result: k8sclient.StatusResult{},
+			want:   "  episode: none recorded -- the application has not been reset to a declared baseline\n",
+		},
+		"recorded with a known timestamp": {
+			result: k8sclient.StatusResult{EpisodeID: "20261030T140500Z-abcd1234", EpisodeSince: "2026-10-30T14:05:00Z"},
+			want:   "  episode: 20261030T140500Z-abcd1234 (since 2026-10-30T14:05:00Z)\n",
+		},
+		"recorded by a marker with no parseable setAt": {
+			result:  k8sclient.StatusResult{EpisodeID: "20261030T140500Z-abcd1234"},
+			want:    "  episode: 20261030T140500Z-abcd1234 (since an unknown time)\n",
+			wantNot: "0001-01-01",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := episodeStatusLine(tc.result)
+			if got != tc.want {
+				t.Fatalf("episodeStatusLine() = %q, want %q", got, tc.want)
+			}
+			if tc.wantNot != "" && strings.Contains(got, tc.wantNot) {
+				t.Errorf("episodeStatusLine() = %q, want it not to contain %q", got, tc.wantNot)
 			}
 		})
 	}

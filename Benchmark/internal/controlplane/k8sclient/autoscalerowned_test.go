@@ -343,7 +343,7 @@ func TestAutoscalerOwnership_IsClusterStateNotProcessState(t *testing.T) {
 // operator reading nothing but the error knows what to clear.
 func TestNewAutoscalerOwnedError(t *testing.T) {
 	setAt := time.Date(2026, 10, 27, 11, 30, 0, 0, time.UTC)
-	err := NewAutoscalerOwnedError(AutoscalerOwnership{Owned: true, SetAt: setAt})
+	err := NewAutoscalerOwnedError("scale", AutoscalerOwnership{Owned: true, SetAt: setAt})
 
 	if err.HTTPStatus != 409 {
 		t.Fatalf("HTTPStatus = %d, want 409", err.HTTPStatus)
@@ -351,10 +351,25 @@ func TestNewAutoscalerOwnedError(t *testing.T) {
 	if err.Code != "autoscaler_owned" {
 		t.Fatalf("Code = %q, want %q", err.Code, "autoscaler_owned")
 	}
-	for _, want := range []string{AutoscalerOwnedConfigMapName, Namespace, setAt.Format(time.RFC3339)} {
+	for _, want := range []string{"scale:", AutoscalerOwnedConfigMapName, Namespace, setAt.Format(time.RFC3339)} {
 		if !strings.Contains(err.Message, want) {
 			t.Errorf("Message = %q, want it to name %q", err.Message, want)
 		}
+	}
+}
+
+// TestNewAutoscalerOwnedError_NamesTheRefusedOperation pins the one thing
+// the operation parameter exists for: CAP-4's episode reset refuses under
+// the same code, and an operator reading the message has to be told which
+// operation was refused rather than always being told "scale".
+func TestNewAutoscalerOwnedError_NamesTheRefusedOperation(t *testing.T) {
+	err := NewAutoscalerOwnedError("reset", AutoscalerOwnership{Owned: true, SetAt: time.Now().UTC()})
+
+	if !strings.HasPrefix(err.Message, "reset: ") {
+		t.Fatalf("Message = %q, want it to open with the refused operation", err.Message)
+	}
+	if strings.Contains(err.Message, "scale:") {
+		t.Fatalf("Message = %q, want no hardcoded scale prefix", err.Message)
 	}
 }
 
@@ -362,7 +377,7 @@ func TestNewAutoscalerOwnedError(t *testing.T) {
 // refusal still carries the same code and status, naming the timestamp as
 // unknown rather than printing a zero time.
 func TestNewAutoscalerOwnedError_UnknownSetAt(t *testing.T) {
-	err := NewAutoscalerOwnedError(AutoscalerOwnership{Owned: true})
+	err := NewAutoscalerOwnedError("reset", AutoscalerOwnership{Owned: true})
 
 	if err.HTTPStatus != 409 || err.Code != "autoscaler_owned" {
 		t.Fatalf("HTTPStatus/Code = %d/%q, want 409/%q", err.HTTPStatus, err.Code, "autoscaler_owned")

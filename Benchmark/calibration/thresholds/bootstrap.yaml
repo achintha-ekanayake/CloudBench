@@ -41,3 +41,10 @@ warmBaseline:
   p95LatencyMs: 0.000001
   servedRatePerCPU: 1000000000.0
   recordedFrom: "none -- bootstrap sentinel, not a measurement (Story 7)"
+  # recordedAtPerPodRate -- 200 req/s, the single-pod offered rate every
+  # calibration run (bootstrap ones included) is made under. The field is
+  # required and must be > 0, and the sentinel figures above are
+  # unmatchable by design, so this one carries no more weight than the
+  # rest of this file: it states the condition a bootstrap run is
+  # performed at, not a baseline anything should be judged against.
+  recordedAtPerPodRate: 200
