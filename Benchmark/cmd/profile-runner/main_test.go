@@ -1743,6 +1743,23 @@ func TestWarnShortStages_ComposedFloor(t *testing.T) {
 			wantFires:    false,
 		},
 		{
+			// Floor 2 already says this stage's rate may never take
+			// effect and the preceding stage's may run instead, which is
+			// the same pacer behaviour seen from the other side. Almost
+			// every composed-floor stage on the retained trace is also
+			// below the wake period, so warning here as well would print
+			// a redundant line for each of them and bury the stages that
+			// clear both documented floors -- the only ones this warning
+			// exists to catch.
+			name: "a stage below the wake period is not warned about twice either",
+			stages: []parsedStage{
+				{Rate: 1.1, Duration: 2 * time.Second, SourceFile: "p.yaml", SourceEntry: 1},
+				{Rate: 140, Duration: 50 * time.Millisecond, SourceFile: "p.yaml", SourceEntry: 2},
+			},
+			wantComposed: false,
+			wantFires:    false,
+		},
+		{
 			name: "a comfortable stage after a slow one stays silent",
 			stages: []parsedStage{
 				{Rate: 1, Duration: 2 * time.Second, SourceFile: "p.yaml", SourceEntry: 1},

@@ -5,10 +5,10 @@ CAP-9 asks whether `cmd/profile-runner` and `set_rate` can replay a trace
 of thousands of short stages in real time. This script writes that trace:
 a load-profile YAML `cmd/profile-runner` accepts unchanged, plus a
 manifest recording, per stage, its index, configured rate, configured
-duration and which of the two documented floors it sits below.
+duration and which of the three floors it sits below.
 
 WHY THE TRACE IS MIXED, AND WHY SOME STAGES ARE DELIBERATELY BELOW A
-FLOOR. `cmd/profile-runner`'s `warnShortStages` documents two floors the
+FLOOR. `cmd/profile-runner`'s `warnShortStages` documents three floors the
 generator imposes on how briefly a rate can be held:
 
   Floor A, the per-request interval. Every `set_rate` restarts the pacer's
@@ -23,9 +23,20 @@ generator imposes on how briefly a rate can be held:
   stage runs at the PREVIOUS stage's rate and the results artifact still
   records it as if it ran at its own.
 
-A uniform grid of stages at or above both floors would test throughput
-only and leave the floors invisible in the data. So the trace spans the
-plausible range and puts a minority of stages below each floor on purpose,
+  Floor C, the two composed -- measured by this story's own run. The
+  pacer's epoch restarts on the pacing loop's NEXT wake-up, not when
+  `set_rate` lands, and until then its ticker is still running at the
+  previous rate's wake period. So the first request is not due until
+  `1/rate + wakePeriod(previous rate)`, and a stage that clears BOTH
+  floors above can still fire zero requests. It is a "may", not a "will",
+  and it is not a band: it depends on the predecessor, so it cuts across
+  the bands. `floors` flags it only where neither documented floor already
+  applies, matching `warnShortStages`' own suppression.
+
+A uniform grid of stages at or above both documented floors would test
+throughput only and leave the floors invisible in the data. So the trace
+spans the plausible range and puts a minority of stages below each floor
+on purpose,
 as controls: they are what proves `analyse-run.py`'s reporting rules
 actually fire, rather than being asserted in prose. Every stage carries
 its floor status in the manifest, so no figure from an unreliable stage is
@@ -141,11 +152,21 @@ def floors(rate, duration_seconds, previous_rate=None):
     and until then the ticker is still running at the previous rate's wake
     period. So the first request of a stage is not due until
     `1/rate + wakePeriod(previous rate)`, and a stage that clears `1/rate`
-    by less than that can still fire zero requests -- 2 of the 3 stages
-    that met the condition in the retained run did. Unlike the other two it
+    by less than that can still fire zero requests. Unlike the other two it
     is a "may", not a "will": whether anything fires depends on where the
     wake-up lands, which is why such a stage is reported as unreliable
-    rather than as firing nothing.
+    rather than as firing nothing. The per-run counts live in the run's own
+    report, not in this docstring where they would go stale.
+
+    `below_composed_floor` is set ONLY when neither documented floor
+    applies, which is exactly when `warnShortStages` emits its third
+    warning. The two definitions have to be the same predicate or
+    `analyse-run.py`'s floor cross-check compares two different questions
+    and can never agree: the runner suppresses the third warning for a
+    stage already covered by floor 1 or floor 2, so the flag does too. It
+    follows that a composed-floor stage is always in the `above-both` or
+    `marker-step` band -- the other three bands are below a documented
+    floor by construction.
 
     `previous_rate` is None for the first stage of a trace, where the rate
     in effect beforehand is not knowable (`Generator.Start()` does not reset
@@ -154,16 +175,21 @@ def floors(rate, duration_seconds, previous_rate=None):
     interval = 1.0 / rate
     prev_wake = WAKE_PERIOD_SECONDS if previous_rate is None else wake_period(previous_rate)
     below_interval = duration_seconds < interval
+    below_wake = duration_seconds < WAKE_PERIOD_SECONDS
     return {
         "request_interval_seconds": interval,
         "below_request_interval": below_interval,
-        "below_wake_period": duration_seconds < WAKE_PERIOD_SECONDS,
+        "below_wake_period": below_wake,
         "previous_wake_period_seconds": prev_wake,
         "previous_rate_known": previous_rate is not None,
-        # Reported only where it adds something: a stage already below
-        # 1/rate fires nothing outright, and flagging the composition for
-        # it as well would bury the cases the first floor misses.
-        "below_composed_floor": (not below_interval) and duration_seconds < interval + prev_wake,
+        # Only where it adds something, matching warnShortStages' own
+        # suppression: floor 1 already says the stage fires nothing and
+        # floor 2 already says its rate may never take effect, so the
+        # composition is reported for the stages NEITHER covers -- the ones
+        # it exists to catch.
+        "below_composed_floor": (not below_interval
+                                 and not below_wake
+                                 and duration_seconds < interval + prev_wake),
     }
 
 
@@ -209,13 +235,14 @@ def build(seed, stage_count, markers, marker_hold_ms, marker_low, marker_high):
     at one end, so a rate-change latency measured early and one measured
     late are both available -- a figure that degrades as the run goes on
     is exactly the kind of shortfall CAP-9 asks to be made visible."""
-    if markers > 0 and stage_count < 2 * markers + markers:
+    # 3 * markers: each marker pair costs two stages and wants at least one
+    # short stage of its own chunk ahead of it. This also makes
+    # `stage_count - 2 * markers` non-negative, so no second guard is
+    # needed below -- the earlier one was unreachable behind this.
+    if markers > 0 and stage_count < 3 * markers:
         raise ValueError("--stages is too small for this many --markers")
     rng = LCG(seed)
-    marker_stages = 2 * markers
-    short_total = stage_count - marker_stages
-    if short_total < 0:
-        raise ValueError("--markers alone exceeds --stages")
+    short_total = stage_count - 2 * markers
     # Per-chunk counts that sum to short_total exactly, remainder first,
     # so --stages is honoured to the stage rather than approximately.
     chunks = max(markers, 1)
@@ -304,8 +331,10 @@ def manifest_for(stages, seed, args):
         "min_wake_period_seconds": WAKE_MIN_SECONDS,
         # Not a band: the composed floor is a property of a stage AND its
         # predecessor, so it cuts across the bands rather than being one.
-        # These are stages the trace did not aim at it -- they fall out of
-        # the draw, which is why the count is reported rather than set.
+        # The trace does not aim at it -- these fall out of the draw, which
+        # is why the count is reported rather than set. They are always in
+        # an otherwise-sound band (see `floors`), so this is exactly the
+        # number of stages `analyse-run.py` carves out of its headline.
         "below_composed_floor_count": composed,
         "stage_count": len(rows),
         "configured_total_seconds": elapsed,
@@ -330,6 +359,8 @@ def render_profile(manifest):
     package), and it lets the header carry the warning an operator needs
     before replaying it."""
     m = manifest
+    below_interval = sum(1 for r in m["stages"] if r["below_request_interval"])
+    below_wake = sum(1 for r in m["stages"] if r["below_wake_period"])
     out = [
         "# trace.yaml -- generated by gen-trace.py, DO NOT EDIT BY HAND.",
         "#",
@@ -337,11 +368,18 @@ def render_profile(manifest):
         f"{m['configured_total_seconds']:.3f}s configured.",
         "# Band counts: " + ", ".join(f"{k}={v}" for k, v in sorted(m["band_counts"].items())) + ".",
         "#",
-        "# Some stages sit below one or both of the generator's documented",
-        "# floors ON PURPOSE, as controls -- cmd/profile-runner will warn about",
-        "# each of them, and those warnings are expected output, not a problem",
-        "# with the trace. manifest.json records which stages they are; nothing",
-        "# may quote a figure from one without saying so. See README.md.",
+        f"# Stages below a floor: {below_interval} sub-interval, {below_wake} sub-wake, "
+        f"{m.get('below_composed_floor_count', 0)} composed.",
+        "#",
+        "# Some stages sit below one or more of the generator's three floors ON",
+        "# PURPOSE, as controls -- cmd/profile-runner will warn about each of",
+        "# them, one line per stage per floor it reports, and those warnings are",
+        "# expected output rather than a problem with the trace. The composed",
+        "# floor (1/rate + the PREVIOUS stage's wake period) is warned about only",
+        "# where neither documented floor already covers the stage, so the three",
+        "# counts above do not overlap. manifest.json records which stages they",
+        "# are; nothing may quote a figure from one without saying so. See",
+        "# README.md.",
         "stages:",
     ]
     for row in m["stages"]:
@@ -353,6 +391,11 @@ def render_profile(manifest):
             flags.append("sub-interval")
         if row["below_wake_period"]:
             flags.append("sub-wake")
+        # The third floor the runner now warns about. Labelled here too, so
+        # a generated trace describes its own expected warnings rather than
+        # only two thirds of them.
+        if row.get("below_composed_floor"):
+            flags.append("composed")
         note = f"  # {row['index']}: {row['band']}" + (" [" + ",".join(flags) + "]" if flags else "")
         out.append(f'  - {{rate: {rate_text}, duration: "{ms}ms"}}{note}')
     return "\n".join(out) + "\n"

@@ -24,6 +24,7 @@ figures are present, and that no rule crashes on it.
 Run directly, or through `make check-trace-replay` from Benchmark/.
 """
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -100,18 +101,31 @@ def fixture_stages():
     ]
 
 
-def build_manifest(stages):
+def build_manifest(stages, composed_floor_flag=True):
     """A manifest in gen-trace.py's own shape, with the floor flags
     computed by gen-trace.py's own `floors` -- so the fixture cannot drift
     from the rule the generator applies, and the band labels below are
-    checked against it rather than trusted."""
+    checked against it rather than trusted.
+
+    The PREDECESSOR's rate is threaded through, exactly as gen-trace.py
+    threads it: the composed floor is `1/rate + wakePeriod(previous rate)`,
+    so passing no predecessor would worst-case every fixture stage at 100ms
+    and the carve-out could never be exercised with a known answer.
+
+    `composed_floor_flag=False` drops the key from every row, which is what
+    a manifest written before the composed floor was known looks like --
+    the branch where `analyse-run.py` has to back-derive it."""
     rows = []
     elapsed = 0.0
     bands = {}
     markers = {}
     total_requests = 0.0
+    previous_rate = None
     for i, (band, rate, dur, _ach) in enumerate(stages, start=1):
-        f = gt.floors(rate, dur)
+        f = gt.floors(rate, dur, previous_rate)
+        previous_rate = rate
+        if not composed_floor_flag:
+            f.pop("below_composed_floor")
         row = {"index": i, "band": band, "configured_rate": rate,
                "configured_duration_seconds": dur,
                "scheduled_start_seconds": elapsed,
@@ -168,27 +182,26 @@ def build_results(stages, manifest, executed=None):
 def iso(epoch_seconds):
     """RFC3339Nano, the way Go's time.Time marshals it: full sub-second
     precision, trailing zeros trimmed."""
-    import datetime
     dt = datetime.datetime.fromtimestamp(epoch_seconds, datetime.timezone.utc)
     text = dt.strftime("%Y-%m-%dT%H:%M:%S.%f").rstrip("0").rstrip(".")
     return text + "Z"
 
 
-def effective_rate(stages, manifest, t_rel):
+def effective_rate(stages, manifest, t_rel, lag=LAG):
     """The rate the fixture's request path is actually carrying at replay
     time `t_rel`, as a faithful model of the two floors plus one lag:
 
       - a stage below the per-request interval fires NOTHING (floor A),
       - a stage below the wake period runs the PREVIOUS stage's rate
         (floor B),
-      - every rate change takes LAG seconds to appear.
+      - every rate change takes `lag` seconds to appear.
 
     The lag is the number the rate-change latency figure has to recover,
     and it is deliberately not reflected in the artifact's own
     achieved_rate (every stage reports its configured rate exactly). A
     latency computed from achieved_rate would therefore come out at zero,
     which is what pins the "never from achieved_rate" rule."""
-    t = t_rel - LAG
+    t = t_rel - lag
     if t < 0:
         return 0.0
     elapsed = 0.0
@@ -206,7 +219,7 @@ def effective_rate(stages, manifest, t_rel):
     return 0.0
 
 
-def build_samples(stages, manifest, pods=("frontend-aaa",), stop_after=None):
+def build_samples(stages, manifest, pods=("frontend-aaa",), stop_after=None, lag=LAG):
     """The sample JSONL `cmd/scaleout-recorder` would write: one row per
     pod per tick, `ts` TRUNCATED to whole seconds the way
     `internal/scaleout`'s `rfc3339` truncates it, `seconds_since_start`
@@ -221,13 +234,12 @@ def build_samples(stages, manifest, pods=("frontend-aaa",), stop_after=None):
     # Integrate the effective rate on a 1ms grid; the counter is cumulative
     # and whole, exactly as a Prometheus counter reads.
     step = 0.001
-    counts = {}
     acc = 0.0
     t = 0.0
     grid = {}
     while t <= horizon + step:
         grid[round(t, 3)] = acc
-        acc += effective_rate(stages, manifest, t - PRE_ROLL) * step
+        acc += effective_rate(stages, manifest, t - PRE_ROLL, lag=lag) * step
         t = round(t + step, 3)
 
     rows = []
@@ -250,22 +262,20 @@ def build_samples(stages, manifest, pods=("frontend-aaa",), stop_after=None):
                 "source": "measured",
             })
         tick = round(tick + TICK, 6)
-    counts.clear()
     return rows
 
 
 def trunc_iso(epoch_seconds):
     """RFC3339 with whole seconds, which is what `time.RFC3339` produces
     and therefore what a sample row's `ts` actually carries."""
-    import datetime
     dt = datetime.datetime.fromtimestamp(int(epoch_seconds), datetime.timezone.utc)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def write_run(dirpath, stages=None, executed=None, samples=True, pods=("frontend-aaa",),
-              conditions=True):
+              conditions=True, composed_floor_flag=True, lag=None):
     stages = stages or fixture_stages()
-    manifest = build_manifest(stages)
+    manifest = build_manifest(stages, composed_floor_flag=composed_floor_flag)
     results = build_results(stages, manifest, executed=executed)
     os.makedirs(dirpath, exist_ok=True)
     with open(os.path.join(dirpath, "manifest.json"), "w") as f:
@@ -274,7 +284,8 @@ def write_run(dirpath, stages=None, executed=None, samples=True, pods=("frontend
         json.dump(results, f, indent=2)
     if samples:
         with open(os.path.join(dirpath, "scaleout-samples-frontend-20261030T120000Z.jsonl"), "w") as f:
-            for row in build_samples(stages, manifest, pods=pods):
+            for row in build_samples(stages, manifest, pods=pods,
+                                     lag=LAG if lag is None else lag):
                 f.write(json.dumps(row) + "\n")
     if conditions:
         with open(os.path.join(dirpath, "run.json"), "w") as f:
@@ -404,6 +415,47 @@ class ClockAlignmentRecoversTheTruncatedSecond(unittest.TestCase):
 
     def test_no_usable_rows_is_reported_rather_than_guessed(self):
         self.assertIsNone(ar.align_run_start([{"pod": "p"}]))
+
+    def test_a_moved_wall_clock_widens_rather_than_lies(self):
+        # The intervals do not intersect: the wall clock moved relative to
+        # the recorder's own elapsed time (an NTP step, a suspend). The tool
+        # must widen to the full second the truncation allows instead of
+        # reporting a precision the data cannot support -- and say which
+        # number is the half-width, because the prose used to call 0.5s
+        # "a full second".
+        rows = [{"ts": "2026-10-30T12:00:00Z", "seconds_since_start": 0.0},
+                {"ts": "2026-10-30T12:00:00Z", "seconds_since_start": 900.0}]
+        a = ar.align_run_start(rows)
+        self.assertFalse(a["consistent"])
+        self.assertEqual(a["uncertainty_seconds"], 0.5)
+        self.assertEqual(a["width_seconds"], 1.0)
+        self.assertEqual(a["upper"] - a["lower"], 1.0)
+
+    def test_the_consistent_branch_reports_a_half_width_too(self):
+        manifest = build_manifest(fixture_stages())
+        a = ar.align_run_start(build_samples(fixture_stages(), manifest))
+        self.assertTrue(a["consistent"])
+        self.assertAlmostEqual(a["width_seconds"], 2 * a["uncertainty_seconds"], places=9)
+
+    def test_the_widened_branch_is_warned_about_in_the_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "clock-moved")
+            write_run(run)
+            path = os.path.join(run, "scaleout-samples-frontend-20261030T120000Z.jsonl")
+            with open(path) as f:
+                rows = [json.loads(l) for l in f if l.strip()]
+            # Freeze every ts: the truncated wall clock no longer advances
+            # with seconds_since_start, so no interval intersects.
+            for row in rows:
+                row["ts"] = "2026-10-30T12:00:00Z"
+            with open(path, "w") as f:
+                for row in rows:
+                    f.write(json.dumps(row) + "\n")
+            report = ar.analyse(run)
+            self.assertFalse(report["clock_alignment"]["consistent"])
+            text = " ".join(detail(ar.rows(report), "figure 3 clock alignment"))
+            self.assertIn("+/-0.5s", text)
+            self.assertNotIn("a full second of alignment uncertainty", text)
 
 
 class TheThreeFiguresAreReported(unittest.TestCase):
@@ -595,6 +647,49 @@ class UnreadableRunsAreRefusedRatherThanCrashing(unittest.TestCase):
             rows_out = ar.rows(ar.analyse(run))
             self.assertIn("results", names(rows_out, "FAIL"))
 
+    def test_an_artifact_missing_achieved_rate_is_refused(self):
+        # It used to default to 0.0, which this tool reports as "fired
+        # nothing" -- a measured claim about the generator, invented from an
+        # absent field. And figure 3 then raised TypeError formatting None.
+        for field in ar.RESULTS_STAGE_FIELDS:
+            with self.subTest(field=field):
+                with tempfile.TemporaryDirectory() as tmp:
+                    run = os.path.join(tmp, "no-" + field)
+                    write_run(run)
+                    path = os.path.join(run, "profile-result-20261030T120000Z.json")
+                    with open(path) as f:
+                        results = json.load(f)
+                    del results["stages"][4][field]
+                    with open(path, "w") as f:
+                        json.dump(results, f)
+                    report = ar.analyse(run)
+                    rows_out = ar.rows(report)   # must not raise
+                    self.assertIn("results", names(rows_out, "FAIL"))
+                    text = " ".join(detail(rows_out, "results"))
+                    self.assertIn("profile-result-20261030T120000Z.json", text)
+                    self.assertIn(field, text)
+                    self.assertIn("stage 5", text)
+
+    def test_a_null_field_is_refused_the_same_way(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "null-achieved")
+            write_run(run)
+            path = os.path.join(run, "profile-result-20261030T120000Z.json")
+            with open(path) as f:
+                results = json.load(f)
+            results["stages"][0]["achieved_rate"] = None
+            with open(path, "w") as f:
+                json.dump(results, f)
+            rows_out = ar.rows(ar.analyse(run))
+            self.assertIn("results", names(rows_out, "FAIL"))
+
+    def test_a_figure_3_self_report_that_is_absent_prints_a_word(self):
+        # load() refuses such an artifact, so this only fires for a
+        # self-report read out of some other shape. Printing beats raising
+        # TypeError on a None format.
+        self.assertEqual(ar._req_s(None), "unrecorded")
+        self.assertEqual(ar._req_s(19.727), "19.73 req/s")
+
     def test_a_missing_run_directory_does_not_raise(self):
         rows_out = ar.rows(ar.analyse(os.path.join(HERE, "runs", "does-not-exist")))
         self.assertTrue(rows_out)
@@ -700,22 +795,19 @@ class TheLatencyBracketIsABracketAndNotAnInstant(unittest.TestCase):
     as mixed."""
 
     def test_an_instant_switch_reports_a_bracket_open_below(self):
-        global LAG
-        saved = LAG
-        try:
-            LAG = 0.0
-            with tempfile.TemporaryDirectory() as tmp:
-                run = os.path.join(tmp, "instant")
-                write_run(run)
-                f3 = ar.analyse(run)["figures"]["rate_change_latency"]
-                self.assertEqual(f3["steps_resolved"], 2, f3["steps"])
-                for step in f3["steps"]:
-                    self.assertEqual(step["latency_lower_seconds"], 0.0,
-                                     "an instant switch must not be charged a tick it did not take")
-                    self.assertTrue(step["bracket_is_open_below"])
-                    self.assertLessEqual(step["latency_upper_seconds"], 2 * TICK)
-        finally:
-            LAG = saved
+        # lag=0 is passed to the fixture, not patched onto a module global:
+        # a global makes the suite order-sensitive, and a failure mid-test
+        # would leave every later fixture carrying the wrong lag.
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "instant")
+            write_run(run, lag=0.0)
+            f3 = ar.analyse(run)["figures"]["rate_change_latency"]
+            self.assertEqual(f3["steps_resolved"], 2, f3["steps"])
+            for step in f3["steps"]:
+                self.assertEqual(step["latency_lower_seconds"], 0.0,
+                                 "an instant switch must not be charged a tick it did not take")
+                self.assertTrue(step["bracket_is_open_below"])
+                self.assertLessEqual(step["latency_upper_seconds"], 2 * TICK)
 
     def test_a_lagged_switch_excludes_the_intervals_before_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -730,21 +822,128 @@ class TheLatencyBracketIsABracketAndNotAnInstant(unittest.TestCase):
                 self.assertLessEqual(step["latency_lower_seconds"], LAG)
 
     def test_the_open_below_case_says_so_in_the_report(self):
-        global LAG
-        saved = LAG
-        try:
-            LAG = 0.0
-            with tempfile.TemporaryDirectory() as tmp:
-                run = os.path.join(tmp, "instant-rows")
-                write_run(run)
-                text = " ".join(detail(ar.rows(ar.analyse(run)), "figure 3 step 1"))
-                self.assertIn("open below", text)
-        finally:
-            LAG = saved
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "instant-rows")
+            write_run(run, lag=0.0)
+            text = " ".join(detail(ar.rows(ar.analyse(run)), "figure 3 step 1"))
+            self.assertIn("open below", text)
+
+
+class TheComposedFloorIsCarvedOutOfTheSoundSet(unittest.TestCase):
+    """The finding this run produced: a stage can clear BOTH documented
+    floors and still fire nothing, because the pacer's epoch restarts on
+    the pacing loop's next wake-up and until then the ticker is still at
+    the PREVIOUS rate's wake period. Such a stage must not sit in figure
+    2's headline, which claims to cover only stages above both floors --
+    on the retained run two of them put a 0.000 minimum in it."""
+
+    # 12 req/s for 149ms directly after a 1.1 req/s stage: 1/12 = 83ms
+    # clears floor 1, 149ms clears floor 2, but the predecessor's wake
+    # period is clamped to 100ms so the first request is not due until
+    # ~183ms -- past the stage's end. The shape measured on the live run.
+    STAGES = [
+        ("above-both", 40.0, 0.5, 40.0),
+        ("above-both", 1.1, 2.0, 1.1),      # slow, so its wake period is 100ms
+        ("above-both", 12.0, 0.149, 0.0),   # trips the composition, fires nothing
+        ("above-both", 60.0, 0.4, 60.0),
+        ("marker-step", 20.0, 4.0, 20.0),
+        ("marker-step", 120.0, 4.0, 120.0),
+        ("above-both", 55.0, 0.45, 55.0),
+    ]
+
+    def test_the_fixture_actually_trips_the_composition(self):
+        # The fixture's premise, asserted rather than assumed: if the
+        # predecessor were not threaded through, this stage would be
+        # flagged for a different reason (or not at all) and the carve-out
+        # below would prove nothing.
+        manifest = build_manifest(self.STAGES)
+        row = manifest["stages"][2]
+        self.assertFalse(row["below_request_interval"], "must clear floor 1")
+        self.assertFalse(row["below_wake_period"], "must clear floor 2")
+        self.assertTrue(row["below_composed_floor"], "must trip the composition")
+        self.assertAlmostEqual(row["previous_wake_period_seconds"], 0.1)
+        self.assertTrue(row["previous_rate_known"])
+        # And its neighbours must not be swept in with it.
+        self.assertFalse(manifest["stages"][3]["below_composed_floor"])
+        self.assertFalse(manifest["stages"][0]["below_composed_floor"])
+
+    def test_it_is_carved_out_and_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed")
+            manifest, _ = write_run(run, stages=self.STAGES)
+            f2 = ar.analyse(run)["figures"]["achieved_rate"]
+            cf = f2["composed_floor"]
+            self.assertEqual(cf["stages"], 1)
+            self.assertEqual(cf["carved_out_of_sound_set"], 1)
+            self.assertEqual(cf["fired_nothing"], 1)
+            self.assertEqual(cf["carved_out_fired_nothing"], 1)
+            # The headline covers every sound-band stage EXCEPT that one,
+            # so its 0.0 cannot be the minimum.
+            in_sound_band = sum(1 for r in manifest["stages"]
+                                if r["band"] in ("above-both", "marker-step"))
+            self.assertEqual(f2["sound_stage_ratio"]["n"], in_sound_band - 1)
+            self.assertGreater(f2["sound_stage_ratio"]["min"], 0.0)
+
+    def test_the_report_names_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-rows")
+            write_run(run, stages=self.STAGES)
+            text = " ".join(detail(ar.rows(ar.analyse(run)), "figure 2 composed floor"))
+            self.assertIn("CARVED OUT", text)
+            self.assertIn("wakePeriod(previous rate)", text)
+
+    def test_the_report_does_not_claim_a_zero_that_did_not_happen(self):
+        # The composed floor is a "may". A live 150-stage run had two
+        # composed-floor stages and NEITHER fired nothing, while the row
+        # still read "...and still fire nothing" -- asserting the outcome
+        # rather than the risk.
+        stages = [(b, r, d, a) for (b, r, d, a) in self.STAGES]
+        stages[2] = ("above-both", 12.0, 0.149, 11.0)   # tripped it, but fired
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-but-fired")
+            write_run(run, stages=stages)
+            report = ar.analyse(run)
+            cf = report["figures"]["achieved_rate"]["composed_floor"]
+            self.assertEqual(cf["stages"], 1)
+            self.assertEqual(cf["fired_nothing"], 0)
+            text = " ".join(detail(ar.rows(report), "figure 2 composed floor"))
+            self.assertIn("none of them reported achieved_rate 0", text)
+            self.assertNotIn("fired nothing anyway", text)
+            # Still carved out: the exclusion is about the risk, not the
+            # outcome, so a stage that happened to fire is excluded too.
+            self.assertEqual(cf["carved_out_of_sound_set"], 1)
+
+    def test_a_manifest_without_the_flag_is_back_derived(self):
+        # A run recorded before the composed floor was known carries no
+        # such key. The tool must derive it rather than silently leave
+        # those stages in the sound set -- and must reach the same answer
+        # as the manifest that does carry it.
+        with tempfile.TemporaryDirectory() as tmp:
+            with_flag = os.path.join(tmp, "with")
+            without = os.path.join(tmp, "without")
+            write_run(with_flag, stages=self.STAGES)
+            manifest, _ = write_run(without, stages=self.STAGES, composed_floor_flag=False)
+            self.assertNotIn("below_composed_floor", manifest["stages"][2],
+                             "fixture assumption: the flag is absent")
+            a = ar.analyse(with_flag)["figures"]["achieved_rate"]
+            b = ar.analyse(without)["figures"]["achieved_rate"]
+            self.assertEqual(b["composed_floor"]["stages"], 1)
+            self.assertEqual(b["composed_floor"]["carved_out_fired_nothing"], 1)
+            self.assertEqual(a["sound_stage_ratio"]["n"], b["sound_stage_ratio"]["n"])
+
+    def test_the_fixture_without_a_composed_stage_carves_nothing_out(self):
+        # The default fixture has none, so the carve-out must be empty
+        # there: a rule that fired on every run would not be a rule.
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "none")
+            write_run(run)
+            cf = ar.analyse(run)["figures"]["achieved_rate"]["composed_floor"]
+            self.assertEqual(cf["stages"], 0)
+            self.assertEqual(cf["carved_out_of_sound_set"], 0)
 
 
 class TheTwoReadingsOfTheFloorsMustAgree(unittest.TestCase):
-    """`warnShortStages` computes the two floors in Go from the profile it
+    """`warnShortStages` computes the three floors in Go from the profile it
     parsed; `gen-trace.py` labels the same stages in Python. Every
     "unreliable" label in the report rests on the manifest's flags, so a
     disagreement would silently invalidate all of them -- the same class of
@@ -752,9 +951,13 @@ class TheTwoReadingsOfTheFloorsMustAgree(unittest.TestCase):
     run."""
 
     @staticmethod
-    def log_for(manifest):
+    def log_for(manifest, composed=True):
         """A profile-runner.log carrying exactly the warnings the real
-        runner emits for this manifest, in its real wording."""
+        runner emits for this manifest, in its real wording.
+
+        `composed=False` omits the third warning entirely, which is what a
+        log captured before that warning existed looks like -- the retained
+        run's own log included."""
         lines = []
         for s in manifest["stages"]:
             if s["below_request_interval"]:
@@ -764,6 +967,11 @@ class TheTwoReadingsOfTheFloorsMustAgree(unittest.TestCase):
                 lines.append(f"profile-runner: warning: stage {s['index']} (trace.yaml entry {s['index']}) lasts y, "
                              "shorter than the generator's 100ms wake period -- its rate may never take effect, "
                              "and the preceding stage's rate may run instead")
+            if composed and s.get("below_composed_floor"):
+                lines.append(f"profile-runner: warning: stage {s['index']} (trace.yaml entry {s['index']}) holds "
+                             "x req/s for y, which clears one request interval (z) but not that plus the preceding "
+                             "stage's 100ms wake period -- the pacer's epoch restarts only on its next wake-up, so "
+                             "this stage may fire no requests at all (measured, Story 10/CAP-9)")
         return "\n".join(lines) + "\n"
 
     def test_matching_counts_pass(self):
@@ -791,6 +999,69 @@ class TheTwoReadingsOfTheFloorsMustAgree(unittest.TestCase):
             report = ar.analyse(run)
             self.assertFalse(report["floor_agreement"]["agrees"])
             self.assertIn("floor agreement", names(ar.rows(report), "FAIL"))
+
+    def test_the_composed_floor_is_cross_checked_when_the_log_has_it(self):
+        stages = TheComposedFloorIsCarvedOutOfTheSoundSet.STAGES
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-agree")
+            manifest, _ = write_run(run, stages=stages)
+            with open(os.path.join(run, "profile-runner.log"), "w") as f:
+                f.write(self.log_for(manifest))
+            report = ar.analyse(run)
+            fa = report["floor_agreement"]
+            self.assertEqual(fa["expected"]["below_composed_floor"], 1)
+            self.assertEqual(fa["warned"]["below_composed_floor"], 1)
+            self.assertTrue(fa["composed_floor_agrees"])
+            self.assertFalse(fa["composed_floor_unverifiable"])
+            self.assertIn("floor agreement (composed)", names(ar.rows(report), "PASS"))
+
+    def test_a_log_predating_the_warning_is_unverifiable_not_agreeing(self):
+        # The retained run's own case: 336 floor-1 lines, zero floor-3
+        # lines, because the log was captured before that warning existed.
+        # Reporting `agrees` there would claim an independent reading the
+        # log cannot supply.
+        stages = TheComposedFloorIsCarvedOutOfTheSoundSet.STAGES
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-old-log")
+            manifest, _ = write_run(run, stages=stages)
+            with open(os.path.join(run, "profile-runner.log"), "w") as f:
+                f.write(self.log_for(manifest, composed=False))
+            report = ar.analyse(run)
+            fa = report["floor_agreement"]
+            self.assertTrue(fa["documented_floors_agree"])
+            self.assertTrue(fa["composed_floor_unverifiable"])
+            self.assertFalse(fa["composed_floor_agrees"])
+            self.assertFalse(fa["agrees"], "an unverified half must not read as agreement")
+            rows_out = ar.rows(report)
+            self.assertIn("floor agreement (composed)", names(rows_out, "WARN"))
+            self.assertIn("rests on manifest.json alone",
+                          " ".join(detail(rows_out, "floor agreement (composed)")))
+
+    def test_a_composed_floor_disagreement_fails(self):
+        stages = TheComposedFloorIsCarvedOutOfTheSoundSet.STAGES
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-disagree")
+            manifest, _ = write_run(run, stages=stages)
+            # Two composed-floor lines where the manifest labels one: not
+            # "predates the warning", a genuine disagreement.
+            extra = [l for l in self.log_for(manifest).splitlines() if "but not that plus" in l]
+            with open(os.path.join(run, "profile-runner.log"), "w") as f:
+                f.write(self.log_for(manifest) + extra[0] + "\n")
+            report = ar.analyse(run)
+            self.assertFalse(report["floor_agreement"]["composed_floor_agrees"])
+            self.assertFalse(report["floor_agreement"]["composed_floor_unverifiable"])
+            self.assertIn("floor agreement (composed)", names(ar.rows(report), "FAIL"))
+
+    def test_a_trace_with_no_composed_stage_has_nothing_to_cross_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "composed-none")
+            manifest, _ = write_run(run)
+            with open(os.path.join(run, "profile-runner.log"), "w") as f:
+                f.write(self.log_for(manifest))
+            report = ar.analyse(run)
+            self.assertEqual(report["floor_agreement"]["expected"]["below_composed_floor"], 0)
+            self.assertTrue(report["floor_agreement"]["agrees"])
+            self.assertIn("floor agreement (composed)", names(ar.rows(report), "INFO"))
 
     def test_a_missing_log_is_a_warning_not_a_silent_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

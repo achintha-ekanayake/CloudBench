@@ -6,7 +6,7 @@
     "sub-interval": 223,
     "sub-wake": 248
   },
-  "below_composed_floor_count": 100,
+  "below_composed_floor_count": 3,
   "configured_total_requests": 53308.52800000012,
   "configured_total_seconds": 795.1880000000015,
   "marker_steps": [
@@ -256,7 +256,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.011,
@@ -376,7 +376,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.074,
@@ -691,7 +691,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.02,
@@ -1201,7 +1201,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.044,
@@ -1516,7 +1516,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.018,
@@ -1696,7 +1696,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.067,
@@ -1981,7 +1981,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.018,
@@ -2176,7 +2176,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.013,
@@ -2206,7 +2206,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.028,
@@ -2765,7 +2765,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.011,
@@ -3065,7 +3065,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.011,
@@ -3230,7 +3230,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.044,
@@ -3665,7 +3665,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.015,
@@ -3740,7 +3740,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.056,
@@ -3980,7 +3980,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.012,
@@ -4565,7 +4565,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.024,
@@ -4715,7 +4715,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.019,
@@ -5274,7 +5274,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.085,
@@ -5469,7 +5469,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.017,
@@ -5604,7 +5604,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.024,
@@ -6039,7 +6039,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.041,
@@ -6144,7 +6144,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.021,
@@ -6174,7 +6174,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.014,
@@ -6204,7 +6204,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.012,
@@ -6249,7 +6249,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.044,
@@ -6819,7 +6819,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.082,
@@ -7599,7 +7599,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.013,
@@ -8098,7 +8098,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.088,
@@ -8173,7 +8173,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.01,
@@ -8383,7 +8383,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.02,
@@ -8578,7 +8578,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.016,
@@ -8683,7 +8683,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.052,
@@ -9373,7 +9373,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.069,
@@ -10063,7 +10063,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.076,
@@ -10502,7 +10502,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.027,
@@ -10607,7 +10607,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.057,
@@ -10652,7 +10652,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.024,
@@ -10832,7 +10832,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.066,
@@ -11252,7 +11252,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.015,
@@ -11477,7 +11477,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.071,
@@ -11642,7 +11642,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.01,
@@ -11942,7 +11942,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.033,
@@ -12182,7 +12182,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.015,
@@ -12467,7 +12467,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.016,
@@ -12542,7 +12542,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.015,
@@ -12756,7 +12756,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.057,
@@ -12981,7 +12981,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.056,
@@ -13536,7 +13536,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.041,
@@ -14526,7 +14526,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.024,
@@ -14721,7 +14721,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.03,
@@ -14946,7 +14946,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.077,
@@ -15250,7 +15250,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.074,
@@ -15370,7 +15370,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.06,
@@ -15430,7 +15430,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.063,
@@ -15775,7 +15775,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.057,
@@ -16180,7 +16180,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.02,
@@ -16630,7 +16630,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.02,
@@ -16705,7 +16705,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.021,
@@ -16750,7 +16750,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.019,
@@ -17005,7 +17005,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.049,
@@ -17155,7 +17155,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.01,
@@ -17395,7 +17395,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.018,
@@ -17605,7 +17605,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.036,
@@ -18179,7 +18179,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.014,
@@ -18704,7 +18704,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.046,
@@ -19304,7 +19304,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.047,
@@ -19364,7 +19364,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.028,
@@ -19874,7 +19874,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.032,
@@ -19949,7 +19949,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.076,
@@ -20688,7 +20688,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.035,
@@ -21528,7 +21528,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.084,
@@ -22293,7 +22293,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.037,
@@ -23017,7 +23017,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.031,
@@ -23137,7 +23137,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.076,
@@ -23407,7 +23407,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.012,
@@ -23467,7 +23467,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.072,
@@ -23587,7 +23587,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.089,
@@ -23812,7 +23812,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.077,
@@ -23857,7 +23857,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.027,
@@ -24022,7 +24022,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.017,
@@ -24532,7 +24532,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.043,
@@ -24577,7 +24577,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.016,
@@ -24622,7 +24622,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.022,
@@ -25087,7 +25087,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.036,
@@ -25406,7 +25406,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.032,
@@ -25766,7 +25766,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.056,
@@ -26246,7 +26246,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.01,
@@ -26606,7 +26606,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.032,
@@ -27161,7 +27161,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.059,
@@ -27236,7 +27236,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.033,
@@ -27266,7 +27266,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.054,
@@ -28335,7 +28335,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.017,
@@ -28635,7 +28635,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.077,
@@ -28665,7 +28665,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.013,
@@ -28875,7 +28875,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.074,
@@ -28995,7 +28995,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.073,
@@ -29340,7 +29340,7 @@
     },
     {
       "band": "sub-wake",
-      "below_composed_floor": true,
+      "below_composed_floor": false,
       "below_request_interval": false,
       "below_wake_period": true,
       "configured_duration_seconds": 0.031,

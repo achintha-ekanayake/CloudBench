@@ -68,7 +68,7 @@ import statistics
 import sys
 
 # Quoted with every figure that comes from a sub-floor stage. Spelled once
-# so the two floors are described identically wherever they appear.
+# so each floor is described identically wherever it appears.
 FLOOR_A = ("below one request interval (1/rate): every set_rate restarts the pacer's epoch, "
            "so the stage's first request is not due until a full 1/rate has elapsed -- it fires nothing")
 FLOOR_B = ("below the generator's 100ms wake period: the pacing loop may not notice the stage's rate "
@@ -78,11 +78,11 @@ FLOOR_B = ("below the generator's 100ms wake period: the pacing loop may not not
 # restarts on the pacing loop's next wake-up rather than when SetRate lands.
 # Until then the ticker is still running at the previous rate's wake period,
 # so the first request is not due until 1/rate + wakePeriod(previous rate).
-FLOOR_C = ("above both documented floors but below their COMPOSITION, 1/rate + wakePeriod(previous rate): "
-           "the pacer's epoch restarts only on its next wake-up, so the stage's first request may not be due "
-           "before the stage ends. Measured by this story -- 2 of the 3 stages meeting it in the retained run "
-           "fired nothing while clearing both documented floors, which is why cmd/profile-runner now warns "
-           "about it. A 'may', not a 'will': it depends on where the wake-up lands")
+FLOOR_C = ("above one request interval but below the COMPOSITION of the two documented floors, "
+           "1/rate + wakePeriod(previous rate): the pacer's epoch restarts only on its next wake-up, so the "
+           "stage's first request may not be due before the stage ends. Measured by this story, which is why "
+           "cmd/profile-runner now warns about it. A 'may', not a 'will': whether anything fires depends on "
+           "where the wake-up lands, so the counts for this run are reported beside this text rather than in it")
 
 # The served-load floor, carried over from calibration/check-run.py rule 6
 # rather than re-derived: sixteen citable runs sat at 1.053-1.116 and the
@@ -158,6 +158,27 @@ def _one(run, pattern, what):
     return hits[0], None
 
 
+#: The per-stage fields the three figures read out of the results artifact.
+#: `configured_rate` is cross-checked against the manifest rather than
+#: trusted, but its absence still means the artifact is not the shape
+#: `cmd/profile-runner` writes.
+RESULTS_STAGE_FIELDS = ("configured_rate", "achieved_rate", "start_time", "end_time")
+
+
+def results_fields_missing(parsed):
+    """The first (stage position, field name) the results artifact is
+    missing, or None when every stage carries all of them. A `null` value
+    counts as missing: it is as unusable to a figure as an absent key, and
+    formatting it is how figure 3 used to raise TypeError."""
+    for pos, row in enumerate(parsed.get("stages", []), start=1):
+        if not isinstance(row, dict):
+            return pos, "a stage object"
+        for field in RESULTS_STAGE_FIELDS:
+            if row.get(field) is None:
+                return pos, field
+    return None
+
+
 def load(run):
     """Everything one run directory holds, or a reason it cannot be read."""
     problems = []
@@ -178,12 +199,29 @@ def load(run):
         problems.append(("manifest", f"manifest.json cannot be read: {exc}"))
 
     if results_path:
+        name = os.path.basename(results_path)
         try:
             with open(results_path) as f:
-                out["results"] = json.load(f)
-            out["results_file"] = os.path.basename(results_path)
+                parsed = json.load(f)
         except ValueError as exc:
-            problems.append(("results", f"{os.path.basename(results_path)} is not valid JSON: {exc}"))
+            problems.append(("results", f"{name} is not valid JSON: {exc}"))
+        else:
+            # Every field the three figures read, checked here rather than
+            # defaulted at the point of use. A missing `achieved_rate` used
+            # to default to 0.0, which this tool reports as "fired nothing"
+            # -- a measured claim about the generator, invented from an
+            # absent field. An artifact that does not carry what the figures
+            # need is an unreadable run, named as one, the way a second
+            # recording in one directory already is.
+            missing = results_fields_missing(parsed)
+            if missing:
+                stage, field = missing
+                problems.append(("results", f"{name} stage {stage} carries no {field!r}: the figures read "
+                                            f"configured_rate, achieved_rate, start_time and end_time per stage, "
+                                            f"and an absent field must not be read as a measured value"))
+            else:
+                out["results"] = parsed
+                out["results_file"] = name
 
     if samples_path:
         rows = []
@@ -205,23 +243,30 @@ def load(run):
 
     # cmd/profile-runner's own stderr, when the run script captured it. It
     # is not one of the figures' inputs; it is an INDEPENDENT reading of
-    # the two floors. warnShortStages computes them from the profile it
+    # the floors. warnShortStages computes them from the profile it
     # parsed, gen-trace.py computes them from the same stages in Python,
     # and if the two disagree one of them is wrong about which stages are
     # controls -- which would quietly invalidate every "unreliable" label
     # in the report. check-run.py was bought the same discipline by two
     # tools disagreeing by 535s about one run.
+    # It reads all THREE floors, but a log written before the composed-floor
+    # warning existed carries none of its lines -- and zero such lines is
+    # indistinguishable from "the runner saw none". floor_agreement reports
+    # that case as not verifiable instead of letting it pass silently.
     log = os.path.join(run, "profile-runner.log")
     if os.path.exists(log):
-        below_interval = below_wake = 0
+        below_interval = below_wake = below_composed = 0
         with open(log, errors="replace") as f:
             for line in f:
                 if "shorter than one request interval" in line:
                     below_interval += 1
                 elif "shorter than the generator" in line:
                     below_wake += 1
+                elif "but not that plus" in line:
+                    below_composed += 1
         out["runner_warnings"] = {"below_request_interval": below_interval,
-                                  "below_wake_period": below_wake}
+                                  "below_wake_period": below_wake,
+                                  "below_composed_floor": below_composed}
 
     run_json = os.path.join(run, "run.json")
     if os.path.exists(run_json):
@@ -280,11 +325,16 @@ def align_run_start(samples):
         # second the truncation allows, rather than reporting a precision
         # the data does not support.
         mid = statistics.median(lows)
+        # `uncertainty_seconds` is the HALF-width in both branches, so the
+        # interval here is a full second wide and the uncertainty is +/-0.5s.
+        # `width_seconds` is carried too because the prose kept conflating
+        # the two.
         return {"estimate": mid + 0.5, "lower": mid, "upper": mid + 1.0,
-                "uncertainty_seconds": 0.5, "rows": len(lows), "consistent": False}
+                "uncertainty_seconds": 0.5, "width_seconds": 1.0,
+                "rows": len(lows), "consistent": False}
     return {"estimate": (lower + upper) / 2.0, "lower": lower, "upper": upper,
-            "uncertainty_seconds": (upper - lower) / 2.0, "rows": len(lows),
-            "consistent": True}
+            "uncertainty_seconds": (upper - lower) / 2.0, "width_seconds": upper - lower,
+            "rows": len(lows), "consistent": True}
 
 
 # --------------------------------------------------------------------------
@@ -412,6 +462,16 @@ def _slope(xs, ys):
     if den == 0:
         return None
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den
+
+
+def _req_s(value):
+    """A rate for the text report, or "unrecorded" when the artifact carried
+    none. load() refuses a results artifact missing `achieved_rate`, so this
+    only fires for a figure-3 self-report read out of some other shape --
+    and printing the word beats raising TypeError on a None format."""
+    if value is None:
+        return "unrecorded"
+    return f"{float(value):.2f} req/s"
 
 
 def _summary(values):
@@ -559,7 +619,9 @@ def figure_achieved_rate(manifest, results):
     # on short stages that decays to nothing as a stage lengthens.
     offset_predicted, offset_observed_over_predicted, corrected_ratios = [], [], []
     for spec, r in pairs:
-        achieved = float(r.get("achieved_rate", 0.0))
+        # Not `.get(..., 0.0)`: load() refuses an artifact missing this
+        # field, so a 0.0 here is a measured zero and nothing else.
+        achieved = float(r["achieved_rate"])
         configured = spec["configured_rate"]
         duration = spec["configured_duration_seconds"]
         ratio = achieved / configured if configured else None
@@ -575,9 +637,17 @@ def figure_achieved_rate(manifest, results):
         # `warnShortStages` compute it.
         below_composed = spec.get("below_composed_floor")
         if below_composed is None:
+            # Back-derived for a manifest written before the composed floor
+            # was known, using the same predicate gen-trace.py's `floors`
+            # and `warnShortStages` use -- NEITHER documented floor, then
+            # below the composition. A different predicate here would put a
+            # different set of stages in the carve-out than the cross-check
+            # verifies.
             interval = 1.0 / configured if configured else 0.0
             prev_wake = WAKE_MAX_SECONDS if prev_rate is None else wake_period(prev_rate)
-            below_composed = (duration >= interval) and duration < interval + prev_wake
+            below_composed = (not spec["below_request_interval"]
+                              and not spec["below_wake_period"]
+                              and duration < interval + prev_wake)
         in_sound_band = spec["band"] in ("above-both", "marker-step")
         if below_composed:
             row = {"index": spec["index"], "band": spec["band"],
@@ -683,13 +753,12 @@ def figure_achieved_rate(manifest, results):
         "per_band": per_band,
         "composed_floor": {
             "caveat": FLOOR_C,
-            # Most sub-wake stages trip this too -- an interval of ~7ms plus
-            # the previous rate's wake period is usually more than their own
-            # 10-90ms -- so the total and the CARVE-OUT are different
-            # numbers and must not be conflated. The carve-out is the one
-            # that changes a headline: those stages would otherwise sit in
-            # the sound set, since their own band clears both documented
-            # floors.
+            # The flag is only set when NEITHER documented floor applies
+            # (gen-trace.py's `floors`, matching warnShortStages), so every
+            # composed-floor stage is in an otherwise-sound band and the
+            # total and the carve-out are the same number by construction.
+            # Both keys stay: report.json is parsed by other readers, and
+            # an earlier revision of this tool made them differ.
             "stages": len(composed),
             "carved_out_of_sound_set": sum(1 for r in composed if r["in_sound_band"]),
             "fired_nothing": len(composed_fired_nothing),
@@ -874,6 +943,22 @@ def served_load(manifest, results, samples, alignment):
     replay_start = parse_ts(pairs[0][1]["start_time"]) - alignment["estimate"]
     replay_end = parse_ts(pairs[-1][1]["end_time"]) - alignment["estimate"]
     expected = sum(spec["expected_requests"] for spec, _ in pairs)
+    # How much of that demand is UNCERTAIN rather than due. `manifest_for`
+    # zeroes `expected_requests` for a sub-interval stage because the pacer
+    # certainly had nothing due there -- a deterministic "will". The
+    # composed floor is a "may": whether anything fires depends on where
+    # the wake-up lands, and on the retained run 2 of its 3 such stages
+    # fired nothing while the third did. Zeroing them would assert a
+    # certainty the mechanism does not have; charging them in full
+    # overstates the demand by up to one wake period's worth each. So the
+    # denominator keeps what the schedule asked for and the uncertain part
+    # is reported beside it, letting a reader see its size for THIS run
+    # instead of this tool picking a side silently. The per-run figures are
+    # in the report, not here -- on the retained run they move the share by
+    # less than a thousandth, but a trace aimed at the composed floor could
+    # make them matter.
+    composed_specs = [spec for spec, _ in pairs if spec.get("below_composed_floor")]
+    uncertain = sum(spec["expected_requests"] for spec in composed_specs)
 
     per_pod = {}
     for r in samples:
@@ -884,14 +969,23 @@ def served_load(manifest, results, samples, alignment):
             continue
         per_pod.setdefault(r["pod"], []).append((t, float(r["request_count"])))
     served = 0.0
-    resets = 0
-    for pod, rows in per_pod.items():
+    # Both ways a pod can drop OUT of the sum, counted and named rather
+    # than only landing in report.json: either lowers the share with no
+    # explanation in the text report, and a restarted pod lowering it looks
+    # exactly like a path that did not carry the load.
+    reset_pods, thin_pods = [], []
+    for pod, rows in sorted(per_pod.items()):
         rows.sort()
         if len(rows) < 2:
+            # One in-window row cannot be differenced: nothing this pod
+            # served inside the window is knowable from it.
+            thin_pods.append(pod)
             continue
         delta = rows[-1][1] - rows[0][1]
         if delta < 0:
-            resets += 1
+            # A container restart resets every counter the sampler reads,
+            # so first-to-last is not this pod's traffic.
+            reset_pods.append(pod)
             continue
         served += delta
 
@@ -900,10 +994,17 @@ def served_load(manifest, results, samples, alignment):
         "available": True,
         "window_seconds": replay_end - replay_start,
         "pods": sorted(per_pod),
-        "counter_resets": resets,
+        "pods_counted": len(per_pod) - len(reset_pods) - len(thin_pods),
+        "counter_resets": len(reset_pods),
+        "counter_reset_pods": reset_pods,
+        "pods_too_few_rows": thin_pods,
         "served_requests": served,
         "expected_requests": expected,
+        "composed_floor_stages_charged": len(composed_specs),
+        "composed_floor_requests_charged": uncertain,
         "share": share,
+        "share_excluding_composed_floor": ((served / (expected - uncertain))
+                                           if expected - uncertain > 0 else None),
         "floor": SERVED_LOAD_FLOOR,
         "passes": None if share is None else share >= SERVED_LOAD_FLOOR,
         "limits": ("separates a dead request path from a live one only -- no calibrated behaviour between "
@@ -922,24 +1023,56 @@ def floor_agreement(manifest, runner_warnings):
 
     `warnShortStages` warns once per stage per floor it crosses, from the
     profile it parsed. `gen-trace.py` labels the same stages in Python. The
-    two counts must match exactly, because every "unreliable" label in this
+    counts must match exactly, because every "unreliable" label in this
     report rests on the manifest's flags and nothing else would notice if
-    they were wrong."""
-    expected_interval = sum(1 for s in manifest["stages"] if s["below_request_interval"])
-    expected_wake = sum(1 for s in manifest["stages"] if s["below_wake_period"])
+    they were wrong.
+
+    All three floors are compared, but the composed floor needs one extra
+    rule. Its warning was added BY this story, so a log captured before it
+    existed carries zero such lines -- which is indistinguishable from "the
+    runner looked and found none". When the manifest labels composed-floor
+    stages and the log shows none at all, the composed half is reported as
+    NOT VERIFIABLE rather than agreeing: for such a run the composed-floor
+    section rests on `manifest.json` alone, with no independent reading
+    behind it, and saying so is the whole point of this check."""
+    expected = {
+        "below_request_interval": sum(1 for s in manifest["stages"] if s["below_request_interval"]),
+        "below_wake_period": sum(1 for s in manifest["stages"] if s["below_wake_period"]),
+        # A manifest predating the composed floor carries no such key.
+        "below_composed_floor": sum(1 for s in manifest["stages"] if s.get("below_composed_floor")),
+    }
     if not runner_warnings:
-        return {"available": False, "expected_below_request_interval": expected_interval,
-                "expected_below_wake_period": expected_wake,
+        return {"available": False,
+                "expected": expected,
                 "reason": "no profile-runner.log beside the artifacts, so the runner's own reading of the "
-                          "two floors cannot be compared with the manifest's"}
+                          "three floors cannot be compared with the manifest's"}
+
+    warned = {k: runner_warnings.get(k, 0) for k in expected}
+    documented_agree = (expected["below_request_interval"] == warned["below_request_interval"]
+                        and expected["below_wake_period"] == warned["below_wake_period"])
+    # The log predates the warning: the manifest says there are such stages
+    # and the runner emitted not one line about any of them.
+    composed_unverifiable = expected["below_composed_floor"] > 0 and warned["below_composed_floor"] == 0
+    composed_agree = (not composed_unverifiable
+                      and expected["below_composed_floor"] == warned["below_composed_floor"])
     return {
         "available": True,
-        "expected_below_request_interval": expected_interval,
-        "expected_below_wake_period": expected_wake,
-        "warned_below_request_interval": runner_warnings["below_request_interval"],
-        "warned_below_wake_period": runner_warnings["below_wake_period"],
-        "agrees": (expected_interval == runner_warnings["below_request_interval"]
-                   and expected_wake == runner_warnings["below_wake_period"]),
+        "expected": expected,
+        "warned": warned,
+        # Kept at their original spellings as well: report.json is an
+        # artifact other readers already parse, and dropping the flat keys
+        # would break them for no gain.
+        "expected_below_request_interval": expected["below_request_interval"],
+        "expected_below_wake_period": expected["below_wake_period"],
+        "warned_below_request_interval": warned["below_request_interval"],
+        "warned_below_wake_period": warned["below_wake_period"],
+        "documented_floors_agree": documented_agree,
+        "composed_floor_agrees": composed_agree,
+        "composed_floor_unverifiable": composed_unverifiable,
+        # `agrees` now means "every floor this log can speak for matches".
+        # It is deliberately NOT true when the composed half is
+        # unverifiable, so the text report has to say so.
+        "agrees": documented_agree and (composed_agree or not expected["below_composed_floor"]),
     }
 
 
@@ -1011,19 +1144,40 @@ def rows(report):
     fa = report.get("floor_agreement", {})
     if not fa.get("available"):
         out.append(("WARN", "floor agreement", fa.get("reason", "not available")))
-    elif fa["agrees"]:
-        out.append(("PASS", "floor agreement", f"cmd/profile-runner warned about exactly the stages the manifest "
-                                               f"labels: {fa['warned_below_request_interval']} below one request "
-                                               f"interval and {fa['warned_below_wake_period']} below the wake period. "
-                                               "Every 'unreliable' label below rests on these flags, so the two "
-                                               "readings of the floors have to match"))
     else:
-        out.append(("FAIL", "floor agreement", f"the manifest labels {fa['expected_below_request_interval']} stages "
-                                               f"below one request interval and {fa['expected_below_wake_period']} "
-                                               f"below the wake period, but cmd/profile-runner warned about "
-                                               f"{fa['warned_below_request_interval']} and "
-                                               f"{fa['warned_below_wake_period']}: the two tools disagree about which "
-                                               "stages are controls, so no 'unreliable' label below can be trusted"))
+        exp, warned = fa["expected"], fa["warned"]
+        if fa["documented_floors_agree"]:
+            out.append(("PASS", "floor agreement", f"cmd/profile-runner warned about exactly the stages the manifest "
+                                                   f"labels for the two documented floors: "
+                                                   f"{warned['below_request_interval']} below one request interval and "
+                                                   f"{warned['below_wake_period']} below the wake period. Every "
+                                                   "'unreliable' label below rests on these flags, so the two readings "
+                                                   "of the floors have to match"))
+        else:
+            out.append(("FAIL", "floor agreement", f"the manifest labels {exp['below_request_interval']} stages below "
+                                                   f"one request interval and {exp['below_wake_period']} below the wake "
+                                                   f"period, but cmd/profile-runner warned about "
+                                                   f"{warned['below_request_interval']} and "
+                                                   f"{warned['below_wake_period']}: the two tools disagree about which "
+                                                   "stages are controls, so no 'unreliable' label below can be trusted"))
+        if fa["composed_floor_unverifiable"]:
+            out.append(("WARN", "floor agreement (composed)",
+                        f"the manifest labels {exp['below_composed_floor']} stage(s) below the composed floor and this "
+                        "run's profile-runner.log carries no composed-floor warning at all -- the log predates that "
+                        "warning, so the composed-floor section below rests on manifest.json alone with no independent "
+                        "reading behind it. Not a disagreement; an unverified half"))
+        elif not exp["below_composed_floor"]:
+            out.append(("INFO", "floor agreement (composed)",
+                        "the manifest labels no stage below the composed floor, so there is nothing to cross-check"))
+        elif fa["composed_floor_agrees"]:
+            out.append(("PASS", "floor agreement (composed)",
+                        f"cmd/profile-runner warned about exactly the {warned['below_composed_floor']} composed-floor "
+                        "stage(s) the manifest labels"))
+        else:
+            out.append(("FAIL", "floor agreement (composed)",
+                        f"the manifest labels {exp['below_composed_floor']} stage(s) below the composed floor but "
+                        f"cmd/profile-runner warned about {warned['below_composed_floor']}: the two tools disagree, so "
+                        "the composed-floor carve-out below cannot be trusted"))
 
     if "completion" not in report:
         return out
@@ -1056,6 +1210,34 @@ def rows(report):
                                            f"{sl['floor']} floor: the request path did not carry this trace, so "
                                            "nothing here measures a replay of it -- note achieved_rate is the "
                                            "generator's send rate and passes anyway"))
+    if sl.get("available") and sl.get("composed_floor_stages_charged"):
+        out.append(("INFO", "served load (uncertain demand)",
+                    f"{sl['composed_floor_requests_charged']:.1f} of the "
+                    f"{sl['expected_requests']:.0f} requests in the denominator come from "
+                    f"{sl['composed_floor_stages_charged']} composed-floor stage(s), where whether anything was due "
+                    "at all depends on where the pacer's wake-up landed. They are charged in full rather than zeroed, "
+                    "because the composed floor is a 'may' and the sub-interval zero is a 'will'; excluding them "
+                    f"would read {sl['share_excluding_composed_floor']:.3f} instead of {sl['share']:.3f}"))
+    if sl.get("available"):
+        # Printed unconditionally, pass or fail: a pod dropped from the sum
+        # lowers the share, and without this line the text report gives no
+        # reason for it.
+        if sl["counter_reset_pods"] or sl["pods_too_few_rows"]:
+            parts = []
+            if sl["counter_reset_pods"]:
+                parts.append(f"{len(sl['counter_reset_pods'])} pod(s) whose counter went backwards "
+                             f"({', '.join(p[-12:] for p in sl['counter_reset_pods'])}) -- a container restarted, so "
+                             "first-to-last is not that pod's traffic")
+            if sl["pods_too_few_rows"]:
+                parts.append(f"{len(sl['pods_too_few_rows'])} pod(s) with fewer than two in-window rows "
+                             f"({', '.join(p[-12:] for p in sl['pods_too_few_rows'])}) -- nothing to difference")
+            out.append(("WARN", "served load (pods dropped)",
+                        f"{sl['pods_counted']} of {len(sl['pods'])} pod(s) are in the sum above; dropped: "
+                        + "; ".join(parts) + ". Each one lowers the share without the path having failed"))
+        else:
+            out.append(("INFO", "served load (pods dropped)",
+                        f"all {sl['pods_counted']} pod(s) in the window are in the sum: no counter reset and no pod "
+                        "with too few rows to difference"))
 
     # ---- figure 1
     f1 = report["figures"]["stage_timing"]
@@ -1138,11 +1320,16 @@ def rows(report):
                                                     f"{b['ratio']['median']:.3f}"))
         cf = f2["composed_floor"]
         if cf["stages"]:
+            fired = cf["fired_nothing"]
             out.append(("INFO", "figure 2 composed floor",
-                        f"{cf['stages']} stage(s) trip it, {cf['fired_nothing']} of them reporting achieved_rate 0. "
-                        f"{cf['carved_out_of_sound_set']} were in an otherwise-sound band and are therefore CARVED OUT "
-                        f"of the figure above ({cf['carved_out_fired_nothing']} of those fired nothing); the rest are "
-                        f"sub-wake stages, already unreliable for their own floor. {cf['caveat']}"))
+                        f"{cf['stages']} stage(s) trip it and are CARVED OUT of the figure above; "
+                        + (f"{fired} of them reported achieved_rate 0 -- stages that cleared both documented floors "
+                           "and fired nothing anyway, which is the finding this check exists to surface"
+                           if fired else
+                           "none of them reported achieved_rate 0 on this run, so here the floor is a risk the trace "
+                           "did not realise -- it is a 'may', and these stages are excluded for that reason rather "
+                           "than because they failed")
+                        + f". {cf['caveat']}"))
         else:
             out.append(("INFO", "figure 2 composed floor", "no stage in this run trips the composed floor "
                                                            f"(1/rate + wakePeriod(previous rate)), so the sound set "
@@ -1170,8 +1357,10 @@ def rows(report):
         if not f3["clock_alignment_consistent"]:
             out.append(("WARN", "figure 3 clock alignment", "the sample rows' truncated ts and their "
                                                             "seconds_since_start do not intersect: the wall clock moved "
-                                                            "relative to the recorder's elapsed time, so the figure "
-                                                            "carries a full second of alignment uncertainty"))
+                                                            "relative to the recorder's elapsed time, so the alignment "
+                                                            "interval is widened to the full second the truncation "
+                                                            "allows -- an uncertainty of +/-0.5s, which is what the "
+                                                            "figure's resolution above carries"))
         lat, upper = f3["latency_point_seconds"], f3["latency_upper_seconds"]
         if lat and f3["all_brackets_open_below"]:
             # Every bracket is open below: the series ruled out nothing
@@ -1205,7 +1394,7 @@ def rows(report):
                             + (" (open below: the first interval after the change had already crossed, so nothing "
                                "earlier is excluded)" if s.get("bracket_is_open_below") else "")
                             + f", point {s['latency_point_seconds']:.3f}s. Generator self-report beside it: achieved_rate "
-                            f"{s['artifact_achieved_rate_pre']:.2f} -> {s['artifact_achieved_rate_post']:.2f} req/s "
+                            f"{_req_s(s['artifact_achieved_rate_pre'])} -> {_req_s(s['artifact_achieved_rate_post'])} "
                             "(not the measurement)"))
             else:
                 out.append(("WARN", f"figure 3 step {s['marker']}", f"unresolved: {s.get('reason', 'unknown')}"))

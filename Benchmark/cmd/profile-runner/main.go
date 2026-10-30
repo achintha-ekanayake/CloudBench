@@ -147,13 +147,25 @@ func generatorWakePeriodFor(interval time.Duration) time.Duration {
 // until then the ticker is still running at the PREVIOUS rate's wake
 // period. So the first request of a stage is not due until
 // 1/rate + wakePeriod(previous interval) has elapsed, and a stage that
-// clears 1/rate by less than that still fires ZERO requests. In the
-// retained run (Benchmark/trace-replay/runs/20261030T180710Z-trace-replay)
-// 3 of 1415 stages above both documented floors met this condition and 2 of
-// them fired nothing at all -- e.g. 12 req/s for 149ms directly after a 1.1
-// req/s stage: 1/12 = 83ms clears floor 1, but the previous stage's 100ms
-// wake period pushes the first due request past the stage's end. Figure 2
-// of that run (the achieved-rate series) is what exposed it.
+// clears 1/rate by less than that still fires ZERO requests. Measured on
+// the retained run (Benchmark/trace-replay/runs/20261030T180710Z-trace-replay,
+// whose report.json carries the per-run counts -- they are deliberately not
+// quoted here, where they would go stale). The shape of it: 12 req/s for
+// 149ms directly after a 1.1 req/s stage, where 1/12 = 83ms clears floor 1
+// but the previous stage's 100ms wake period pushes the first due request
+// past the stage's end. Figure 2 of that run (the achieved-rate series) is
+// what exposed it.
+//
+// Reported only when NEITHER documented floor already fired. Floor 1
+// already says the stage fires nothing, and floor 2 already says its rate
+// may never take effect and the previous stage's may run instead -- which
+// is the same pacer behaviour seen from the other side, and an author who
+// has been told that learns nothing from a second line about it. On the
+// retained trace that suppression is most of the difference: almost every
+// composed-floor stage there is also below the wake period, so warning
+// unconditionally would print a redundant line for each of them and bury
+// the handful of stages that clear both documented floors -- which are the
+// only ones this warning exists to catch.
 //
 // The previous stage's rate is known here for every stage but the first,
 // because this function sees the whole ordered sequence. For the first
@@ -170,17 +182,16 @@ func warnShortStages(w io.Writer, stages []parsedStage) {
 	for i, stage := range stages {
 		interval := time.Duration(float64(time.Second) / stage.Rate)
 		belowInterval := interval > 0 && stage.Duration < interval
+		belowWake := stage.Duration < generatorWakePeriod
 		if belowInterval {
 			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) holds %v req/s for %v, shorter than one request interval (%v) -- it will fire no requests at all\n", i+1, stage.origin(), stage.Rate, stage.Duration, interval)
 		}
-		if stage.Duration < generatorWakePeriod {
+		if belowWake {
 			fmt.Fprintf(w, "profile-runner: warning: stage %d (%s) lasts %v, shorter than the generator's %v wake period -- its rate may never take effect, and the preceding stage's rate may run instead\n", i+1, stage.origin(), stage.Duration, generatorWakePeriod)
 		}
-		// Floor 3, only reported when floor 1 did not already fire: a stage
-		// below 1/rate is already named as firing nothing, and saying it
-		// twice would bury the cases floor 1 misses -- which are the whole
-		// point of this warning.
-		if interval <= 0 || belowInterval {
+		// Floor 3, reported only when NEITHER documented floor fired --
+		// see the doc comment above for why floor 2 suppresses it too.
+		if interval <= 0 || belowInterval || belowWake {
 			continue
 		}
 		prevWake := generatorWakePeriod

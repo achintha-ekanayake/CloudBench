@@ -3,10 +3,18 @@
 **What this is.** CAP-9 asks one question: *can `cmd/profile-runner` and
 `set_rate` replay a trace of thousands of short stages in real time?* The
 pieces already existed and nothing had ever run a long trace end to end,
-while two floors were already documented as biting exactly this case. This
+while two floors were already documented as biting exactly this case — and a
+third, their composition, turned out to bite harder. This
 directory is the check, not a feature: a trace generator, an analysis tool,
-the tests that pin both, and one retained live run. Nothing under
-`Benchmark/cmd/` or `Benchmark/internal/` was changed by it.
+the tests that pin both, and one retained live run.
+
+It changed **one** thing in the production tree, because the run found one
+thing broken: `warnShortStages` in `Benchmark/cmd/profile-runner/main.go`
+grew a third warning, for the composed floor described below — a stage can
+clear both documented floors and still fire nothing, and before this run
+nothing told the profile's author. `set_rate`'s accepted range, open-loop
+pacing (AD-23) and `AchievedRate`'s semantics are all untouched; see *What
+was deliberately not changed*.
 
 **The check reports; the human judges.** No pass threshold for CAP-9 is
 invented here. The run reports CAP-9's three figures with the conditions and
@@ -17,9 +25,9 @@ served-load floor, which is not a judgement about CAP-9 but a statement that
 the run measured a live request path at all, and it is carried over from the
 data that set it (`calibration/check-run.py` rule 6) rather than chosen here.
 
-## The two floors (and a third thing the run found)
+## The two documented floors, and the third this run found
 
-`cmd/profile-runner`'s `warnShortStages` already documents two floors the
+`cmd/profile-runner`'s `warnShortStages` documented two floors the
 generator imposes on how briefly a rate can be held. They come from
 `internal/controlplane/workloadgen`, and both were found by the epic-7
 retrospective (`A9`, `A48`) and documented rather than fixed, with Story 10
@@ -45,24 +53,46 @@ unreliable and reports, as the control's evidence, how many of them had an
 their own — and how many did not, because *which* rate actually ran is not
 recoverable per stage.
 
-**A third interaction, measured by this story and not previously
-documented.** `SetRate` resets `windowStart` and `firedCount` immediately,
-under the mutex. `run()`'s pacing loop only restarts its *epoch* on its next
-wake-up — and until then its ticker is still running at the **previous**
-rate's wake period. So the achieved-rate window opens up to
-`wakePeriod(previous rate)` **before** the pacing epoch does, and a stage's
+**Floor C — the two composed. Measured by this run, and the one thing it
+proved broken.** The two floors above are not independent, and their
+composition is the binding one. `SetRate` resets `windowStart` and
+`firedCount` immediately, under the mutex — but `run()`'s pacing loop only
+restarts its *epoch* on its next wake-up, and until then its ticker is still
+running at the **previous** rate's wake period. So a stage's first request is
+not due until
+
+    1/rate + wakePeriod(previous rate)
+
+has elapsed, and **a stage that clears both documented floors can still fire
+zero requests.** Three stages in the retained trace met that condition and
+two of them fired nothing. `warnShortStages` under-warned, and nothing told
+the profile's author; it now carries a third warning, emitted only where
+neither documented floor already covers the stage (floor A already says the
+stage fires nothing, floor B already says its rate may never take effect).
+Unlike the other two this one is a **"may"**, not a "will": whether anything
+fires depends on where the wake-up lands.
+
+*Consequence for the analysis:* such a stage is carved out of figure 2's
+quotable set even though its band clears both documented floors — on the
+retained run, leaving them in put a `0.000` minimum in a headline that
+claimed to cover only sound stages.
+
+**The same mechanism also biases `achieved_rate` on every short stage**, not
+only the ones that fire nothing. Because the window opens up to
+`wakePeriod(previous rate)` before the pacing epoch does, a stage's
 `achieved_rate` under-reports by about
 
     rate × wakePeriod(previous rate)   requests
 
 which is up to `rate × 100ms` when the previous stage was slow. No requests
 are lost — they were never due — and the offset decays to nothing as a stage
-lengthens. It is a **reporting** offset on short stages, and it is the reason
-a raw per-stage `achieved_rate` on a mixed trace must not be read as the
-generator missing its rate. `analyse-run.py` reports it as a hypothesis with
-a predicted magnitude, and reports the raw series as the figure of record
-beside the offset-corrected one. See *The run of record* below for what it
-measured, and *What was deliberately not changed* for why nothing was fixed.
+lengthens. It is a **reporting** offset, and it is the reason a raw per-stage
+`achieved_rate` on a mixed trace must not be read as the generator missing
+its rate. `analyse-run.py` reports it as a hypothesis with a predicted
+magnitude, and keeps the raw series as the figure of record beside the
+offset-corrected one. See *The run of record* for what it measured, and
+*What was deliberately not changed* for why the warning was fixed and the
+offset was not.
 
 ## Generating a trace
 
@@ -92,6 +122,13 @@ range and a minority of stages sit below each floor *on purpose*:
 | `sub-interval` | 110ms–(1/rate) at 0.5–2.0 req/s | **yes** | no |
 | `sub-both` | 20–90ms at 1–5 req/s | **yes** | **yes** |
 | `marker-step` | a 4s hold at each of two rates, bracketing one large change | no | no |
+
+Floor C is **not** a band, because it is a property of a stage *and its
+predecessor* rather than of a stage alone: it cuts across the bands. The
+trace does not aim at it — such stages fall out of the draw, and the manifest
+flags each one and reports the count. By construction a floor-C stage is
+always in `above-both` or `marker-step`, since the other three bands are
+below a documented floor already.
 
 Each control isolates one floor (or both), so the analysis's reporting rules
 are exercised by data with a known answer rather than asserted in prose.
@@ -223,8 +260,9 @@ parts leave uncovered. The remaining half-width is reported as the alignment
 uncertainty and **added to figure 3's resolution**, because a figure joined
 across two clocks cannot be quoted more precisely than the join. If the
 intervals do not intersect (the wall clock moved relative to the recorder's
-elapsed time) the tool says so and widens the uncertainty to the full second
-rather than reporting a precision the data does not support.
+elapsed time) the tool says so and widens the interval to the full second the
+truncation allows — an uncertainty of **±0.5s**, since the reported figure is
+the half-width — rather than reporting a precision the data does not support.
 
 **The served-load rule.** `achieved_rate` is the generator's open-loop *send*
 rate, not successful responses: in Story 8.7's collapsed run it read
@@ -259,14 +297,17 @@ tools disagreeing by 535s about the same run.
 
 The fixtures are **synthetic and built in code**, not committed as a run
 directory: a hand-written run directory sitting beside `runs/` would be
-indistinguishable from a measurement. They model the two floors and one known
-rate-change lag, so each reporting rule is exercised against a known answer.
-The sharpest of them: the fixture's artifact reports every stage's
+indistinguishable from a measurement. They model all three floors and one
+known rate-change lag, so each reporting rule is exercised against a known
+answer. The sharpest of them: the fixture's artifact reports every stage's
 `achieved_rate` as **exactly** its configured rate while the sample series
 carries a 0.6s lag, so a latency computed from `achieved_rate` would come out
-at zero — and the test asserts the measured figure is the lag. The fixture
-also fills the derived `served_rate` column with `-999` everywhere, so a tool
-that read it could not produce the right numbers. The retained run under
+at zero — and the test asserts the measured figure is the lag. A second
+fixture holds 12 req/s for 149ms directly after a 1.1 req/s stage, the shape
+the live run caught, so the floor-C carve-out is exercised rather than
+asserted. The fixture also fills the derived `served_rate` column with
+`-999` everywhere, so a tool that read it could not produce the right
+numbers. The retained run under
 `runs/` is tested too, for what a real run can pin: that it still parses,
 that no rule crashes on it, and that all three figures are present.
 
@@ -277,7 +318,101 @@ artifact, sample JSONL, `run.json` and `report.json` together, the way
 `calibration/runs/` retains a run. `run.json` carries the conditions; the
 figures and their resolutions are in `report.json` and summarised below.
 
-<!-- RUN-OF-RECORD -->
+**`runs/20261030T180710Z-trace-replay`** — the one retained run.
+
+**Conditions.** kind, single node, four Go domain services at the chart's
+250m/256Mi, warm-up dial **off**, `frontend` at 1 replica and `catalog` at 3,
+nothing else scheduled. Trace: seed 20261030, **2,000 stages**, 795.188s
+configured, 12 marker steps (20 ↔ 120 req/s, 4s each half), mean offered rate
+~67 req/s. `frontend` recorded at a **250ms** requested scrape interval
+(0.400s achieved — a scrape takes time, and the figures use the measured
+median, not the request). 15s pre-roll and post-roll. Replay 2026-10-30
+18:07:30Z → 18:20:49Z.
+
+**It replayed end to end.** All 2,000 stages ran; `completion` and `served
+load` both PASS. The pods served **50,353 requests against the 53,309 the
+schedule asked for (0.945)**, well clear of the 0.5 floor — so the request
+path carried the trace and the figures below describe a live run, not a dead
+one with a healthy-looking `achieved_rate`.
+
+**Figure 1 — stage timing error.** Resolution: `cmd/profile-runner`'s own
+`time.Now()` reads; no cluster signal, no second clock.
+- Held error (`end − start` minus configured): median **+0.37ms**, p95
+  +0.78ms, max +3.04ms over all 2,000 stages.
+- Inter-stage gap (the `set_rate` + status round trips): median **1.75ms**,
+  p95 2.45ms, max 4.15ms.
+- Cumulative drift: **+4.497s over 2,000 stages**, i.e. 0.57% of the
+  configured 795s. Drift *per stage* at the ten checkpoints reads 2.25, 2.27,
+  2.24, 2.24, 2.25, 2.24, 2.24, 2.24, 2.24, 2.25ms — **flat, so the cost is
+  constant per stage and does not compound**. That distinction is the figure;
+  a compounding cost would have shown the series rising.
+- 584 of the 2,000 stages sit below a floor. The figure does not rest on
+  them: a floor governs whether the generator *fires*, not how long the
+  runner held the stage.
+
+**Figure 2 — the achieved-rate series** (the generator's self-report).
+Resolution: a ~`d`-long window and one whole request, i.e. ±`1/d` req/s.
+- Over the **1,413** quotable stages (`above-both` and `marker-step`, with
+  the composed-floor stages carved out): achieved/configured median
+  **0.954**, mean 0.923, p95 0.990, max 1.135, min 0.277.
+- 587 of those 1,413 read within **one whole request** of their configured
+  rate. By stage length: under-200ms median 0.907, 200–500ms 0.949,
+  500ms-and-over 0.972 — the shortest stages carry the coarsest window, so
+  they spread most.
+- Counted in requests instead of as a ratio: median **+1.12** requests
+  short, p95 +6.47, max +12.96.
+- **Floor A control:** all **336** stages below one request interval
+  reported `achieved_rate` 0 — fired nothing, exactly as documented — and
+  none reported a non-zero rate.
+- **Floor B control:** of 248 sub-wake stages, **99** reported a rate closer
+  to the *previous* stage's configured rate than to their own, against 100
+  closer to their own. The near-even split is why every sub-wake stage is
+  marked unreliable rather than reinterpreted: which rate actually ran is
+  not recoverable per stage.
+- **The epoch/window offset.** On the 747 quotable stages where the
+  prediction exceeds one request, the observed shortfall over the predicted
+  `rate × wakePeriod(previous rate)` is median **0.755** (mean 0.780;
+  predicted magnitude median 1.06 requests, max 15.00). Adding the predicted
+  offset back moves the ratio to median **1.001**. The mechanism therefore
+  accounts for most of the raw spread — but it is a hypothesis with a
+  predicted magnitude, and the raw series stays the figure of record.
+
+**Figure 3 — rate-change latency.** From consecutive per-pod `request_count`
+differences, never from `achieved_rate`. Resolution: one scrape interval
+(**0.400s**, the measured median tick gap) plus **0.024s** of clock-alignment
+uncertainty.
+- All **12 of 12** marker steps resolved, and every bracket is **open
+  below** — so this figure is an **upper bound, not a point estimate**. Each
+  rate change had taken effect within **0.634s (median)**, 0.463s (best) to
+  0.791s (worst). The series excludes nothing earlier, so the true latency
+  may be anywhere from 0 up to those bounds.
+- The generator's own documented propagation delay is at most one 100ms wake
+  period, which is **below this instrument's resolution**. So the run is
+  consistent with the documented bound and cannot tighten it; a finer figure
+  needs a faster signal than a pod-proxy scrape, which this check is not
+  allowed to add.
+- Measured levels tracked the configured ones closely at every step (e.g.
+  20.0 → 120.0 req/s configured, 20.0 → 120.0 measured). The artifact's own
+  `achieved_rate` is printed beside each step as the generator's self-report,
+  never as the measurement.
+
+**What the run found.** The composed floor: `1/rate + wakePeriod(previous
+rate)`. Three stages in this trace cleared both documented floors and still
+fell below their composition, and **two of the three fired nothing at all** —
+e.g. 12 req/s held for 149ms directly after a 1.1 req/s stage, where 1/12 =
+83ms clears floor A and 149ms clears floor B, but the predecessor's 100ms
+wake period pushes the first due request past the stage's end. Nothing warned
+about those stages before this run; `warnShortStages` now does.
+
+**One caveat on the retained artifacts.** `manifest.json` was re-derived
+after the run with the composed-floor flag added — the stage list is
+byte-identical (the trace is deterministic from its seed, and `trace.yaml` is
+the untouched file the runner actually replayed), and only derived floor
+metadata changed. `profile-runner.log` predates the third warning and so
+carries none of its lines, which is why `analyse-run.py` reports the
+composed-floor half of the floor cross-check as **not verifiable** for this
+run rather than as agreeing: that section rests on `manifest.json` alone. A
+re-run would close it.
 
 ## What was deliberately not changed
 
@@ -293,13 +428,31 @@ figures and their resolutions are in `report.json` and summarised below.
 - **No change to the 10s metrics window (AD-15) or to any metric name, label
   or unit (AD-4).**
 - **No seeded arrival process** — out of scope for this spec.
-- **Nothing in `Benchmark/cmd/` or `Benchmark/internal/`.** The one
-  production-tree change is the `check-trace-replay` target in
-  `Benchmark/Makefile`, which puts these tools inside `make verify`.
+- **Nothing in `Benchmark/internal/`.** Two production-tree changes only:
+  the `check-trace-replay` target in `Benchmark/Makefile`, which puts these
+  tools inside `make verify`, and `warnShortStages`'s third warning in
+  `Benchmark/cmd/profile-runner/main.go` — the one thing the run proved
+  broken. That warning adds a line of output and changes no behaviour: it
+  gates nothing, rejects nothing, and the run proceeds exactly as before.
 
 Fixing the epoch/window offset would mean changing either `AchievedRate`'s
 window or the pacer's epoch reset, and both touch the single definition this
 spec's constraints protect — so it is recorded as a measured finding for a
 human to decide on, not fixed here. The polling-not-signalling design it
 comes from was a deliberate choice (Story 5.2) made to avoid a
-`Stop()`/`SetRate()` race on an unbuffered channel.
+`Stop()`/`SetRate()` race on an unbuffered channel. The *warning* was
+fixable without touching any of that, which is why it was the one thing
+fixed.
+
+**Why a composed-floor stage still charges the served-load denominator.**
+`manifest.json` zeroes `expected_requests` for a sub-interval stage, because
+the pacer certainly had nothing due there — a deterministic "will". The
+composed floor is a "may": whether anything fires depends on where the
+wake-up landed, and on the retained run two of its three such stages fired
+nothing while the third did. Zeroing them would assert a certainty the
+mechanism does not have, and charging them in full overstates the demand by
+up to one wake period's worth each. So the denominator keeps what the
+schedule asked for, and `analyse-run.py` reports how much of it is uncertain
+plus what the share would read without it — on the retained run that moves
+nothing (0.945 either way), but a trace aimed at the composed floor could
+make it matter.

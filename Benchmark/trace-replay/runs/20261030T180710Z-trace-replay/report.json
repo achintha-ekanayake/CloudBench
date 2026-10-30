@@ -5,7 +5,8 @@
     "lower": 1793383635.198221,
     "rows": 2070,
     "uncertainty_seconds": 0.024382829666137695,
-    "upper": 1793383635.2469866
+    "upper": 1793383635.2469866,
+    "width_seconds": 0.04876565933227539
   },
   "completion": {
     "complete": true,
@@ -51,7 +52,7 @@
       "composed_floor": {
         "carved_out_fired_nothing": 2,
         "carved_out_of_sound_set": 3,
-        "caveat": "above both documented floors but below their COMPOSITION, 1/rate + wakePeriod(previous rate): the pacer's epoch restarts only on its next wake-up, so the stage's first request may not be due before the stage ends. Measured by this story -- 2 of the 3 stages meeting it in the retained run fired nothing while clearing both documented floors, which is why cmd/profile-runner now warns about it. A 'may', not a 'will': it depends on where the wake-up lands",
+        "caveat": "above one request interval but below the COMPOSITION of the two documented floors, 1/rate + wakePeriod(previous rate): the pacer's epoch restarts only on its next wake-up, so the stage's first request may not be due before the stage ends. Measured by this story, which is why cmd/profile-runner now warns about it. A 'may', not a 'will': whether anything fires depends on where the wake-up lands, so the counts for this run are reported beside this text rather than in it",
         "examples": [
           {
             "achieved_rate": 32.28908964415115,
@@ -81,8 +82,8 @@
             "previous_rate": 19.0
           }
         ],
-        "fired_nothing": 51,
-        "stages": 100
+        "fired_nothing": 2,
+        "stages": 3
       },
       "epoch_offset": {
         "mechanism": "SetRate resets windowStart immediately, but run()'s pacing loop only notices the new interval on its next wake-up -- still ticking at the PREVIOUS rate's wake period -- so the achieved-rate window opens up to wakePeriod(previous rate) before the pacing epoch does. Predicted under-report: rate * wakePeriod(previous rate) requests, up to rate * 100ms after a slow stage. The requests were never due, so none are lost; this is a reporting offset on short stages. HYPOTHESIS with a predicted magnitude, not a measured cause",
@@ -297,6 +298,7 @@
       "sub_wake_previous_rate_fits_better": 99
     },
     "rate_change_latency": {
+      "all_brackets_open_below": true,
       "available": true,
       "clock_alignment_consistent": true,
       "clock_alignment_uncertainty_seconds": 0.024382829666137695,
@@ -309,6 +311,14 @@
         "min": 0.23139359031915774,
         "n": 12,
         "p95": 0.37957030419079274
+      },
+      "latency_upper_seconds": {
+        "max": 0.7912318368429396,
+        "mean": 0.6290112262620949,
+        "median": 0.6338692715598597,
+        "min": 0.4627871806383155,
+        "n": 12,
+        "p95": 0.7591406083815855
       },
       "method": "consecutive per-pod request_count differences from cmd/scaleout-recorder's sample JSONL, summed across pods per tick; never achieved_rate",
       "resolution": "one scrape interval (0.400s, the median derivable tick gap) plus 0.024s of alignment uncertainty between the runner's clock and the recorder's; a rate change inside a stage shorter than the scrape interval is below this instrument's resolution and is not timed here",
@@ -22674,10 +22684,23 @@
     }
   },
   "floor_agreement": {
-    "agrees": true,
+    "agrees": false,
     "available": true,
+    "composed_floor_agrees": false,
+    "composed_floor_unverifiable": true,
+    "documented_floors_agree": true,
+    "expected": {
+      "below_composed_floor": 3,
+      "below_request_interval": 336,
+      "below_wake_period": 361
+    },
     "expected_below_request_interval": 336,
     "expected_below_wake_period": 361,
+    "warned": {
+      "below_composed_floor": 0,
+      "below_request_interval": 336,
+      "below_wake_period": 361
+    },
     "warned_below_request_interval": 336,
     "warned_below_wake_period": 361
   },
@@ -22688,12 +22711,16 @@
   "problems": [],
   "run": "20261030T180710Z-trace-replay",
   "runner_warnings": {
+    "below_composed_floor": 0,
     "below_request_interval": 336,
     "below_wake_period": 361
   },
   "samples_truncated_lines": 0,
   "served_load": {
     "available": true,
+    "composed_floor_requests_charged": 8.419,
+    "composed_floor_stages_charged": 3,
+    "counter_reset_pods": [],
     "counter_resets": 0,
     "expected_requests": 53308.528,
     "floor": 0.5,
@@ -22702,8 +22729,11 @@
     "pods": [
       "frontend-cc78ccf98-lql7b"
     ],
+    "pods_counted": 1,
+    "pods_too_few_rows": [],
     "served_requests": 50353.0,
     "share": 0.9445580639555458,
+    "share_excluding_composed_floor": 0.9447072612928428,
     "window_seconds": 799.687903881073
   },
   "trace": {
