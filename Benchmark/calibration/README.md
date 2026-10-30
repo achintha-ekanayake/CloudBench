@@ -273,8 +273,11 @@ differing by less than that range. A near-no-op curve is indistinguishable
 from no curve at this instrument's resolution, which is what `go-like`'s
 window-floor tolerance already says.
 
-**A preset dials three services, and that configuration is not validated.**
-`-f jvm-like.yaml` at `capacity: 0.11` on all three killed the request path:
+**A preset dialling three services is not a validated configuration, which
+is why no preset ships that way any more (2026-10-29).** The three measured
+presets dial `catalog` alone and carry `frontend` and `checkout` as
+commented aliases, because `-f jvm-like.yaml` at `capacity: 0.11` on all
+three killed the request path:
 85 requests in 25 minutes, 308 failed scrapes, `served load` 0.001. That run
 also showed `achieved_rate` to be the generator's open-loop **send** rate --
 it read 199.96/200 while nothing was served -- so `check-run.py` now has a

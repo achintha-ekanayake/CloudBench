@@ -149,12 +149,18 @@ this story's Stage 0), the first caused by a runtime being genuinely slow
 rather than a chart timing being stale, and the first where the probe kills
 a pod that is already warm and serving.
 
-## Every preset dials three services, and that configuration is not validated
+## Presets dial `catalog` only; the three-service configuration is not validated
 
-Every preset here carries a `warmup` block for `frontend`, `catalog` **and**
-`checkout`, so `helm upgrade -f <preset>.yaml` puts three dials on one
-request path. `internal/warmup`'s own `observe` comment says what that
-means:
+Until 2026-10-29 every preset here carried a `warmup` block for `frontend`,
+`catalog` **and** `checkout`, so `helm upgrade -f <preset>.yaml` put three
+dials on one request path. The three measured presets now dial `catalog`
+alone — the configuration the measurements below actually validate — and
+carry the other two services as commented aliases of the same curve, so
+restoring the old behaviour is a deliberate two-line edit rather than the
+default. (`off.yaml` still names all three: it asserts the absence of a
+curve, and asserting it for one service only would be a narrower claim than
+the control arm needs.) `internal/warmup`'s own `observe` comment says what
+three dials on one path means:
 
 > a dialled catalog inflates frontend's `s`, and therefore frontend's own
 > burn, even with frontend's dial left at a mild factor; **a run that dials
@@ -170,11 +176,20 @@ Measured, 2026-10-29 (Story 8.7, Findings 24b and 25; Findings 23 and 24 record 
 | `jvm-like`, three services | **service died.** 85 requests served in 25 minutes, 308 failed scrapes, all pods at ~100 rate-per-CPU against ~3200 |
 
 **So: the dial is validated for one dialled service with a curve large
-enough to resolve, and the shipped three-service default is not.** If you
-apply a preset as it ships, you are in the unvalidated configuration, and at
-a low first capacity (`jvm-like`'s 0.11) you should expect the request path
-to collapse rather than slow down. Dial one service at a time, or widen the
-CPU limit and re-derive.
+enough to resolve.** That is now what the presets ship, which is the whole
+reason they were narrowed — a default that disagrees with the only
+validated run is worse than a warning telling you not to use it. Uncomment
+`frontend` and `checkout` and you are in the unvalidated configuration, and
+at a low first capacity (`jvm-like`'s 0.11) you should expect the request
+path to collapse rather than slow down. If an experiment needs more than
+one dialled service, widen the CPU limit and re-derive rather than taking
+these curves across three dials.
+
+Note the asymmetry the table above makes visible: `catalog`-only is
+validated for `jvm-like` in **one** run, and for `go-like` only as a bound
+the instrument cannot resolve. One dialled service is the configuration
+with evidence behind it, not a configuration with much evidence behind
+it.
 
 **Expect a flatter curve than you configure.** On the validated run the
 delivered capacity ran above configured through the low range — `0.11`
