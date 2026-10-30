@@ -100,7 +100,7 @@ development_status:
   8-6-port-catalog-to-java-spring-boot-node-and-python: done
   8-7-calibration-runs-presets-and-dial-overlay: done
   8-8-autoscaler-owned-flag: done
-  8-9-episode-reset-to-a-warm-baseline: review
+  8-9-episode-reset-to-a-warm-baseline: done
   8-10-trace-replay-check: backlog
   epic-8-retrospective: optional
 action_items:
