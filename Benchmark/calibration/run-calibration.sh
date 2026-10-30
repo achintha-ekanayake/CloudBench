@@ -60,7 +60,7 @@
 # putting three of the four below their own warm threshold while fully warm,
 # so `warm` latched on a noise excursion instead of on the pod warming.
 # Scaling 2 -> 3 leaves two already-warm pods in place, which is
-# `warmjudge`'s `minWarmPodsForMedian`, so the newcomer is judged under
+# `warmjudge`'s `MinWarmPodsForMedian`, so the newcomer is judged under
 # AuthorityMedian against pods carrying ITS OWN per-pod load -- load-matched
 # by construction rather than by arithmetic (AD-24). Below two the judge
 # falls back to AuthorityBaseline and silently reproduces the confound,
@@ -172,7 +172,7 @@ for pair in "RATE:$RATE" "SETTLE:$SETTLE" "REPEAT:$REPEAT" "FROM:$FROM" "TO:$TO"
         ""|*[!0-9]*) die "--$(printf %s "$name" | tr "[:upper:]" "[:lower:]") must be a whole number (got \"$val\"): a non-numeric value is written into run.json and makes it unparseable" ;;
         esac
 done
-[ "$FROM" -ge 2 ] || die "scale runs need --from >= 2 (got $FROM): below warmjudge's minWarmPodsForMedian=2 the newcomer is judged against the single-pod warmBaseline, which Finding 5 measured as up to 15.8% too high for a load-sharing pod"
+[ "$FROM" -ge 2 ] || die "scale runs need --from >= 2 (got $FROM): below warmjudge's MinWarmPodsForMedian=2 the newcomer is judged against the single-pod warmBaseline, which Finding 5 measured as up to 15.8% too high for a load-sharing pod"
         [ "$TO" -gt "$FROM" ] || die "--to ($TO) must exceed --from ($FROM): a scale run has to add a pod"
         ;;
 *) die "mode must be bootstrap|scale (got \"$MODE\")" ;;

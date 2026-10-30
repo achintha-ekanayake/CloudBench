@@ -185,17 +185,135 @@ illustrative — **do not treat them as defaults**.
 
 ```yaml
 window: 10s                 # how much of each pod's series one verdict reads
+warmSustainedFor: 30s       # how long the warm criterion must hold continuously
 latencyEpsilon: 0.15        # fraction above the warm p95 still counted warm
 ratePerCPUEpsilon: 0.15     # fraction below the warm rate-per-CPU still warm
 warmBaseline:               # governs whenever fewer than 2 pods are warm
   p95LatencyMs: 12.0
   servedRatePerCPU: 40.0
   recordedFrom: "run-2026-10-27-catalog-go"   # names the run these came from
+  recordedAtPerPodRate: 200                   # req/s PER POD it was measured at
 ```
 
 `recordedFrom` is required because a baseline whose provenance is unknown is
-indistinguishable from an invented number. The same artifact is what the
-episode reset reads, so one file governs both.
+indistinguishable from an invented number.
+
+`recordedAtPerPodRate` is required because the baseline is **load-specific**,
+and that has to be machine-checkable rather than merely written down.
+Served-rate-per-CPU is not independent of a pod's own load — per-pod overhead
+that does not scale with requests is amortised over fewer of them — so an
+already-warm pod reads 2.2% (Go) to 15.8% (Node) below a single-pod baseline
+once it shares the offered rate, which puts three of four runtimes under their
+own warm threshold while fully warm. `recordedFrom` states the same condition
+in prose, but it is free text and is never parsed for it. [The episode
+reset](#resetting-to-a-warm-baseline) is the consumer: below two warm pods it
+compares its own offered rate per pod against this field and refuses if they
+differ.
+
+The same artifact is what the episode reset reads, so one file governs both.
+
+## Resetting to a Warm Baseline
+
+Two episodes are only comparable if they start from the same state, and nothing
+made that true (SPEC-autoscaler-readiness CAP-4). Replicas were wherever the
+last run or the last `scale` left them, the JetStream stream
+`CLOUDBENCH_CHECKOUT` kept whatever `orders` had not consumed, and nothing
+named the run that produced a given set of measurements.
+
+`control-plane lifecycle reset` brings the application to a declared baseline
+in one command:
+
+```sh
+# You hold the load; the reset measures. 400 req/s over 2 replicas is 200
+# per pod, which is what this artifact's baseline was recorded at.
+control-plane lifecycle reset \
+  --service catalog \
+  --replicas 2 \
+  --thresholds calibration/thresholds/go.yaml \
+  --offered-rate 400 \
+  --timeout 15m
+```
+
+| Flag | Meaning |
+|---|---|
+| `--service` | The domain service to reset (`frontend`, `catalog`, `checkout`, `orders`). Required. |
+| `--replicas` | The baseline replica count to reach, `>= 1`. Required. A reset to zero is not a warm baseline — use `lifecycle scale --replicas 0` for that. |
+| `--thresholds` | The same [threshold artifact](#threshold-artifact-format) `scaleout-recorder` takes. Required, no defaults. |
+| `--offered-rate` | The whole-service request rate **you** are offering while the reset runs, in req/s. Required. |
+| `--timeout` | How long to wait for the N replicas to be Ready and measured warm. Required. It is **refused** at or below the artifact's `window`, since the scale is held for one, but the real minimum for a pod that has to warm is `window + warmSustainedFor` plus however long the pod actually takes — with the shipped `go.yaml` (`window: 60s`, `warmSustainedFor: 30s`) a `--timeout 61s` is accepted and cannot possibly succeed. Budget minutes, not seconds. |
+| `--interval` | Sampling cadence of the warm wait. Default `1s`; must not exceed the artifact's `window`. |
+| `--kubeconfig` | Path to the kubeconfig. Defaults to the usual discovery (`KUBECONFIG`, then `~/.kube/config`). |
+
+It runs these steps in this order, and reports each one — so a refusal names
+the step that refused:
+
+1. **validate** — everything decidable without the cluster, decided without it.
+2. **autoscaler-owned guard** — refused with AD-13's 409 `autoscaler_owned` if
+   [the flag](#guarding-a-run-the-autoscaler-owned-flag) is set, because the
+   flag is what marks an active run. A marker that cannot be *read* also
+   refuses: failing closed is the only safe direction. Because of this a reset
+   never scales during a run, which is why it needs no `--force` and no
+   clear-scale-re-set dance.
+3. **inspect** — the target's desired replica count and its current pods.
+4. **load gate** — with fewer than two pods already Ready the verdict can only
+   rest on the stored baseline, so `--offered-rate / --replicas` must equal the
+   artifact's `recordedAtPerPodRate`, or the reset is refused before anything is
+   scaled. At two or more already-Ready pods the gate does not apply at all:
+   the reference is then the live median of pods carrying the newcomer's own
+   per-pod load.
+5. **scale** — through the same `k8sclient.ScaleWith` path `lifecycle scale`
+   uses, so every rule it enforces applies unchanged. Skipped when the service
+   is already at `--replicas`. It fires from *inside* the wait, a full `window`
+   in, so no pod the reset created can be assumed warm and so the reference the
+   newcomer is judged against is as smooth as the artifact's own window figure
+   assumes.
+6. **wait for warm** — `internal/warmjudge`'s **measured** verdict, never the
+   warm-up dial's declared marker, driving `internal/scaleout`'s own sampler so
+   the reset and `scaleout-recorder` cannot disagree. Pods that were already
+   serving before the reset began are the load-matched reference. Each round
+   also sums the pods' **own** served rates against `--offered-rate` and fails
+   below 0.5 — the generator's `achieved_rate` is its open-loop *send* rate and
+   has read 199.96/200 while a service served 0.2 req/s, so it cannot see a
+   dead backend.
+7. **purge backlog** — `CLOUDBENCH_CHECKOUT` is **purged**, never deleted: the
+   stream, its file storage and `orders`' durable consumer stay in place, so
+   AD-19's durability guarantee survives the reset. A stream that does not
+   exist yet is an empty backlog, not a failure. The purge runs from your own
+   host over a port-forward to the NATS pod (found by label, with its client
+   port read off the pod rather than hardcoded), which is what keeps the reset
+   one command in one process.
+8. **episode id** — a fresh opaque id, written **last**. It marks a baseline
+   that was *reached*, never one that was attempted, so a failed reset writes
+   no id at all.
+
+Two consecutive resets leave the same observable state — N Ready and warmed
+replicas, an empty backlog — with the episode id as the one thing that changes.
+The id is a ConfigMap (`cloudbench-episode`, in the benchmark's namespace), so
+it survives a control-plane restart, and it is reported by `lifecycle status`
+and by `GET /api/lifecycle/status` as `episodeId` plus `episodeSince`. Nothing
+parses the id.
+
+Like the other cluster-mutating lifecycle verbs, `reset` is CLI-only: it
+mutates the cluster the control plane's own `serve` Deployment runs in and it
+needs your kubeconfig to reach NATS. Reading the resulting id is not
+restricted.
+
+**What it does not do.** It never drives the load — you do, and it refuses what
+it cannot judge rather than inventing a condition. It reports no
+Ready-to-warmed gap; that is `scaleout-recorder`'s instrument, not this one.
+And it inherits the autoscaler-owned flag's own boundary: a `lifecycle deploy`
+or a `helm upgrade` during a run still applies the chart's replica counts, and
+`lifecycle teardown` removes the namespace and both markers with it.
+
+**It is also not serialized against anything.** The lifecycle lock is held only
+around the single `scale` patch, so for the minutes the warm wait, the purge and
+the id write take, the lock is free: a `lifecycle deploy`, a `lifecycle teardown`
+or a *second* `lifecycle reset` can run straight through a reset in flight, and
+`lifecycle status` reports `running` throughout rather than a transitional
+state. Nothing detects that, and the episode marker carries no version
+precondition, so two overlapping resets end with the **last writer's id** and
+the earlier one gone. Run one reset at a time — a harness driving episodes
+back to back is the intended caller.
 
 ## Driving a Load Profile
 

@@ -81,12 +81,23 @@ type ComponentStatus struct {
 // and the flag being set by a marker whose own setAt is missing or
 // unparseable. AutoscalerOwned alone distinguishes those two -- the flag
 // reads as set either way, per the marker's fail-safe.
+//
+// EpisodeID/EpisodeSince report CAP-4's episode marker (episode.go) the
+// same way: the id of the last baseline an episode reset actually reached,
+// which is what lets a set of measurements be attributed to the run that
+// produced it. Both are omitted when the application has never been reset;
+// EpisodeSince alone is omitted when the marker's own setAt is missing or
+// unparseable, the id still identifying the episode either way. Like the
+// flag above, neither is a derived health or readiness judgment, so AD-16
+// is untouched.
 type StatusResult struct {
 	State                LifecycleState    `json:"state"`
 	LockHeld             bool              `json:"lockHeld"`
 	LockOperation        string            `json:"lockOperation,omitempty"`
 	AutoscalerOwned      bool              `json:"autoscalerOwned"`
 	AutoscalerOwnedSince string            `json:"autoscalerOwnedSince,omitempty"`
+	EpisodeID            string            `json:"episodeId,omitempty"`
+	EpisodeSince         string            `json:"episodeSince,omitempty"`
 	Components           []ComponentStatus `json:"components,omitempty"`
 }
 
@@ -149,13 +160,28 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 	if ownershipErr != nil {
 		return StatusResult{}, ownershipErr
 	}
+	// CAP-4's episode marker, read once and reported in every state below
+	// for the same reason the flag is: a transitional state that returned
+	// early without it would make `lifecycle status` drop the episode id
+	// exactly while a reset is in flight. A read failure surfaces as an
+	// error rather than as "never reset" -- status() claiming no baseline
+	// has been reached when it simply could not look would make a run look
+	// uncomparable when it is not.
+	episode, episodeErr := ReadEpisodeWith(ctx, client)
+	if episodeErr != nil {
+		return StatusResult{}, episodeErr
+	}
 	base := StatusResult{
 		LockHeld:        held,
 		LockOperation:   operation,
 		AutoscalerOwned: ownership.Owned,
+		EpisodeID:       episode.ID,
 	}
 	if ownership.SetAtKnown() {
 		base.AutoscalerOwnedSince = ownership.SetAt.Format(time.RFC3339)
+	}
+	if episode.SetAtKnown() {
+		base.EpisodeSince = episode.SetAt.Format(time.RFC3339)
 	}
 
 	// A deploy()/teardown() in flight is reported as such immediately,
@@ -172,6 +198,26 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 	// exists()-based derivation below instead of reporting its own
 	// transitional state -- the same trap install()'s deliberate fallthrough
 	// above is already commented against.
+	//
+	// CAP-4's episode reset (internal/episode, Story 8.9) deliberately adds
+	// no Operation* and no case, and the consequence is stated here rather
+	// than left to be discovered: **a reset is not serialized against
+	// anything.** Its only locked step is the ScaleWith patch, which holds
+	// the Lease for that one call, so for the minutes the warm wait, the
+	// purge and the id write take, the lock is free -- a deploy, a
+	// teardown or a second reset can run straight through it, and this
+	// function reports `running` the whole time rather than a transitional
+	// state. WriteEpisodeWith carries no resourceVersion precondition
+	// either, so if two resets overlap the marker's last writer simply
+	// wins and the earlier id is gone.
+	//
+	// That is the shipped mechanism, not an oversight: the story's frozen
+	// Always requires every cluster rule to be reached through ScaleWith
+	// and restated nowhere, and a reset-long lifecycle Lease would be a
+	// new rule (and would expire -- LockLeaseDuration is 10m against a
+	// wait budget an operator sets). A harness running episodes back to
+	// back is the single caller by design; concurrent resets are an
+	// operator error this reports no error for.
 	switch {
 	case held && operation == OperationDeploy:
 		return withState(base, StateDeploying), nil
@@ -199,9 +245,9 @@ func StatusWith(ctx context.Context, client kubernetes.Interface, rel releaseChe
 	return result, nil
 }
 
-// withState stamps StatusWith's one pre-filled base result (lock state
-// plus the autoscaler-owned flag, both of which every return path reports)
-// with the aggregate state that path decided on. It exists so a new
+// withState stamps StatusWith's one pre-filled base result (lock state,
+// the autoscaler-owned flag and the episode id, all of which every return
+// path reports) with the aggregate state that path decided on. It exists so a new
 // transitional state added to the switch above cannot silently drop those
 // shared fields the way an inline StatusResult literal per branch could.
 func withState(base StatusResult, state LifecycleState) StatusResult {

@@ -12,6 +12,11 @@
 #                                      clear, but a *denied* get is an error, not a
 #                                      NotFound, so without this grant status() fails
 #                                      outright rather than reporting the flag clear.
+#   configmaps/cloudbench-episode   -- /api/lifecycle/status's CAP-4 episode-id read
+#                                      (Story 8.9). Same reason as the flag above: an
+#                                      absent marker is "never reset", but a *denied*
+#                                      get is Forbidden rather than NotFound, so
+#                                      status() fails outright without this grant.
 #   deployments                     -- /api/lifecycle/status component readiness,
 #                                      /api/metrics/{service}/resources replica count
 #   leases/cloudbench-lifecycle-lock -- /api/lifecycle/status lock check
@@ -33,7 +38,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["cloudbench-metadata", "cloudbench-autoscaler-owned"]
+    resourceNames: ["cloudbench-metadata", "cloudbench-autoscaler-owned", "cloudbench-episode"]
     verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]

@@ -96,9 +96,10 @@ func thresholds(t *testing.T) warmjudge.Thresholds {
 		LatencyEpsilon:    &eps,
 		RatePerCPUEpsilon: &eps,
 		WarmBaseline: &warmjudge.Baseline{
-			P95LatencyMs:     20,
-			ServedRatePerCPU: 50,
-			RecordedFrom:     "fixture",
+			P95LatencyMs:         20,
+			ServedRatePerCPU:     50,
+			RecordedFrom:         "fixture",
+			RecordedAtPerPodRate: 200,
 		},
 	}
 	if err := th.Validate(); err != nil {
@@ -1376,5 +1377,166 @@ func TestRecorder_ScaleIsHeldUntilTheReferenceHasAFullWindow(t *testing.T) {
 	}
 	if ticks < 11 {
 		t.Fatalf("Run observed %d ticks, too few for the gate to have been reached at all", ticks)
+	}
+}
+
+// -- LastRound (Story 8.9's seam) --
+
+// LastRound exposes the round the recorder already paid for -- pods, rows
+// and verdicts -- so CAP-4's episode reset can read per-pod stage, served
+// rate and last verdict without listing pods or scraping a second time.
+// A second sampler there would be a second definition of the measurement
+// the judgement reads.
+func TestRecorder_LastRoundCarriesPodsRowsAndVerdicts(t *testing.T) {
+	base := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	pod := warmPod("catalog-1", base.Add(-time.Minute))
+	h := newHarness(t, []PodState{pod}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)},
+			{At: base.Add(time.Second), ServedTotal: 1100, CPUSeconds: 11, Buckets: buckets(1100)},
+		},
+	}, nil)
+
+	// Before the first tick there is nothing to report, and it must be a
+	// usable zero value rather than nil maps a caller has to guard.
+	empty := h.rec.LastRound()
+	if len(empty.Pods) != 0 || len(empty.Rows) != 0 || len(empty.Verdicts) != 0 {
+		t.Fatalf("LastRound() before any tick = %+v, want empty", empty)
+	}
+
+	for i := 0; i < 2; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	round := h.rec.LastRound()
+	if len(round.Pods) != 1 || round.Pods[0].Name != "catalog-1" {
+		t.Fatalf("Pods = %+v, want the one pod", round.Pods)
+	}
+	row, ok := round.Rows["catalog-1"]
+	if !ok {
+		t.Fatal("Rows has no entry for catalog-1")
+	}
+	if row.ServedRate != 100 {
+		t.Fatalf("row.ServedRate = %v, want the derived 100", row.ServedRate)
+	}
+	verdict, ok := round.Verdicts["catalog-1"]
+	if !ok {
+		t.Fatal("Verdicts has no entry for catalog-1")
+	}
+	// The row carries the verdict's stage, not the pre-judgement default:
+	// a Tick-driving caller must read exactly what the JSONL carried.
+	if row.Stage != verdict.Stage {
+		t.Fatalf("row.Stage = %q, verdict.Stage = %q, want them equal", row.Stage, verdict.Stage)
+	}
+	if verdict.Authority != warmjudge.AuthorityBaseline {
+		t.Fatalf("Authority = %q, want %q with one pod", verdict.Authority, warmjudge.AuthorityBaseline)
+	}
+}
+
+// The returned round is a copy, so a caller holding it cannot mutate the
+// recorder's own retained state through the maps or the slice.
+func TestRecorder_LastRoundIsACopy(t *testing.T) {
+	base := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)},
+			{At: base.Add(time.Second), ServedTotal: 1100, CPUSeconds: 11, Buckets: buckets(1100)},
+		},
+	}, nil)
+	for i := 0; i < 2; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	round := h.rec.LastRound()
+	round.Rows["catalog-1"] = SampleRow{Pod: "tampered"}
+	round.Pods[0].Name = "tampered"
+	delete(round.Verdicts, "catalog-1")
+
+	again := h.rec.LastRound()
+	if again.Rows["catalog-1"].Pod == "tampered" || again.Pods[0].Name == "tampered" {
+		t.Fatal("mutating a returned round changed the recorder's own state")
+	}
+	if _, ok := again.Verdicts["catalog-1"]; !ok {
+		t.Fatal("deleting from a returned round's verdicts changed the recorder's own state")
+	}
+}
+
+// FireScheduledHook is once-only and a no-op with no hook configured, so
+// a caller driving Tick cannot double-fire the scale by calling it every
+// round -- which is exactly how internal/episode's wait uses it.
+func TestRecorder_FireScheduledHookFiresExactlyOnce(t *testing.T) {
+	base := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))}, map[string][]Scrape{
+		"catalog-1": {{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)}},
+	}, nil)
+
+	// No hook: a no-op that must not consume the one-shot either.
+	if err := h.rec.FireScheduledHook(context.Background()); err != nil {
+		t.Fatalf("FireScheduledHook() with no hook = %v, want nil", err)
+	}
+
+	fired := 0
+	h.rec.opts.AfterFirstTick = func(context.Context) error {
+		fired++
+		return nil
+	}
+	// Still before the first tick, so there is no run clock to measure
+	// ScaleAfter against and nothing may fire.
+	if err := h.rec.FireScheduledHook(context.Background()); err != nil {
+		t.Fatalf("FireScheduledHook() = %v", err)
+	}
+	if fired != 0 {
+		t.Fatalf("the hook fired %d time(s) before the first tick, want 0", fired)
+	}
+
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick() = %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := h.rec.FireScheduledHook(context.Background()); err != nil {
+			t.Fatalf("FireScheduledHook() = %v", err)
+		}
+	}
+	if fired != 1 {
+		t.Fatalf("the hook fired %d time(s) across five calls, want exactly 1", fired)
+	}
+}
+
+// A row's Conditions slice aliases Options.Conditions' backing array, so
+// the copy LastRound promises has to reach into the rows as well -- a
+// caller writing through it would otherwise rewrite every later row's
+// conditions and the recorder's own Options.
+func TestRecorder_LastRoundCopiesRowConditions(t *testing.T) {
+	base := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base, ServedTotal: 1000, CPUSeconds: 10, Buckets: buckets(1000)},
+			{At: base.Add(time.Second), ServedTotal: 1100, CPUSeconds: 11, Buckets: buckets(1100)},
+		},
+	}, nil)
+	for i := 0; i < 2; i++ {
+		h.now = base.Add(time.Duration(i) * time.Second)
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	round := h.rec.LastRound()
+	if len(round.Rows["catalog-1"].Conditions) == 0 {
+		t.Fatal("the fixture row carries no conditions, so this test proves nothing")
+	}
+	round.Rows["catalog-1"].Conditions[0] = "tampered"
+
+	if h.rec.opts.Conditions[0] == "tampered" {
+		t.Fatal("writing through a returned round's conditions reached the recorder's own Options")
+	}
+	if again := h.rec.LastRound(); again.Rows["catalog-1"].Conditions[0] == "tampered" {
+		t.Fatal("writing through a returned round's conditions reached the retained round")
 	}
 }

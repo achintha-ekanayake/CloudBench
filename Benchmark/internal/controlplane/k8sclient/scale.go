@@ -27,6 +27,22 @@ var scalableServices = map[string]bool{
 	"orders":   true,
 }
 
+// IsScalableService reports whether serviceID is one of the four domain
+// services scale() accepts, reading the one list above rather than letting
+// a caller declare a second copy of it.
+//
+// It exists for a caller that has to reject an unknown service BEFORE it
+// starts a long operation, which ScaleWith's own check cannot do for it:
+// CAP-4's episode reset (internal/episode) fires its scale a full
+// threshold window into a minutes-long warm wait, and fires none at all
+// when the service is already at the requested replica count -- so
+// deferring the name check to ScaleWith would report an unknown service
+// after the wait, or never. The refusal itself still uses
+// NewUnknownServiceError, so there is one list and one envelope.
+func IsScalableService(serviceID string) bool {
+	return scalableServices[serviceID]
+}
+
 // Scale runs Lifecycle's scale() step end-to-end against a real cluster: it
 // loads the kubeconfig and delegates validation, locking, and the
 // Deployment patch to ScaleWith. Unlike Deploy/Teardown, it never touches
@@ -99,7 +115,7 @@ func ScaleWith(ctx context.Context, client kubernetes.Interface, serviceID strin
 		return ownershipErr
 	}
 	if ownership.Owned {
-		return NewAutoscalerOwnedError(ownership)
+		return NewAutoscalerOwnedError("scale", ownership)
 	}
 
 	releaseLock, lockErr := AcquireLock(ctx, client, holderIdentity, OperationScale)

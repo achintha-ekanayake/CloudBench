@@ -39,16 +39,23 @@ const (
 	AuthorityBaseline = "supplied-baseline"
 )
 
-// minWarmPodsForMedian is AD-24's base case, stated as a constant because
+// MinWarmPodsForMedian is AD-24's base case, stated as a constant because
 // it is a rule and not a tunable: "the median warm pod" is undefined below
 // two warm pods -- a release starting cold, a scale from zero, an episode
 // reset, or CAP-8's single-pod calibration -- and without the fallback one
 // author's tool hangs forever waiting for a median while another declares
 // warm at t=0.
-const minWarmPodsForMedian = 2
+//
+// Exported because the rule has a second reader outside the judgement
+// itself: CAP-4's episode reset (internal/episode) gates its pre-scale
+// load check on exactly this boundary -- below it the stored baseline is
+// what a verdict would rest on, at or above it the live median governs --
+// and naming the same constant is what keeps that gate from becoming a
+// second literal 2 that a change here would silently leave behind.
+const MinWarmPodsForMedian = 2
 
 // Baseline is a warm pod's recorded behaviour from a prior run, used
-// whenever fewer than minWarmPodsForMedian pods are warm. RecordedFrom
+// whenever fewer than MinWarmPodsForMedian pods are warm. RecordedFrom
 // names the run that produced the figures: a baseline whose provenance is
 // unknown is an invented number, and CAP-8 requires every preset to name
 // its runs.
@@ -56,6 +63,26 @@ type Baseline struct {
 	P95LatencyMs     float64 `json:"p95LatencyMs"`
 	ServedRatePerCPU float64 `json:"servedRatePerCPU"`
 	RecordedFrom     string  `json:"recordedFrom"`
+	// RecordedAtPerPodRate is the per-pod offered request rate the two
+	// figures above were measured at, in req/s.
+	//
+	// It is required and machine-readable because the baseline is
+	// load-specific and a caller has to be able to check that before
+	// using it (Story 8.7, Finding 5): served-rate-per-CPU is not
+	// independent of a pod's own load -- per-pod overhead that does not
+	// scale with requests is amortised over fewer of them -- so an
+	// already-warm pod reads 2.2% (Go) to 15.8% (Node) below a
+	// single-pod baseline once it shares the offered rate, which puts
+	// three of the four runtimes under their own warm threshold while
+	// fully warm. A consumer that compares a pod against this baseline
+	// without matching the load is measuring when a noise excursion
+	// cleared a bar the pod cannot hold.
+	//
+	// RecordedFrom records the same condition in prose and must never be
+	// parsed for it: it is free text naming runs, and a gate that
+	// regex-ed a rate out of it would break on the next author who
+	// phrased their provenance differently.
+	RecordedAtPerPodRate float64 `json:"recordedAtPerPodRate"`
 }
 
 // Thresholds is the whole threshold artifact. The two epsilons are
@@ -137,6 +164,9 @@ func (t Thresholds) Validate() error {
 	}
 	if t.WarmBaseline.RecordedFrom == "" {
 		return errors.New("warmBaseline.recordedFrom is required: it names the run the baseline figures came from, without which they are indistinguishable from invented numbers")
+	}
+	if t.WarmBaseline.RecordedAtPerPodRate <= 0 {
+		return fmt.Errorf("warmBaseline.recordedAtPerPodRate %v must be > 0: it is the per-pod offered rate the baseline was measured at, which a consumer has to match before comparing a pod against it (Story 8.7, Finding 5 -- a warm pod reads up to 15.8%% lower once it shares the offered rate), and recordedFrom is free text that must never be parsed for it", t.WarmBaseline.RecordedAtPerPodRate)
 	}
 	if _, err := t.WarmSustainedForDuration(); err != nil {
 		return err
@@ -292,7 +322,7 @@ func New(th Thresholds, sustainedRounds int) *Judge {
 // requests is amortised over fewer requests (Story 8.7, Finding 5:
 // measured at -2.2% for Go, -5.3% Python, -11.5% Java, -15.8% Node, which
 // puts three of the four below their own warm threshold while fully warm).
-// Those pods therefore never latch, minWarmPodsForMedian is never reached,
+// Those pods therefore never latch, MinWarmPodsForMedian is never reached,
 // and the newcomer is judged against the baseline anyway -- the confound
 // the median authority exists to remove (Finding 7).
 //
@@ -325,7 +355,7 @@ func (j *Judge) SeedPreWindowWarm(pods ...string) {
 //
 // The reference is the median across the pods already latched warm that
 // also reported a sample this round, or the supplied baseline when fewer
-// than minWarmPodsForMedian qualify. Pods newly judged warm in this round
+// than MinWarmPodsForMedian qualify. Pods newly judged warm in this round
 // do not contribute to this round's own reference: letting them would make
 // the verdict depend on map iteration order, since each new warm pod would
 // move the median the next pod is judged against.
@@ -383,6 +413,19 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 // IsWarm reports whether pod has been latched warm. Story 8.9's reset waits
 // on this rather than re-deriving the rule from a Verdict.
 func (j *Judge) IsWarm(pod string) bool { return j.warm[pod] }
+
+// IsPreWindowWarm reports whether pod is warm because it was seeded by
+// SeedPreWindowWarm rather than because this run watched it warm.
+//
+// Verdict.PreWindowWarm already carries the same fact, but only for a pod
+// that got a verdict in the round being read: a seeded pod contributes no
+// comparable sample on the first tick of a run (nothing to difference
+// against yet) and so gets no verdict at all, while already being latched
+// warm. A caller reporting what it knows at that instant has to ask the
+// Judge instead, or it will describe an assumption as a measurement --
+// which is what AD-24's "measurement is the sole authority" exists to stop
+// a report doing.
+func (j *Judge) IsPreWindowWarm(pod string) bool { return j.preWindow[pod] }
 
 // WarmPods returns every latched-warm pod, sorted.
 func (j *Judge) WarmPods() []string {
@@ -442,7 +485,7 @@ func (j *Judge) reference(samples map[string]Sample) (p95, rate float64, authori
 			rates = append(rates, samples[pod].ServedRatePerCPU)
 		}
 	}
-	if len(p95s) < minWarmPodsForMedian {
+	if len(p95s) < MinWarmPodsForMedian {
 		return j.th.WarmBaseline.P95LatencyMs, j.th.WarmBaseline.ServedRatePerCPU, AuthorityBaseline
 	}
 	return median(p95s), median(rates), AuthorityMedian

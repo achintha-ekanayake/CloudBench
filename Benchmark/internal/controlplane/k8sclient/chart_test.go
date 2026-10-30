@@ -2169,6 +2169,7 @@ func TestLoadEmbeddedChart_ControlPlaneServeRBACWiring(t *testing.T) {
 	}{
 		{"", "configmaps", metadataConfigMapName, []string{"get"}},
 		{"", "configmaps", AutoscalerOwnedConfigMapName, []string{"get"}},
+		{"", "configmaps", EpisodeConfigMapName, []string{"get"}},
 		{"apps", "deployments", "", []string{"get"}},
 		{"coordination.k8s.io", "leases", LockName, []string{"get"}},
 		{"", "secrets", "", []string{"list"}},

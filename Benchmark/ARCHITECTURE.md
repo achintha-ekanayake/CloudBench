@@ -93,6 +93,44 @@ cadence or per-pod CPU. The warmed judgement lives in `internal/warmjudge`,
 which is deliberately a separate package because CB AD-24 requires exactly one
 implementation of it, shared with the episode reset.
 
+## Resetting between runs: the episode reset
+
+`control-plane lifecycle reset` (CAP-4) is the one operation that composes
+three subsystems — the scale path, that same warmed judgement, and the
+checkout → orders backlog — and the first that *waits*. It therefore lives in
+its own package, `internal/episode`, rather than in
+`internal/controlplane/k8sclient`: that package is a cluster-call library whose
+callers expect a round trip, and a minutes-long wait loop inside it would make
+every one of them carry that.
+
+The dependency direction is one-way. Only `cmd/control-plane` depends on
+`internal/episode`, and `internal/episode` depends on
+`internal/controlplane/k8sclient` (the scale path, the autoscaler-owned guard,
+the episode marker, AD-13's envelopes), `internal/scaleout` (the sampler the
+wait drives), `internal/warmjudge` (the warmed judgement and its threshold
+artifact), client-go's `tools/portforward` and `transport/spdy`, `nats.go` and
+its `jetstream` package, and — the one worth naming — **`internal/domain/
+checkout`**, for `StreamName` alone. That is the first import of a domain
+package by a control-plane-side package. It is deliberate: the stream name
+lives in exactly one place so a second declaration cannot drift, and a
+mismatch would silently purge nothing while reporting success.
+
+Nothing in it decides what `warm` means. There is no threshold, epsilon,
+window, sustained count or warm rule in the package: the judgement is
+`internal/warmjudge`'s, reading the same threshold artifact
+`scaleout-recorder` reads, and the sampling and windowed derivation feeding it
+are `internal/scaleout`'s — driven through `Recorder.Tick` rather than
+reimplemented, because a second sampler would be a second definition of the
+measurement the judgement reads. The reset owns the ticker, the timeout, the
+stop condition and the order of the steps, and nothing else.
+
+It is CLI-only for the same reasons `scale` and `teardown` are, plus one of its
+own: the NATS backlog is only reachable from outside the cluster over a
+port-forward on the operator's own credentials, since `nats://nats:4222` is a
+ClusterIP and the control-plane binary has no NATS client at all. See the
+[README](README.md#resetting-to-a-warm-baseline) for the step order and what
+each step refuses.
+
 It sits outside the system: a separate CLI, run against a reachable control
 plane, that is never deployed into the cluster and is not one of the five
 interfaces. It is a plain HTTP client of the Workload API and never bypasses

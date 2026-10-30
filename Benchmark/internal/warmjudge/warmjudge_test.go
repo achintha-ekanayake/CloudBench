@@ -22,9 +22,10 @@ func validThresholds(t *testing.T) Thresholds {
 		LatencyEpsilon:    &latency,
 		RatePerCPUEpsilon: &rate,
 		WarmBaseline: &Baseline{
-			P95LatencyMs:     10,
-			ServedRatePerCPU: 100,
-			RecordedFrom:     "fixture",
+			P95LatencyMs:         10,
+			ServedRatePerCPU:     100,
+			RecordedFrom:         "fixture",
+			RecordedAtPerPodRate: 200,
 		},
 	}
 }
@@ -57,6 +58,8 @@ func TestValidate_RejectsIncompleteArtifactNamingTheField(t *testing.T) {
 		{"zero baseline p95", func(th *Thresholds) { th.WarmBaseline.P95LatencyMs = zero }, "warmBaseline.p95LatencyMs"},
 		{"zero baseline rate", func(th *Thresholds) { th.WarmBaseline.ServedRatePerCPU = zero }, "warmBaseline.servedRatePerCPU"},
 		{"missing provenance", func(th *Thresholds) { th.WarmBaseline.RecordedFrom = "" }, "warmBaseline.recordedFrom is required"},
+		{"missing baseline load", func(th *Thresholds) { th.WarmBaseline.RecordedAtPerPodRate = zero }, "warmBaseline.recordedAtPerPodRate"},
+		{"negative baseline load", func(th *Thresholds) { th.WarmBaseline.RecordedAtPerPodRate = negative }, "warmBaseline.recordedAtPerPodRate"},
 		{"missing warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "" }, "warmSustainedFor is required"},
 		{"unparseable warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "half a minute" }, "not a valid duration"},
 		{"zero warmSustainedFor", func(th *Thresholds) { th.WarmSustainedFor = "0s" }, "must be > 0"},
@@ -136,6 +139,7 @@ warmBaseline:
   p95LatencyMs: 12.0
   servedRatePerCPU: 40.0
   recordedFrom: "run-2026-10-27-catalog-go"
+  recordedAtPerPodRate: 200
 `)
 	th, err := Load(path)
 	if err != nil {
@@ -146,6 +150,9 @@ warmBaseline:
 	}
 	if th.WarmBaseline.RecordedFrom != "run-2026-10-27-catalog-go" {
 		t.Fatalf("RecordedFrom = %q, want the run name from the file", th.WarmBaseline.RecordedFrom)
+	}
+	if th.WarmBaseline.RecordedAtPerPodRate != 200 {
+		t.Fatalf("RecordedAtPerPodRate = %v, want 200 from the file", th.WarmBaseline.RecordedAtPerPodRate)
 	}
 	window, err := th.WindowDuration()
 	if err != nil || window.Seconds() != 10 {
@@ -448,7 +455,7 @@ func TestJudge_SeededIdlePodDoesNotEnterTheReference(t *testing.T) {
 		"pod-c":    {P95LatencyMs: 9, ServedRatePerCPU: 71},
 	})["pod-c"]
 	if v.Authority != AuthorityBaseline {
-		t.Fatalf("authority = %q, want %q -- one comparable seeded pod is below minWarmPodsForMedian", v.Authority, AuthorityBaseline)
+		t.Fatalf("authority = %q, want %q -- one comparable seeded pod is below MinWarmPodsForMedian", v.Authority, AuthorityBaseline)
 	}
 }
 
@@ -553,5 +560,34 @@ func TestThresholds_SustainedRoundsRoundsUpAndNeverReturnsZero(t *testing.T) {
 	}
 	if _, err := th.SustainedRounds(0); err == nil {
 		t.Fatal("SustainedRounds(0) = nil error, want a refusal")
+	}
+}
+
+// TestJudge_IsPreWindowWarm pins the accessor CAP-4's reset reads when a
+// pod is latched warm but has no verdict in the round being reported --
+// which is every seeded pod on a run's first tick, since there is nothing
+// to difference a rate against yet.
+func TestJudge_IsPreWindowWarm(t *testing.T) {
+	j := New(validThresholds(t), 1)
+	j.SeedPreWindowWarm("pod-seeded")
+
+	if !j.IsPreWindowWarm("pod-seeded") {
+		t.Error("IsPreWindowWarm(seeded) = false, want true")
+	}
+	if j.IsPreWindowWarm("pod-unknown") {
+		t.Error("IsPreWindowWarm(unknown) = true, want false")
+	}
+
+	// A pod judged warm by measurement is warm but NOT pre-window: the
+	// distinction is the whole point of the accessor.
+	v := j.Judge(map[string]Sample{"pod-judged": {P95LatencyMs: 1, ServedRatePerCPU: 1e6}})
+	if v["pod-judged"].Stage != warmup.StageWarm {
+		t.Fatalf("pod-judged stage = %q, want it latched warm", v["pod-judged"].Stage)
+	}
+	if !j.IsWarm("pod-judged") {
+		t.Fatal("IsWarm(pod-judged) = false, want true")
+	}
+	if j.IsPreWindowWarm("pod-judged") {
+		t.Error("IsPreWindowWarm(pod-judged) = true, want false -- it was measured, not seeded")
 	}
 }

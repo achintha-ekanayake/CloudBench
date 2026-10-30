@@ -60,7 +60,7 @@ on, and it is why `r3` exists.
 `191152Z-go-scale-r1` is the single run that validated the scale path before
 the pilot: the new pod reached Ready at 6.0s and was judged warm at 10.0s, a
 **4.0s Ready-to-warmed gap**, under authority `supplied-baseline` (one warm
-pod is below `minWarmPodsForMedian`, so the supplied baseline is the
+pod is below `MinWarmPodsForMedian`, so the supplied baseline is the
 reference — as designed).
 
 ### Pilot, rep 1 (the only rep run)
@@ -86,7 +86,7 @@ reps were removed. **No preset is derived from any run in this tree yet.**
 
 **Resolved 2026-10-28 (human decision, Finding 5 option 1): scale runs go
 2 -> 3.** Two already-warm pods remain in place, so `warmjudge` reaches
-`minWarmPodsForMedian = 2` and judges the newcomer under `AuthorityMedian`
+`MinWarmPodsForMedian = 2` and judges the newcomer under `AuthorityMedian`
 against pods carrying its own per-pod load -- load-matched by construction,
 with the stored single-pod baseline demoted to a fallback. `thresholds/`
 needed no re-measurement. The pilot restarts at **rep 1** under the new

@@ -52,7 +52,7 @@ func run(args []string) error {
 	// anywhere in it, so --interval and --duration are parsed by hand
 	// below rather than by the flag package.
 	fs := flag.NewFlagSet("scaleout-recorder", flag.ContinueOnError)
-	thresholdsPath := fs.String("thresholds", "", "path to the YAML threshold artifact (required; {window, latencyEpsilon, ratePerCPUEpsilon, warmBaseline{p95LatencyMs, servedRatePerCPU, recordedFrom}} -- there are no defaults, and no preset ships with this tool)")
+	thresholdsPath := fs.String("thresholds", "", "path to the YAML threshold artifact (required; {window, warmSustainedFor, latencyEpsilon, ratePerCPUEpsilon, warmBaseline{p95LatencyMs, servedRatePerCPU, recordedFrom, recordedAtPerPodRate}} -- there are no defaults, and no preset ships with this tool)")
 	service := fs.String("service", "", "the service whose pods to record, matched on the app.kubernetes.io/name label (required)")
 	duration := fs.String("duration", "", "how long to record, as a Go duration (required; e.g. 5m)")
 	interval := fs.String("interval", defaultInterval, "sampling cadence as a Go duration")

@@ -254,18 +254,25 @@ func NewFaultApplicationError(detail string) *LifecycleError {
 }
 
 // NewAutoscalerOwnedError builds AD-13's 409 envelope (CAP-5, Story 8.8)
-// for scale() attempted while the autoscaler-owned flag is set: an
+// for an operation attempted while the autoscaler-owned flag is set: an
 // autoscaler under test is the only writer of `replicas` for the duration
 // of a run, so a scale that starts after the flag is set is refused rather
 // than silently corrupting the run's data.
+//
+// operation is the refused operation's own name, a parameter rather than
+// the hardcoded "scale" it used to be because CAP-4's episode reset
+// (Story 8.9) refuses under the same code for the same reason -- the flag
+// marks an active run, and a reset during an active run is refused. One
+// code with the operation as data beats a second constructor per caller:
+// the envelope's shape, status and code are the thing that must not drift.
 //
 // The message names the marker object and when it was set, so an operator
 // reading nothing but this error knows exactly what to clear. It stays
 // protocol-neutral per LifecycleError's own contract above -- it names the
 // cluster object, not the CLI command that removes it. A marker whose
-// setAt did not parse still refuses the scale (presence is the signal) and
-// reports its timestamp as unknown.
-func NewAutoscalerOwnedError(ownership AutoscalerOwnership) *LifecycleError {
+// setAt did not parse still refuses the operation (presence is the signal)
+// and reports its timestamp as unknown.
+func NewAutoscalerOwnedError(operation string, ownership AutoscalerOwnership) *LifecycleError {
 	when := "an unknown time (the marker carries no parseable setAt)"
 	if ownership.SetAtKnown() {
 		when = ownership.SetAt.Format(time.RFC3339)
@@ -274,8 +281,8 @@ func NewAutoscalerOwnedError(ownership AutoscalerOwnership) *LifecycleError {
 		HTTPStatus: 409,
 		Code:       "autoscaler_owned",
 		Message: fmt.Sprintf(
-			"scale: the autoscaler-owned flag is set (configmap %q in namespace %q, set at %s); only the autoscaler under test may change replicas until it is cleared",
-			AutoscalerOwnedConfigMapName, Namespace, when,
+			"%s: the autoscaler-owned flag is set (configmap %q in namespace %q, set at %s); only the autoscaler under test may change replicas until it is cleared",
+			operation, AutoscalerOwnedConfigMapName, Namespace, when,
 		),
 	}
 }
