@@ -21,14 +21,18 @@ import (
 // fakeCluster serves programmed pod states and a queue of scrapes per pod,
 // so a whole run is exercised without a cluster and without sleeping.
 type fakeCluster struct {
-	mu            sync.Mutex
-	pods          []PodState
-	scrapes       map[string][]Scrape
-	logs          map[string]string
-	logErr        error
-	calls         int
-	podsErr       func() error
-	podsCalls     int
+	mu        sync.Mutex
+	pods      []PodState
+	scrapes   map[string][]Scrape
+	logs      map[string]string
+	logErr    error
+	calls     int
+	podsErr   func() error
+	podsCalls int
+	// onPods fires once per Pods call, which is once per Tick and before
+	// anything in that tick reads the clock. It is how a test drives a
+	// virtual clock through Run itself instead of stepping Tick by hand.
+	onPods        func()
 	scaledTo      []int32
 	scaledService string
 	scaleErr      error
@@ -52,6 +56,9 @@ func (f *fakeCluster) Logs(_ context.Context, pod PodState) ([]byte, error) {
 }
 
 func (f *fakeCluster) Pods(context.Context, string) ([]PodState, error) {
+	if f.onPods != nil {
+		f.onPods()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.podsErr != nil && f.podsCalls > 0 {
@@ -1324,30 +1331,50 @@ func TestRecorder_ScaleIsHeldUntilTheReferenceHasAFullWindow(t *testing.T) {
 	}
 	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
 		map[string][]Scrape{"catalog-1": scrapes},
-		func(o *Options) { o.ScaleAfter = 10 * time.Second })
+		func(o *Options) {
+			o.ScaleAfter = 10 * time.Second
+			// Run paces its loop on a real time.NewTicker with no seam to
+			// inject, so Interval here is the REAL cadence that keeps this
+			// test in milliseconds. The measured time every assertion below
+			// is in comes from the virtual clock instead.
+			o.Interval = time.Millisecond
+		})
+	// One virtual second per observation, advanced through the cluster seam
+	// Tick enters before it reads the clock. This test used to step Tick by
+	// hand and re-implement the firing condition beside it, which meant
+	// Run's own gate never executed with a non-zero ScaleAfter -- the gate
+	// every citable scale-out figure in the epic depends on.
+	fires := 0
+	ticks := 0
+	h.cluster.onPods = func() {
+		if ticks > 0 {
+			h.now = h.now.Add(time.Second)
+		}
+		ticks++
+	}
 	h.rec.opts.AfterFirstTick = func(context.Context) error {
 		scaledAt = h.now.Sub(base)
 		fired = true
+		fires++
 		return nil
 	}
 
-	for i := 0; i <= 12; i++ {
-		h.now = base.Add(time.Duration(i) * time.Second)
-		if err := h.rec.Tick(context.Background()); err != nil {
-			t.Fatalf("Tick() = %v", err)
-		}
-		// Mirror Run's own firing condition.
-		if !fired && h.now.Sub(h.rec.start) >= h.rec.opts.ScaleAfter {
-			if err := h.rec.opts.AfterFirstTick(context.Background()); err != nil {
-				t.Fatalf("hook = %v", err)
-			}
-		}
+	if err := h.rec.Run(context.Background(), 15*time.Second); err != nil {
+		t.Fatalf("Run() = %v", err)
 	}
 
 	if !fired {
 		t.Fatal("the scale never fired")
 	}
-	if scaledAt < 10*time.Second {
-		t.Fatalf("scale fired at +%s, want not before +10s (the configured window)", scaledAt)
+	if scaledAt != 10*time.Second {
+		t.Fatalf("scale fired at +%s, want exactly +10s (the configured ScaleAfter)", scaledAt)
+	}
+	// The `scaled` latch is half the gate: a run that scaled on every tick
+	// past ScaleAfter would satisfy the assertion above.
+	if fires != 1 {
+		t.Fatalf("the scale fired %d times, want exactly once", fires)
+	}
+	if ticks < 11 {
+		t.Fatalf("Run observed %d ticks, too few for the gate to have been reached at all", ticks)
 	}
 }
