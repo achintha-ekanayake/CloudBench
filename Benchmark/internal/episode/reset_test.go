@@ -1080,3 +1080,67 @@ func TestReset_ReportsThatTheServedLoadCheckRan(t *testing.T) {
 		t.Fatalf("report says the check never ran on a healthy wait:\n%s", result.Report())
 	}
 }
+
+// -- the already-at-N path still has to measure something (live finding,
+// 2026-10-30) --
+
+// TestReset_AlreadyAtNStillNeedsTheServedLoadReading pins the frozen
+// matrix's "no offered load" row on the one path that used to be exempt
+// from it.
+//
+// Every pod that was Ready before the wait began is SEEDED warm rather
+// than judged, so a reset already at N satisfies "N Ready and warm" on its
+// very first tick -- before any pod has produced a comparable sample and
+// before the served-load check can run at all. Measured against the live
+// cluster, that completed in 0s reporting "served-load check NEVER RAN",
+// which would write an episode id for a request path nobody confirmed was
+// carrying the load. Here the pods serve nothing, so the reading that
+// finally arrives is the one the matrix asks for: a failure naming the
+// floor, with nothing purged and no id written.
+func TestReset_AlreadyAtNStillNeedsTheServedLoadReading(t *testing.T) {
+	cluster := newFakeCluster(testInterval)
+	// Ready, seeded warm, and serving nothing: an application nobody is
+	// driving, which is exactly what the offered rate claims is happening.
+	cluster.addPod("catalog-1", podSim{servedRate: 0, cpuCores: 1})
+	cluster.addPod("catalog-2", podSim{servedRate: 0, cpuCores: 1})
+	client := fake.NewSimpleClientset(deployment("catalog", 2))
+	purger := &fakePurger{}
+
+	result, err := Reset(context.Background(), Deps{Client: client, Cluster: cluster, Purger: purger},
+		fixtureOptions(t, 2, 2*baselinePerPodRate, 40*testWindow))
+	if err == nil {
+		t.Fatalf("Reset() = nil, want a failure on the served-load reading\n%s", result.Report())
+	}
+	if !strings.Contains(err.Error(), "below the 0.5 floor") {
+		t.Fatalf("error = %q, want it to name the served-load floor", err)
+	}
+	if result.FailedStep() != StepWait {
+		t.Fatalf("FailedStep() = %q, want %q", result.FailedStep(), StepWait)
+	}
+	// The scale is skipped on this path, so "nothing happened" covers the
+	// two mutations that remain.
+	assertNothingHappened(t, result, cluster, client, purger)
+}
+
+// TestWarmProvenance_SeededPodWithNoVerdictIsAssumed covers the other half
+// of the same finding: the wording. A seeded pod contributes no comparable
+// sample on the first tick, so it is latched warm with no verdict in that
+// round -- and reading the round alone labelled it "latched on an earlier
+// round", which reads as a measurement that never happened.
+func TestWarmProvenance_SeededPodWithNoVerdictIsAssumed(t *testing.T) {
+	judge := warmjudge.New(fixtureThresholds(t), 1)
+	judge.SeedPreWindowWarm("catalog-seeded")
+	judge.SeedPreWindowWarm("catalog-also-seeded")
+
+	// The round the live reset actually stopped on: pods latched, no
+	// verdicts formed yet.
+	round := scaleout.Round{Verdicts: map[string]warmjudge.Verdict{}}
+
+	got := warmProvenance(round, judge, []string{"catalog-also-seeded", "catalog-seeded"})
+	if strings.Contains(got, "earlier round") {
+		t.Fatalf("provenance = %q, want no claim of an earlier measurement", got)
+	}
+	if strings.Count(got, "assumed: already serving before the reset began") != 2 {
+		t.Fatalf("provenance = %q, want both pods reported as assumed", got)
+	}
+}

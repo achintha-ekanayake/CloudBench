@@ -516,8 +516,28 @@ func waitForWarm(ctx context.Context, deps Deps, opts Options, result *Result, j
 			servedLoadSuspendedBecause = ""
 		}
 
+		// Both halves are required, and the served-load half is not
+		// decoration. Every pod that was already Ready when the wait
+		// began is SEEDED warm rather than judged, so on a reset that is
+		// already at N the warm half is satisfied on the very first tick
+		// -- before any pod has produced a comparable sample, and before
+		// the served-load check can run at all. Declaring success there
+		// would write an episode id off nothing but an assumption, and
+		// would silently exempt that path from the frozen matrix's "no
+		// offered load" row: a reset against an application nobody is
+		// driving has to fail on the served-load reading, which it cannot
+		// do if it returns before the first reading exists. Measured live
+		// (2026-10-30): the second of two consecutive resets completed in
+		// 0s with "served-load check NEVER RAN".
+		//
+		// Waiting instead costs one window on the already-at-N path,
+		// which is what the frozen matrix's "still waits" asks for, and
+		// costs the scale-up path nothing (the check first runs at the
+		// window, where the scale is also held). If the suspension keeps
+		// re-arming, the reset times out saying so rather than calling an
+		// unconfirmed request path a baseline.
 		ready, warm := readyAndWarm(round, judge)
-		if len(ready) == int(opts.Replicas) && len(warm) == int(opts.Replicas) {
+		if len(ready) == int(opts.Replicas) && len(warm) == int(opts.Replicas) && servedLoadRan {
 			result.pass(StepWait, "%d of %d replica(s) Ready and warm after %s: %s; served-load check %s",
 				len(warm), opts.Replicas, now().Sub(start).Round(time.Second), warmProvenance(round, judge, warm),
 				servedLoadState(servedLoadRan, servedLoadSuspendedBecause))
@@ -705,20 +725,24 @@ func readyAndWarm(round scaleout.Round, judge *warmjudge.Judge) (ready, warm []s
 // dress an assumption up as a verdict -- which is precisely what AD-24's
 // "measurement is the sole authority" exists to stop a report doing.
 //
-// It reads Verdict.PreWindowWarm, the field the Judge sets for exactly
-// this distinction. A pod with no verdict in the final round was latched
-// on an earlier one, so its provenance is whatever that round recorded and
-// is reported as unknown here rather than guessed.
+// It reads Verdict.PreWindowWarm where this round formed a verdict, and
+// asks the Judge where it did not. The fallback matters more than it
+// looks: a seeded pod contributes no comparable sample on the first tick
+// (there is nothing to difference against yet), so it is latched warm with
+// no verdict in that round -- and a live reset that is already at N
+// reaches its stop condition on exactly that tick. Reading the round alone
+// labelled all three pods "latched on an earlier round" there, which reads
+// as a measurement that never happened; the Judge knows they were seeded.
 func warmProvenance(round scaleout.Round, judge *warmjudge.Judge, warm []string) string {
 	parts := make([]string, 0, len(warm))
 	for _, pod := range warm {
 		switch verdict, ok := round.Verdicts[pod]; {
-		case ok && verdict.PreWindowWarm:
+		case ok && verdict.PreWindowWarm, !ok && judge.IsPreWindowWarm(pod):
 			parts = append(parts, pod+" (assumed: already serving before the reset began)")
 		case ok:
 			parts = append(parts, pod+" (measured)")
 		default:
-			parts = append(parts, pod+" (latched on an earlier round)")
+			parts = append(parts, pod+" (measured on an earlier round)")
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -736,7 +760,14 @@ func timedOut(round scaleout.Round, judge *warmjudge.Judge, opts Options, elapse
 		}
 		stalled = append(stalled, describePod(round, pod))
 	}
-	if len(stalled) == 0 {
+	switch {
+	case len(stalled) > 0:
+	case len(ready) == int(opts.Replicas) && len(warm) == int(opts.Replicas) && !servedLoadRan:
+		// Nothing was still warming: the wait held because it never got a
+		// served-load reading, and a baseline is not declared on a
+		// request path nothing confirmed was carrying the load.
+		stalled = append(stalled, "nothing was still warming -- every replica was Ready and warm, and the wait held for the served-load reading alone")
+	default:
 		stalled = append(stalled, fmt.Sprintf("none of the Ready pods is still warming -- %d of %d replica(s) are Ready at all", len(ready), opts.Replicas))
 	}
 	return fmt.Errorf(

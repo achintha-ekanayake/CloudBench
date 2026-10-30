@@ -143,6 +143,22 @@ Shipped 2026-10-30. `make verify` passes (build, vet, `gofmt -l`, `go test ./...
 
 **Not done here.** No live-cluster verification: the five manual checks in the Verification section need a running kind cluster with images built and loaded, and the port-forward half of `purge.go` is the one piece no fake can exercise. `sprint-status.yaml` is left at `in-progress`; the review pass has not run.
 
+**Live-cluster verification (2026-10-30, kind `cloudbench`, the five Verification checks).** Run with the new CLI built from source against the deployed benchmark; `catalog` restored to 3 and `orders` to 1 afterwards.
+
+- **Refused while the flag is set** -- `validate` passes, the guard fails naming the marker and its `setAt`, nothing scaled, no id, exit status 1.
+- **Clean reset from a dirty state** -- `catalog` 2 -> 3 with a backlog queued and 600 req/s offered (200/pod, the rate `go.yaml`'s baseline was recorded at): completed in **2m0s**, the scale held a full 60s window, the pod it created reported `(measured)` and the two pre-existing ones `(assumed)`, **4,882,902 messages purged over the port-forward**, episode id written and readable from `lifecycle status`. This is the first exercise of `purge.go`'s port-forward, which no fake can reach.
+- **Two consecutive resets** -- same observable state, a new id the only difference.
+- **No offered load** -- see the finding below.
+- **Not run:** the `GET /api/lifecycle/status` half, which needs `make build-images`, `make load-images-kind` and `helm upgrade` for the new Role and `serve` binary. The RBAC grant added for `cloudbench-episode` is therefore still unverified on a live cluster.
+
+**Live finding, fixed in this run: the already-at-N path declared a baseline without measuring anything.** The second consecutive reset completed in **0s** reporting `served-load check NEVER RAN -- suspended throughout`, and labelled all three pods `latched on an earlier round`. Both halves were wrong. Every pod Ready before the wait began is *seeded* warm rather than judged, so "N Ready and warm" is satisfied on the first tick -- before any pod has a comparable sample and before the served-load check can arm -- and the `Judge` is constructed fresh per reset, so those pods had been seeded *that* round, never measured on an earlier one. The path was also silently exempt from the frozen matrix's "no offered load" row: a reset against an application nobody was driving would have succeeded.
+
+Two changes, both narrow. `waitForWarm` now requires the served-load check to have run at least once before it may declare success, so the already-at-N path costs one window (what the matrix's "still waits" asks for) and the scale-up path costs nothing, since the check first arms at the window where the scale is also held; a suspension that keeps re-arming now times out saying so rather than calling an unconfirmed request path a baseline. And `warmProvenance` asks the Judge through a new `warmjudge.Judge.IsPreWindowWarm` when the round formed no verdict for a pod, so a seeded pod is reported as `assumed` instead of claiming a measurement that never happened.
+
+Re-verified live, same command both ways: with no traffic it now fails at 60s on `the pods served 0.0 req/s against 600 offered (0.000 of it)` and writes no id (the prior id untouched); with 600 req/s offered it completes at `1m0s` with `served-load check ran and passed` and all three pods honestly reported `assumed`. Covered by `TestReset_AlreadyAtNStillNeedsTheServedLoadReading`, `TestWarmProvenance_SeededPodWithNoVerdictIsAssumed` and `TestJudge_IsPreWindowWarm`.
+
+**Open, not fixed here (it contradicts the frozen Intent, so it is the human's call).** The Intent says the stream "keeps whatever `orders` did not consume". It keeps everything: `cmd/checkout/main.go:83` creates `CLOUDBENCH_CHECKOUT` with no `Retention` and no `MaxAge`/`MaxMsgs`/`MaxBytes`, so JetStream defaults to `LimitsPolicy` with no limits and retains every message ever published, acked or not. The 4,882,902 purged was ~17 days of accumulation on the NATS PVC rather than consumer lag, and the second purge of 22,126 matches 37s at 600 req/s almost exactly. The reset's purge is therefore the only thing bounding that growth, and its reported count says nothing about how far behind `orders` was.
+
 ## Spec Change Log
 
 ## Review Triage Log

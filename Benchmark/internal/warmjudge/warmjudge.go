@@ -414,6 +414,19 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 // on this rather than re-deriving the rule from a Verdict.
 func (j *Judge) IsWarm(pod string) bool { return j.warm[pod] }
 
+// IsPreWindowWarm reports whether pod is warm because it was seeded by
+// SeedPreWindowWarm rather than because this run watched it warm.
+//
+// Verdict.PreWindowWarm already carries the same fact, but only for a pod
+// that got a verdict in the round being read: a seeded pod contributes no
+// comparable sample on the first tick of a run (nothing to difference
+// against yet) and so gets no verdict at all, while already being latched
+// warm. A caller reporting what it knows at that instant has to ask the
+// Judge instead, or it will describe an assumption as a measurement --
+// which is what AD-24's "measurement is the sole authority" exists to stop
+// a report doing.
+func (j *Judge) IsPreWindowWarm(pod string) bool { return j.preWindow[pod] }
+
 // WarmPods returns every latched-warm pod, sorted.
 func (j *Judge) WarmPods() []string {
 	pods := make([]string, 0, len(j.warm))

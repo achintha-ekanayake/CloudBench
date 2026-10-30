@@ -562,3 +562,32 @@ func TestThresholds_SustainedRoundsRoundsUpAndNeverReturnsZero(t *testing.T) {
 		t.Fatal("SustainedRounds(0) = nil error, want a refusal")
 	}
 }
+
+// TestJudge_IsPreWindowWarm pins the accessor CAP-4's reset reads when a
+// pod is latched warm but has no verdict in the round being reported --
+// which is every seeded pod on a run's first tick, since there is nothing
+// to difference a rate against yet.
+func TestJudge_IsPreWindowWarm(t *testing.T) {
+	j := New(validThresholds(t), 1)
+	j.SeedPreWindowWarm("pod-seeded")
+
+	if !j.IsPreWindowWarm("pod-seeded") {
+		t.Error("IsPreWindowWarm(seeded) = false, want true")
+	}
+	if j.IsPreWindowWarm("pod-unknown") {
+		t.Error("IsPreWindowWarm(unknown) = true, want false")
+	}
+
+	// A pod judged warm by measurement is warm but NOT pre-window: the
+	// distinction is the whole point of the accessor.
+	v := j.Judge(map[string]Sample{"pod-judged": {P95LatencyMs: 1, ServedRatePerCPU: 1e6}})
+	if v["pod-judged"].Stage != warmup.StageWarm {
+		t.Fatalf("pod-judged stage = %q, want it latched warm", v["pod-judged"].Stage)
+	}
+	if !j.IsWarm("pod-judged") {
+		t.Fatal("IsWarm(pod-judged) = false, want true")
+	}
+	if j.IsPreWindowWarm("pod-judged") {
+		t.Error("IsPreWindowWarm(pod-judged) = true, want false -- it was measured, not seeded")
+	}
+}
