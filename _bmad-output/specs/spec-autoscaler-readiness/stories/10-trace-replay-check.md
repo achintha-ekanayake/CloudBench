@@ -2,7 +2,7 @@
 title: 'Trace replay check'
 type: 'feature'
 created: '2026-10-30'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '602a8ed271b59638b7a100b11a1206fdfb8c00fa'
 review_loop_iteration: 0
