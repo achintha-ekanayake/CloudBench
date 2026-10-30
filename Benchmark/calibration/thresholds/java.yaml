@@ -91,8 +91,11 @@ warmSustainedFor: 30s
 # scale verdict is judged against is the live median of the pods beside the
 # newcomer, so the window has to be long enough that the reference holds
 # still inside the epsilon below. Measured on this runtime's own reference
-# pod, served-rate-per-CPU spread by window: 10s 108.3% / 30s 98.9% / 60s 69.8% / 90s 42.3% / 120s 31.8% / 150s 14.3%. 150s is the smallest
-# tested window inside the 0.05 epsilon at 14.3%.
+# pod, served-rate-per-CPU spread by window: 10s 108.3% / 30s 98.9% / 60s 69.8% / 90s 42.3% / 120s 31.8% / 150s 14.3%. 150s is the longest window
+# tested and the closest this runtime comes; unlike the other three
+# runtimes it is inside the 0.05 epsilon at NO tested window, 14.3% being
+# nearly three times it. See the all-caps paragraph below -- the window is
+# the best available here, not a sufficient one.
 #
 # RESOLUTION FLOOR. The window is also the longest smoothing applied to the
 # reference, so a gap much shorter than it is reported as a bound rather

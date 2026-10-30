@@ -136,13 +136,25 @@ class ShippedPresetsMatchTheirDerivation(unittest.TestCase):
                 gaps, pooled = dp.pool(dp.citable(runtime))
                 import statistics
                 derived = dp.ramp(pooled, statistics.mean(gaps))
-                with open(os.path.join(self.PRESETS, preset + ".yaml")) as f:
-                    doc = yaml.safe_load(f)
-                for svc in ("frontend", "catalog", "checkout"):
-                    shipped = [(ov.seconds(p["at"]), float(p["capacity"]))
-                               for p in doc[svc]["warmup"]["cpu"]["rampByTime"]]
-                    self.assertEqual([(float(t), float(c)) for t, c in derived], shipped,
-                                     f"{preset}.yaml's {svc} ramp no longer matches derive-preset.py")
+                path = os.path.join(self.PRESETS, preset + ".yaml")
+                with open(path) as f:
+                    raw = f.read()
+                doc = yaml.safe_load(raw)
+                shipped = [(ov.seconds(p["at"]), float(p["capacity"]))
+                           for p in doc["catalog"]["warmup"]["cpu"]["rampByTime"]]
+                self.assertEqual([(float(t), float(c)) for t, c in derived], shipped,
+                                 f"{preset}.yaml's catalog ramp no longer matches derive-preset.py")
+                # Narrowed 2026-10-30: a preset dials catalog alone, because
+                # three dials on one request path is the configuration
+                # jvm-like was measured killing. The two aliases stay in the
+                # file as comments, so re-widening is deliberate -- and this
+                # asserts both halves, since a re-widening that passed the
+                # ramp check above is exactly the silent change to catch.
+                for svc in ("frontend", "checkout"):
+                    self.assertNotIn(svc, doc,
+                                     f"{preset}.yaml dials {svc}; only catalog is a validated configuration")
+                    self.assertIn(f"# {svc}: *curve", raw,
+                                  f"{preset}.yaml lost its commented {svc} alias")
 
     def test_citable_refuses_a_run_absent_from_the_ledger(self):
         self.assertNotIn("20261028T053626Z-node-scale-r1",
