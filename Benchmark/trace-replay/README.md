@@ -313,12 +313,17 @@ that no rule crashes on it, and that all three figures are present.
 
 ## The run of record
 
-See `runs/`. One run is retained, with its profile, manifest, results
+See `runs/`. Two runs are retained, each with its profile, manifest, results
 artifact, sample JSONL, `run.json` and `report.json` together, the way
 `calibration/runs/` retains a run. `run.json` carries the conditions; the
 figures and their resolutions are in `report.json` and summarised below.
 
-**`runs/20261030T180710Z-trace-replay`** — the one retained run.
+**`runs/20261030T192237Z-trace-replay`** — the run of record, and the figures below.
+**`runs/20261030T180710Z-trace-replay`** — the first run, kept because it is the
+record of the state the composed floor was *found* in: its `profile-runner.log`
+predates the floor-3 warning, so its own report marks that half of the floor
+cross-check **not verifiable** rather than passing. Both runs analyse without a
+FAIL; only the newer one self-verifies all three floors.
 
 **Conditions.** kind, single node, four Go domain services at the chart's
 250m/256Mi, warm-up dial **off**, `frontend` at 1 replica and `catalog` at 3,
@@ -327,23 +332,23 @@ configured, 12 marker steps (20 ↔ 120 req/s, 4s each half), mean offered rate
 ~67 req/s. `frontend` recorded at a **250ms** requested scrape interval
 (0.400s achieved — a scrape takes time, and the figures use the measured
 median, not the request). 15s pre-roll and post-roll. Replay 2026-10-30
-18:07:30Z → 18:20:49Z.
+19:22:57Z → 19:36:19Z.
 
 **It replayed end to end.** All 2,000 stages ran; `completion` and `served
-load` both PASS. The pods served **50,353 requests against the 53,309 the
-schedule asked for (0.945)**, well clear of the 0.5 floor — so the request
+load` both PASS. The pods served **50,433 requests against the 53,309 the
+schedule asked for (0.946)**, well clear of the 0.5 floor — so the request
 path carried the trace and the figures below describe a live run, not a dead
 one with a healthy-looking `achieved_rate`.
 
 **Figure 1 — stage timing error.** Resolution: `cmd/profile-runner`'s own
 `time.Now()` reads; no cluster signal, no second clock.
-- Held error (`end − start` minus configured): median **+0.37ms**, p95
-  +0.78ms, max +3.04ms over all 2,000 stages.
-- Inter-stage gap (the `set_rate` + status round trips): median **1.75ms**,
-  p95 2.45ms, max 4.15ms.
-- Cumulative drift: **+4.497s over 2,000 stages**, i.e. 0.57% of the
-  configured 795s. Drift *per stage* at the ten checkpoints reads 2.25, 2.27,
-  2.24, 2.24, 2.25, 2.24, 2.24, 2.24, 2.24, 2.25ms — **flat, so the cost is
+- Held error (`end − start` minus configured): median **+0.42ms**, p95
+  +0.85ms, max +4.03ms over all 2,000 stages.
+- Inter-stage gap (the `set_rate` + status round trips): median **2.62ms**,
+  p95 3.66ms, max 5.92ms.
+- Cumulative drift: **+6.309s over 2,000 stages**, i.e. 0.79% of the
+  configured 795s. Drift *per stage* at the ten checkpoints reads 3.34, 3.29,
+  3.27, 3.27, 3.19, 3.15, 3.15, 3.15, 3.16, 3.15ms — **flat, so the cost is
   constant per stage and does not compound**. That distinction is the figure;
   a compounding cost would have shown the series rising.
 - 584 of the 2,000 stages sit below a floor. The figure does not rest on
@@ -354,24 +359,24 @@ one with a healthy-looking `achieved_rate`.
 Resolution: a ~`d`-long window and one whole request, i.e. ±`1/d` req/s.
 - Over the **1,413** quotable stages (`above-both` and `marker-step`, with
   the composed-floor stages carved out): achieved/configured median
-  **0.954**, mean 0.923, p95 0.990, max 1.135, min 0.277.
-- 587 of those 1,413 read within **one whole request** of their configured
-  rate. By stage length: under-200ms median 0.907, 200–500ms 0.949,
-  500ms-and-over 0.972 — the shortest stages carry the coarsest window, so
+  **0.953**, mean 0.922, p95 0.990, max 1.128, min 0.276.
+- 584 of those 1,413 read within **one whole request** of their configured
+  rate. By stage length: under-200ms median 0.893, 200–500ms 0.948,
+  500ms-and-over 0.971 — the shortest stages carry the coarsest window, so
   they spread most.
-- Counted in requests instead of as a ratio: median **+1.12** requests
-  short, p95 +6.47, max +12.96.
+- Counted in requests instead of as a ratio: median **+1.15** requests
+  short, p95 +6.39, max +12.99.
 - **Floor A control:** all **336** stages below one request interval
   reported `achieved_rate` 0 — fired nothing, exactly as documented — and
   none reported a non-zero rate.
-- **Floor B control:** of 248 sub-wake stages, **99** reported a rate closer
-  to the *previous* stage's configured rate than to their own, against 100
+- **Floor B control:** of 248 sub-wake stages, **95** reported a rate closer
+  to the *previous* stage's configured rate than to their own, against 98
   closer to their own. The near-even split is why every sub-wake stage is
   marked unreliable rather than reinterpreted: which rate actually ran is
   not recoverable per stage.
 - **The epoch/window offset.** On the 747 quotable stages where the
   prediction exceeds one request, the observed shortfall over the predicted
-  `rate × wakePeriod(previous rate)` is median **0.755** (mean 0.780;
+  `rate × wakePeriod(previous rate)` is median **0.761** (mean 0.786;
   predicted magnitude median 1.06 requests, max 15.00). Adding the predicted
   offset back moves the ratio to median **1.001**. The mechanism therefore
   accounts for most of the raw spread — but it is a hypothesis with a
@@ -379,12 +384,12 @@ Resolution: a ~`d`-long window and one whole request, i.e. ±`1/d` req/s.
 
 **Figure 3 — rate-change latency.** From consecutive per-pod `request_count`
 differences, never from `achieved_rate`. Resolution: one scrape interval
-(**0.400s**, the measured median tick gap) plus **0.024s** of clock-alignment
+(**0.400s**, the measured median tick gap) plus **0.071s** of clock-alignment
 uncertainty.
 - All **12 of 12** marker steps resolved, and every bracket is **open
   below** — so this figure is an **upper bound, not a point estimate**. Each
-  rate change had taken effect within **0.634s (median)**, 0.463s (best) to
-  0.791s (worst). The series excludes nothing earlier, so the true latency
+  rate change had taken effect within **0.620s (median)**, 0.454s (best) to
+  0.769s (worst). The series excludes nothing earlier, so the true latency
   may be anywhere from 0 up to those bounds.
 - The generator's own documented propagation delay is at most one 100ms wake
   period, which is **below this instrument's resolution**. So the run is
@@ -453,6 +458,6 @@ nothing while the third did. Zeroing them would assert a certainty the
 mechanism does not have, and charging them in full overstates the demand by
 up to one wake period's worth each. So the denominator keeps what the
 schedule asked for, and `analyse-run.py` reports how much of it is uncertain
-plus what the share would read without it — on the retained run that moves
-nothing (0.945 either way), but a trace aimed at the composed floor could
+plus what the share would read without it — on the run of record that moves
+nothing (0.946 either way), but a trace aimed at the composed floor could
 make it matter.

@@ -148,7 +148,7 @@ func generatorWakePeriodFor(interval time.Duration) time.Duration {
 // period. So the first request of a stage is not due until
 // 1/rate + wakePeriod(previous interval) has elapsed, and a stage that
 // clears 1/rate by less than that still fires ZERO requests. Measured on
-// the retained run (Benchmark/trace-replay/runs/20261030T180710Z-trace-replay,
+// the run of record (Benchmark/trace-replay/runs/20261030T192237Z-trace-replay,
 // whose report.json carries the per-run counts -- they are deliberately not
 // quoted here, where they would go stale). The shape of it: 12 req/s for
 // 149ms directly after a 1.1 req/s stage, where 1/12 = 83ms clears floor 1
