@@ -188,8 +188,13 @@
   spec_checkpoint: true
   invoke_dev_with: >-
     Reuse Story 5's warmed judgement for the wait step. Two consecutive
-    resets must leave the same observable state. Decide in Design Notes how
-    "a run is active" is detected, using the Story 8 flag.
+    resets must leave the same observable state. The three questions this
+    story opened are settled at its 2026-10-30 planning gate and recorded
+    in its spec -- do not reopen them: the CLI purges over a port-forward,
+    the caller offers the load and the reset refuses what it cannot judge,
+    and the autoscaler-owned guard needs no bypass because a reset during
+    an active run is refused. "A run is active" is
+    k8sclient.ReadAutoscalerOwnership, failing closed.
 
 - id: "10"
   title: Trace replay check
