@@ -101,7 +101,7 @@ development_status:
   8-7-calibration-runs-presets-and-dial-overlay: done
   8-8-autoscaler-owned-flag: done
   8-9-episode-reset-to-a-warm-baseline: done
-  8-10-trace-replay-check: backlog
+  8-10-trace-replay-check: in-progress
   epic-8-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"

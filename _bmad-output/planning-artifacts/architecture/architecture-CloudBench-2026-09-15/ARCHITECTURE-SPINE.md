@@ -370,9 +370,10 @@ spec id to keep the two from colliding.
 | SPEC-autoscaler-readiness CAP-3 — per-pod scale-out delay measurement and its report | the scale-out delay tool (package not yet fixed — AD-1 reserves Kubernetes API access to the control-plane, so a tool reading pod events needs a home this run did not settle) + `internal/controlplane/metricsquery`'s per-pod series | AD-4, AD-15, AD-24; **not** AD-17, which sums CPU across a service's pods and supplies no per-pod figure |
 | SPEC-autoscaler-readiness CAP-4 — episode reset to a warm baseline | **`internal/episode`** (shipped Story 8.9, 2026-10-30) — the ordered reset itself plus the NATS purge over a CLI port-forward — composing `internal/controlplane/k8sclient` (the `ScaleWith` path, the autoscaler-owned guard that detects an active run, and the episode-id ConfigMap), `internal/scaleout` (the sampler it drives through `Recorder.Tick`) and `internal/warmjudge` (the one warmed judgement); reached only from `cmd/control-plane lifecycle reset` | AD-2 (CLI-only, `scale()`'s carve-out), AD-10, AD-13, AD-19, AD-24 |
 | SPEC-autoscaler-readiness CAP-8 — calibrated warm-up presets | preset tables + CAP-3's dial-versus-measured overlay | AD-24, AD-25 |
+| SPEC-autoscaler-readiness CAP-9 — the trace replay check | **`Benchmark/trace-replay/`** (added Story 8.10, 2026-10-30) — external Python tooling plus one retained live run, mirroring `Benchmark/calibration/`'s shape; it adds **no production component**, reads `cmd/profile-runner`'s results artifact and `cmd/scaleout-recorder`'s raw sample series, and is wired into `make verify` as `check-trace-replay` | AD-23 (unchanged — open-loop pacing and `set_rate`'s range are preserved), AD-24 (reuse `internal/scaleout`, no second sampler), AD-4/AD-15 (untouched) |
 
 SPEC-autoscaler-readiness' remaining capabilities (CAP-1 per-pod scrape discovery, CAP-5
-autoscaler-owned flag, CAP-6 CPU requests and limits, CAP-7, CAP-9 trace replay check) are
+autoscaler-owned flag, CAP-6 CPU requests and limits, CAP-7) are
 not yet mapped here — the 2026-10-26 run scoped itself to the warm-up dial and the two open
 epic-7 items. Absence from this table means unmapped, not ungoverned.
 

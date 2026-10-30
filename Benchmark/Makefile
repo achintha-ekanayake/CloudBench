@@ -98,7 +98,7 @@ load-calibration-images-k3d: build-calibration-images
 GO_PKGS ?= ./...
 
 .PHONY: verify
-verify: build vet fmt-check test check-calibration
+verify: build vet fmt-check test check-calibration check-trace-replay
 
 # The calibration analysis tools decide what ships: check-run.py decides
 # which runs are measurements, runs/citable.txt lists the ones that passed,
@@ -114,6 +114,22 @@ verify: build vet fmt-check test check-calibration
 check-calibration:
 	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }
 	cd calibration && python3 test_calibration.py
+
+# The trace-replay tools decide what CAP-9's check SAYS: gen-trace.py
+# decides which stages are controls and which of the generator's two
+# documented floors each sits below, and analyse-run.py decides which
+# figures may be quoted, which are marked unreliable, and whether the
+# request path carried the trace at all (its served-load rule is
+# check-run.py's rule 6 applied to a replay). They are Python, so `go
+# test` never sees them, and Story 8.7's identical gap is why
+# check-calibration above exists. The suite builds its fixtures in a
+# tempdir and runs in about a second.
+#
+# Skipped, loudly, when python3 is absent -- same treatment, same reason.
+.PHONY: check-trace-replay
+check-trace-replay:
+	@command -v python3 >/dev/null 2>&1 || { echo "check-trace-replay: python3 not found, SKIPPED (the trace-replay tools are unverified in this run)"; exit 0; }
+	cd trace-replay && python3 test_trace_replay.py
 
 .PHONY: build
 build:
