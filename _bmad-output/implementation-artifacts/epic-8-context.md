@@ -64,7 +64,12 @@ Spec story `N` is sprint-status story `8.N`; commit subjects for this spec read 
 
 ## UX & Interaction Patterns
 
-The scale-out delay report is one self-contained HTML page generated from the JSONL files, no server and no dashboard dependency. It is **Story 8.12's**, not 8.5's (split 2026-10-27); Story 8.5 ends at the JSONL files. It shows the capacity curve against time since start, latency and CPU against time, the per-pod created/scheduled/started/Ready/warmed timeline, the Ready-to-warmed gap as a sensitivity curve over the warmed thresholds, and (from Story 8.7) the dial's configured curve overlaid on each runtime's measured curve.
+The scale-out delay report is one self-contained HTML page generated from the JSONL files, no server and no dashboard dependency. It is **Story 8.12's**, not 8.5's (split 2026-10-27); Story 8.5 ends at the JSONL files. **Shipped 2026-10-31 as `cmd/scaleout-report` / `internal/scaleoutreport`, with four views, and two details of this paragraph were decided differently at that story's scope gate (human decision, 2026-10-31) -- read them as what the page does:**
+
+1. **View 1 is the raw per-pod `served_rate_per_cpu` against time since start, not "the capacity curve".** A normalised capacity fraction is defined once, in `calibration/derive-preset.py`, and a second implementation in Go would be the duplicated definition this epic has already paid for once (two tools reporting 5.40s and 540.39s for one run). The page plots the raw figure and says so, rather than letting three raw series read as one normalised curve.
+2. **The dial's configured curve overlaid on the measured one is NOT on the page.** It was the heaviest optional input and was split out at the same gate; it is tracked as its own entry in `deferred-work.md`, and the comparison exists today as the JSON artifacts under `Benchmark/calibration/overlays/`. The page states that the view is deferred rather than omitting it silently. What the page *does* render of the dial is its `source: declared` `warmed` marker, beside the measured verdict and never in place of it (AD-24) -- a point in time, not a curve.
+
+The four views as shipped: the raw per-pod `served_rate_per_cpu` against time since start; `p95_latency_ms` and `cpu_cores` against time; the per-pod created/scheduled/started/Ready/outcome timeline; and the Ready-to-warmed gap as a sensitivity curve over the two warmed-threshold epsilons. `window` is not swept -- it governs how the recorder *derived* the figures from the raw counters, not how the judgement read them, so re-applying it needs a new recording rather than a new replay.
 
 ## Cross-Story Dependencies
 

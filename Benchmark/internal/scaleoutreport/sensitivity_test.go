@@ -1,0 +1,309 @@
+package scaleoutreport
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// This is the story's own acceptance criterion, and the reason the
+// sensitivity view is allowed to re-judge at all: at the artifact's own
+// epsilons the offline replay must land on the gap the run's events file
+// already records. If it did not, the sweep would be a sensitivity curve
+// of some other rule -- which is the defect AD-24 exists to prevent and
+// which this epic has already seen (two tools reporting 5.40s and 540.39s
+// for one run).
+func TestBuildSensitivity_CentrePointEqualsTheRecordedGap(t *testing.T) {
+	run := loadRealRun(t)
+	model := Build(run)
+	sens := BuildSensitivity(run, model, realThresholds)
+	if !sens.Available {
+		t.Fatalf("sensitivity view unavailable: %s", sens.Reason)
+	}
+
+	var checked bool
+	for _, c := range sens.Centres {
+		if c.Pod != realWarmedPod {
+			continue
+		}
+		checked = true
+		if !c.HasReplayed || !c.HasRecorded {
+			t.Fatalf("%s: replayed=%v recorded=%v, want both", c.Pod, c.HasReplayed, c.HasRecorded)
+		}
+		if math.Abs(c.Recorded-realRecordedGap) > 1e-6 {
+			t.Fatalf("recorded gap %.9f, want %.9f", c.Recorded, realRecordedGap)
+		}
+		if !c.Agrees {
+			t.Fatalf("replayed %.6f against recorded %.6f: the two disagree by %.6f, more than the ±%gs the file states",
+				c.Replayed, c.Recorded, c.Delta, c.Resolution)
+		}
+		// The two cannot be bit-equal -- the recorder dates a latch from a
+		// clock read after it finished scraping the round, and the replay's
+		// only clock is that round's last sample row. The residual is
+		// milliseconds, far inside the stated resolution, and is asserted
+		// tightly here so a real regression cannot hide behind the ±1s.
+		if math.Abs(c.Delta) > 0.01 {
+			t.Fatalf("replay residual %.6fs is larger than the few milliseconds the two clocks differ by", c.Delta)
+		}
+	}
+	if !checked {
+		t.Fatalf("no centre check for %s; got %+v", realWarmedPod, sens.Centres)
+	}
+}
+
+// The sweep varies the two epsilons and nothing else, and the artifact's
+// own value sits at the centre of each axis.
+func TestBuildSensitivity_SweepsTheTwoEpsilonsAroundTheArtifact(t *testing.T) {
+	run := loadRealRun(t)
+	sens := BuildSensitivity(run, Build(run), realThresholds)
+	if !sens.Available {
+		t.Fatalf("unavailable: %s", sens.Reason)
+	}
+	if len(sens.Sweeps) != 2 {
+		t.Fatalf("got %d sweeps, want one per epsilon", len(sens.Sweeps))
+	}
+	axes := map[string]bool{}
+	for _, sw := range sens.Sweeps {
+		axes[sw.Axis] = true
+		var centres int
+		for _, pt := range sw.Points {
+			if pt.IsCentre {
+				centres++
+				if pt.Epsilon != sw.Centre {
+					t.Fatalf("%s: centre point epsilon %v, want the artifact's %v", sw.Axis, pt.Epsilon, sw.Centre)
+				}
+			}
+		}
+		if centres != 1 {
+			t.Fatalf("%s: %d centre points, want exactly 1", sw.Axis, centres)
+		}
+	}
+	if !axes["latencyEpsilon"] || !axes["ratePerCPUEpsilon"] {
+		t.Fatalf("swept axes %v", axes)
+	}
+
+	// `window` is NOT swept, and the page says why: it governs how the
+	// recorder derived the figures from the raw counters, not how the
+	// judgement read them, so it cannot be re-applied to rows that are
+	// already derived.
+	joined := strings.Join(sens.Limits, " ")
+	if !strings.Contains(joined, "window") || !strings.Contains(joined, "already derived") {
+		t.Fatalf("the stated limits must explain why window cannot be swept: %q", joined)
+	}
+}
+
+// On this run the rate-per-CPU axis moves the gap and the latency axis does
+// not -- which is the project's own measured finding (at these rates every
+// latency falls inside internal/metricsmw's first histogram bucket, so p95
+// carries no signal). A flat curve looks like a rendering failure, so the
+// view has to say in words that it is a finding.
+func TestBuildSensitivity_RealRunCurveMovesOnRateAndNotOnLatency(t *testing.T) {
+	run := loadRealRun(t)
+	sens := BuildSensitivity(run, Build(run), realThresholds)
+	if !sens.Available {
+		t.Fatalf("unavailable: %s", sens.Reason)
+	}
+	for _, sw := range sens.Sweeps {
+		switch sw.Axis {
+		case "ratePerCPUEpsilon":
+			if sw.MaxGap-sw.MinGap < 1 {
+				t.Fatalf("the rate-per-CPU sweep spans %v..%v: it should move the gap", sw.MinGap, sw.MaxGap)
+			}
+			// A looser tolerance can only ever declare warm earlier, never
+			// later: warm is latched for the pod's lifetime.
+			var prev float64 = math.Inf(1)
+			for _, pt := range sw.Points {
+				for _, g := range pt.Gaps {
+					if g.Pod != realWarmedPod || !g.Warmed {
+						continue
+					}
+					if g.GapSeconds > prev {
+						t.Fatalf("gap rose from %vs to %vs as the epsilon loosened, which a latched verdict cannot do", prev, g.GapSeconds)
+					}
+					prev = g.GapSeconds
+				}
+			}
+		case "latencyEpsilon":
+			if sw.MaxGap != sw.MinGap {
+				t.Fatalf("the latency sweep spans %v..%v on this run; the observation text assumes it is flat", sw.MinGap, sw.MaxGap)
+			}
+			if !strings.Contains(sw.Observation, "moved no verdict") {
+				t.Fatalf("a flat axis must be stated rather than left looking broken: %q", sw.Observation)
+			}
+		}
+		// A seeded pod never latches by measurement at any threshold, and
+		// the view says that is by construction rather than a failure.
+		if !strings.Contains(sw.Observation, "seeded warm") {
+			t.Fatalf("%s: observation %q should explain the pods absent from the chart", sw.Axis, sw.Observation)
+		}
+	}
+}
+
+// Only the pods the events file records as warm-at-start are seeded, and
+// they are read from the file rather than re-derived: a run recorded
+// without --seed-prewindow-warm must replay as the run it was.
+func TestSeededPods_ComeFromTheEventsFile(t *testing.T) {
+	run := loadRealRun(t)
+	seeded := seededPods(run)
+	if len(seeded) != 2 {
+		t.Fatalf("seeded %v, want the run's two reference pods", seeded)
+	}
+	for _, pod := range seeded {
+		if pod == realWarmedPod {
+			t.Fatalf("%s scaled in during the run and must never be seeded", pod)
+		}
+	}
+
+	// A bootstrap run seeded nothing, so the replay must seed nothing.
+	events, samples, err := ResolveRunDir(realBootstrapDir)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	bootstrap, err := LoadRun(events, samples)
+	if err != nil {
+		t.Fatalf("load bootstrap run: %v", err)
+	}
+	if got := seededPods(bootstrap); len(got) != 0 {
+		t.Fatalf("seeded %v on a run that seeded nothing", got)
+	}
+}
+
+// Without a threshold artifact the view says what it needs instead of
+// inventing an epsilon, and nothing else on the page depends on it.
+func TestBuildSensitivity_WithoutThresholds(t *testing.T) {
+	run := loadRealRun(t)
+	sens := BuildSensitivity(run, Build(run), "")
+	if sens.Available {
+		t.Fatal("the view cannot be available with no artifact to sweep")
+	}
+	if !strings.Contains(sens.Reason, "--thresholds") {
+		t.Fatalf("reason %q should name the flag that fixes it", sens.Reason)
+	}
+	if len(sens.Sweeps) != 0 || len(sens.Centres) != 0 {
+		t.Fatalf("nothing should have been computed: %+v", sens)
+	}
+}
+
+// An artifact that is missing, unreadable or incomplete disables the one
+// view that needs it and says so -- it never falls back to a tolerance
+// nobody measured.
+func TestBuildSensitivity_RefusesABadArtifact(t *testing.T) {
+	run := loadRealRun(t)
+	model := Build(run)
+
+	t.Run("absent", func(t *testing.T) {
+		sens := BuildSensitivity(run, model, filepath.Join(t.TempDir(), "nope.yaml"))
+		if sens.Available || !strings.Contains(sens.Reason, "could not be read") {
+			t.Fatalf("got available=%v reason=%q", sens.Available, sens.Reason)
+		}
+	})
+	t.Run("incomplete", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "partial.yaml")
+		if err := os.WriteFile(path, []byte("window: 60s\nlatencyEpsilon: 0.05\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sens := BuildSensitivity(run, model, path)
+		if sens.Available || !strings.Contains(sens.Reason, "not valid") {
+			t.Fatalf("got available=%v reason=%q", sens.Available, sens.Reason)
+		}
+	})
+}
+
+// A tick with no derivable figures contributed no sample to the recorder's
+// round, so it must contribute none to the replay either: a pod cannot be
+// judged warm across a gap in its own series.
+func TestDerivable(t *testing.T) {
+	run, err := func() (*Run, error) {
+		eventsPath, samplesPath := writeRun(t,
+			event("p1", "ready", "ready-warming", "measured", 0, 1),
+			sample("p1", 0, -1, -1, -1, -1, "ready-warming", "")+
+				sample("p1", 1, 100, 0.1, 1000, 5, "ready-warming", "")+
+				sample("p1", 2, 0, 0, 0, 0, "ready-warming", "scrape failed"))
+		return LoadRun(eventsPath, samplesPath)
+	}()
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	want := []bool{false, true, false}
+	for i, round := range run.Rounds {
+		if got := derivable(round.Rows[0]); got != want[i] {
+			t.Fatalf("round %d derivable=%v, want %v", i, got, want[i])
+		}
+	}
+	// A measured zero rate-per-CPU IS derivable -- the recorder puts it in
+	// the round and lets warmjudge's own comparability rule exclude it
+	// from the reference. Dropping it here would be a second rule.
+	zero := run.Rounds[1].Rows[0]
+	zero.ServedRatePerCPU, zero.ServedRate = 0, 0
+	if !derivable(zero) {
+		t.Fatal("a measured zero is derivable; only -1 is not")
+	}
+}
+
+// Flatness is a per-pod property. The sweep's pooled MinGap/MaxGap span
+// every pod and every point at once, so two pods warming at different gaps
+// make the pooled range non-degenerate -- which would suppress the "this
+// epsilon moved no verdict" sentence exactly when more than one pod warmed,
+// the case it is most worth saying.
+func TestFlatPerPod(t *testing.T) {
+	gap := func(pod string, warmed bool, secs float64) SweepGap {
+		return SweepGap{Pod: pod, Warmed: warmed, GapSeconds: secs, Authority: "median-warm-pod"}
+	}
+	point := func(gaps ...SweepGap) SweepPoint { return SweepPoint{Gaps: gaps} }
+
+	tests := []struct {
+		name string
+		sw   Sweep
+		want bool
+	}{
+		{
+			name: "two pods, each flat at its own gap",
+			sw: Sweep{Pods: []string{"a", "b"}, Points: []SweepPoint{
+				point(gap("a", true, 10), gap("b", true, 90)),
+				point(gap("a", true, 10), gap("b", true, 90)),
+			}},
+			want: true,
+		},
+		{
+			name: "one pod moves",
+			sw: Sweep{Pods: []string{"a", "b"}, Points: []SweepPoint{
+				point(gap("a", true, 10), gap("b", true, 90)),
+				point(gap("a", true, 11), gap("b", true, 90)),
+			}},
+			want: false,
+		},
+		{
+			name: "a pod that never warms does not make the axis non-flat",
+			sw: Sweep{Pods: []string{"a", "b"}, Points: []SweepPoint{
+				point(gap("a", true, 10), gap("b", false, 0)),
+				point(gap("a", true, 10), gap("b", false, 0)),
+			}},
+			want: true,
+		},
+		{
+			name: "a pod that warms at only some values is a moved verdict",
+			sw: Sweep{Pods: []string{"a"}, Points: []SweepPoint{
+				point(gap("a", false, 0)),
+				point(gap("a", true, 10)),
+			}},
+			want: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := flatPerPod(tc.sw); got != tc.want {
+				t.Fatalf("flatPerPod = %v, want %v", got, tc.want)
+			}
+			// The pooled range would have answered differently on the
+			// first case, which is the bug this replaces.
+			if tc.name == "two pods, each flat at its own gap" {
+				pooled := Sweep{MinGap: 10, MaxGap: 90}
+				if pooled.MinGap == pooled.MaxGap {
+					t.Fatal("the pooled range is degenerate here, so this case does not exercise the difference")
+				}
+			}
+		})
+	}
+}
