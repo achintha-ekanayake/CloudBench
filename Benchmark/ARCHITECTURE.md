@@ -93,6 +93,29 @@ cadence or per-pod CPU. The warmed judgement lives in `internal/warmjudge`,
 which is deliberately a separate package because CB AD-24 requires exactly one
 implementation of it, shared with the episode reset.
 
+`cmd/scaleout-report` is the reading end of that recorder, and the third
+standalone operator CLI. It renders one recording's two JSONL files as a
+single self-contained HTML page — the per-pod series against time since start,
+the per-pod created → scheduled → containers-started → Ready → warmed
+timeline, and the Ready-to-warmed gap as a sensitivity curve over the warmed
+thresholds. Its logic is `internal/scaleoutreport`; the page is one
+`html/template` with an inline stylesheet and hand-built inline SVG, because
+the module has no charting library and a report is not a reason to acquire
+one. It is the one CLI here that touches no cluster at all: its only inputs
+are the two files and, optionally, the run's threshold artifact.
+
+Two boundaries are worth naming, because both were deliberate. It recomputes
+**nothing** this repository computes elsewhere — no capacity normalisation
+(that is `calibration/derive-preset.py`'s single definition), no preset, no
+tolerance, and no pass/fail verdict of its own. And the one thing it does
+derive, the gap as a function of the thresholds, goes through
+`internal/warmjudge` by replaying the recorded samples round by round rather
+than through a second warmed rule: CB AD-24 permits exactly one
+implementation, and a `scaleout.SampleRow` carries precisely the two figures a
+`warmjudge.Sample` is built from, so the replay feeds the judge what the
+recorder fed it. The page proves that to the reader by reproducing the events
+file's own gap at the artifact's own epsilons and printing the residual.
+
 ## Resetting between runs: the episode reset
 
 `control-plane lifecycle reset` (CAP-4) is the one operation that composes

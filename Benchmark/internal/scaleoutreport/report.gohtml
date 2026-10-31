@@ -1,0 +1,255 @@
+{{- define "chart" -}}
+<figure class="chart">
+  <figcaption>
+    <h3>{{.Title}}</h3>
+    {{if .Subtitle}}<p class="sub">{{.Subtitle}}</p>{{end}}
+  </figcaption>
+  {{if .Empty}}
+  <p class="empty">{{.EmptyReason}}</p>
+  {{else}}
+  <svg viewBox="0 0 {{f2 .Width}} {{f2 .Height}}" role="img" aria-label="{{.Title}}" preserveAspectRatio="xMidYMid meet">
+    {{range .YTicks}}
+    <line class="grid" x1="{{f2 $.PlotX}}" y1="{{f2 .Pos}}" x2="{{f2 $.PlotRight}}" y2="{{f2 .Pos}}" />
+    <text class="tick y" x="{{f2 $.PlotX}}" y="{{f2 .Pos}}" dx="-8" dy="4">{{.Label}}</text>
+    {{end}}
+    {{range .XTicks}}
+    <line class="grid faint" x1="{{f2 .Pos}}" y1="{{f2 $.PlotY}}" x2="{{f2 .Pos}}" y2="{{f2 $.PlotBottom}}" />
+    <text class="tick x" x="{{f2 .Pos}}" y="{{f2 $.PlotBottom}}" dy="16">{{.Label}}</text>
+    {{end}}
+    {{range .Rules}}
+    <line class="rule" x1="{{f2 .Pos}}" y1="{{f2 $.PlotY}}" x2="{{f2 .Pos}}" y2="{{f2 $.PlotBottom}}" />
+    <text class="rule-label" x="{{f2 .Pos}}" y="{{f2 $.PlotY}}" dy="-4">{{.Label}}</text>
+    {{end}}
+    <line class="axis" x1="{{f2 .PlotX}}" y1="{{f2 .PlotY}}" x2="{{f2 .PlotX}}" y2="{{f2 .PlotBottom}}" />
+    <line class="axis" x1="{{f2 .PlotX}}" y1="{{f2 .PlotBottom}}" x2="{{f2 .PlotRight}}" y2="{{f2 .PlotBottom}}" />
+    {{range .Series}}
+    <g stroke="{{.Color}}" fill="{{.Color}}">
+      <title>{{.Pod}} — {{.Summary}}</title>
+      {{range .Paths}}<path class="line" d="{{.}}" />{{end}}
+      {{range .Dots}}<circle class="dot" cx="{{f2 .X}}" cy="{{f2 .Y}}" r="2.6"><title>{{.Title}}</title></circle>{{end}}
+    </g>
+    {{end}}
+    <text class="axis-label y" transform="translate(16 {{f2 .YLabelY}}) rotate(-90)" text-anchor="middle">{{.YLabel}}</text>
+    <text class="axis-label x" x="{{f2 .PlotRight}}" y="{{f2 .PlotBottom}}" dy="34" text-anchor="end">{{.XLabel}}</text>
+  </svg>
+  {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+  <ul class="series-summary">
+    {{range .Series}}<li><span class="swatch" style="background:{{.Color}}"></span>{{.Pod}} — {{.Summary}}</li>{{end}}
+  </ul>
+  {{end}}
+</figure>
+{{- end -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>
+:root {
+  --ink: #16191d;
+  --muted: #5a6572;
+  --line: #d6dbe1;
+  --bg: #ffffff;
+  --panel: #f6f8fa;
+  --warn: #8a5300;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink:#e6e9ed; --muted:#9aa5b1; --line:#39414b; --bg:#14171a; --panel:#1c2127; --warn:#e0a94a; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 0 16px 64px;
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 26px; margin: 28px 0 4px; }
+h2 { font-size: 20px; margin: 40px 0 6px; border-top: 1px solid var(--line); padding-top: 18px; }
+h3 { font-size: 15px; margin: 0; }
+p { margin: 8px 0; }
+.sub, .note, .muted { color: var(--muted); font-size: 13px; }
+.sub { margin: 2px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+.callout { border-left: 4px solid var(--warn); }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+figure.chart { margin: 20px 0 8px; }
+figure.chart svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.grid.faint { stroke: var(--line); stroke-width: 0.5; }
+.axis { stroke: var(--muted); stroke-width: 1; }
+.rule { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.rule-label { fill: var(--warn); font-size: 11px; text-anchor: middle; }
+text.tick { fill: var(--muted); font-size: 11px; }
+text.tick.y { text-anchor: end; }
+text.tick.x { text-anchor: middle; }
+text.axis-label { fill: var(--muted); font-size: 11px; }
+path.line { fill: none; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+circle.dot { stroke: none; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 14px; }
+ul.series-summary { list-style: none; padding: 0; margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+ul.series-summary li { display: inline-block; margin-right: 18px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin: 10px 0; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+td.num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pod { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.timeline text.pod { fill: var(--ink); font-size: 12px; }
+.timeline text.meta { fill: var(--muted); font-size: 10.5px; }
+.timeline rect.bar { rx: 2; }
+.s-pending { fill: #b9c0c8; }
+.s-starting { fill: #8e99a4; }
+.s-warming { fill: #e0a94a; }
+.s-warm { fill: #4c9a52; }
+.s-assumed { fill: #a8cfaa; stroke: #4c9a52; stroke-width: 1; stroke-dasharray: 3 2; }
+.timeline circle.marker { stroke: var(--bg); stroke-width: 1.2; fill: var(--ink); }
+.timeline circle.marker.m-declared { fill: none; stroke: var(--warn); stroke-width: 1.6; }
+.timeline text.glyph { fill: var(--bg); font-size: 9px; text-anchor: middle; }
+.timeline text.glyph.m-declared { fill: var(--warn); }
+.timeline line.zero { stroke: var(--muted); stroke-dasharray: 3 3; }
+footer { margin-top: 46px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; }
+ul.limits { font-size: 13px; color: var(--muted); }
+td.unsound { color: var(--warn); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>{{.Title}}</h1>
+<p class="muted">Rendered from one recording's two JSONL files. Nothing on this page was read from a cluster, and nothing here recomputes a capacity normalisation, a preset, a tolerance or a verdict this repository computes elsewhere. The page makes no pass/fail judgement.</p>
+
+<div class="panel">
+<dl class="facts">
+  <dt>service</dt><dd>{{.Run.Service}}</dd>
+  <dt>run start (t=0)</dt><dd class="mono">{{.StartLabel}}</dd>
+  <dt>sample span</dt><dd>{{.SpanLabel}}</dd>
+  <dt>pods</dt><dd class="pod">{{range $i, $p := .Run.Pods}}{{if $i}}, {{end}}{{$p}}{{end}}</dd>
+  <dt>conditions</dt><dd>{{if .Run.Conditions}}{{range $i, $c := .Run.Conditions}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}{{else}}<span class="muted">none declared</span>{{end}}</dd>
+  <dt>sampling cadence</dt><dd>{{f3 .Run.IntervalSeconds}}s — from {{.Run.IntervalSource}}{{if gt .Run.DerivedInterval 0.0}}; consecutive ticks are {{f3 .Run.DerivedInterval}}s apart{{end}}</dd>
+  <dt>rows</dt><dd>{{.EventCount}} events, {{.SampleCount}} samples over {{.RoundCount}} ticks, {{.PodCount}} pods</dd>
+  <dt>events file</dt><dd class="mono">{{.Run.EventsPath}}</dd>
+  <dt>samples file</dt><dd class="mono">{{.Run.SamplesPath}}</dd>
+</dl>
+</div>
+
+{{if .Run.IntervalNote}}<div class="panel callout"><p>{{.Run.IntervalNote}}</p></div>{{end}}
+{{if .Run.ConditionsVary}}<div class="panel callout"><p>Not every row in this recording carries the same condition names. The set shown above is the first event row's; read the files directly before comparing this run with another.</p></div>{{end}}
+
+<h2>1. Served rate per CPU against time since start</h2>
+<p class="muted">{{.Deferred}}</p>
+{{template "chart" index .SeriesChart 0}}
+
+<h2>2. Latency and CPU against time since start</h2>
+{{template "chart" index .SeriesChart 1}}
+{{template "chart" index .SeriesChart 2}}
+<p class="note">A break in a line is a tick with no figure: the scrape failed, or the recorder wrote <code>-1</code>, which its own schema defines as “not derivable at this tick” and deliberately distinguishes from a measured <code>0</code>. Breaks are never drawn as zero.</p>
+
+<h2>3. Per-pod timeline</h2>
+<p class="muted">created → scheduled → containers-started → Ready → outcome, on one shared axis of seconds since the run's start. Negative times are pods that existed before the recording began. Every marker carries its own <code>event</code> + <code>source</code> pair; hover any bar or marker for the figures behind it.</p>
+<svg class="timeline" viewBox="0 0 {{f2 .Timeline.Width}} {{f2 .Timeline.Height}}" role="img" aria-label="per-pod timeline" preserveAspectRatio="xMidYMid meet">
+  {{range .Timeline.XTicks}}
+  <line class="grid faint" x1="{{f2 .Pos}}" y1="{{f2 $.Timeline.PlotY}}" x2="{{f2 .Pos}}" y2="{{f2 $.Timeline.PlotBottom}}" />
+  <text class="tick x" x="{{f2 .Pos}}" y="{{f2 $.Timeline.PlotBottom}}" dy="16">{{.Label}}</text>
+  {{end}}
+  {{if .Timeline.HasAnyZero}}<line class="zero" x1="{{f2 .Timeline.Zero}}" y1="{{f2 .Timeline.PlotY}}" x2="{{f2 .Timeline.Zero}}" y2="{{f2 .Timeline.PlotBottom}}" />
+  <text class="tick x" x="{{f2 .Timeline.Zero}}" y="{{f2 .Timeline.PlotY}}" dy="-4">run start</text>{{end}}
+  {{range .Timeline.Rows}}
+  <g>
+    <text class="pod" x="0" y="{{f2 .Y}}" dy="12">{{.Pod}}</text>
+    <text class="meta" x="0" y="{{f2 .Y}}" dy="26">{{.Outcome}}</text>
+    {{if .Gap}}<text class="meta" x="0" y="{{f2 .Y}}" dy="38">{{.Gap}}</text>{{end}}
+    {{if .Declared}}<text class="meta" x="0" y="{{f2 .Y}}" dy="50">{{.Declared}}</text>{{end}}
+    {{range .Bars}}<rect class="bar {{.Class}}" x="{{f2 .X}}" y="{{f2 .Y}}" width="{{f2 .W}}" height="{{f2 $.Timeline.BarH}}"><title>{{.Title}}</title></rect>{{end}}
+    {{range .Markers}}<circle class="marker {{.Class}}" cx="{{f2 .X}}" cy="{{f2 .Y}}" r="6"><title>{{.Title}}</title></circle><text class="glyph {{.Class}}" x="{{f2 .X}}" y="{{f2 .Y}}" dy="3">{{.Label}}</text>{{end}}
+  </g>
+  {{end}}
+</svg>
+<p class="note">Stage bars: <span class="swatch" style="background:#b9c0c8"></span>pending <span class="swatch" style="background:#8e99a4"></span>starting <span class="swatch" style="background:#e0a94a"></span>ready-warming <span class="swatch" style="background:#4c9a52"></span>warm, <span class="swatch" style="background:#a8cfaa;outline:1px dashed #4c9a52"></span>warm but assumed rather than observed (a pod seeded <code>warm-at-start</code>). Markers: <code>c</code> created, <code>s</code> scheduled, <code>k</code> containers-started, <code>R</code> Ready, <code>W</code> warmed, <code>A</code> warm-at-start, <code>N</code> never-warmed, <code>X</code> pod-gone; hollow <code>d</code>/<code>D</code> are the dial's own declared lines.</p>
+
+<table>
+  <thead><tr><th>pod</th><th>outcome (<code>event</code> + <code>source</code>)</th><th>Ready</th><th>Ready-to-warmed gap</th><th>dial's declared marker</th></tr></thead>
+  <tbody>
+  {{range .Model.Timelines}}
+  <tr>
+    <td class="pod">{{.Pod}}</td>
+    <td>{{code (outcome .Outcome)}}{{if .Outcome.Authority}} — judged against <code>{{.Outcome.Authority}}</code>{{end}}</td>
+    <td class="num">{{if .Ready.Present}}{{f2 .Ready.Seconds}}s{{else}}—{{end}}</td>
+    <td>{{if .Outcome.HasGap}}{{gap .Outcome.GapSeconds .Outcome.GapResolution}}{{else}}<span class="muted">{{.Outcome.NoGapReason}}</span>{{end}}</td>
+    <td>{{if .DeclaredWarm.Present}}{{f2 .DeclaredWarm.Seconds}}s — {{gap .DeclaredGap .DeclaredGapResolution}} after Ready{{if .Outcome.HasGap}}, {{f2 .DeclaredVsMeasured}}s against the measured gap{{end}}{{else}}<span class="muted">the dial wrote none</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="note">The dial's <code>warmed</code> row is <code>source: declared</code>. It is the dial's claim about itself, shown here beside the measured verdict and never in place of it: measurement is the sole authority on whether a pod is warm (CB AD-24). A starved pod's declared marker is late rather than absent, because the dial checks its own ramp on the request path.</p>
+
+<h2>4. Ready-to-warmed gap against the warmed thresholds</h2>
+{{if not .Sensitivity.Available}}
+<div class="panel callout"><p>{{code .Sensitivity.Reason}}</p></div>
+{{else}}
+<div class="panel">
+<dl class="facts">
+  <dt>threshold artifact</dt><dd class="mono">{{.Sensitivity.ThresholdsPath}}</dd>
+  <dt>artifact epsilons</dt><dd><code>latencyEpsilon</code> {{g4 .Sensitivity.LatencyEpsilon}}, <code>ratePerCPUEpsilon</code> {{g4 .Sensitivity.RatePerCPUEpsilon}}</dd>
+  <dt>held fixed</dt><dd><code>window</code> {{.Sensitivity.Window}}, <code>warmSustainedFor</code> {{.Sensitivity.WarmSustainedFor}} = {{.Sensitivity.SustainedRounds}} rounds at {{f3 .Sensitivity.IntervalSeconds}}s</dd>
+  <dt>warm baseline</dt><dd>recorded at {{g4 .Sensitivity.BaselineRate}} req/s per pod — {{.Sensitivity.BaselineFrom}}</dd>
+  <dt>seeded warm at start</dt><dd>{{if .Sensitivity.SeededPods}}<span class="pod">{{range $i, $p := .Sensitivity.SeededPods}}{{if $i}}, {{end}}{{$p}}{{end}}</span> — latched without being judged, exactly as the recording did{{else}}<span class="muted">none; this run seeded no pod</span>{{end}}</dd>
+</dl>
+</div>
+
+<h3>Does the replay reproduce the recording?</h3>
+<p class="muted">At the artifact's own epsilons the replay must land on the gap the events file already records, or this view is a sensitivity curve of some other rule.</p>
+<table>
+  <thead><tr><th>pod</th><th class="num">replayed gap</th><th class="num">events file</th><th class="num">difference</th><th>same figure at the stated resolution?</th></tr></thead>
+  <tbody>
+  {{range .Sensitivity.Centres}}
+  <tr>
+    <td class="pod">{{.Pod}}</td>
+    <td class="num">{{if .HasReplayed}}{{f3 .Replayed}}s{{else}}never warmed{{end}}</td>
+    <td class="num">{{if .HasRecorded}}{{f3 .Recorded}}s{{else}}no measured warmed row{{end}}</td>
+    <td class="num">{{if and .HasReplayed .HasRecorded}}{{f3 .Delta}}s{{else}}—{{end}}</td>
+    <td>{{if and .HasReplayed .HasRecorded}}{{if .Agrees}}yes, within the ±{{g4 .Resolution}}s the file states{{else}}<strong>no</strong> — the two readings differ by more than the ±{{g4 .Resolution}}s resolution{{end}}{{else}}<span class="muted">not comparable</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="5" class="muted">No pod in this run has both a Ready event and a measured warmed verdict, so there is nothing to cross-check.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="note">The two readings cannot be bit-equal. The recorder dates a latch from its own clock, read after it finished scraping the round; the only clock an offline replay has is the last sample row of that round, a few milliseconds earlier. The difference above is that residual, and it is quoted rather than rounded away.</p>
+
+{{range $i, $c := .SweepChart}}{{template "chart" $c}}
+{{with index $.Sensitivity.Sweeps $i}}
+{{if .Observation}}<p class="note">{{code .Observation}}</p>{{end}}
+{{if .UnsoundPoints}}<div class="panel callout"><p>{{.UnsoundPoints}} of the gaps on this axis rest on <code>supplied-baseline</code> rather than on the live median of the pods beside the newcomer. A verdict reached that way in a multi-pod run is a run to discard, not a looser reading of the same run: the authority is decided per round, so one unscrapable reference pod silently restores the confound the median exists to remove (Story 8.7, Finding 6). The affected points are marked in the table below.</p></div>{{end}}
+<table>
+  <thead><tr><th><code>{{.Axis}}</code></th>{{range .Pods}}<th class="pod">{{.}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{range .Points}}
+  <tr>
+    <td class="num">{{g4 .Epsilon}}{{if .IsCentre}} — the artifact's own value{{end}}</td>
+    {{range .Gaps}}<td class="num{{if .Unsound}} unsound{{end}}">{{.Label}}</td>{{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="note">Every gap above carries the authority its latching verdict rested on, because the two are not equally strong evidence. Authorities seen on this axis: {{range $j, $a := .Authorities}}{{if $j}}, {{end}}<code>{{$a}}</code>{{end}}{{if not .Authorities}}<span class="muted">none — no pod latched warm at any swept value</span>{{end}}.</p>
+{{end}}
+{{end}}
+
+<h3>What this sweep does and does not vary</h3>
+<ul class="limits">
+{{range .Sensitivity.Limits}}<li>{{code .}}</li>{{end}}
+</ul>
+{{end}}
+
+<footer>
+<p>Generated {{.Generated}} by <code>cmd/scaleout-report</code> from <code>{{.Run.EventsPath}}</code> and <code>{{.Run.SamplesPath}}</code>. One run per page; no run is pooled with another.</p>
+<p>This page is self-contained: no script, no stylesheet link, no image, no font and no network request of any kind. It will render identically with the network disabled.</p>
+</footer>
+
+</main>
+</body>
+</html>

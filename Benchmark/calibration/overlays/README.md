@@ -1,10 +1,27 @@
 # Warm-up overlay artifacts
 
-One JSON per runtime per mode, written by `../overlay.py`. These are what
-Story 8.12's HTML timeline renders, and they exist because of AD-24: the
-dial's `warm` is a **declared** marker and measurement is the sole
-authority, so a report has to show the dial's claim *beside* the measured
-verdict rather than in place of it.
+One JSON per runtime per mode, written by `../overlay.py`. They exist
+because of AD-24: the dial's `warm` is a **declared** marker and
+measurement is the sole authority, so a report has to show the dial's
+claim *beside* the measured verdict rather than in place of it.
+
+**Nothing renders these yet.** This file used to say they are what Story
+8.12's HTML timeline renders; that is no longer true. Story 8.12 shipped
+`cmd/scaleout-report` with the four views `_bmad-output/specs/spec-autoscaler-readiness/epics.md` assigns it (that file, not the
+six-epic `planning-artifacts/epics.md`, which stops at Epic 6) — the
+per-pod series, latency and CPU against time, the per-pod timeline, and
+the Ready-to-warmed gap as a sensitivity curve over the warmed thresholds
+— and the **dial-overlay view was split out at that story's scope gate
+(2026-10-31, human decision)** and logged as its own entry in
+`_bmad-output/implementation-artifacts/deferred-work.md`. That entry is
+where the renderer for these artifacts is tracked, and it names the
+honesty fields below that whoever picks it up must carry through. The
+shipped report reads the two JSONL files only; it never reads an overlay
+artifact, and it says so on the page.
+
+Until then `check-run.py` and the shipped report are what read a dialled
+run: the report shows the dial's declared `warmed` marker beside the
+measured verdict, selected on `source`, but draws no configured curve.
 
 ```sh
 python3 -I ../overlay.py java                      # derived mode

@@ -35,9 +35,10 @@ const (
 	// EventNeverWarmed is written for a pod the run ended on while it was
 	// still ready-warming. It is deliberately NOT EventWarmed with a
 	// ready-warming stage: a consumer counting `event == "warmed" &&
-	// source == "measured"` -- the obvious query, and the one Story 8.12's
-	// report will make -- would otherwise count never-warmed pods as
-	// warmed, with only English prose in `detail` to say otherwise.
+	// source == "measured"` -- the obvious query, and the one
+	// internal/scaleoutreport does make -- would otherwise count
+	// never-warmed pods as warmed, with only English prose in `detail` to
+	// say otherwise.
 	EventNeverWarmed = "never-warmed"
 	// EventDialStarted is the dial's own declared `ready-warming` line,
 	// which is emitted when the dial starts and is a different instant and
@@ -104,8 +105,18 @@ type EventRow struct {
 	RefServedRatePerCPU float64 `json:"ref_served_rate_per_cpu"`
 	// CapacityFactor is the dial's own per-knob capacity on a declared row,
 	// carried through from its stage line. It is the only machine-readable
-	// number those lines hold, and Story 8.12's capacity-curve view is its
-	// consumer, so dropping it here would mean re-recording every run.
+	// number those lines hold, so dropping it would mean re-recording
+	// every run to get it back.
+	//
+	// It has NO consumer today, and this comment said it was Story 8.12's
+	// capacity-curve view's until 2026-10-31. That view -- the dial's
+	// configured curve drawn against the measured one -- was split out of
+	// Story 8.12 at its scope gate and is tracked in
+	// _bmad-output/implementation-artifacts/deferred-work.md;
+	// internal/scaleoutreport plots the three raw per-pod figures from the
+	// sample file and reads this field not at all. The field is kept for
+	// that deferred consumer, which is a reason to retain it and not a
+	// claim that anything reads it.
 	CapacityFactor map[string]float64 `json:"capacity_factor,omitempty"`
 	Detail         string             `json:"detail,omitempty"`
 }

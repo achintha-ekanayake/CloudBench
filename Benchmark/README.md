@@ -212,6 +212,69 @@ differ.
 
 The same artifact is what the episode reset reads, so one file governs both.
 
+### Reading a run: the HTML timeline
+
+`cmd/scaleout-report` turns one recording's two JSONL files into a single
+self-contained HTML page, which is what CAP-3 means by reading the measurement
+"as a timeline". It touches no cluster at all — it reads files — and the page
+has no script, no stylesheet link, no image, no font and no network request of
+any kind, so it still opens months later with the network off.
+
+```sh
+go run ./cmd/scaleout-report \
+  --run-dir ./run-1 \
+  --thresholds thresholds.yaml \
+  --out ./run-1/report.html
+```
+
+| Flag | Meaning |
+|---|---|
+| `--run-dir` | A directory holding one recording, resolving both files by the recorder's own `scaleout-{events,samples}-<service>-<stamp>.jsonl` naming. Exactly one of each must be present: two recordings in one directory are two runs. Use this **or** `--events`/`--samples`. |
+| `--events` / `--samples` | The two files by path, when they are not in one directory. Both or neither. |
+| `--thresholds` | The same [threshold artifact](#threshold-artifact-format) the run was recorded with. **Optional**: without it the series and timeline views still render and the sensitivity view says what it needs, because that view re-judges the recorded samples and has nothing to vary without the artifact's own figures. |
+| `--out` | Where to write the HTML. Required. Written only after the whole page has rendered, so a refusal leaves no partial file; a report is re-derivable from files that still exist, so re-rendering over an existing report is allowed — writing it over one of its own inputs is refused. |
+
+Four views, one run per page:
+
+1. **Served rate per CPU against time since start** — the raw per-pod figure,
+   which is the signal the warmed judgement actually reads. It is deliberately
+   *not* normalised into a capacity fraction: that definition lives once, in
+   `calibration/derive-preset.py`.
+2. **p95 latency and CPU against time since start**, also raw and per pod.
+3. **The per-pod timeline** — created → scheduled → containers-started → Ready
+   → outcome on one shared axis, with the dial's own `source: declared` marker
+   drawn beside the measured verdict and never in place of it (CB AD-24).
+4. **The Ready-to-warmed gap as a sensitivity curve over the warmed
+   thresholds** — the gap re-derived at a range of epsilons.
+
+Three things the page is careful about, because each of them has been a real
+defect in this instrument's history:
+
+- **A `-1` is a break in the line, never a zero.** The sample file's own
+  convention is that `-1` means "not derivable at this tick" and `0` means a
+  measured zero, so an unscrapable or underivable tick ends the line and the
+  next derivable tick starts a new one. Each chart reports how many of a pod's
+  ticks it actually drew.
+- **Every gap is quoted with its `timestamp_resolution_seconds`**, at the
+  coarser of its two ends: Ready comes from the Kubernetes API at whole-second
+  resolution and the warmed verdict at one sampling interval.
+- **The sensitivity view re-judges through `internal/warmjudge`**, replaying
+  the recorded samples round by round with the same seeding and the same
+  back-dating the recorder applies — not through a second warmed rule, which
+  CB AD-24 forbids. The page cross-checks itself: at the artifact's own
+  epsilons the replay has to land on the gap the events file already records,
+  and it prints both figures and their difference. Only the two epsilons are
+  swept; `window` governs how the recorder *derived* p95 and
+  served-rate-per-CPU from the raw counters, not how the judgement read them,
+  so changing it needs a new recording rather than a new replay.
+
+The dial's configured curve overlaid on the measured one — CAP-3's fifth view
+— is **not** on this page. It was split out at this story's scope gate and is
+tracked in `_bmad-output/implementation-artifacts/deferred-work.md`; the
+comparison itself exists today as the JSON artifacts under
+[`calibration/overlays/`](calibration/overlays/README.md). The page says so
+rather than letting three raw series read as one normalised curve.
+
 ## Resetting to a Warm Baseline
 
 Two episodes are only comparable if they start from the same state, and nothing

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Overlay a preset's CONFIGURED warm-up curve on the MEASURED one, point
-by point, and emit the machine-readable artifact Story 8.12 renders.
+by point, and emit a machine-readable artifact.
+
+Nothing renders that artifact yet. This docstring said "the artifact
+Story 8.12 renders" until 2026-10-31, when that story's scope gate split
+the dial-overlay view out of the HTML report; the renderer is tracked in
+_bmad-output/implementation-artifacts/deferred-work.md, and
+cmd/scaleout-report reads the two JSONL files only. See
+overlays/README.md.
 
 AD-24 is the reason this file exists: the dial's `warm` is a DECLARED
 marker and measurement is the sole authority, so the dial's claim has to
