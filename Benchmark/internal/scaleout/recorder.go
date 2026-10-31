@@ -423,6 +423,17 @@ func (r *Recorder) Tick(ctx context.Context) error {
 	r.lastRound = Round{Pods: pods, Rows: rows, Verdicts: verdicts}
 
 	// Rows last and in pod order, so the file is deterministic.
+	//
+	// This order is LOAD-BEARING for a reader, not only cosmetic:
+	// internal/scaleoutreport recovers the ticks from the sample file by
+	// cutting it wherever a pod name stops strictly increasing, because
+	// nothing in the file delimits a round. Writing a tick's rows in any
+	// other order -- scrape order, or concurrently from several goroutines
+	// -- silently merges and splits that reader's rounds, which shifts
+	// every warm streak and every Ready-to-warmed gap it reports while the
+	// page still looks correct. Change this order and that reader has to
+	// change with it; `TestLoadRun_GroupsRoundsWhenAPodJoinsOrLeavesMidRun`
+	// is where the dependency is pinned.
 	for _, pod := range sortedRowKeys(rows) {
 		if err := r.writer.WriteSample(rows[pod]); err != nil {
 			return err
@@ -736,6 +747,10 @@ func sortedEmittedPods(emitted map[string]map[string]bool) []string {
 	return pods
 }
 
+// sortedRowKeys fixes the order each tick's sample rows are written in. See
+// the call site in Tick: that order is the only thing a reader has to
+// recover the ticks by, so this sort is part of the file format rather than
+// a tidiness measure.
 func sortedRowKeys(rows map[string]SampleRow) []string {
 	keys := make([]string, 0, len(rows))
 	for k := range rows {
