@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-31-2026 00:00
+last_updated: 10-31-2026 15:21
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -102,7 +102,7 @@ development_status:
   8-8-autoscaler-owned-flag: done
   8-9-episode-reset-to-a-warm-baseline: done
   8-10-trace-replay-check: done
-  epic-8-retrospective: optional
+  epic-8-retrospective: done
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
     epic: 2
@@ -542,3 +542,129 @@ action_items:
     owner: "architect"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-10-22.md"
+  - id: "epic-8-retro-item-58-make-finish-test-judge-isprewindowwarm-i"
+    epic: 8
+    action: "Make finish() test judge.IsPreWindowWarm instead of the emitted row,
+      and emit EventWarmAtStart from the seeding block in Tick, so a seeded pod that
+      is never comparable is not written never-warmed while its sample rows say warm
+      (F-10; internal/episode/reset.go:740 already works around this)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-59-close-the-live-vs-replay-divergences-sta"
+    epic: 8
+    action: "Close the live-vs-replay divergences: stamp a round index on every sample
+      row and group on it, judge every recovered round boundary including empty ones,
+      and compute sustained only from the stamped interval (F-9, F-11)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-60-add-the-producer-side-test-the-write-ord"
+    epic: 8
+    action: "Add the producer-side test the write-order contract never had (reversing
+      sortedRowKeys passes the whole module today) and correct commit 233a149s comment,
+      which names a reader-side test as the pin (F-19)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-61-change-warmjudge-comparable-to-require-p"
+    epic: 8
+    action: "Change warmjudge comparable() to require P95LatencyMs > 0, matching the
+      rate side Story 8.5s review already fixed, and test the ported-runtime +Inf-only
+      exposition (F-12)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-62-pin-all-three-served-load-floors-by-valu"
+    epic: 8
+    action: "Pin all three served-load floors by value and add a boundary-straddling
+      behavioural case per implementation; two of the three survive any value today
+      (F-20)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-63-state-the-statistic-each-served-load-sit"
+    epic: 8
+    action: "State the statistic each served-load site computes and correct reset.gos
+      claim that it is check-run.pys rule 6 and its measured floor; the floor was
+      calibrated on whole-run averages and is applied to one windowed round (F-14)"
+    owner: "dev/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-64-add-check-run-pys-missing-counter-reset"
+    epic: 8
+    action: "Add check-run.pys missing counter-reset guard and correct the measured
+      only over the ticks it answered sentence in both Python copies, which describes
+      a limitation neither has (F-14)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-65-make-sustainedrounds-refuse-an-interval"
+    epic: 8
+    action: "Make SustainedRounds refuse an interval at or above warmSustainedFor
+      instead of clamping to 1, and stop warmjudge.New silently clamping (F-13)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-66-split-internal-controlplane-k8sclient-ch"
+    epic: 8
+    action: "Split internal/controlplane/k8sclient/chart_test.go, now 3547 lines after
+      +2062 this epic, as cmd/control-plane/main_test.go was split for epic-6 item
+      41 (F-1)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-67-amend-ad-1-to-say-which-binaries-may-rea"
+    epic: 8
+    action: "Amend AD-1 to say which binaries may reach the Kubernetes API, and update
+      the Capability Maps CAP-3 row, which still says the tools package is not yet
+      fixed although it shipped in 8.5 and 8.12 (F-3)"
+    owner: "architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-68-correct-agents-mds-make-verify-descripti"
+    epic: 8
+    action: "Correct AGENTS.mds make verify description to include check-trace-replay,
+      and state in SPEC.md that CAP-7 ships only its chart-tuning half (F-21, F-6)"
+    owner: "user/architect"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-69-run-bmad-loop-sweep-over-deferred-work-m"
+    epic: 8
+    action: "Run bmad-loop-sweep over deferred-work.md: it doubled to 86 entries this
+      epic with only 4 resolved (F-8)"
+    owner: "dev/process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-70-move-recorder-runs-interval-window-guard"
+    epic: 8
+    action: "Move Recorder.Runs Interval/Window guards into Tick or New so they protect
+      the Tick-driving caller their comment names, and sort the verdict loops iteration
+      so the events file is byte-reproducible (F-16, F-17)"
+    owner: "dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-71-process-lesson-a-check-that-exercises-ev"
+    epic: 8
+    action: "Process lesson: a check that exercises everything while asserting nothing
+      about agreement reads as coverage and is not. Three instances this epic. Prefer
+      one boundary assertion over a broad smoke sweep (F-19, F-20)"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-72-process-lesson-when-a-story-works-around"
+    epic: 8
+    action: "Process lesson: when a story works around a defect in another component,
+      fix the component or file the defect rather than only working around it locally
+      (F-10)"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-8-retro-item-73-process-lesson-git_evidence-py-left-two"
+    epic: 8
+    action: "Process lesson: git_evidence.py left two merges unmeasured (22 of 24)
+      and Story 7 again matched a Story 7.1 subject; multi-epic ranges still need
+      hand-checking (Epic summary)"
+    owner: "process"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
