@@ -84,7 +84,7 @@ development_status:
   7-8-bound-connection-lifetime-instead-of-idle-count-on-both-high: done
   epic-7-retrospective: done
 
-  epic-8: in-progress
+  epic-8: done
   8-1-per-pod-scrape-discovery-and-per-pod-rates: done
   8-2-cpu-requests-and-limits-on-domain-deployments: done
   8-3-prometheus-limits-allowlist-retention-scrape-interval: done
@@ -96,7 +96,7 @@ development_status:
   # would invalidate those for no gain. epics.md and stories.yaml carry the
   # narrowed scope.
   8-5-g3-scale-out-delay-tool-with-html-report: done
-  8-12-g3-html-timeline-report: review
+  8-12-g3-html-timeline-report: done
   8-6-port-catalog-to-java-spring-boot-node-and-python: done
   8-7-calibration-runs-presets-and-dial-overlay: done
   8-8-autoscaler-owned-flag: done
