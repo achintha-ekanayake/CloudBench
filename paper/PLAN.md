@@ -79,13 +79,15 @@ asked and what its numbers mean.
 
 The empirical evidence that this is not hypothetical, also already published:
 
-- **Instrumentation coverage is a property of the deployment, not the app.** TORAI
-  (arXiv 2604.13522) reports Online Boutique with 7 of 11 services traced — 4 blind spots —
-  while FastFI (arXiv 2601.14800) describes the same application's tracing differently. The
-  two disagreeing is the point: nothing forces the application to declare its own coverage.
-  *(Corrected 2026-11-19: an earlier version of this bullet claimed Sock Shop is "not
-  instrumented at all". That is false — FastFI states it employs OpenTracing and was migrated
-  to OpenTelemetry. See `related-work.md`.)*
+- **Instrumentation is absent or partial, per-app, and it is measured.** TORAI (FSE 2026,
+  Proc. ACM Softw. Eng. 3, Article FSE130) reports, for the default deployments: Online
+  Boutique **7 of 11** services traced — 4 blind spots; **Sock Shop not instrumented at
+  all**, so no service call graph can be built from it; Train Ticket **27 of 64** — 37 blind
+  spots. Read at source, §4.1 p. 11.
+  *Sharper still:* FastFI (arXiv 2601.14800) says Sock Shop employs OpenTracing. Present the
+  **disagreement** rather than either claim alone — two papers cannot agree on whether a
+  benchmark application has tracing, and nothing forces it to declare which is true of the
+  deployment under test. That is this section's thesis in one example.
 - **Papers disagree on what the apps even are.** Sock Shop is reported with 15 services in
   one paper and 11 in another; Online Boutique with 12 (BARO, arXiv 2405.09330) and 11
   (TORAI) — by two papers sharing two authors. Train Ticket with 41 and 64. Results across

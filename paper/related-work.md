@@ -34,47 +34,73 @@ four-runtime port makes.
 confirmed from search. A 2020 Springer chapter (doi 10.1007/978-3-030-41705-5_14) is a
 follow-up with an energy-efficiency case, not the original.
 
+### TORAI — Pham, Ha, Zhang & Zhang `[FULL TEXT READ 2026-11-19]` ⭐ §1's primary source
+
+**Not a preprint.** *TORAI: Multi-source Root Cause Analysis for Blind Spots in Microservice
+Service Call Graph.* Luan Pham, Huong Ha, Xiuzhen Zhang (RMIT), Hongyu Zhang (Chongqing).
+**Proc. ACM Softw. Eng. Vol. 3, No. FSE, Article FSE130 (July 2026), 23 pages.**
+DOI 10.1145/3808137. arXiv:2604.13522v2. Cite the FSE version, not arXiv.
+
+**§4.1 "Blind spots in the benchmark systems", p. 11 — quote this verbatim in §1:**
+
+> "Despite their widespread use for benchmarking, these systems have several blind spots
+> (i.e., services without traces) by default. In the Online Boutique system, 7 out of 11
+> services are instrumented with tracing, leaving **4 blind spots**. The Sock Shop system is
+> **not instrumented at all**, meaning no traces are available to construct a service call
+> graph. In the Train Ticket system, 27 out of 64 services are instrumented with tracing,
+> resulting in **37 blind spots**. Existing RCA methods that rely on call graphs will be
+> unable to diagnose root causes in these blind spots, as they do not appear in the call
+> graph."
+
+So all three instrumentation figures come from one peer-reviewed source, and Train Ticket's
+**64** services come from here too. Figure 1 draws the Online Boutique call graph with the
+blind spots dashed — a usable figure to reference.
+
+**More §1 material from §2.3.1, all attributed in-paper:**
+- Systems can comprise **up to 1,500 services**.
+- Shen et al.: engineers "spend hours to instrument mere tens of lines of code for a single
+  component", so they lack time to instrument every component before deployment.
+- TraceWeaver "explicitly acknowledges that eBPF is *insufficient to solve the tracing
+  challenge*" because "there is no guarantee that the application will propagate these
+  headers to related outgoing backend requests."
+- Industry reports confirm blind spots "remain prevalent in production systems despite
+  advances in eBPF-based tracing."
+
+**Scope:** 270 failure cases across Online Boutique, Sock Shop and Train Ticket, plus 10
+real-world incidents, against nine RCA baselines.
+
 ### Train Ticket `[VERIFIED 2026-11-19]`
-A larger testbed built for replicating industrial faults. Service counts genuinely disagree,
-but **not with the figures previously recorded here.**
+Service counts genuinely disagree — but not with the figures this file first recorded.
 
-- **64 services** — the most common figure in the literature.
+- **64 services** — TORAI §4.1 (above), and the most common figure in the literature.
 - **41 microservices** — an autoscaling paper, which also says the business logic alone is
-  24 microservices across five layers. So the count depends on what is included.
+  24 microservices across five layers. The count depends on what is included.
 - **40 services** — a microservice-set survey.
-- **68: RETRACTED.** No source for this figure was found. The earlier "41 and 68" claim in
-  this file and in `PLAN.md` §1 was wrong. Use **41 vs 64**, and cite both papers directly.
+- **68: RETRACTED.** No source for this figure was found. Use **41 vs 64**.
 
-### Sock Shop / Online Boutique `[PARTLY VERIFIED 2026-11-19]`
-The two most-used apps in autoscaler studies, and the intended empirical core of §1. Each
-claim traced to the paper that makes it:
+### Sock Shop / Online Boutique `[VERIFIED 2026-11-19]`
 
-- **Online Boutique: 7 of 11 services instrumented with tracing, 4 blind spots** — this is
-  **TORAI** (arXiv 2604.13522, Luan Pham, Huong Ha, Xiuzhen Zhang, Hongyu Zhang), which also
-  describes Online Boutique as 11 services. ✅ Attributed. *Still to do: quote the exact
-  sentence from the PDF body — the arXiv PDF did not yield extractable text, so the
-  attribution currently rests on a search summary of it, not on our own reading.*
-- **Online Boutique: 12 services** — **BARO** (arXiv 2405.09330, Luan Pham, Huong Ha,
-  Hongyu Zhang). ✅ So the 12-vs-11 disagreement is BARO vs TORAI, and both are citable.
-  Note they share two authors, which makes the disagreement *more* telling, not less: the
-  same group counted the same application differently in two papers.
-- **Sock Shop: 15 vs 11 services** — ✅ both figures exist. 15 appears in papers describing
-  the Weaveworks application and in a 2026 RCA survey; 11 appears in BARO and elsewhere. A
-  survey that excludes databases and infrastructure gives 8. *Still to do: pin one exact
-  citation per figure.*
-- **Sock Shop: "not instrumented at all, no traces" — RETRACTED. This claim is false.**
-  **FastFI** (arXiv 2601.14800) states that Sock Shop and Train Ticket communicate over
-  RESTful HTTP and employ OpenTracing, and that its authors migrated the distributed tracing
-  in Sock Shop, Hotel Reservation and Train Ticket to OpenTelemetry. Sock Shop has tracing.
-  **Do not put this claim in the paper.** A reviewer who uses Sock Shop would catch it
-  immediately, and it was load-bearing for §1 as previously drafted.
+- **Online Boutique: 7 of 11 instrumented, 4 blind spots** — TORAI, verbatim above. ✅
+- **Online Boutique: 12 services** — **BARO** (arXiv 2405.09330, Pham, Ha, Zhang) against
+  TORAI's **11**. ✅ The two papers share two authors, which makes the disagreement sharper,
+  not weaker: the same group counted the same application differently in two papers.
+- **Sock Shop: 15 vs 11 services** — ✅ both figures exist. 15 in papers describing the
+  Weaveworks application and in a 2026 RCA survey; 11 in BARO and elsewhere; 8 in a survey
+  excluding databases and infrastructure. *Still to do: pin one exact citation per figure.*
+- **Sock Shop: "not instrumented at all, no traces"** — ✅ **sourced to TORAI §4.1, verbatim,
+  qualified "by default".** An earlier revision of this file retracted this claim as false on
+  the strength of a search summary of **FastFI** (arXiv 2601.14800), which says Sock Shop and
+  Train Ticket "employ OpenTracing" and that its authors migrated their tracing to
+  OpenTelemetry. **That retraction was wrong.** Two peer-reviewed-or-preprint sources
+  disagree about whether a benchmark application ships with tracing at all.
 
-**What survives for §1.** The instrumentation argument now rests on TORAI's blind-spot
-finding for Online Boutique (4 of 11 services untraced *as deployed in that study*) rather
-than on any application lacking tracing outright. That is a weaker but true claim, and it
-makes the sharper point anyway: coverage is a property of how a study deployed the
-application, which is exactly what nothing forces the application to declare. FastFI and
-TORAI disagreeing about Online Boutique's tracing is itself usable evidence.
+**How to use the disagreement — this is stronger than either claim alone.** Do not assert
+flatly that Sock Shop has no tracing. Write that TORAI reports it uninstrumented *by
+default* while FastFI reports it employing OpenTracing, and that nothing in either
+application forces it to state which is true of the deployment under test. That is §1's
+thesis in one example, and it is more defensible than quoting one side. **To do before
+submission:** read FastFI's own wording at source rather than via a search summary, and
+check whether it describes stock Sock Shop or a fork.
 
 ### µBench — Detti et al. `[ABSTRACT ONLY]`
 "An Open-Source Factory of Benchmark Microservice Applications." A Kubernetes tool that
