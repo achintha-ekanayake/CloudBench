@@ -58,7 +58,7 @@ from here.
 
 ## Reading queue, highest value first
 
-1. **ScalerEval** — §7 must confront it directly and we have only its abstract. It is the
+1. ~~ScalerEval~~ — **done 2026-11-19**, see `related-work.md`. Their challenge 3 pre-empts our thesis; the surviving distinction is reset-to-repeatable vs declare-and-vary.
    mirror image of this work: it standardises the autoscaler side and takes the benchmark as
    given. Reading it properly is what stops §7 reading as a dismissal.
 2. **TeaStore** — now on disk; the whole paper's structure is modelled on it and it is still unread beyond the abstract.

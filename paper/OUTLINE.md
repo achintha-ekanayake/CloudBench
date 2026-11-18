@@ -127,8 +127,13 @@ Three shelves, per `related-work.md`:
 1. **Benchmark applications** — DeathStarBench, TeaStore, Train Ticket, Sock Shop, Online
    Boutique, uSuite. We are the contract they would each satisfy, not a competitor.
 2. **Autoscaler evaluation harnesses — the real collision.** **ScalerEval** (arXiv
-   2504.08308) standardizes the *autoscaler* side and takes the benchmark app as given; we
-   standardize the *application* side. Must be confronted head-on, not merely cited.
+   2504.08308) standardises the *autoscaler* side and takes the benchmark app as given.
+   **Read in full 2026-11-19: their challenge 3 already names benchmark-side inconsistency
+   as a source of "unfairness across different auto-scalers".** Concede that, then draw the
+   line where it actually falls: their fix is to *reset* the application to a repeatable
+   state; a reset is blind to whether the restarted pods can yet carry load, and a
+   repeatable application still cannot *declare or vary* its startup dynamics. The two
+   compose rather than compete — say so. See `related-work.md` for the quote and phrasing.
    **ContinuumBench** (arXiv 2609.08946) — the rigour bar; distinguish on scope.
    **NimbusGuard** (arXiv 2604.11017) — single-run, which is the weakness repetitions answer.
 3. **Methodology** — Gray; Papadopoulos et al.; uBench's fixed-app critique (it

@@ -114,27 +114,71 @@ PDF: `netgroup.uniroma2.it/Andrea_Detti/papers/journals/Bench_an_open-source_fac
 
 ## Shelf 2 — Autoscaler evaluation harnesses (the collision)
 
-### ScalerEval — Xie, Wang, Luo, Yong, Tan, Li; arXiv:2504.08308, 11 Apr 2025, 4 pages `[ABSTRACT ONLY]`
-**The single most important entry here — it is our mirror image.** An "end-to-end automated
-and consistent testbed for auto-scalers in microservices." Argues that evaluating
-autoscalers is slow and manual: researchers must implement many fundamental interfaces,
-perform complex manual steps, and bring deep domain knowledge, and that human intervention
-introduces operational errors making results inconsistent across autoscalers. Provides core
-interfaces *for implementing autoscalers* plus one-click evaluation orchestration. Public
-GitHub. Reported (via search) to compare approaches on Online Boutique and Sock Shop
-including KHPA variants at 20/50/80% CPU thresholds; no KEDA.
+### ScalerEval — Xie, Wang, Luo, Yong, Tan, Li `[FULL TEXT READ 2026-11-19]` ⭐ §7's collision
 
-**Why it matters to us.** ScalerEval diagnoses *exactly our problem* — interface
-heterogeneity causing inconsistent results — and solves it on the opposite side of the
-boundary. It standardizes the autoscaler and treats the benchmark app as a given,
-interchangeable substrate. Our E4 is the experiment that tests that assumption, and we
-expect it to fail: swap the app's startup delay and the ranking moves. Confronting this
-head-on in related work is non-negotiable; a reviewer who knows ScalerEval and does not see
-it cited will reject.
-**Opportunities:** 4 pages, preprint, no peer-reviewed venue listed, and no related-work
-comparison section — room for a fuller treatment.
-**To do, high priority:** read the PDF and the GitHub repo. Confirm which apps and scalers,
-and whether its "fundamental interfaces" overlap our five.
+*ScalerEval: Automated and Consistent Evaluation Testbed for Auto-scalers in Microservices.*
+Shuaiyu Xie, Jian Wang†, Yang Luo, Yunqing Yong, Yuzhen Tan, Bing Li† — School of Computer
+Science, Wuhan University, and Zhongguancun Laboratory. arXiv:2504.08308v1, 11 Apr 2025,
+**4 pages**. Code: `github.com/WHU-AISE/ScalerEval`.
+
+**Same lab as FastFI** (Tan, Wang, Xie, Li, Yong overlap), which is the other side of our §1
+Sock Shop disagreement. Worth knowing when citing both.
+
+**What it is.** A one-click testbed automating the five stages of auto-scaling evaluation:
+benchmark initialization, scaler registration, workload injection, metric collection,
+performance assessment. Scalers plug in through a template of three functions — `register`,
+`cancel`, `scale(ms, replica_num)` — over MAPE-K, with shared Monitor (Prometheus) and
+Executor (Kubernetes API) implementations provided.
+
+**⚠ Their challenge 3 is our thesis, stated by them, one year earlier.** Quote it in §7:
+
+> "Inconsistent benchmark across evaluations. The runtime state of microservices is in
+> constant flux because of some changes occurring in environment, cache, or persistent
+> storage. This unstable run-time behavior furnishes inconsistent benchmarks for each
+> evaluation process, **resulting in unfairness across different auto-scalers.** To mitigate
+> the inconsistency problem, the selected benchmark and the corresponding infrastructure
+> should be reset before auto-scaling experiments."
+
+So the benchmark-side problem is **already recognised as first-class** by the closest
+competing work. Do not present it as unnoticed. The paper is stronger for conceding this,
+and the distinction that survives is sharper than the one `PLAN.md` currently draws:
+
+- **Their fix is a reset.** ScalerEval "proactively resets microservice-based systems and
+  monitoring infrastructure before each test." That makes the application a *repeatable
+  constant* — consistency across runs.
+- **A reset is necessary and not sufficient.** It is external and blind: nothing in it asks
+  the application whether it has reached a state worth measuring from. A benchmark reset to
+  "all pods Ready" is not reset to a comparable state if those pods cannot yet carry load —
+  which is precisely the Ready-to-warmed gap, and precisely what Dashtbani & Tahvildari
+  observed costing KHPA false scale-outs. **Our CAP-4 resets to a *measured warm* baseline;
+  theirs resets to a restarted one.**
+- **Consistency is not the same as declarability.** Even a perfectly repeatable application
+  cannot tell a study what its startup dynamics are, nor let the study vary them. Their
+  design makes benchmark applications interchangeable constants; ours makes them
+  self-describing and parameterisable. E4 is the experiment showing the difference matters.
+
+**Their evaluation, for the rigour comparison in §7:** three auto-scalers from academia and
+industry — PBScaler, Showar, and KHPA at 20/50/80% CPU thresholds — plus a `NoneScaler`
+control, on **Online Boutique and Sock Shop**, taken as given. 20 minutes of workload derived
+from the Wiki-Pageviews trace of 16 March 2015, capped at 740 concurrent users. One master
+and one worker node, 32 CPU cores, 96 GB RAM. SLA 500 ms. Table II reports SLA violation
+rate, success rate, CPU and memory. All scalers cut SVR by at least 0.85 against NoneScaler.
+
+**Weaknesses to note without sneering** — they are explicit that these are "preliminary
+experiments":
+- 4 pages, no related-work comparison section, one 20-minute trace, one cluster.
+- Horizontal only; vertical scaler support is stated future work.
+- The two benchmark applications are exactly the two TORAI reports as having 4 blind spots
+  and no tracing at all respectively. ScalerEval sidesteps this by collecting only
+  Prometheus node- and service-level metrics rather than traces — so blind spots do not bite
+  them directly, but the topology opacity our §1 describes still does.
+
+**How to phrase the positioning.** ScalerEval standardises the *consumer* side and resets the
+application to make it consistent; we specify the *application* side so it can describe and
+vary itself. The two compose: a ScalerEval-style harness driving contract-conformant
+applications is strictly better than either alone. Say that — it is true, it is generous, and
+it is a much better look than claiming they missed something they explicitly listed as
+challenge 3.
 
 ### ContinuumBench — arXiv:2609.08946 `[ABSTRACT ONLY]`
 "Benchmarking Joint Autoscaling and Placement Across Evaluation Regimes in the Cloud-Edge
