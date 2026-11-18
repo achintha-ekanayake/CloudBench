@@ -2,7 +2,7 @@
 title: 'Round recovery: stamp a round index and judge empty ticks offline'
 type: 'bugfix'
 created: '2026-11-18'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 baseline_commit: 'a88ac25882f36bd25addbcc8e722b01c7c16be72'
 review_loop_iteration: 0
