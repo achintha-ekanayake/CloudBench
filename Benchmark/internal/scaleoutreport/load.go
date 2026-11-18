@@ -40,13 +40,24 @@ const maxLineBytes = 1 << 20
 // Round is one tick of the sample file: the rows the recorder wrote for
 // that observation, and the latest instant any of them was read at.
 //
-// Rounds are recovered from the file's own structure rather than from the
-// timestamps: the recorder writes each tick's rows in SORTED pod order
-// (recorder.go's sortedRowKeys) and writes each pod at most once per tick,
-// so within one tick the pod name strictly increases and a row whose pod
-// does not increase is exactly a tick boundary. Grouping on the RFC3339
-// `ts` instead would merge two ticks that landed inside one second and
-// split one tick that straddled a second boundary.
+// Rounds are recovered from the round index each row carries
+// (`SampleRow.RoundIndex`, 1-based). Recordings made before that field
+// existed carry none and fall back to the write-order rule: the recorder
+// writes each tick's rows in SORTED pod order (recorder.go's
+// sortedRowKeys) and writes each pod at most once per tick, so within one
+// tick the pod name strictly increases and a row whose pod does not
+// increase is a tick boundary. That rule is necessary but not sufficient
+// -- see groupRounds for the ticks it merges and the cross-check it now
+// serves as. Grouping on the RFC3339 `ts` is wrong either way: it would
+// merge two ticks that landed inside one second and split one tick that
+// straddled a second boundary.
+//
+// A round with no rows is a real tick: one in which no pod was Ready, so
+// the recorder wrote nothing for it while still judging it -- which resets
+// every warm streak. Such a tick is recovered from the GAP it leaves in
+// the index sequence (see reconstructEmptyRounds), because the replay has
+// to reset the same streaks the live run did (epic-8 retrospective F-9
+// mechanism 1).
 //
 // The weaker rule "a pod REPEATS" is not enough, and the case it misses is
 // the defining one for a scale-out: a pod joining mid-run whose name sorts
@@ -63,7 +74,16 @@ type Round struct {
 	// scraping every pod, so the true instant is a few milliseconds later
 	// than the last row's. sensitivity.go quotes the residual rather than
 	// hiding it.
+	//
+	// For a reconstructed empty round there is no row to read it from, so
+	// it is interpolated from the previous round's clock and the STAMPED
+	// interval. Nothing is judged warm on an empty round -- an empty
+	// sample map latches nothing -- so this value never reaches a reported
+	// gap; it exists to keep the sequence monotonic.
 	ClockSeconds float64
+	// Index is the recorder tick this round came from, 1-based, or 0 for a
+	// recording that carries no index.
+	Index int
 }
 
 // Run is one recording: both files, parsed, plus what can be read off them
@@ -92,9 +112,16 @@ type Run struct {
 	// IntervalSeconds is the sampling cadence used for the offline replay
 	// and quoted beside every gap. IntervalSource names where it came from
 	// and IntervalNote states any disagreement between the two readings.
-	IntervalSeconds  float64
-	IntervalSource   string
-	IntervalNote     string
+	IntervalSeconds float64
+	IntervalSource  string
+	IntervalNote    string
+	// RoundSource names which rule recovered the ticks, so the page never
+	// leaves a reader guessing which one a given recording got.
+	RoundSource string
+	// EmptyRounds counts the ticks recovered from gaps in the index
+	// sequence -- ticks in which no pod was Ready. They are rounds for
+	// judging purposes and carry no rows.
+	EmptyRounds      int
 	DerivedInterval  float64
 	StampedInterval  float64
 	StampedFromEvent string
@@ -261,8 +288,19 @@ func (r *Run) summarise() error {
 	if err := r.resolveStart(); err != nil {
 		return err
 	}
-	r.groupRounds()
+	// Order is load-bearing. groupRounds produces only the ROWS-BEARING
+	// rounds; resolveInterval reads its derived cadence off those, keeping
+	// that reading independent of the stamped one; only then are the empty
+	// ticks reconstructed, which needs the stamped interval to clock them.
+	// Reconstructing before resolveInterval would feed interpolated clocks
+	// back into the derived median, so the two cadence readings would
+	// agree by construction and the disagreement note -- the cross-check
+	// guarding F-9 mechanism 2 -- would silently stop being a check.
+	if err := r.groupRounds(); err != nil {
+		return err
+	}
 	r.resolveInterval()
+	r.reconstructEmptyRounds()
 	return nil
 }
 
@@ -324,10 +362,75 @@ func (r *Run) resolveStart() error {
 	return nil
 }
 
-// groupRounds recovers the ticks. See Round for why a pod name that does
-// not strictly increase is the boundary, rather than a shared timestamp or
-// a merely repeated pod.
-func (r *Run) groupRounds() {
+// groupRounds recovers the rows-bearing ticks, preferring the stamped
+// round index and falling back to the write-order rule for a recording
+// made before that field existed.
+//
+// The two rules are not equals, and the asymmetry is what makes the
+// cross-check sound. Within one tick the recorder writes each pod at most
+// once in sorted order, so a pod name never decreases inside a true tick:
+// the write-order rule therefore never SPLITS a true tick, it can only
+// fail to cut and MERGE two of them. That is exactly F-11 -- two
+// consecutive ticks whose Ready pod sets are name-order-disjoint, `aaa`
+// then `zzz`, read as one strictly increasing run.
+//
+// So a pod-order round spanning several index rounds is the index being
+// right, not a disagreement, and it is not an error. The corruption
+// signal is the other direction: a pod name that does not increase INSIDE
+// one index round means the same pod was written twice in a tick, or the
+// rows are not in the order the format promises. Then the file is not what
+// its rows say it is, and the load fails rather than noting it on a page.
+func (r *Run) groupRounds() error {
+	stamped := 0
+	for _, row := range r.Samples {
+		if row.RoundIndex >= 1 {
+			stamped++
+		}
+	}
+	switch {
+	case stamped == 0:
+		r.groupRoundsByWriteOrder()
+		r.RoundSource = "the write-order rule: this recording carries no round index, so its ticks are cut wherever a pod name stops strictly increasing"
+		return nil
+	case stamped != len(r.Samples):
+		// Half-stamped cannot come from one recorder run, and guessing
+		// which half to trust would be inventing a third rule.
+		return fmt.Errorf("%s: %d of %d sample rows carry a round index and the rest do not, so which rule recovers this file's ticks cannot be decided; a recording is written by one recorder and is either wholly stamped or wholly unstamped",
+			r.SamplesPath, stamped, len(r.Samples))
+	}
+
+	for i, row := range r.Samples {
+		last := len(r.Rounds) - 1
+		if last >= 0 && r.Rounds[last].Index == row.RoundIndex {
+			prev := r.Rounds[last].Rows[len(r.Rounds[last].Rows)-1]
+			if row.Pod <= prev.Pod {
+				return fmt.Errorf("%s:%d: round %d holds pod %q after %q, which does not strictly increase: the recorder writes each pod at most once per tick in sorted order, so this file is not what its rows say it is",
+					r.SamplesPath, i+1, row.RoundIndex, row.Pod, prev.Pod)
+			}
+			r.Rounds[last].Rows = append(r.Rounds[last].Rows, row)
+			if row.SecondsSinceStart > r.Rounds[last].ClockSeconds {
+				r.Rounds[last].ClockSeconds = row.SecondsSinceStart
+			}
+			continue
+		}
+		if last >= 0 && row.RoundIndex <= r.Rounds[last].Index {
+			return fmt.Errorf("%s:%d: round index %d appears after %d, so the indices do not advance through the file and its ticks cannot be ordered by them",
+				r.SamplesPath, i+1, row.RoundIndex, r.Rounds[last].Index)
+		}
+		r.Rounds = append(r.Rounds, Round{
+			Rows:         []scaleout.SampleRow{row},
+			ClockSeconds: row.SecondsSinceStart,
+			Index:        row.RoundIndex,
+		})
+	}
+	r.RoundSource = "the round index stamped on every sample row, cross-checked against the write order"
+	return nil
+}
+
+// groupRoundsByWriteOrder is the pre-index rule, kept for the recordings
+// that have nothing else. See groupRounds for why it is necessary but not
+// sufficient, and Round for the weaker rule it already replaced.
+func (r *Run) groupRoundsByWriteOrder() {
 	var cur []scaleout.SampleRow
 	flush := func() {
 		if len(cur) == 0 {
@@ -349,6 +452,44 @@ func (r *Run) groupRounds() {
 		cur = append(cur, row)
 	}
 	flush()
+}
+
+// reconstructEmptyRounds inserts the ticks that wrote no rows, recovered
+// from gaps in the index sequence.
+//
+// A tick in which no pod was Ready still reaches the recorder's
+// judgement, and judging an empty sample map deletes every warm streak. A
+// replay that cannot see that tick keeps those streaks and reports a
+// different run (F-9 mechanism 1). The round is inserted with no rows,
+// which is all the replay needs: an empty sample map reproduces the live
+// reset exactly, with no second judging path to drift from the first.
+//
+// Requires the stamped interval, since an empty round has no row to read a
+// clock from. A recording without one gets no reconstruction, which costs
+// nothing: the sensitivity view already refuses such a run rather than
+// replaying it at an approximate cadence.
+func (r *Run) reconstructEmptyRounds() {
+	if r.StampedInterval <= 0 || len(r.Rounds) < 2 || r.Rounds[0].Index < 1 {
+		return
+	}
+	filled := make([]Round, 0, len(r.Rounds))
+	for i, round := range r.Rounds {
+		if i > 0 {
+			prev := r.Rounds[i-1]
+			for idx := prev.Index + 1; idx < round.Index; idx++ {
+				filled = append(filled, Round{
+					Index:        idx,
+					ClockSeconds: prev.ClockSeconds + float64(idx-prev.Index)*r.StampedInterval,
+				})
+				r.EmptyRounds++
+			}
+		}
+		filled = append(filled, round)
+	}
+	r.Rounds = filled
+	if r.EmptyRounds > 0 {
+		r.RoundSource += fmt.Sprintf("; %d tick(s) in which no pod was Ready were recovered from gaps in that index and carry no rows", r.EmptyRounds)
+	}
 }
 
 // resolveInterval settles the sampling cadence from two independent
@@ -397,13 +538,27 @@ func (r *Run) resolveInterval() {
 
 // medianRoundGap is the middle gap between consecutive rounds, which is
 // robust to the run's slowest ticks in a way a mean is not.
+//
+// ROWS-BEARING rounds only, and that is not an optimisation. This figure
+// is the independent reading resolveInterval cross-checks the stamped
+// interval against. A reconstructed empty round's clock is interpolated
+// FROM the stamped interval, so including one would make the two readings
+// agree by construction and quietly retire the check. It is called before
+// any reconstruction happens, and filters anyway so the guarantee does
+// not rest on call order alone.
 func (r *Run) medianRoundGap() float64 {
-	if len(r.Rounds) < 2 {
+	rows := make([]Round, 0, len(r.Rounds))
+	for _, round := range r.Rounds {
+		if len(round.Rows) > 0 {
+			rows = append(rows, round)
+		}
+	}
+	if len(rows) < 2 {
 		return 0
 	}
-	gaps := make([]float64, 0, len(r.Rounds)-1)
-	for i := 1; i < len(r.Rounds); i++ {
-		if gap := r.Rounds[i].ClockSeconds - r.Rounds[i-1].ClockSeconds; gap > 0 {
+	gaps := make([]float64, 0, len(rows)-1)
+	for i := 1; i < len(rows); i++ {
+		if gap := rows[i].ClockSeconds - rows[i-1].ClockSeconds; gap > 0 {
 			gaps = append(gaps, gap)
 		}
 	}

@@ -131,6 +131,7 @@ td.unsound { color: var(--warn); font-weight: 600; }
   <dt>conditions</dt><dd>{{if .Run.Conditions}}{{range $i, $c := .Run.Conditions}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}{{else}}<span class="muted">none declared</span>{{end}}</dd>
   <dt>sampling cadence</dt><dd>{{f3 .Run.IntervalSeconds}}s — from {{.Run.IntervalSource}}{{if gt .Run.DerivedInterval 0.0}}; consecutive ticks are {{f3 .Run.DerivedInterval}}s apart{{end}}</dd>
   <dt>rows</dt><dd>{{.EventCount}} events, {{.SampleCount}} samples over {{.RoundCount}} ticks, {{.PodCount}} pods</dd>
+  <dt>ticks recovered by</dt><dd>{{.Run.RoundSource}}</dd>
   <dt>events file</dt><dd class="mono">{{.Run.EventsPath}}</dd>
   <dt>samples file</dt><dd class="mono">{{.Run.SamplesPath}}</dd>
 </dl>

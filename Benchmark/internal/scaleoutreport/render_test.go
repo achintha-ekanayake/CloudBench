@@ -504,3 +504,21 @@ func TestRender_NilSensitivity(t *testing.T) {
 		t.Fatal("the page is incomplete")
 	}
 }
+
+// CAP-4's visible half: a reader must be able to tell which rule recovered
+// this recording's ticks, because the two are not equivalent and the
+// legacy one can merge ticks (F-11).
+func TestRender_NamesTheRuleThatRecoveredTheTicks(t *testing.T) {
+	run := loadRealRun(t)
+	var buf strings.Builder
+	if err := Render(&buf, Build(run), nil); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	page := buf.String()
+	if !strings.Contains(page, "ticks recovered by") {
+		t.Fatal("the page must name which rule recovered the ticks")
+	}
+	if !strings.Contains(page, "no round index") {
+		t.Fatalf("this committed run predates the index, so the page must say the write-order rule was used; RoundSource = %q", run.RoundSource)
+	}
+}

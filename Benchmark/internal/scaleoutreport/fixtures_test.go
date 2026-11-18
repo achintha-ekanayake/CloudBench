@@ -85,3 +85,16 @@ func sample(pod string, seconds, rate, cores, ratePerCPU, p95 float64, stage, er
 func jsonLine(format string, args ...any) string {
 	return fmt.Sprintf(format, args...) + "\n"
 }
+
+// sampleRound builds one samples-file line carrying a round index, for the
+// recordings made since `SampleRow.RoundIndex` existed. `sample` above
+// deliberately omits it and stays the LEGACY fixture: the 46 committed
+// runs carry no index, so the write-order path needs fixtures too.
+func sampleRound(round int, pod string, seconds, rate, cores, ratePerCPU, p95 float64, stage, errText string) string {
+	if errText != "" {
+		return jsonLine(`{"ts":"2026-10-31T00:00:00Z","service":"catalog","pod":"%s","seconds_since_start":%v,"round_index":%d,"request_count":0,"cpu_seconds":0,"served_rate":-1,"cpu_cores":-1,"served_rate_per_cpu":-1,"p95_latency_ms":-1,"stage":"%s","source":"measured","error":"%s"}`,
+			pod, seconds, round, stage, errText)
+	}
+	return jsonLine(`{"ts":"2026-10-31T00:00:00Z","service":"catalog","pod":"%s","seconds_since_start":%v,"round_index":%d,"request_count":100,"cpu_seconds":1,"served_rate":%v,"cpu_cores":%v,"served_rate_per_cpu":%v,"p95_latency_ms":%v,"stage":"%s","source":"measured"}`,
+		pod, seconds, round, rate, cores, ratePerCPU, p95, stage)
+}
