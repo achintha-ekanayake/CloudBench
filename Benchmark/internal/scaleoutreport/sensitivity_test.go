@@ -307,3 +307,58 @@ func TestFlatPerPod(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildSensitivity_RefusesADerivedCadence pins epic-8 retrospective
+// F-9's second mechanism: the replay used to re-derive the sustained round
+// count over whatever cadence it could get, including the approximate
+// median gap between ticks.
+//
+// `warmSustainedFor` becomes a round count by `ceil`, so an approximate
+// cadence does not blur the count -- it changes it. A derived 0.998s
+// against a nominal 1s turns `warmSustainedFor: 5s` into 6 required rounds
+// where the live run required 5, and the same figure then drives the
+// back-dating, so every gap on the page answers a different question than
+// the run did. The view must refuse instead, and name what is missing.
+//
+// All 46 committed runs stamp `timestamp_resolution_seconds`, so this
+// state needs a synthetic fixture: the cadence is plainly derivable here
+// (four ticks exactly 1s apart) and the view must still decline to use it.
+func TestBuildSensitivity_RefusesADerivedCadence(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 0) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 3, 0)
+	var samples string
+	for i := 0; i < 4; i++ {
+		samples += sample("catalog-1", float64(i), 100, 1, 100, 5, "ready-warming", "")
+	}
+	eventsPath, samplesPath := writeRun(t, events, samples)
+	run, err := LoadRun(eventsPath, samplesPath)
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	// The premise: a derived cadence exists and a stamped one does not, so
+	// the refusal below is a decision rather than an absence of data.
+	if run.StampedInterval > 0 {
+		t.Fatalf("StampedInterval = %v, want 0 -- the fixture must carry no stamped cadence", run.StampedInterval)
+	}
+	if run.DerivedInterval <= 0 {
+		t.Fatalf("DerivedInterval = %v, want a derivable cadence so the refusal is not merely a lack of one", run.DerivedInterval)
+	}
+
+	path := filepath.Join(t.TempDir(), "thresholds.yaml")
+	artifact := "window: 10s\nwarmSustainedFor: 5s\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
+		"warmBaseline:\n  p95LatencyMs: 20\n  servedRatePerCPU: 50\n  recordedFrom: \"synthetic fixture\"\n  recordedAtPerPodRate: 200\n"
+	if err := os.WriteFile(path, []byte(artifact), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sens := BuildSensitivity(run, Build(run), path)
+	if sens.Available {
+		t.Fatalf("the view must not be available on a derived cadence: sustained=%d interval=%v", sens.SustainedRounds, sens.IntervalSeconds)
+	}
+	if !strings.Contains(sens.Reason, "timestamp_resolution_seconds") {
+		t.Fatalf("reason %q should name the field whose absence caused the refusal", sens.Reason)
+	}
+	if len(sens.Sweeps) != 0 || len(sens.Centres) != 0 {
+		t.Fatalf("nothing should have been computed from an approximate cadence: %+v", sens)
+	}
+}
