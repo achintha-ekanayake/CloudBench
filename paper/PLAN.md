@@ -1,6 +1,9 @@
 # CloudBench Paper Plan
 
-**Status:** draft plan, 2026-11-09. Not a committed contract — two decisions at the bottom gate it.
+**Status:** superseded in part, 2026-11-18. Schedule A lapsed unused (the 16 Nov ICPE
+research-track deadline passed with the sprint stopped at day one). The venue and the
+scope split are now as recorded in §8's revision; the structure design lives in
+`OUTLINE.md`. §§1–6 of this document remain current as analysis.
 
 ---
 
@@ -349,7 +352,37 @@ keeps this honest.
 
 ---
 
-## 8. Decisions — settled 2026-11-09
+## 8a. Revision — 2026-11-18
+
+Schedule A was not executed: the 16 Nov deadline passed with the paper sprint stopped on
+day one (the HPA chart work sat uncommitted; no commits anywhere between 31 Oct and 18 Nov).
+Three decisions replace the corresponding ones below.
+
+**Venue: CCGrid 2027**, Track 5 *Performance Modeling, Analysis, and Optimization*, which
+names benchmarking explicitly. Abstract **24 Nov 2026**, paper **1 Dec 2026**, notification
+1 Feb 2027, camera-ready 16 Mar 2027, conference 24–27 May 2027, Dallas–Fort Worth, with
+in-person presentation required for inclusion in the proceedings. **10 pages including
+references, figures and tables** (tighter than ICPE's 10 excluding), IEEE template,
+double-blind. The anonymity obligations in `abstract.md` carry over unchanged.
+
+**Decision B is revised from B1 to B3 — split.** Paper 1 is the benchmark as subject, with
+autoscalers appearing only as a short discriminating probe (§6 of `OUTLINE.md`) and no
+ranking claim; `docs/00-locked-definition-v3.md` still stays at v3. Paper 2 is the
+autoscaler comparison proper — HPA on CPU, KEDA on a Prometheus request-rate trigger, and a
+predictive/RL scaler — targeting ICPE Emerging Research (1 Feb 2027) or a full venue
+mid-2027. B1's framing guard still governs every sentence of paper 1.
+
+**E4 therefore moves out of paper 1.** The 27-run matrix, KEDA and the RL scaler are paper
+2's work; §6 of the outline keeps only an HPA probe at `off` vs `jvm-like`. This is what
+makes 1 Dec feasible at all: paper 1 rests on E1–E3 and E5, whose evidence is already
+measured.
+
+**Decision C is unchanged** — the delay-aware-autoscaler motivation stays out of both papers
+unless paper 2 makes the scaler itself the contribution.
+
+---
+
+## 8. Decisions — settled 2026-11-09 (B superseded by §8a)
 
 **Decision A: Schedule A.** Abstract registered today; full paper 16 Nov; **genuine go/no-go
 on Wednesday 12 Nov** gated on the pilot cell showing separation between `off` and
