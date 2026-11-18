@@ -34,19 +34,47 @@ four-runtime port makes.
 confirmed from search. A 2020 Springer chapter (doi 10.1007/978-3-030-41705-5_14) is a
 follow-up with an energy-efficiency case, not the original.
 
-### Train Ticket `[SECONDARY]`
-A larger testbed built for replicating industrial faults. **Reported with 41 services in one
-source and 68 in another** — itself evidence for our §1 argument that these apps are not
-self-describing.
+### Train Ticket `[VERIFIED 2026-11-19]`
+A larger testbed built for replicating industrial faults. Service counts genuinely disagree,
+but **not with the figures previously recorded here.**
 
-### Sock Shop / Online Boutique `[SECONDARY]`
-The two most-used apps in autoscaler studies and the source of our best motivating evidence:
-- Online Boutique: **7 of 11 services instrumented with tracing, 4 blind spots.**
-- Sock Shop: **not instrumented at all** — no traces, so no service call graph.
-- Service counts disagree across papers: Sock Shop 15 vs 11; Online Boutique 12 vs 11.
-**Use:** §1's empirical core. **To do:** these came from search summaries of RCA papers
-(BARO arXiv 2405.09330, TORAI arXiv 2604.13522, and a fault-injection paper). Trace each
-claim to the paper that makes it and cite *that* paper, not the summary.
+- **64 services** — the most common figure in the literature.
+- **41 microservices** — an autoscaling paper, which also says the business logic alone is
+  24 microservices across five layers. So the count depends on what is included.
+- **40 services** — a microservice-set survey.
+- **68: RETRACTED.** No source for this figure was found. The earlier "41 and 68" claim in
+  this file and in `PLAN.md` §1 was wrong. Use **41 vs 64**, and cite both papers directly.
+
+### Sock Shop / Online Boutique `[PARTLY VERIFIED 2026-11-19]`
+The two most-used apps in autoscaler studies, and the intended empirical core of §1. Each
+claim traced to the paper that makes it:
+
+- **Online Boutique: 7 of 11 services instrumented with tracing, 4 blind spots** — this is
+  **TORAI** (arXiv 2604.13522, Luan Pham, Huong Ha, Xiuzhen Zhang, Hongyu Zhang), which also
+  describes Online Boutique as 11 services. ✅ Attributed. *Still to do: quote the exact
+  sentence from the PDF body — the arXiv PDF did not yield extractable text, so the
+  attribution currently rests on a search summary of it, not on our own reading.*
+- **Online Boutique: 12 services** — **BARO** (arXiv 2405.09330, Luan Pham, Huong Ha,
+  Hongyu Zhang). ✅ So the 12-vs-11 disagreement is BARO vs TORAI, and both are citable.
+  Note they share two authors, which makes the disagreement *more* telling, not less: the
+  same group counted the same application differently in two papers.
+- **Sock Shop: 15 vs 11 services** — ✅ both figures exist. 15 appears in papers describing
+  the Weaveworks application and in a 2026 RCA survey; 11 appears in BARO and elsewhere. A
+  survey that excludes databases and infrastructure gives 8. *Still to do: pin one exact
+  citation per figure.*
+- **Sock Shop: "not instrumented at all, no traces" — RETRACTED. This claim is false.**
+  **FastFI** (arXiv 2601.14800) states that Sock Shop and Train Ticket communicate over
+  RESTful HTTP and employ OpenTracing, and that its authors migrated the distributed tracing
+  in Sock Shop, Hotel Reservation and Train Ticket to OpenTelemetry. Sock Shop has tracing.
+  **Do not put this claim in the paper.** A reviewer who uses Sock Shop would catch it
+  immediately, and it was load-bearing for §1 as previously drafted.
+
+**What survives for §1.** The instrumentation argument now rests on TORAI's blind-spot
+finding for Online Boutique (4 of 11 services untraced *as deployed in that study*) rather
+than on any application lacking tracing outright. That is a weaker but true claim, and it
+makes the sharper point anyway: coverage is a property of how a study deployed the
+application, which is exactly what nothing forces the application to declare. FastFI and
+TORAI disagreeing about Online Boutique's tracing is itself usable evidence.
 
 ### µBench — Detti et al. `[ABSTRACT ONLY]`
 "An Open-Source Factory of Benchmark Microservice Applications." A Kubernetes tool that
@@ -101,7 +129,49 @@ benchmark-side contract, and that single-run results are the current norm. Our r
 and identical replayed load profile are the answer. Also the closest thing to a published
 HPA-vs-KEDA-vs-learned baseline, so useful for choosing E4's third scaler.
 
-### Key Considerations for Auto-Scaling: Lessons from Benchmark Microservices — Dashtbani & Tahvildari; arXiv:2510.02585, 2 Oct 2025 `[ABSTRACT ONLY]`
+### Key Considerations for Auto-Scaling: Lessons from Benchmark Microservices — Majid Dashtbani & Ladan Tahvildari; arXiv:2510.02585, 2 Oct 2025 `[FULL TEXT READ 2026-11-19]`
+
+**Read this entry before drafting §1 or §5.3. This paper is both our strongest motivating
+citation and the closest prior art to our headline measurable.**
+
+Six *named* autoscalers on Sock-Shop's `/login` chain (Front-end, User, Carts): **KHPA**
+(Kubernetes' default, static CPU thresholds), **HEAT** (thresholds + linear regression),
+**SHOWAR** (PID), **Fixed-PID** (PID with an offline-trained neural model for gains),
+**MicroScaler** (Bayesian optimization), **PBScaler** (call-graph bottleneck detection with
+genetic search). Not "several state-of-the-art methods" vaguely, as this file previously
+recorded — six, by name, which makes it a far better citation.
+
+Concrete findings we can quote:
+
+- Carts (Java Spring) **required nearly five minutes to initialize** under default
+  Kubernetes settings.
+- JVM startup CPU spikes made **KHPA at a 50% CPU threshold scale out "even when no external
+  workload was present"**, and the new replicas did the same — a runaway loop.
+- Carts **exposed no health metrics by default**; they changed its Java options to enable a
+  health endpoint.
+- A readiness probe was added so the pod reports ready **only after the JVM was fully
+  initialized**, "which kept KHPA from counting pods that couldn't yet serve traffic". A
+  liveness probe with a startup delay stopped restarts during slow boots. In Train Ticket,
+  aggressive probe timeouts caused repeated restarts on modest clusters.
+- Table V (10-hour WorldCup98 trace, 150 ms SLO) — SLO violations / CPU core-minutes:
+  KHPA 1,563 / 11,754 · HEAT 134,754 / 34,288 · SHOWAR 450,052 / 9,966 ·
+  Fixed-PID 98,320 / 10,630 · MicroScaler 67,423 / 23,668 · PBScaler 387 / 6,928.
+
+**⚠ Prior-art collision — handle explicitly in §1 and §5.3.** This paper already observes
+that pods report Ready before they can serve load, and already identifies JVM warm-up as the
+main source of false scale-outs. **We cannot claim nobody has noticed Ready ≠ able.** The
+honest distinction, which is still a real contribution:
+
+- They **hit it as an obstacle** in one application and **mitigated it** with readiness and
+  liveness probes — and say so themselves, noting probes suppress the autoscaler's reaction
+  without addressing the underlying provisioning problem.
+- We make it a **declared, variable, measured contract property**: the application states its
+  startup dynamics, a dial varies them across four runtime classes, and the gap is measured
+  (26.2 s / 215.6 s / 377.1 s) rather than patched over.
+
+Phrase §1 as "this has been observed as an engineering obstacle; no contract makes it
+declarable or comparable", and cite them for the observation. Overclaiming novelty here is
+the single easiest way to lose a reviewer who knows this paper.
 **Our closest intellectual ally and the paper that most needs the gap we fill.** Applies
 threshold-based, control-theoretic, learning-based, black-box-optimization and
 dependency-aware autoscalers to Sock Shop with a WorldCup98-derived workload, and groups the

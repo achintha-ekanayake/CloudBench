@@ -79,19 +79,30 @@ asked and what its numbers mean.
 
 The empirical evidence that this is not hypothetical, also already published:
 
-- **Instrumentation is absent or partial, per-app.** One study reports Online Boutique has
-  7 of 11 services traced — 4 blind spots — while Sock Shop is *not instrumented at all*,
-  so no service call graph can be built from it.
+- **Instrumentation coverage is a property of the deployment, not the app.** TORAI
+  (arXiv 2604.13522) reports Online Boutique with 7 of 11 services traced — 4 blind spots —
+  while FastFI (arXiv 2601.14800) describes the same application's tracing differently. The
+  two disagreeing is the point: nothing forces the application to declare its own coverage.
+  *(Corrected 2026-11-19: an earlier version of this bullet claimed Sock Shop is "not
+  instrumented at all". That is false — FastFI states it employs OpenTracing and was migrated
+  to OpenTelemetry. See `related-work.md`.)*
 - **Papers disagree on what the apps even are.** Sock Shop is reported with 15 services in
-  one paper and 11 in another; Online Boutique with 12 and 11. Train Ticket with 41 and 68.
-  Results across studies are therefore not comparable, and nobody notices because nothing
-  forces the app to state its own topology.
+  one paper and 11 in another; Online Boutique with 12 (BARO, arXiv 2405.09330) and 11
+  (TORAI) — by two papers sharing two authors. Train Ticket with 41 and 64. Results across
+  studies are therefore not comparable, and nobody notices because nothing forces the app to
+  state its own topology. *(Corrected 2026-11-19: "41 and 68" — no source for 68 was found.)*
 - **Benchmark-side lifecycle properties silently dominate autoscaler results.** Dashtbani
-  and Tahvildari (arXiv 2510.02585) apply several state-of-the-art autoscalers to Sock Shop
-  and find that initialization overhead, metrics instrumentation, resource limits, and
-  health checks — all *application* properties — degrade autoscaler performance. Their
+  and Tahvildari (arXiv 2510.02585) apply **six named autoscalers** (KHPA, HEAT, SHOWAR,
+  Fixed-PID, MicroScaler, PBScaler) to Sock-Shop's `/login` chain and find that
+  initialization overhead, metrics instrumentation, resource limits, and health checks — all
+  *application* properties — degrade autoscaler performance. Carts needed ~5 minutes to
+  initialize; JVM startup CPU made KHPA scale out with no external workload present. Their
   conclusion is that lifecycle-aware engineering is required. They do not propose a contract
   that would make those properties declared and controllable. That gap is our paper.
+  **⚠ They also already observe that pods report Ready before they can serve load, and
+  mitigate it with probes.** So §1 must not claim the phenomenon is unnoticed — only that no
+  contract makes it declarable, variable or comparable. See `related-work.md` for the exact
+  wording to use.
 
 ### The contribution
 

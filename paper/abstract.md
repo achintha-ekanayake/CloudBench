@@ -54,11 +54,11 @@ Alternates, if you prefer a plainer register:
 > that compares schedulers, autoscalers, or root-cause analysis methods across several
 > applications writes one adapter per application, and each adapter embeds undocumented
 > assumptions about what the application can be asked and what its answers mean. Published
-> work shows the consequences: instrumentation coverage differs sharply between widely used
-> applications, with some exposing no distributed traces at all; separate papers disagree on
-> how many services a given application even contains; and benchmark-side lifecycle
-> properties have been shown to degrade autoscaler performance, with no mechanism by which
-> an application can declare or vary them.
+> work shows the consequences: tracing coverage turns out to be a property of how a study
+> deployed an application rather than of the application itself, leaving services that carry
+> traffic unobserved; separate papers disagree on how many services a given application even
+> contains; and benchmark-side lifecycle properties have been shown to degrade autoscaler
+> performance, with no mechanism by which an application can declare or vary them.
 >
 > We specify what a Kubernetes benchmark application must expose: five fixed interfaces —
 > metadata, metrics, workload, lifecycle and fault — under a two-layer conformance model
@@ -86,10 +86,11 @@ which costs 29 words and no claim.
 > comparing schedulers, autoscalers, or root-cause analysis across several applications
 > writes one adapter per application, each embedding undocumented assumptions about what the
 > application can be asked and what its answers mean. Published work shows the consequences:
-> instrumentation coverage differs sharply between widely used applications, some exposing no
-> distributed traces at all; separate papers disagree on how many services a given
-> application contains; and benchmark-side lifecycle properties have been shown to degrade
-> autoscaler performance, with no mechanism by which an application can declare or vary them.
+> tracing coverage is a property of how a study deployed an application rather than of the
+> application itself, leaving traffic-carrying services unobserved; separate papers disagree
+> on how many services a given application contains; and benchmark-side lifecycle properties
+> have been shown to degrade autoscaler performance, with no mechanism by which an
+> application can declare or vary them.
 >
 > We specify what such an application must expose: five fixed interfaces — metadata, metrics,
 > workload, lifecycle and fault — under a two-layer conformance model that judges an
@@ -153,8 +154,11 @@ Checked before registration so nothing here is a promise we cannot keep.
 | Gap spans an order of magnitude | 26.2s / 215.6s / 377.1s across Go-like / Node-like / JVM-like | Done — 16 citable runs |
 | Live and replayed readings of that gap agree | Retro item 59 closed: round index, empty-tick judging, stamped cadence; pinned by a writer-to-reader round-trip test | Done — merged `420e112` |
 | Corpus has published admission criteria | `runs/citable.txt` ledger; `check-run.py` rule set, all three served-load floors now pinned by value | Done — items 62, 63 closed |
-| Published disagreement on service counts, instrumentation gaps | Secondary sources in `related-work.md`; **must be traced to primary papers** | To verify |
-| Lifecycle properties dominate autoscaler outcomes | Dashtbani & Tahvildari, arXiv 2510.02585 | To read |
+| Published disagreement on service counts | Online Boutique **11** (TORAI, arXiv 2604.13522) vs **12** (BARO, arXiv 2405.09330); Sock Shop **15** vs **11** | Verified — traced to primary papers |
+| Tracing blind spots in a widely used application | TORAI: **7 of 11** Online Boutique services instrumented, 4 blind spots. FastFI (arXiv 2601.14800) reports Online Boutique tracing differently — the disagreement is itself usable | Verified, with one caveat: TORAI's exact sentence not yet read from the PDF |
+| ~~Sock Shop is not instrumented at all~~ | **RETRACTED — false.** FastFI states Sock Shop employs OpenTracing and was migrated to OpenTelemetry | Removed from the abstract |
+| ~~Train Ticket reported as 41 vs 68 services~~ | **68 RETRACTED — no source found.** Use **41 vs 64** | Corrected |
+| Lifecycle properties degrade autoscaler outcomes | Dashtbani & Tahvildari, arXiv 2510.02585 — **full text read**: six named autoscalers on Sock-Shop; Carts needed ~5 min to initialize; KHPA scaled out with no external workload | Verified — strong citation |
 | Methodological-principles audit | SPEC-RG / Papadopoulos et al. eight principles | To do |
 | Off-the-shelf autoscaler as a discriminating probe | HPA chart renders and is unit-tested (`e024011`), never run against a cluster | To do — gates the optional sentence only |
 
