@@ -131,6 +131,23 @@ type SampleRow struct {
 	Service           string  `json:"service"`
 	Pod               string  `json:"pod"`
 	SecondsSinceStart float64 `json:"seconds_since_start"`
+	// RoundIndex is the 1-based index of the recorder tick that produced
+	// this row. It advances once per tick that reaches its judgement --
+	// INCLUDING a tick in which no pod was Ready, which writes no rows at
+	// all. A gap in this sequence is therefore the only trace such a tick
+	// leaves, and an offline reader needs it: that tick resets every warm
+	// streak live, so a reader that cannot see it replays a different run
+	// (epic-8 retrospective F-9 mechanism 1).
+	//
+	// **0 means absent.** Rows written before this field existed decode to
+	// 0, and every committed recording is such rows: 48 of them, the 46
+	// under calibration/runs plus the 2 under trace-replay/runs. A reader
+	// groups on this index when it is >= 1 and falls back to the
+	// write-order rule otherwise. 1-based exists precisely so that
+	// fallback needs no second "has index" field -- which would be a
+	// second thing to keep in sync here and in the Python tools that read
+	// these rows.
+	RoundIndex int `json:"round_index,omitempty"`
 	// RequestCount and CPUSeconds are the raw cumulative counters exactly
 	// as scraped. A genuine 0 here means the counter read 0.
 	RequestCount float64 `json:"request_count"`

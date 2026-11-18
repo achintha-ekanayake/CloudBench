@@ -1144,3 +1144,85 @@ func TestWarmProvenance_SeededPodWithNoVerdictIsAssumed(t *testing.T) {
 		t.Fatalf("provenance = %q, want both pods reported as assumed", got)
 	}
 }
+
+// -- the served-load floor, pinned by value and straddled by behaviour --
+
+// TestServedLoadFloor_IsPinnedByValue states the figure outright.
+//
+// Epic-8 retrospective F-20 measured this: the constant could be set to
+// 0.45 or to 0.54 and `go test ./internal/episode/...` passed both times.
+// Only 0.05 failed, and only through one assertion on rendered text
+// (TestReset_AlreadyAtNStillNeedsTheServedLoadReading matches "below the
+// 0.5 floor", and the message formats the constant with %.1f) -- so the
+// floor was pinned by a format string, not by a decision. The behavioural
+// cases below close the interval; this one says what the number is, so a
+// change to it has to be deliberate.
+func TestServedLoadFloor_IsPinnedByValue(t *testing.T) {
+	if servedLoadFloor != 0.5 {
+		t.Fatalf("servedLoadFloor = %v, want 0.5 -- the figure calibrated in calibration/check-run.py. "+
+			"If this moved on purpose, re-measure it against the statistic THIS site computes "+
+			"(one round's windowed instantaneous rates, not check-run.py's whole-run averages) "+
+			"and update the constant's comment, which states that mismatch.", servedLoadFloor)
+	}
+}
+
+// TestReset_ServedLoadStraddlesTheFloor is the boundary case F-20 found
+// missing: the existing behavioural tests sit at share 0.000, ~0.005 and
+// 1.25, leaving everything between 0.05 and 0.9 unconstrained.
+//
+// Both cells run the already-at-N path, where every pod is Ready before
+// the wait begins and is therefore seeded warm rather than judged -- so
+// the served-load reading is the only thing that can decide the reset, and
+// the share is the only variable between the two cells.
+//
+// Offered is 2*baselinePerPodRate = 400 req/s across two pods, so a pod
+// serving 98 req/s puts the sum at 196/400 = 0.49 and one serving 102 puts
+// it at 204/400 = 0.51. The fake accumulates `servedRate * step` per
+// scrape and the recorder differences first-to-last over the window, so
+// these shares are exact rather than approximate.
+func TestReset_ServedLoadStraddlesTheFloor(t *testing.T) {
+	tests := []struct {
+		name       string
+		perPodRate float64
+		wantShare  string
+		wantFail   bool
+	}{
+		{"just below the floor fails", 98, "0.490", true},
+		{"just above the floor passes", 102, "0.510", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := newFakeCluster(testInterval)
+			cluster.addPod("catalog-1", podSim{servedRate: tc.perPodRate, cpuCores: 1})
+			cluster.addPod("catalog-2", podSim{servedRate: tc.perPodRate, cpuCores: 1})
+			client := fake.NewSimpleClientset(deployment("catalog", 2))
+			purger := &fakePurger{}
+
+			result, err := Reset(context.Background(), Deps{Client: client, Cluster: cluster, Purger: purger},
+				fixtureOptions(t, 2, 2*baselinePerPodRate, 40*testWindow))
+
+			if !tc.wantFail {
+				if err != nil {
+					t.Fatalf("Reset() = %v, want the reset to clear a share of %s, which is at or above the %v floor\n%s",
+						err, tc.wantShare, servedLoadFloor, result.Report())
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Reset() = nil, want a failure on a share of %s, which is below the %v floor\n%s",
+					tc.wantShare, servedLoadFloor, result.Report())
+			}
+			// Named rather than merely failing: a timeout would also be
+			// non-nil here, and this test is about the floor.
+			if !strings.Contains(err.Error(), "floor") {
+				t.Fatalf("error = %q, want the served-load floor rather than another failure", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantShare) {
+				t.Fatalf("error = %q, want it to report the share as %s", err, tc.wantShare)
+			}
+			if result.FailedStep() != StepWait {
+				t.Fatalf("FailedStep() = %q, want %q", result.FailedStep(), StepWait)
+			}
+		})
+	}
+}

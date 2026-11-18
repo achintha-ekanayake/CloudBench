@@ -173,15 +173,29 @@ func BuildSensitivity(run *Run, model *Model, thresholdsPath string) *Sensitivit
 		s.Reason = fmt.Sprintf("The threshold artifact %q is not valid: %v", thresholdsPath, err)
 		return s
 	}
-	if run.IntervalSeconds <= 0 {
-		s.Reason = "The run's sampling cadence could not be established from the file, and `warmSustainedFor` can only be converted into rounds at a known cadence."
+	// The STAMPED interval only, never the derived one (epic-8
+	// retrospective F-9, mechanism 2). `warmSustainedFor` becomes a round
+	// count by `ceil` over the cadence, so an approximate cadence changes
+	// the count rather than blurring it: a derived median of 0.998s
+	// against a nominal 1s turns `warmSustainedFor: 5s` into 6 required
+	// rounds instead of 5, and the same approximate figure then drives the
+	// back-dating. The replay would be answering a different question than
+	// the live run it is supposed to reproduce.
+	//
+	// So this view refuses rather than approximates. The stamped figure IS
+	// the recorder's configured interval, not a measurement of it, which
+	// is the only reading that reproduces the live round count exactly.
+	// All 48 committed recordings carry it, so refusing costs nothing and
+	// fails loudly if a future recorder stops writing it.
+	if run.StampedInterval <= 0 {
+		s.Reason = "This view re-derives `warmSustainedFor` as a number of consecutive rounds, which only reproduces the live judgement at the recorder's own stamped cadence: no close-out row on this run carries `timestamp_resolution_seconds`, and a cadence derived from the gaps between ticks is approximate — 0.998s against a nominal 1s would require 6 rounds where the run required 5, so every gap on this page would answer a different question than the run did. Nothing else on this page depends on it."
 		return s
 	}
 
-	interval := time.Duration(run.IntervalSeconds * float64(time.Second))
+	interval := time.Duration(run.StampedInterval * float64(time.Second))
 	sustained, err := th.SustainedRounds(interval)
 	if err != nil {
-		s.Reason = fmt.Sprintf("`warmSustainedFor` could not be converted into rounds at this run's %.4gs cadence: %v", run.IntervalSeconds, err)
+		s.Reason = fmt.Sprintf("`warmSustainedFor` could not be converted into rounds at this run's stamped %.4gs cadence: %v", run.StampedInterval, err)
 		return s
 	}
 
@@ -190,7 +204,9 @@ func BuildSensitivity(run *Run, model *Model, thresholdsPath string) *Sensitivit
 	s.WarmSustainedFor = th.WarmSustainedFor
 	s.LatencyEpsilon = *th.LatencyEpsilon
 	s.RatePerCPUEpsilon = *th.RatePerCPUEpsilon
-	s.IntervalSeconds = run.IntervalSeconds
+	// The stamped figure, matching what `sustained` was computed from, so
+	// the page never quotes one cadence and converts at another.
+	s.IntervalSeconds = run.StampedInterval
 	s.SustainedRounds = sustained
 	s.BaselineFrom = th.WarmBaseline.RecordedFrom
 	s.BaselineRate = th.WarmBaseline.RecordedAtPerPodRate
@@ -214,7 +230,7 @@ func BuildSensitivity(run *Run, model *Model, thresholdsPath string) *Sensitivit
 	s.Centres = s.centreChecks(run, model, th, sustained, pods, ready)
 	s.Limits = []string{
 		"The sweep varies the two epsilons and nothing else. `window` governs how the recorder derived p95 and served-rate-per-CPU from the raw counters, not how the judgement read them, so it cannot be re-applied to rows that were already derived at the recorded window — changing it needs a new recording, not a new replay.",
-		fmt.Sprintf("`warmSustainedFor` is held at the artifact's %s, converted to %d consecutive rounds at this run's %.4gs cadence.", th.WarmSustainedFor, sustained, run.IntervalSeconds),
+		fmt.Sprintf("`warmSustainedFor` is held at the artifact's %s, converted to %d consecutive rounds at this run's stamped %.4gs cadence — the recorder's own configured interval, not the cadence derived from the gaps between ticks, which is approximate and would change the round count rather than blur it.", th.WarmSustainedFor, sustained, run.StampedInterval),
 		"Each epsilon is swept as a multiple of the artifact's own value, so the artifact sits at ×1 and no tolerance that nobody measured appears on the axis.",
 		"Every verdict is `internal/warmjudge`'s, replayed round by round in the file's own order with the same seeding and the same back-dating the recorder applies. No second warmed rule is implemented here (AD-24).",
 		fmt.Sprintf("Each gap below carries the authority its latching verdict rested on. `%s` is the live median of the warm pods beside the newcomer, at the newcomer's own load; `%s` is the artifact's stored figure, and a verdict that rested on it in a multi-pod run is a run to discard rather than a looser reading of the same run (Story 8.7, Finding 6: the authority is decided per round, so one unscrapable reference pod silently restores the confound the median exists to remove).",

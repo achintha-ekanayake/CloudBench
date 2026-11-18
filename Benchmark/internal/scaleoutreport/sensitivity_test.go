@@ -307,3 +307,187 @@ func TestFlatPerPod(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildSensitivity_RefusesADerivedCadence pins epic-8 retrospective
+// F-9's second mechanism: the replay used to re-derive the sustained round
+// count over whatever cadence it could get, including the approximate
+// median gap between ticks.
+//
+// `warmSustainedFor` becomes a round count by `ceil`, so an approximate
+// cadence does not blur the count -- it changes it. A derived 0.998s
+// against a nominal 1s turns `warmSustainedFor: 5s` into 6 required rounds
+// where the live run required 5, and the same figure then drives the
+// back-dating, so every gap on the page answers a different question than
+// the run did. The view must refuse instead, and name what is missing.
+//
+// All 48 committed recordings stamp `timestamp_resolution_seconds`, so
+// state needs a synthetic fixture: the cadence is plainly derivable here
+// (four ticks exactly 1s apart) and the view must still decline to use it.
+func TestBuildSensitivity_RefusesADerivedCadence(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 0) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 3, 0)
+	var samples string
+	for i := 0; i < 4; i++ {
+		samples += sample("catalog-1", float64(i), 100, 1, 100, 5, "ready-warming", "")
+	}
+	eventsPath, samplesPath := writeRun(t, events, samples)
+	run, err := LoadRun(eventsPath, samplesPath)
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	// The premise: a derived cadence exists and a stamped one does not, so
+	// the refusal below is a decision rather than an absence of data.
+	if run.StampedInterval > 0 {
+		t.Fatalf("StampedInterval = %v, want 0 -- the fixture must carry no stamped cadence", run.StampedInterval)
+	}
+	if run.DerivedInterval <= 0 {
+		t.Fatalf("DerivedInterval = %v, want a derivable cadence so the refusal is not merely a lack of one", run.DerivedInterval)
+	}
+
+	path := filepath.Join(t.TempDir(), "thresholds.yaml")
+	artifact := "window: 10s\nwarmSustainedFor: 5s\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
+		"warmBaseline:\n  p95LatencyMs: 20\n  servedRatePerCPU: 50\n  recordedFrom: \"synthetic fixture\"\n  recordedAtPerPodRate: 200\n"
+	if err := os.WriteFile(path, []byte(artifact), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sens := BuildSensitivity(run, Build(run), path)
+	if sens.Available {
+		t.Fatalf("the view must not be available on a derived cadence: sustained=%d interval=%v", sens.SustainedRounds, sens.IntervalSeconds)
+	}
+	if !strings.Contains(sens.Reason, "timestamp_resolution_seconds") {
+		t.Fatalf("reason %q should name the field whose absence caused the refusal", sens.Reason)
+	}
+	if len(sens.Sweeps) != 0 || len(sens.Centres) != 0 {
+		t.Fatalf("nothing should have been computed from an approximate cadence: %+v", sens)
+	}
+}
+
+// TestBuildSensitivity_ReplayMatchesLiveAcrossBothDivergenceStates is this
+// change's success signal: ONE recording carrying both open mechanisms of
+// epic-8 retrospective finding F-9/F-11, replayed to the answer the live
+// recorder would have reached.
+//
+// The guard that existed before held live-vs-replay agreement "for one
+// pod, on one run, with no zero-row tick and no never-comparable seeded
+// pod in it". This fixture adds the two states THIS change is responsible
+// for:
+//
+//   - tick 3 wrote no rows (no pod was Ready). Live, that tick still
+//     reaches the judgement, and judging an empty sample map deletes every
+//     warm streak. The replay must reset the same streak. This is one of
+//     the guard's stated exclusions.
+//   - ticks 6 and 7 are name-order-disjoint (`catalog-aaa` then
+//     `catalog-zzz`), which the write-order rule merges into one round.
+//     Not one of the guard's stated exclusions -- it is F-11, the other
+//     mechanism in this change's scope.
+//
+// Still uncovered, and deliberately out of scope here: the guard's other
+// exclusion, a never-comparable seeded pod (F-10, retro item 58). This
+// fixture is also still one pod warming on one run.
+//
+// The streak is what makes the first observable. `warmSustainedFor` is 3s
+// at a 1s cadence, so warming needs three consecutive qualifying rounds.
+// catalog-m qualifies in 1, 2, 4 and 5 — four rounds, but never three in a
+// row, because tick 3 interrupts them. It must NOT be reported warm. The
+// same rows without the interruption must warm, or the test proves only
+// that nothing warms.
+func TestBuildSensitivity_ReplayMatchesLiveAcrossBothDivergenceStates(t *testing.T) {
+	thresholds := func(t *testing.T) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "thresholds.yaml")
+		body := "window: 10s\nwarmSustainedFor: 3s\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
+			"warmBaseline:\n  p95LatencyMs: 20\n  servedRatePerCPU: 50\n  recordedFrom: \"fixture\"\n  recordedAtPerPodRate: 200\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	// Qualifying rows: rate-per-CPU 100 against a 50 baseline, p95 5ms
+	// against 20ms, so only the streak decides.
+	qualifying := func(round int, pod string, seconds float64) string {
+		return sampleRound(round, pod, seconds, 100, 1, 100, 5, "ready-warming", "")
+	}
+	events := event("catalog-m", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-aaa", "ready", "ready-warming", "measured", 5, 1) +
+		event("catalog-zzz", "ready", "ready-warming", "measured", 6, 1) +
+		// A close-out row is what carries `timestamp_resolution_seconds`,
+		// and the stamped cadence is required twice over: empty rounds have
+		// no row to read a clock from, and the sensitivity view refuses a
+		// derived cadence outright. catalog-zzz is the honest pod to close
+		// out -- it appears in one round in both fixtures below, so it can
+		// never reach three consecutive and never warms either way.
+		event("catalog-zzz", "never-warmed", "ready-warming", "measured", 6, 1)
+
+	warmedInSweep := func(t *testing.T, run *Run, pod string) bool {
+		t.Helper()
+		sens := BuildSensitivity(run, Build(run), thresholds(t))
+		if !sens.Available {
+			t.Fatalf("the sensitivity view must be available: %s", sens.Reason)
+		}
+		for _, sw := range sens.Sweeps {
+			for _, point := range sw.Points {
+				if !point.IsCentre {
+					continue
+				}
+				for _, gap := range point.Gaps {
+					if gap.Pod == pod {
+						return gap.Warmed
+					}
+				}
+			}
+		}
+		t.Fatalf("pod %q never appeared at a centre point", pod)
+		return false
+	}
+
+	t.Run("the interrupted streak does not warm", func(t *testing.T) {
+		// Tick 3 is absent: no pod was Ready, so no row was written.
+		samples := qualifying(1, "catalog-m", 0) +
+			qualifying(2, "catalog-m", 1) +
+			qualifying(4, "catalog-m", 3) +
+			qualifying(5, "catalog-m", 4) +
+			qualifying(6, "catalog-aaa", 5) +
+			qualifying(7, "catalog-zzz", 6)
+		run, err := LoadRun(writeRun(t, events, samples))
+		if err != nil {
+			t.Fatalf("LoadRun: %v", err)
+		}
+
+		// Both states are really in this one file.
+		if len(run.Rounds) != 7 {
+			t.Fatalf("got %d rounds, want 7 (6 written + 1 recovered from the gap)", len(run.Rounds))
+		}
+		if run.EmptyRounds != 1 {
+			t.Fatalf("EmptyRounds = %d, want the silent tick recovered", run.EmptyRounds)
+		}
+		if run.Rounds[5].Index != 6 || run.Rounds[6].Index != 7 {
+			t.Fatalf("the name-order-disjoint ticks must stay separate, got indices %d and %d", run.Rounds[5].Index, run.Rounds[6].Index)
+		}
+
+		if warmedInSweep(t, run, "catalog-m") {
+			t.Fatal("catalog-m qualified in four rounds but never three consecutively: the silent tick resets the streak live, so the replay must not report it warm")
+		}
+	})
+
+	t.Run("the same rows uninterrupted do warm", func(t *testing.T) {
+		samples := qualifying(1, "catalog-m", 0) +
+			qualifying(2, "catalog-m", 1) +
+			qualifying(3, "catalog-m", 2) +
+			qualifying(4, "catalog-m", 3) +
+			qualifying(5, "catalog-m", 4) +
+			qualifying(6, "catalog-aaa", 5) +
+			qualifying(7, "catalog-zzz", 6)
+		run, err := LoadRun(writeRun(t, events, samples))
+		if err != nil {
+			t.Fatalf("LoadRun: %v", err)
+		}
+		if run.EmptyRounds != 0 {
+			t.Fatalf("EmptyRounds = %d, want 0 -- this control has no gap", run.EmptyRounds)
+		}
+		if !warmedInSweep(t, run, "catalog-m") {
+			t.Fatal("three consecutive qualifying rounds must warm, or the sibling case proves nothing")
+		}
+	})
+}

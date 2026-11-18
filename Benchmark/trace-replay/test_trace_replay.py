@@ -1148,5 +1148,90 @@ class TheRetainedRunIsReadable(unittest.TestCase):
                                     f"{key} is not available on the retained run")
 
 
+class TheServedLoadFloorIsStraddled(unittest.TestCase):
+    """Epic-8 retrospective F-20: this is the only one of the three
+    served-load copies whose floor was pinned by value
+    (`test_the_served_load_rule_passes_a_live_path` asserts it), but no
+    test sat near the boundary -- the live path reads above 0.8 and the
+    dead one near zero. These two cells close the interval.
+
+    The share here is a COUNT RATIO: served request counts over the
+    manifest's expected counts across the replay window. Scaling every
+    `request_count` by a constant scales the first-to-last delta, and
+    therefore the share, by exactly that constant -- so the target share is
+    reached by measuring the fixture's own share first and rescaling to it,
+    rather than by hard-coding a counter value that a fixture change would
+    silently invalidate.
+    """
+
+    SAMPLES = "scaleout-samples-frontend-20261030T120000Z.jsonl"
+
+    def _share_scaled_to(self, target):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = os.path.join(tmp, "straddle")
+            write_run(run, stages=fixture_stages())
+            base = ar.analyse(run)["served_load"]
+            self.assertTrue(base["available"], "the fixture must produce a readable share")
+            factor = target / base["share"]
+
+            path = os.path.join(run, self.SAMPLES)
+            with open(path) as f:
+                rows = [json.loads(l) for l in f if l.strip()]
+            for row in rows:
+                row["request_count"] = float(row["request_count"]) * factor
+            with open(path, "w") as f:
+                for row in rows:
+                    f.write(json.dumps(row) + "\n")
+
+            sl = ar.analyse(run)["served_load"]
+            self.assertAlmostEqual(sl["share"], target, places=6,
+                                   msg="rescaling must land the share on the target exactly")
+            return sl
+
+    def test_just_below_the_floor_fails(self):
+        self.assertFalse(self._share_scaled_to(0.49)["passes"])
+
+    def test_just_above_the_floor_passes(self):
+        self.assertTrue(self._share_scaled_to(0.51)["passes"])
+
+
+class StampedSampleRowsAreTolerated(unittest.TestCase):
+    """`SampleRow.RoundIndex` was added for the Go report's round recovery
+    (epic-8 retrospective F-11 / F-9). These tools read sample rows by key,
+    so an unknown key is ignored -- but no fixture here had ever carried
+    one, so that was reasoning rather than verification. This hands
+    `analyse-run.py` a fully stamped recording and requires the figures to
+    be identical to the unstamped reading.
+
+    `analyse-run.py` does NOT group on the index (it has its own tick
+    rule); that gap is recorded as deferred follow-up work. This test only
+    pins that the new field breaks nothing.
+    """
+
+    def test_stamping_every_row_changes_no_figure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = os.path.join(tmp, "plain")
+            stamped = os.path.join(tmp, "stamped")
+            stages = fixture_stages()
+            write_run(plain, stages=stages)
+            write_run(stamped, stages=stages)
+
+            path = os.path.join(stamped, "scaleout-samples-frontend-20261030T120000Z.jsonl")
+            with open(path) as f:
+                rows = [json.loads(l) for l in f if l.strip()]
+            # One pod per tick in this fixture, so one row is one tick.
+            for i, row in enumerate(rows):
+                row["round_index"] = i + 1
+            with open(path, "w") as f:
+                for row in rows:
+                    f.write(json.dumps(row) + "\n")
+
+            before = ar.analyse(plain)
+            after = ar.analyse(stamped)
+            self.assertEqual(names(ar.rows(after), "FAIL"), names(ar.rows(before), "FAIL"))
+            self.assertEqual(after["served_load"]["share"], before["served_load"]["share"])
+            self.assertEqual(after["served_load"]["passes"], before["served_load"]["passes"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

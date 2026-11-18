@@ -71,11 +71,31 @@ const (
 // must actually be serving, summed from their own per-pod rates, for the
 // wait to be measuring anything.
 //
-// It is `calibration/check-run.py`'s rule 6 and its measured floor, not a
-// second rule: 0.5 came from the data (the sixteen citable runs land
-// between 1.053 and 1.116; the one collapsed run at 0.001), which is ~2.1x
-// of margin below the lowest sound run and ~500x above the failure. Its
-// two documented limits travel with it and are not widened here: it
+// It is `calibration/check-run.py`'s rule 6 FLOOR, applied to a DIFFERENT
+// STATISTIC. This comment used to say "it is rule 6 and its measured
+// floor, not a second rule", and that was wrong in the half that matters
+// (epic-8 retrospective F-14):
+//
+//   - check-run.py sums each pod's WHOLE-RUN AVERAGE rate -- one
+//     first-to-last figure per pod per run -- and 0.5 was calibrated on
+//     that quantity: the sixteen citable runs land between 1.053 and
+//     1.116, the one collapsed run at 0.001, so ~2.1x of margin below the
+//     lowest sound run and ~500x above the failure.
+//   - THIS site sums ONE round's windowed instantaneous rates and fails on
+//     the first round below the floor. A single-round reading has
+//     materially higher variance than a whole-run average, so the same
+//     number is a weaker guard here rather than the same guard. It is
+//     retained deliberately -- a dead request path reads near zero on
+//     either statistic, which is the case this check exists for -- but it
+//     is not calibrated for this statistic and must not be described as
+//     if it were.
+//
+// Open work, deliberately not done here: either re-measure the floor per
+// statistic, or widen this reading to a multi-round mean so it matches the
+// quantity the floor was measured on (epic-8 retrospective action item
+// 63). Until then this is a disclosed approximation.
+//
+// Its two documented limits travel with it and are not widened here: it
 // separates a DEAD request path from a live one and has no calibrated
 // behaviour between 0.5 and 1.0, so it does not catch a merely degraded
 // service; and a pod the round could not scrape contributes nothing to the
