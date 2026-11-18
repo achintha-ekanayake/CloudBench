@@ -320,7 +320,7 @@ func TestFlatPerPod(t *testing.T) {
 // back-dating, so every gap on the page answers a different question than
 // the run did. The view must refuse instead, and name what is missing.
 //
-// All 46 committed runs stamp `timestamp_resolution_seconds`, so this
+// All 48 committed recordings stamp `timestamp_resolution_seconds`, so
 // state needs a synthetic fixture: the cadence is plainly derivable here
 // (four ticks exactly 1s apart) and the view must still decline to use it.
 func TestBuildSensitivity_RefusesADerivedCadence(t *testing.T) {
@@ -370,13 +370,21 @@ func TestBuildSensitivity_RefusesADerivedCadence(t *testing.T) {
 //
 // The guard that existed before held live-vs-replay agreement "for one
 // pod, on one run, with no zero-row tick and no never-comparable seeded
-// pod in it". Both excluded states are in this fixture:
+// pod in it". This fixture adds the two states THIS change is responsible
+// for:
 //
 //   - tick 3 wrote no rows (no pod was Ready). Live, that tick still
 //     reaches the judgement, and judging an empty sample map deletes every
-//     warm streak. The replay must reset the same streak.
+//     warm streak. The replay must reset the same streak. This is one of
+//     the guard's stated exclusions.
 //   - ticks 6 and 7 are name-order-disjoint (`catalog-aaa` then
 //     `catalog-zzz`), which the write-order rule merges into one round.
+//     Not one of the guard's stated exclusions -- it is F-11, the other
+//     mechanism in this change's scope.
+//
+// Still uncovered, and deliberately out of scope here: the guard's other
+// exclusion, a never-comparable seeded pod (F-10, retro item 58). This
+// fixture is also still one pod warming on one run.
 //
 // The streak is what makes the first observable. `warmSustainedFor` is 3s
 // at a 1s cadence, so warming needs three consecutive qualifying rounds.

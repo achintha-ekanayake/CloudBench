@@ -274,6 +274,13 @@ func validateSample(row scaleout.SampleRow) error {
 	if _, err := time.Parse(time.RFC3339, row.TS); err != nil {
 		return fmt.Errorf("ts %q is not RFC3339: %w", row.TS, err)
 	}
+	// A negative index is neither a tick number nor the absent-field 0,
+	// and groupRounds counts stamped rows as `>= 1`, so without this a
+	// file of negative indices would load silently down the legacy path
+	// while the page asserted it carries no round index at all.
+	if row.RoundIndex < 0 {
+		return fmt.Errorf("round_index is %d: a tick index is 1-based, and 0 means the row predates the field", row.RoundIndex)
+	}
 	return nil
 }
 
@@ -390,13 +397,25 @@ func (r *Run) groupRounds() error {
 	switch {
 	case stamped == 0:
 		r.groupRoundsByWriteOrder()
-		r.RoundSource = "the write-order rule: this recording carries no round index, so its ticks are cut wherever a pod name stops strictly increasing"
+		// The caveat travels with the rule, because this is the path every
+		// archived run takes and the merge it can hide shifts warm streaks
+		// and Ready-to-warmed gaps while the page still looks right.
+		r.RoundSource = "the write-order rule: this recording carries no round index, so its ticks are cut wherever a pod name stops strictly increasing. That rule cannot separate two consecutive ticks whose Ready pod sets are name-order-disjoint, so such a pair reads here as one tick (epic-8 retrospective F-11); recordings carrying a round index are not affected"
 		return nil
 	case stamped != len(r.Samples):
 		// Half-stamped cannot come from one recorder run, and guessing
-		// which half to trust would be inventing a third rule.
-		return fmt.Errorf("%s: %d of %d sample rows carry a round index and the rest do not, so which rule recovers this file's ticks cannot be decided; a recording is written by one recorder and is either wholly stamped or wholly unstamped",
-			r.SamplesPath, stamped, len(r.Samples))
+		// which half to trust would be inventing a third rule. The first
+		// row that breaks the pattern is named, because this loader's
+		// contract is to refuse by file and row rather than by file alone.
+		odd, oddIndex := 0, 0
+		for i, row := range r.Samples {
+			if (row.RoundIndex >= 1) != (r.Samples[0].RoundIndex >= 1) {
+				odd, oddIndex = i+1, row.RoundIndex
+				break
+			}
+		}
+		return fmt.Errorf("%s: row %d carries round_index %d while %d of %d rows disagree with it, so which rule recovers this file's ticks cannot be decided; a recording is written by one recorder and is either wholly stamped or wholly unstamped",
+			r.SamplesPath, odd, oddIndex, stamped, len(r.Samples))
 	}
 
 	for i, row := range r.Samples {
@@ -468,6 +487,18 @@ func (r *Run) groupRoundsByWriteOrder() {
 // clock from. A recording without one gets no reconstruction, which costs
 // nothing: the sensitivity view already refuses such a run rather than
 // replaying it at an approximate cadence.
+//
+// TWO BOUNDARY EXCEPTIONS, stated because the rule above reads as absolute.
+// Only gaps BETWEEN two rows-bearing rounds are filled: a recording whose
+// first row carries index 3, or whose indices stop before the recorder
+// did, has silent ticks at its edges that are not recovered. Both are left
+// alone deliberately -- an edge gap is anchored on one side only, so its
+// clock would have to be extrapolated outside the observed window rather
+// than interpolated inside it. Neither changes a verdict: no streak exists
+// before the first rows-bearing tick, and nothing is judged after the last
+// one. The cost is that RoundCount undercounts such a run's ticks, which
+// is why RoundSource reports the number of ticks it did recover rather
+// than implying it found them all.
 func (r *Run) reconstructEmptyRounds() {
 	if r.StampedInterval <= 0 || len(r.Rounds) < 2 || r.Rounds[0].Index < 1 {
 		return
@@ -477,10 +508,22 @@ func (r *Run) reconstructEmptyRounds() {
 		if i > 0 {
 			prev := r.Rounds[i-1]
 			for idx := prev.Index + 1; idx < round.Index; idx++ {
-				filled = append(filled, Round{
-					Index:        idx,
-					ClockSeconds: prev.ClockSeconds + float64(idx-prev.Index)*r.StampedInterval,
-				})
+				// Clamped below the round that follows. The stamped
+				// interval is the recorder's configured cadence, not a
+				// measurement of it, so when the real ticks ran closer
+				// together than it claims -- the disagreement
+				// resolveInterval already prints a note for -- stepping by
+				// it would date a reconstructed tick PAST the real one
+				// after it. Monotonicity is the only property this clock
+				// carries, so it is the one that must not break.
+				clock := prev.ClockSeconds + float64(idx-prev.Index)*r.StampedInterval
+				if span := round.ClockSeconds - prev.ClockSeconds; span > 0 {
+					limit := prev.ClockSeconds + span*float64(idx-prev.Index)/float64(round.Index-prev.Index)
+					if clock > limit {
+						clock = limit
+					}
+				}
+				filled = append(filled, Round{Index: idx, ClockSeconds: clock})
 				r.EmptyRounds++
 			}
 		}

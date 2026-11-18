@@ -217,11 +217,16 @@ class TheServedLoadFloorIsPinned(unittest.TestCase):
         os.makedirs(run)
         span = 100.0
         stamp = "catalog-20261030T120000Z"
+        # `round_index` is carried here on purpose: these rows are the one
+        # place the gate hands check-run.py a STAMPED row, so the tool's
+        # tolerance of the field is verified rather than assumed (it reads
+        # by key, so an unknown key is ignored).
         rows = [
             {"pod": "catalog-1", "ts": "t0", "seconds_since_start": 0.0,
-             "request_count": 0.0, "cpu_seconds": 0.0},
+             "round_index": 1, "request_count": 0.0, "cpu_seconds": 0.0},
             {"pod": "catalog-1", "ts": "t1", "seconds_since_start": span,
-             "request_count": share * offered * span, "cpu_seconds": 10.0},
+             "round_index": 2, "request_count": share * offered * span,
+             "cpu_seconds": 10.0},
         ]
         with open(os.path.join(run, "scaleout-samples-%s.jsonl" % stamp), "w") as f:
             for r in rows:

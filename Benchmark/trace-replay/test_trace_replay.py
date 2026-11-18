@@ -1195,5 +1195,43 @@ class TheServedLoadFloorIsStraddled(unittest.TestCase):
         self.assertTrue(self._share_scaled_to(0.51)["passes"])
 
 
+class StampedSampleRowsAreTolerated(unittest.TestCase):
+    """`SampleRow.RoundIndex` was added for the Go report's round recovery
+    (epic-8 retrospective F-11 / F-9). These tools read sample rows by key,
+    so an unknown key is ignored -- but no fixture here had ever carried
+    one, so that was reasoning rather than verification. This hands
+    `analyse-run.py` a fully stamped recording and requires the figures to
+    be identical to the unstamped reading.
+
+    `analyse-run.py` does NOT group on the index (it has its own tick
+    rule); that gap is recorded as deferred follow-up work. This test only
+    pins that the new field breaks nothing.
+    """
+
+    def test_stamping_every_row_changes_no_figure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = os.path.join(tmp, "plain")
+            stamped = os.path.join(tmp, "stamped")
+            stages = fixture_stages()
+            write_run(plain, stages=stages)
+            write_run(stamped, stages=stages)
+
+            path = os.path.join(stamped, "scaleout-samples-frontend-20261030T120000Z.jsonl")
+            with open(path) as f:
+                rows = [json.loads(l) for l in f if l.strip()]
+            # One pod per tick in this fixture, so one row is one tick.
+            for i, row in enumerate(rows):
+                row["round_index"] = i + 1
+            with open(path, "w") as f:
+                for row in rows:
+                    f.write(json.dumps(row) + "\n")
+
+            before = ar.analyse(plain)
+            after = ar.analyse(stamped)
+            self.assertEqual(names(ar.rows(after), "FAIL"), names(ar.rows(before), "FAIL"))
+            self.assertEqual(after["served_load"]["share"], before["served_load"]["share"])
+            self.assertEqual(after["served_load"]["passes"], before["served_load"]["passes"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

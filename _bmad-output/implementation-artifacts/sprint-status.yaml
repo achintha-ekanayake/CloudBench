@@ -555,9 +555,13 @@ action_items:
     epic: 8
     action: "Close the live-vs-replay divergences: stamp a round index on every sample
       row and group on it, judge every recovered round boundary including empty ones,
-      and compute sustained only from the stamped interval (F-9, F-11)"
+      and compute sustained only from the stamped interval (F-9, F-11). All three
+      clauses implemented (a88ac25 for the stamped cadence, spec-retro-59-round-recovery
+      for the index and the empty rounds). NOTE: this closes F-11 and F-9 mechanisms 1
+      and 2 only -- F-9 mechanism 3, the 8 archived runs whose warmed rows predate the
+      sustained rule, stays disclosure-only and is ledgered in deferred-work.md"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
   - id: "epic-8-retro-item-60-add-the-producer-side-test-the-write-ord"
     epic: 8

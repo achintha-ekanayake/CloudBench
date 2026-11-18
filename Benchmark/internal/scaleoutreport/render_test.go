@@ -522,3 +522,42 @@ func TestRender_NamesTheRuleThatRecoveredTheTicks(t *testing.T) {
 		t.Fatalf("this committed run predates the index, so the page must say the write-order rule was used; RoundSource = %q", run.RoundSource)
 	}
 }
+
+// The legacy path's caveat has to reach the page, not just the code: every
+// archived run takes that path, and the merge it can hide shifts warm
+// streaks and Ready-to-warmed gaps while the page still looks right.
+func TestRender_LegacyPageNamesTheRuleAndItsLimit(t *testing.T) {
+	run := loadRealRun(t)
+	var buf strings.Builder
+	if err := Render(&buf, Build(run), nil); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{"ticks recovered by", "name-order-disjoint", "F-11"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("the page must mention %q for an unstamped recording", want)
+		}
+	}
+}
+
+// The stamped path's own page text, including the empty-tick sentence --
+// asserted on the rendered page rather than only on RoundSource, since the
+// template is what a reader actually sees.
+func TestRender_StampedPageNamesTheIndexAndRecoveredTicks(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 3, 1)
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(4, "catalog-1", 3, 100, 1, 100, 5, "ready-warming", "")
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	var buf strings.Builder
+	if err := Render(&buf, Build(run), nil); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{"round index stamped on every sample row", "no pod was Ready"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("the page must mention %q for a stamped recording", want)
+		}
+	}
+}

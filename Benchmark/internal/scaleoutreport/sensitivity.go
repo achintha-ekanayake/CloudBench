@@ -185,7 +185,7 @@ func BuildSensitivity(run *Run, model *Model, thresholdsPath string) *Sensitivit
 	// So this view refuses rather than approximates. The stamped figure IS
 	// the recorder's configured interval, not a measurement of it, which
 	// is the only reading that reproduces the live round count exactly.
-	// All 46 committed runs carry it, so refusing costs nothing today and
+	// All 48 committed recordings carry it, so refusing costs nothing and
 	// fails loudly if a future recorder stops writing it.
 	if run.StampedInterval <= 0 {
 		s.Reason = "This view re-derives `warmSustainedFor` as a number of consecutive rounds, which only reproduces the live judgement at the recorder's own stamped cadence: no close-out row on this run carries `timestamp_resolution_seconds`, and a cadence derived from the gaps between ticks is approximate — 0.998s against a nominal 1s would require 6 rounds where the run required 5, so every gap on this page would answer a different question than the run did. Nothing else on this page depends on it."

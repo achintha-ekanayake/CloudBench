@@ -140,11 +140,13 @@ type SampleRow struct {
 	// (epic-8 retrospective F-9 mechanism 1).
 	//
 	// **0 means absent.** Rows written before this field existed decode to
-	// 0, and all 46 committed runs are such rows. A reader groups on this
-	// index when it is >= 1 and falls back to the write-order rule
-	// otherwise. 1-based exists precisely so that fallback needs no second
-	// "has index" field -- which would be a second thing to keep in sync
-	// here and in the four Python tools that read these rows.
+	// 0, and every committed recording is such rows: 48 of them, the 46
+	// under calibration/runs plus the 2 under trace-replay/runs. A reader
+	// groups on this index when it is >= 1 and falls back to the
+	// write-order rule otherwise. 1-based exists precisely so that
+	// fallback needs no second "has index" field -- which would be a
+	// second thing to keep in sync here and in the Python tools that read
+	// these rows.
 	RoundIndex int `json:"round_index,omitempty"`
 	// RequestCount and CPUSeconds are the raw cumulative counters exactly
 	// as scraped. A genuine 0 here means the counter read 0.

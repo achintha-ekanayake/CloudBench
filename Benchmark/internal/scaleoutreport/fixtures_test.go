@@ -88,7 +88,7 @@ func jsonLine(format string, args ...any) string {
 
 // sampleRound builds one samples-file line carrying a round index, for the
 // recordings made since `SampleRow.RoundIndex` existed. `sample` above
-// deliberately omits it and stays the LEGACY fixture: the 46 committed
+// deliberately omits it and stays the LEGACY fixture: the 48 committed
 // runs carry no index, so the write-order path needs fixtures too.
 func sampleRound(round int, pod string, seconds, rate, cores, ratePerCPU, p95 float64, stage, errText string) string {
 	if errText != "" {

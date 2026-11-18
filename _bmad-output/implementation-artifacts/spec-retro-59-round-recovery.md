@@ -109,14 +109,47 @@ nothing below describing it — caught reading the diff, and the rule is stated 
 (4) An external edit to `paper/abstract.md` (removing a stray `> pl` line) was present in
 the working tree; it was left unstaged rather than swept into this commit.
 
-**Not done, by design:** the index is not stamped on events rows (non-goal), the archive is
-not re-recorded, and the four Python tools were left untouched — they read by key and ignore
-`round_index`, which `TestRender_EveryCommittedRun` plus a green `check-calibration` and
-`check-trace-replay` confirm end to end.
+**Not done, by design:** the index is not stamped on events rows (non-goal), and the archive
+is not re-recorded.
+
+**The Python tools, stated precisely after review.** They are untouched, and their tolerance
+of the new key is now *verified* rather than reasoned: `calibration/test_calibration.py`'s
+synthetic run stamps its rows, and `trace-replay/test_trace_replay.py`'s
+`StampedSampleRowsAreTolerated` requires a fully stamped recording to produce figures
+identical to the unstamped reading. What they still do *not* do is group on the index — they
+keep their own tick rules, which `load.go` documents as weaker (`analyse-run.py`) or wrong
+(`check-run.py`, `derive-preset.py`). That is pre-existing, out of scope here, and ledgered
+in `deferred-work.md`.
+
+**Review pass 1 changed code in nine places** — see the Review Triage Log. The one that
+mattered: nothing joined the writer to the reader, so reversing `sortedRowKeys` passed both
+packages. `TestRoundTrip_ReaderRecoversExactlyTheTicksTheRecorderWrote` now drives
+`Recorder.Run` into real files and loads them back, which is what acceptance criterion 1
+actually asked for.
 
 ## Spec Change Log
 
 ## Review Triage Log
+
+Review pass 1 — one blind reviewer over the committed diff; floor 8, filed 13. All verified
+at the cited location before a verdict was rendered. No `intent_gap` or `bad_spec`, so no
+loopback: every surviving entry was a patch.
+
+| # | Finding | Verdict | Evidence / disposition |
+|---|---|---|---|
+| 1 | Leading/trailing index gaps never reconstructed, and no doc states the exception | medium | Confirmed by reading `reconstructEmptyRounds`: it fills only between two rows-bearing rounds. Patched by stating both boundary exceptions and why an edge gap cannot be clocked (one-sided anchor), plus `TestLoadRun_DoesNotReconstructAtTheEdges`. Not reconstructed on purpose: extrapolating outside the observed window invents a clock. |
+| 2 | An interpolated empty-round clock can overshoot the next real round, so the documented monotonicity is false | medium | Confirmed by arithmetic and by the reviewer's probe (clocks `…3@1.20 4@2.20 5@3.20 6@1.00`). Patched: the clock is clamped to a proportional share of the real span, pinned by `TestLoadRun_ReconstructedClocksStayMonotonic` using exactly that shape. |
+| 3 | A negative `round_index` is silently read as "absent" | medium | Confirmed: `groupRounds` counts `>= 1`, so an all-negative file took the legacy path while the page asserted no index. Patched in `validateSample` (where the file-and-row machinery already lives), pinned by `TestLoadRun_RefusesANegativeRoundIndex`. |
+| 4 | The half-stamped refusal names no row, against the loader's stated contract | low | Confirmed. Patched to name the first row that breaks the pattern. The related `i+1`-is-not-a-file-line point is pre-existing in `validateSample`'s loop and routed to **defer**. |
+| 5 | The Python tools still infer ticks with the weaker and the wrong rules, and none reads `round_index` | medium | Confirmed at all three cited sites. **Deferred**: pre-existing, not caused by this change, and every recording those tools read today is unstamped. Ledgered in `deferred-work.md`. |
+| 6 | "confirmed end to end" was unsupported for the Python side | medium | Upheld — the cited Go test reads only legacy files and no Python fixture carried `round_index`. Patched by *doing* the verification: `calibration/test_calibration.py`'s synthetic run now stamps its rows, and `trace-replay` gained `StampedSampleRowsAreTolerated`, which requires a fully stamped recording to produce figures identical to the unstamped reading. Claim below restated as verified. |
+| 7 | The archive count is wrong (48 committed recordings, not 46) and "four Python tools" miscounts | low | Confirmed: `git ls-files '*scaleout-samples-*.jsonl'` returns 48 — 46 under `calibration/runs`, 2 under `trace-replay/runs`. Patched in five comment sites; the brittle Python-tool count was dropped rather than corrected. |
+| 8 | No producer-side test pins the write order the change calls load-bearing; the comment still names a reader-side test as the pin — and nothing joins writer to reader, so acceptance criterion 1 is unpinned | high | Confirmed empirically: reversing `sortedRowKeys` passed both packages. Grouped with the reviewer's separate AC-1 finding — one root cause, nothing crossed the seam. Patched with `TestRoundTrip_ReaderRecoversExactlyTheTicksTheRecorderWrote`, which drives `Recorder.Run` into real files and loads them back; re-reversing `sortedRowKeys` now fails it by name. This also supplies the producer-side pin retro item 60 (F-19) asks for. |
+| 9 | The new sensitivity test misquotes the guard it supersedes | low | Confirmed: the name-order-disjoint boundary is not one of the quoted exclusions, and the never-comparable seeded pod (F-10, item 58) is still uncovered. Patched: the comment now separates the one stated exclusion it covers from the F-11 state, and names what stays uncovered. |
+| 10 | The directing artifacts were not updated | medium | Confirmed, and AGENTS.md's pitfall applies directly. Patched: `sprint-status.yaml` item 59 is `done` carrying the caveat that F-9 mechanism 3 is *not* closed; the retrospective's F-9 and F-11 headings now carry resolution markers instead of "fix now"; mechanism 3 is ledgered in `deferred-work.md`. |
+| 11 | The spec's `context:` paths are dangling | medium | Confirmed: `git ls-files _bmad-output/specs/spec-round-recovery/*` returned nothing on this branch — the folder was committed to `development` (`cab3070`) while this branch forked from `bugfix/epic-8-retro-findings`. Patched by merging `development` so the committed record points at readable files. |
+| 12 | The page names the legacy rule but not its known defect, and no render test covers the stamped page text | medium | Confirmed. Patched: the legacy `RoundSource` now carries the F-11 caveat, and two render tests assert the rendered page for both paths. The suggested "clock span exceeds one interval" heuristic was **rejected** — it adds a guessing branch for a state never demonstrated, and the honest statement is the caveat. |
+| 13 | `scaleout.Round` gained no `Index` for the live `LastRound()` consumer (reviewer's optional note) | low | **Rejected.** `internal/episode` reads the live round and never the file; exposing a tick number there adds public surface for a need not demonstrated. |
 
 ## Design Notes
 
