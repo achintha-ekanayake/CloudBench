@@ -15,9 +15,9 @@ Reproducible Performance Evaluation in Cloud Computing," *IEEE Transactions on S
 Engineering*, vol. 47, no. 8, pp. 1528–1543, 2021. DOI 10.1109/TSE.2019.2927908. Work
 coordinated by the SPEC Cloud Research Working Group.
 
-**Read at source 2026-11-19** from the authors' CompSys presentation (slides 5–6), which
-enumerates all eight. The TSE paper itself is paywalled and the ICSE'20 version in
-`references/` is a one-page extended abstract that states the count but not the list.
+**Transcribed 2026-11-19** from the authors' CompSys presentation (slides 5–6), which
+enumerates all eight. **The full TSE paper is now in `references/`** — use it for the
+per-principle definitions, which the slides give only as bullet annotations.
 
 | # | Principle | What it asks for (from the slides' own annotations) |
 |---|---|---|

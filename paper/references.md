@@ -7,7 +7,7 @@ record of what that directory should contain.
 
 Naming follows the lit-review convention: `<firstauthor><year>__<Title_Words>.pdf`.
 
-## Held (12)
+## Held (15)
 
 | File | Cite as | Why we need it |
 |---|---|---|
@@ -21,27 +21,47 @@ Naming follows the lit-review convention: `<firstauthor><year>__<Title_Words>.pd
 | `sinha2026__ContinuumBench_…` | arXiv 2609.08946 | The experimental-rigour bar to meet. **Unread** |
 | `wanigasooriya2026__NimbusGuard_…` | arXiv 2604.11017 | Single-run HPA-vs-KEDA-vs-DQN; its weakness motivates our repetitions |
 | `gan2019__DeathStarBench_…` | ASPLOS 2019, Gan, Zhang & Delimitrou | Shelf-1 benchmark application. **Unread** |
-| `papadopoulos2019__…_SLIDES_lists_all_eight.pdf` | — | The authors' CompSys slides. **The only copy we hold that lists all eight principles** (slides 5–6) |
+| `papadopoulos2021__…_TSE.pdf` | **IEEE TSE 47(8):1528–1543, 2021**, DOI 10.1109/TSE.2019.2927908 | ⭐ §8's rubric, full text. Supersedes the two partial copies below |
+| `papadopoulos2019__…_SLIDES_lists_all_eight.pdf` | — | The authors' CompSys slides; where the eight principles were first transcribed (slides 5–6) |
 | `papadopoulos2020__…_ICSE20_one_page_extended_abstract.pdf` | ICSE '20 | One page; states the count, not the list |
+| `kistowski2018__TeaStore_…_MASCOTS.pdf` | **MASCOTS 2018**, p. 223, DOI 10.1109/MASCOTS.2018.00030, Univ. Würzburg | ⭐ §2's structural template. Verified as the MASCOTS paper, **not** the shorter ICPE'19 companion. Five services "each featuring unique performance characteristics"; demonstrated in three contexts (performance modeling, cloud resource management, energy efficiency) — the three-case-study shape `PLAN.md` copies |
+| `detti2023__uBench_…_TPDS.pdf` | **IEEE TPDS 34(3):968–980, 2023**, DOI 10.1109/TPDS.2023.3236447 | §7's closest motivational sibling: fixed apps are good for realism, bad for sensitivity analysis |
 
 Both rubrics (SPEC-RG's eight, Gray's four) are transcribed in `rubrics.md` so §2 and §8 are
 draftable without the paywalled sources.
 
-## Missing, and why each matters
+## Missing
 
 | Paper | Blocks | Status |
 |---|---|---|
-| **TeaStore**, von Kistowski et al., MASCOTS'18, DOI 10.1109/MASCOTS.2018.00030 | §2's structural template — `PLAN.md` calls it the shape to copy, and its "distinct performance traits" argument is the precedent for our four-runtime port | No free PDF found. IEEE Xplore / ACM DL / ResearchGate request. **Needs university access.** Do not confuse with the shorter ICPE'19 companion paper of a similar name |
-| **µBench**, Detti, Funari & Petrucci, *IEEE TPDS* 34(3):968–980, 2023, DOI 10.1109/TPDS.2023.3236447 | §7's closest motivational sibling — fixed apps are good for realism, bad for sensitivity analysis | The authors' host `netgroup.uniroma2.it` is **unreachable** (connection fails, not a 404). Retry later or use IEEE Xplore |
-| **Papadopoulos et al., TSE 2021** full text, DOI 10.1109/TSE.2019.2927908 | §8's audit — the eight principles are transcribed in `rubrics.md` from the slides, but per-principle *definitions* want the paper | Paywalled. The SPEC-RG technical report the slides link to is a free alternative worth finding |
-| **Gray (ed.)**, *The Benchmark Handbook*, Morgan Kaufmann 1993 | §2's four criteria | 1993 book, no free PDF. Criteria are stable across secondary sources; cite the book as the field does |
+| **Gray (ed.)**, *The Benchmark Handbook*, Morgan Kaufmann 1993 | §2's four criteria | 1993 book, no free PDF. The criteria are stable across secondary sources and transcribed in `rubrics.md`; cite the book as the field does. Only needed if a reviewer-proof direct quotation is wanted — university library |
+
+Everything else is on disk.
+
+## How the IEEE ones were fetched
+
+Via `~/github_projects/lit-review/Logs_csv/multifetch/fetch_ieee.py` (curl_cffi with Chrome
+impersonation), against a Netscape cookie jar exported from a browser signed in through the
+institution.
+
+**The trap, which cost one failed attempt here:** sending the *whole* exported jar returns
+**HTTP 418** "Unusual Traffic Detected". That is not bot detection you cannot pass and not a
+rate limit — it is triggered by the stale F5/bot-management cookies in the export (`TS*`,
+`aws-waf-token`, `AWSALBAPP*`, `CloudFront-*`, `osano*`, `hum_ieee_*`, `ipList`). The script
+whitelists only the identity cookies — `ERIGHTS`, `WLSESSION`, `xpluserinfo`, `JSESSIONID`,
+`seqId`, `fp`, `_zitok` — and then the warm-up returns 200 and the PDFs come down. The
+script's own docstring documents this; read it before concluding IEEE is unreachable.
+
+Cookie jars are session credentials: keep them outside both repos and destroy them after the
+run. Three papers is ordinary personal research use; do not point this at a long manifest
+from here.
 
 ## Reading queue, highest value first
 
 1. **ScalerEval** — §7 must confront it directly and we have only its abstract. It is the
    mirror image of this work: it standardises the autoscaler side and takes the benchmark as
    given. Reading it properly is what stops §7 reading as a dismissal.
-2. **TeaStore** — the whole paper's structure is modelled on it, sight unseen.
+2. **TeaStore** — now on disk; the whole paper's structure is modelled on it and it is still unread beyond the abstract.
 3. **FastFI** §-by-§ for the Sock Shop tracing sentence, so the §1 disagreement rests on two
    papers read at source rather than one paper and a search summary.
 4. **ContinuumBench** — to state honestly what rigour bar we are and are not meeting on a
