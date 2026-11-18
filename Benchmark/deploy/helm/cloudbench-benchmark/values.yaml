@@ -230,6 +230,75 @@
 # be churn.
 # ---------------------------------------------------------------------------
 
+# Horizontal Pod Autoscaler (experiment apparatus, off by default)
+#
+# The stock Kubernetes autoscaler, configured against the domain services.
+# It is NOT a CloudBench capability: the Locked Definition (v3 section 1) says
+# this project does not evaluate autoscalers, and nothing here changes that.
+# An HPA is stood up as a MEASURING INSTRUMENT -- a consumer that reacts to
+# the benchmark, so benchmark-side properties (above all the Ready-to-warmed
+# gap the warm-up dial above controls) can be observed through something whose
+# behaviour depends on them. No control-plane code reads these objects and no
+# interface response changes shape when one exists (AD-4, AD-16).
+#
+# Two pieces of groundwork already shipped for exactly this and were never
+# exercised: Story 8.2 put CPU requests and limits on all four domain services
+# so "a CPU-based baseline such as an HPA can work", and Story 2.2 omits
+# `replicas` from every domain Deployment so an autoscaler owns the field.
+# templates/hpa.yaml is what finally renders one.
+#
+# Off by default, and off means off: with `enabled: false` the template
+# produces no document at all, so the chart's rendered output is byte
+# identical to before it existed.
+#
+# Nothing here is defaulted to a convenient number. `maxReplicas` and
+# `targetCPUUtilizationPercentage` are both null and the render FAILS if
+# either is left that way while enabled, for the same reason no warm-up
+# figure ships above: a bound or a control law a run is read against has to
+# be a stated choice, recorded with the run, not a chart default nobody
+# noticed. `behavior` is omitted entirely when unset so an unconfigured run
+# gets Kubernetes' own documented defaults rather than this chart's invention.
+#
+# The one arithmetic trap, worth stating because it is silent: HPA CPU
+# utilisation is a percentage of the container's CPU REQUEST, and every domain
+# service below sets request == limit. A pod therefore cannot exceed 100%, so
+# a target above 100 can never be reached (the render rejects it), and a
+# target near 100 leaves an HPA almost no headroom to react within. With
+# request == limit == 250m, a target of 50 fires at 125m of actual use.
+#
+# Interaction with the autoscaler-owned marker (Story 8.8): an HPA writes
+# `replicas` through the scale subresource directly, not through CloudBench's
+# scale() path, so the marker does not block it. That is the intended split --
+# the marker stops an operator scaling out from under a run, while the HPA is
+# the thing legitimately owning the field. Set the marker when an HPA drives a
+# run.
+autoscaling:
+  hpa:
+    # enabled: render HPAs at all. false renders nothing.
+    enabled: false
+    # services: which of frontend/catalog/checkout/orders get an HPA. A YAML
+    # list; an empty list while enabled is a render error, since it reads as
+    # autoscaling being on while producing nothing. Infrastructure workloads
+    # (control-plane, Prometheus, metrics-server, datastores) are refused:
+    # autoscaling the apparatus changes the instrument mid-measurement.
+    services: []
+    # minReplicas: the floor. 1 is the Kubernetes minimum -- an HPA cannot
+    # reach zero.
+    minReplicas: 1
+    # maxReplicas: the ceiling. MUST be set when enabled. There is no safe
+    # default: on a single-node kind cluster (AD-11) an unbounded ceiling
+    # fills the node with Pending pods, and a run whose pods never schedule
+    # measures the scheduler rather than the benchmark.
+    maxReplicas: null
+    # targetCPUUtilizationPercentage: the whole control law. MUST be set when
+    # enabled; 1-100 (see the request == limit note above).
+    targetCPUUtilizationPercentage: null
+    # behavior: passed through verbatim to the HPA's own `behavior` block, or
+    # omitted when empty. Worth setting explicitly for short runs: left unset,
+    # Kubernetes applies a 300s scale-DOWN stabilisation window, which on a
+    # run shorter than a few minutes silently dominates the result.
+    behavior: {}
+
 controlPlane:
   image:
     repository: cloudbench/control-plane
