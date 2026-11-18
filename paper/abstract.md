@@ -75,10 +75,12 @@ Alternates, if you prefer a plainer register:
 > the apparatus against established methodological principles for reproducible cloud
 > performance evaluation.
 
-~256 words. If the form caps at 200, paste the short version below instead — it keeps every
-claim and drops only the elaboration.
+256 words. If the form caps it, paste the short version below instead (213 words) — it keeps
+every claim and drops only the elaboration. Neither version fits a hard 200-word cap; if you
+hit one, cut the first paragraph's second sentence (the adapter-per-application clause),
+which costs 29 words and no claim.
 
-### Abstract — short version (~200 words), if the form caps it
+### Abstract — short version (213 words), if the form caps it
 
 > Kubernetes benchmark applications are measured constantly and specified never. A study
 > comparing schedulers, autoscalers, or root-cause analysis across several applications
