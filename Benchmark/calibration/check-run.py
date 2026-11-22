@@ -14,6 +14,33 @@ import os
 import statistics
 import sys
 
+# SERVED_LOAD_FLOOR is the fraction of the offered rate the service's pods
+# must actually be serving for a run to be a measurement of it. Rule 6
+# below applies it; it is a named constant rather than a literal because
+# two other implementations compare against the same figure and a bare
+# literal in the authoritative copy could drift through a green gate
+# (epic-8 retrospective F-20: this copy passed its whole suite with the
+# floor set to 0.05 and again at 0.9).
+#
+# THE STATISTIC THIS FLOOR WAS CALIBRATED ON, stated because two other
+# sites apply the same number to a different one (F-14): the sum over pods
+# of each pod's WHOLE-RUN AVERAGE rate -- its first-to-last `request_count`
+# delta divided by its first-to-last elapsed time -- over the run's offered
+# rate. One figure per pod per run. The sixteen citable runs land between
+# 1.053 and 1.116 on exactly this quantity, and the collapsed run at 0.001.
+#
+# The other two sites and what they compute instead:
+#   - `internal/episode/reset.go` sums ONE round's windowed instantaneous
+#     rates. Higher variance than a whole-run average, so the same floor is
+#     a weaker guard there, not an equivalent one.
+#   - `trace-replay/analyse-run.py` divides served request COUNTS by
+#     expected counts over the replay window. A count ratio over a short
+#     window is biased low.
+# Nothing asserts the three agree, because on these definitions they need
+# not: they are three readings, one calibrated figure. Re-measuring the
+# floor per statistic is open work (epic-8 retrospective action item 63).
+SERVED_LOAD_FLOOR = 0.5
+
 
 def load(run):
     ev = glob.glob(os.path.join(run, "scaleout-events-*.jsonl"))
@@ -27,9 +54,15 @@ def load(run):
     if len(ev) != 1 or len(sa) != 1:
         return "ambiguous", len(ev), len(sa)
     try:
-        events = [json.loads(l) for l in open(ev[0]) if l.strip()]
-        samples = [json.loads(l) for l in open(sa[0]) if l.strip()]
-        meta = json.load(open(rj))
+        # Context-managed: these used to leak three descriptors per run,
+        # which `check-run.py *` over 48 runs made visible as a
+        # ResourceWarning storm in the gate's own output.
+        with open(ev[0]) as f:
+            events = [json.loads(l) for l in f if l.strip()]
+        with open(sa[0]) as f:
+            samples = [json.loads(l) for l in f if l.strip()]
+        with open(rj) as f:
+            meta = json.load(f)
     except ValueError as err:
         # run.json is assembled by a shell heredoc interpolating kubectl
         # output, so an empty read makes it unparseable. Say which file.
@@ -249,9 +282,16 @@ def check(run):
     # each pod's own served rate over its own span and compare the total
     # against the offered rate.
     #
-    # The floor is 0.5, set from the data rather than picked: the sixteen
-    # citable runs land between 1.053 and 1.116, the collapsed run at
-    # 0.001. That is ~2.1x of margin below the lowest sound run and ~500x
+    # The quantity: the sum over pods of each pod's WHOLE-RUN AVERAGE rate
+    # (first-to-last counter delta over first-to-last elapsed time), over
+    # the offered rate. This is the statistic SERVED_LOAD_FLOOR was
+    # calibrated on and the reason this copy is the authority; see the
+    # constant for what the other two sites compute instead.
+    #
+    # The floor is SERVED_LOAD_FLOOR (0.5), set from the data rather than
+    # picked: the sixteen
+    # citable runs land between 1.053 and 1.116 on this statistic, the
+    # collapsed run at 0.001. That is ~2.1x of margin below the lowest sound run and ~500x
     # above the failure. (An earlier comment here said "~500x" on both
     # sides, overstating the headroom below by ~250x.)
     #
@@ -280,7 +320,7 @@ def check(run):
         out.append(("FAIL", "served load", "run.json records no offered rate, so the load carried cannot be compared to the load asked for"))
     else:
         share = total / offered
-        if share < 0.5:
+        if share < SERVED_LOAD_FLOOR:
             out.append(("FAIL", "served load", f"the pods served {total:.1f} req/s against {offered} offered ({share:.3f} of it): the service did not carry the load, so nothing measured here is a measurement of it at {offered} req/s -- note achieved_rate is the generator's send rate and passes anyway"))
         else:
             out.append(("PASS", "served load", f"the pods served {total:.1f} req/s against {offered} offered ({share:.3f} of it)"))

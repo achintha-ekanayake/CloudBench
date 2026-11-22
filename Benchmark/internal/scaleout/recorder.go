@@ -102,6 +102,10 @@ type Recorder struct {
 	// hookFired records that AfterFirstTick has run, so FireScheduledHook
 	// is a once-only gate whichever loop is driving it.
 	hookFired bool
+	// round is the 1-based index of the tick being recorded, stamped onto
+	// every sample row as SampleRow.RoundIndex. See its increment in Tick
+	// for why the placement is load-bearing.
+	round int
 }
 
 // Round is one tick's complete observation: the pods as the Kubernetes API
@@ -287,6 +291,21 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		}
 	}
 
+	// One tick, one index, stamped on every row this tick writes.
+	//
+	// The PLACEMENT is load-bearing, not incidental. An offline reader
+	// treats a gap in this sequence as "a tick that judged and had no
+	// Ready pod to write a row for", and reconstructs an empty round there
+	// so the replay resets streaks exactly as this tick will. That
+	// inference is only sound while an index is consumed if and only if
+	// the tick reaches `r.judge.Judge` below. So it is incremented here:
+	// after the two early returns above (the pod list and the API events),
+	// which abandon the tick before any judgement, and before the
+	// judgement itself, which from here on always runs. Moving it earlier
+	// would manufacture phantom gaps on a transient apiserver error --
+	// resetting streaks in the replay that the live run never reset.
+	r.round++
+
 	// Only Ready pods can be judged: `ready-warming` versus `warm` is a
 	// question about a pod that is already serving.
 	samples := map[string]warmjudge.Sample{}
@@ -308,6 +327,7 @@ func (r *Recorder) Tick(ctx context.Context) error {
 			Service:           r.opts.Service,
 			Pod:               pod.Name,
 			SecondsSinceStart: scrape.At.Sub(r.start).Seconds(),
+			RoundIndex:        r.round,
 			Stage:             r.currentStage(pod),
 			Source:            SourceMeasured,
 			Conditions:        r.opts.Conditions,
@@ -424,16 +444,28 @@ func (r *Recorder) Tick(ctx context.Context) error {
 
 	// Rows last and in pod order, so the file is deterministic.
 	//
-	// This order is LOAD-BEARING for a reader, not only cosmetic:
-	// internal/scaleoutreport recovers the ticks from the sample file by
-	// cutting it wherever a pod name stops strictly increasing, because
-	// nothing in the file delimits a round. Writing a tick's rows in any
-	// other order -- scrape order, or concurrently from several goroutines
-	// -- silently merges and splits that reader's rounds, which shifts
-	// every warm streak and every Ready-to-warmed gap it reports while the
-	// page still looks correct. Change this order and that reader has to
-	// change with it; `TestLoadRun_GroupsRoundsWhenAPodJoinsOrLeavesMidRun`
-	// is where the dependency is pinned.
+	// This order is LOAD-BEARING for a reader, not only cosmetic -- though
+	// no longer the only thing a reader has, and it was never sufficient.
+	//
+	// Each row now carries RoundIndex, and internal/scaleoutreport groups
+	// on that. Write order remains load-bearing twice over: it is the ONLY
+	// delimiter for the 46 runs recorded before the index existed, whose
+	// rows carry no index; and on a new recording it is the independent
+	// cross-check that disagreeing with the index fails the load.
+	//
+	// What it never was is sufficient. Cutting wherever a pod name stops
+	// strictly increasing merges two consecutive ticks whose Ready pod
+	// sets are name-order-disjoint -- `{svc-aaa}` then `{svc-zzz}` writes
+	// `aaa, zzz`, strictly increasing, one round where there were two
+	// (epic-8 retrospective F-11). An earlier version of this comment
+	// implied the order alone was enough; it is necessary, not sufficient,
+	// which is why the index exists.
+	//
+	// Writing a tick's rows in any other order -- scrape order, or
+	// concurrently from several goroutines -- still breaks the legacy path
+	// and the cross-check. Change this order and that reader has to change
+	// with it; `TestLoadRun_GroupsRoundsWhenAPodJoinsOrLeavesMidRun` is
+	// where the dependency is pinned.
 	for _, pod := range sortedRowKeys(rows) {
 		if err := r.writer.WriteSample(rows[pod]); err != nil {
 			return err
@@ -748,9 +780,10 @@ func sortedEmittedPods(emitted map[string]map[string]bool) []string {
 }
 
 // sortedRowKeys fixes the order each tick's sample rows are written in. See
-// the call site in Tick: that order is the only thing a reader has to
-// recover the ticks by, so this sort is part of the file format rather than
-// a tidiness measure.
+// the call site in Tick: that order is how a reader recovers the ticks of a
+// recording made before SampleRow.RoundIndex existed, and the cross-check
+// against the index on every recording made since, so this sort is part of
+// the file format rather than a tidiness measure.
 func sortedRowKeys(rows map[string]SampleRow) []string {
 	keys := make([]string, 0, len(rows))
 	for k := range rows {

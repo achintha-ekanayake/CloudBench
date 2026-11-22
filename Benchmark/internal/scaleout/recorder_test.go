@@ -1540,3 +1540,119 @@ func TestRecorder_LastRoundCopiesRowConditions(t *testing.T) {
 		t.Fatal("writing through a returned round's conditions reached the retained round")
 	}
 }
+
+// -- the round index (epic-8 retro item 59) --
+
+// notReadyPod has passed scheduling and start but is not Ready, so no row
+// is written for it: `ready-warming` versus `warm` is a question about a
+// pod that is already serving.
+func notReadyPod(name string, base time.Time) PodState {
+	return PodState{
+		Name:      name,
+		Port:      "8080",
+		Created:   base,
+		Scheduled: base.Add(1 * time.Second),
+		Started:   base.Add(2 * time.Second),
+	}
+}
+
+func TestRecorder_StampsARoundIndexOnEveryRow(t *testing.T) {
+	base := time.Date(2026, 10, 27, 8, 59, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base)}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base.Add(10 * time.Second), ServedTotal: 0, CPUSeconds: 0, Buckets: buckets(0)},
+			{At: base.Add(11 * time.Second), ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+		},
+	}, nil)
+
+	for i := 0; i < 3; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("tick %d: %v", i+1, err)
+		}
+	}
+	rows := h.sampleRows(t)
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want one per tick", len(rows))
+	}
+	for i, row := range rows {
+		if row.RoundIndex != i+1 {
+			t.Errorf("row %d carries round_index %d, want %d -- the index is 1-based so 0 can mean absent", i, row.RoundIndex, i+1)
+		}
+	}
+}
+
+// F-9 mechanism 1, from the writer's side. A tick with no Ready pod writes
+// no rows, yet it still reaches the judgement and resets every warm
+// streak. The index must advance across it, because that gap is the only
+// trace the tick leaves and the replay reconstructs the round from it.
+func TestRecorder_RoundIndexAdvancesOnATickWithNoReadyPod(t *testing.T) {
+	base := time.Date(2026, 10, 27, 8, 59, 0, 0, time.UTC)
+	ready := warmPod("catalog-1", base)
+	h := newHarness(t, []PodState{ready}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base.Add(10 * time.Second), ServedTotal: 0, CPUSeconds: 0, Buckets: buckets(0)},
+			{At: base.Add(11 * time.Second), ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+		},
+	}, nil)
+
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("tick 1: %v", err)
+	}
+	// Tick 2 observes only a pod that is not Ready: nothing to write.
+	h.cluster.pods = []PodState{notReadyPod("catalog-2", base)}
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("tick 2: %v", err)
+	}
+	h.cluster.pods = []PodState{ready}
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("tick 3: %v", err)
+	}
+
+	var got []int
+	for _, row := range h.sampleRows(t) {
+		got = append(got, row.RoundIndex)
+	}
+	if len(got) != 2 || got[0] != 1 || got[1] != 3 {
+		t.Fatalf("round indices = %v, want [1 3] -- the silent tick must consume index 2 so the replay can see it", got)
+	}
+}
+
+// The other half of the placement invariant. A tick abandoned before the
+// judgement -- here an apiserver error on the pod list -- judged nothing
+// and reset no streak, so it must NOT consume an index. Otherwise the
+// replay would reconstruct a phantom empty round and reset streaks the
+// live run never touched.
+func TestRecorder_RoundIndexDoesNotAdvanceWhenTheTickAbandonsBeforeJudging(t *testing.T) {
+	base := time.Date(2026, 10, 27, 8, 59, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base)}, map[string][]Scrape{
+		"catalog-1": {
+			{At: base.Add(10 * time.Second), ServedTotal: 0, CPUSeconds: 0, Buckets: buckets(0)},
+			{At: base.Add(11 * time.Second), ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+		},
+	}, nil)
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("tick 1: %v", err)
+	}
+	// Tick 2 fails on the pod list. The hook is then cleared rather than
+	// made conditional, because this fake returns a nil pod list whenever
+	// podsErr is set at all -- leaving it in place would make tick 3 a
+	// second empty tick instead of a normal one.
+	h.cluster.podsErr = func() error {
+		return errors.New("apiserver: etcdserver: request timed out")
+	}
+	if err := h.rec.Tick(context.Background()); err == nil {
+		t.Fatal("tick 2 must fail on the pod list")
+	}
+	h.cluster.podsErr = nil
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("tick 3: %v", err)
+	}
+
+	var got []int
+	for _, row := range h.sampleRows(t) {
+		got = append(got, row.RoundIndex)
+	}
+	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("round indices = %v, want [1 2] -- an abandoned tick judged nothing and must leave no gap", got)
+	}
+}

@@ -88,6 +88,16 @@ FLOOR_C = ("above one request interval but below the COMPOSITION of the two docu
 # rather than re-derived: sixteen citable runs sat at 1.053-1.116 and the
 # one collapsed run at 0.001, which is what set it. It separates a dead
 # path from a live one and nothing finer.
+# THE STATISTIC THIS SITE COMPUTES, stated because the same floor is
+# applied by two other implementations to two other quantities (epic-8
+# retrospective F-14): served request COUNTS divided by expected counts
+# over the replay window -- a count ratio, not a rate, and biased low over
+# a short window because a pod's first in-window row is differenced away.
+# `calibration/check-run.py` is the authority and calibrated 0.5 on the sum
+# of per-pod WHOLE-RUN AVERAGE rates; `internal/episode/reset.go` applies
+# it to one round's windowed instantaneous rates. Three readings, one
+# calibrated figure; nothing asserts they agree, because on these
+# definitions they need not.
 SERVED_LOAD_FLOOR = 0.5
 
 # The pacer's own wake-period clamp, read off `workloadgen`'s

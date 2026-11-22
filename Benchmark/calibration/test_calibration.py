@@ -190,5 +190,74 @@ class DialOnModeVerifiesItsPremise(unittest.TestCase):
         self.assertTrue(started)
 
 
+class TheServedLoadFloorIsPinned(unittest.TestCase):
+    """Epic-8 retrospective F-20, measured not inferred: this file passed
+    all 13 tests with rule 6's floor set to 0.05 and again at 0.9. The two
+    tests that touch rule 6 sit at 0.001 (the collapsed run) and
+    1.053-1.116 (the citable sweep), so the entire interval between was
+    unconstrained -- in the copy that decides which runs are citable and
+    therefore which Helm presets ship.
+
+    One assertion on the value, and one behavioural case either side of it.
+    """
+
+    @staticmethod
+    def _run_at_share(tmp, share, offered=200.0):
+        """A minimal run directory whose rule-6 share is exactly `share`.
+
+        Rule 6 reads each pod's whole-run average rate -- first-to-last
+        `request_count` delta over first-to-last elapsed time -- so two
+        rows a known distance apart set the quantity exactly. Only rule 6
+        is asserted on; the other rules are free to fail on a run this
+        skeletal, which is why this reads the named row rather than the
+        FAIL set.
+        """
+        import json
+        run = os.path.join(tmp, "share-%s" % share)
+        os.makedirs(run)
+        span = 100.0
+        stamp = "catalog-20261030T120000Z"
+        # `round_index` is carried here on purpose: these rows are the one
+        # place the gate hands check-run.py a STAMPED row, so the tool's
+        # tolerance of the field is verified rather than assumed (it reads
+        # by key, so an unknown key is ignored).
+        rows = [
+            {"pod": "catalog-1", "ts": "t0", "seconds_since_start": 0.0,
+             "round_index": 1, "request_count": 0.0, "cpu_seconds": 0.0},
+            {"pod": "catalog-1", "ts": "t1", "seconds_since_start": span,
+             "round_index": 2, "request_count": share * offered * span,
+             "cpu_seconds": 10.0},
+        ]
+        with open(os.path.join(run, "scaleout-samples-%s.jsonl" % stamp), "w") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        with open(os.path.join(run, "scaleout-events-%s.jsonl" % stamp), "w") as f:
+            f.write(json.dumps({"event": "ready", "pod": "catalog-1",
+                                "seconds_since_start": 0.0}) + "\n")
+        with open(os.path.join(run, "run.json"), "w") as f:
+            json.dump({"offered_rate": offered, "achieved_rate": offered}, f)
+        return run
+
+    def _served_load_level(self, share):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = cr.check(self._run_at_share(tmp, share))
+        found = [(lvl, msg) for lvl, name, msg in rows if name == "served load"]
+        self.assertEqual(len(found), 1, "rule 6 must report exactly one row")
+        return found[0][0]
+
+    def test_the_floor_is_the_calibrated_value(self):
+        self.assertEqual(cr.SERVED_LOAD_FLOOR, 0.5,
+                         "the floor was calibrated on the sum of per-pod whole-run average "
+                         "rates across sixteen citable runs; moving it re-decides which runs "
+                         "are citable and therefore which presets ship")
+
+    def test_just_below_the_floor_fails(self):
+        self.assertEqual(self._served_load_level(0.49), "FAIL")
+
+    def test_just_above_the_floor_passes(self):
+        self.assertEqual(self._served_load_level(0.51), "PASS")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

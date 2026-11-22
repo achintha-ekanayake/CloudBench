@@ -1,10 +1,17 @@
 package scaleoutreport
 
 import (
+	"context"
+	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"cloudbench/internal/scaleout"
+	"cloudbench/internal/warmjudge"
 )
 
 // A report is read as evidence, so every defect in its input has to refuse
@@ -359,5 +366,460 @@ func TestLoadRun_NamesTheLineThatExceedsTheLimit(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "maxLineBytes") {
 		t.Fatalf("error %q does not name the limit that was exceeded", err)
+	}
+}
+
+// -- round recovery from the stamped index (epic-8 retro item 59) --
+
+// The F-11 case, and the one this whole change exists for: two
+// consecutive ticks whose Ready pod sets are name-order-disjoint. Written
+// `aaa, zzz`, the pod names strictly increase across the boundary, so the
+// write-order rule cannot cut there and merges two ticks into one.
+//
+// Both halves are asserted, because the fix is only meaningful against the
+// old behaviour: the same rows WITHOUT an index still merge.
+func TestLoadRun_GroupsOnTheStampedIndexWhereWriteOrderMerges(t *testing.T) {
+	events := event("catalog-aaa", "ready", "ready-warming", "measured", 0, 1)
+
+	stamped := sampleRound(1, "catalog-aaa", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(2, "catalog-zzz", 1, 100, 1, 100, 5, "ready-warming", "")
+	run, err := LoadRun(writeRun(t, events, stamped))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if len(run.Rounds) != 2 {
+		t.Fatalf("got %d rounds, want 2 -- the stamped index must separate ticks the pod names cannot", len(run.Rounds))
+	}
+	if run.Rounds[0].Index != 1 || run.Rounds[1].Index != 2 {
+		t.Fatalf("round indices = %d,%d, want 1,2", run.Rounds[0].Index, run.Rounds[1].Index)
+	}
+
+	// The same two ticks with no index: the defect, still present on the
+	// legacy path because nothing in such a file can delimit them.
+	legacy := sample("catalog-aaa", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sample("catalog-zzz", 1, 100, 1, 100, 5, "ready-warming", "")
+	old, err := LoadRun(writeRun(t, events, legacy))
+	if err != nil {
+		t.Fatalf("LoadRun (legacy): %v", err)
+	}
+	if len(old.Rounds) != 1 {
+		t.Fatalf("got %d rounds on the unstamped file, want 1 -- if this changed, the test no longer demonstrates what the index fixes", len(old.Rounds))
+	}
+}
+
+// F-9 mechanism 1: a tick in which no pod was Ready writes no rows at all,
+// so the only trace it leaves is a gap in the index sequence. It must come
+// back as a round, because the live recorder judged it and judging an
+// empty sample map resets every warm streak.
+func TestLoadRun_ReconstructsATickThatWroteNoRows(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 3, 1)
+	// Ticks 1, 2 and 4 wrote rows; tick 3 had no Ready pod.
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(2, "catalog-1", 1, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(4, "catalog-1", 3, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if len(run.Rounds) != 4 {
+		t.Fatalf("got %d rounds, want 4 -- the missing tick 3 must be recovered from the index gap", len(run.Rounds))
+	}
+	if run.EmptyRounds != 1 {
+		t.Fatalf("EmptyRounds = %d, want 1", run.EmptyRounds)
+	}
+	gap := run.Rounds[2]
+	if gap.Index != 3 {
+		t.Fatalf("reconstructed round index = %d, want 3", gap.Index)
+	}
+	if len(gap.Rows) != 0 {
+		t.Fatalf("the reconstructed round must carry no rows, got %d", len(gap.Rows))
+	}
+	// Clocked from the stamped interval so the sequence stays monotonic.
+	if gap.ClockSeconds <= run.Rounds[1].ClockSeconds || gap.ClockSeconds >= run.Rounds[3].ClockSeconds {
+		t.Fatalf("reconstructed clock %v must fall between %v and %v", gap.ClockSeconds, run.Rounds[1].ClockSeconds, run.Rounds[3].ClockSeconds)
+	}
+	if !strings.Contains(run.RoundSource, "no pod was Ready") {
+		t.Fatalf("RoundSource = %q, want it to say the empty tick was recovered", run.RoundSource)
+	}
+}
+
+// The circularity guard. A reconstructed round's clock is interpolated
+// FROM the stamped interval, so if one reached medianRoundGap the derived
+// cadence would agree with the stamped one by construction and
+// resolveInterval's disagreement note -- the cross-check guarding F-9
+// mechanism 2 -- would stop being a check.
+func TestLoadRun_DerivedCadenceIgnoresReconstructedRounds(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 9, 1)
+	// Rows-bearing ticks are 3s apart while the rows stamp a 1s cadence,
+	// so the two readings genuinely disagree and the note must still fire.
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(2, "catalog-1", 3, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(5, "catalog-1", 6, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if run.EmptyRounds == 0 {
+		t.Fatal("the fixture must reconstruct at least one round for this test to mean anything")
+	}
+	if run.DerivedInterval != 3 {
+		t.Fatalf("DerivedInterval = %v, want 3 -- reconstructed rounds must not enter the derived median", run.DerivedInterval)
+	}
+	if run.IntervalNote == "" {
+		t.Fatal("the two cadence readings disagree, so the note must fire; if reconstruction fed the median it would not")
+	}
+}
+
+// A recording made before the index existed has only the write order, and
+// the page says so rather than leaving a reader to guess which rule it got.
+func TestLoadRun_NamesTheWriteOrderFallbackForALegacyRecording(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1)
+	samples := sample("catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sample("catalog-1", 1, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if !strings.Contains(run.RoundSource, "no round index") {
+		t.Fatalf("RoundSource = %q, want it to name the write-order fallback", run.RoundSource)
+	}
+	if run.EmptyRounds != 0 {
+		t.Fatalf("EmptyRounds = %d, want 0 -- an unstamped file has no gaps to read", run.EmptyRounds)
+	}
+	for _, round := range run.Rounds {
+		if round.Index != 0 {
+			t.Fatalf("legacy rounds must carry index 0, got %d", round.Index)
+		}
+	}
+}
+
+// Reconstruction needs a clock for the empty round, and the only honest
+// source is the stamped interval. Without one there is no reconstruction
+// -- which costs nothing, because the sensitivity view already refuses
+// such a run rather than replaying it at an approximate cadence.
+func TestLoadRun_DoesNotReconstructWithoutAStampedInterval(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 0) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 3, 0)
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(4, "catalog-1", 3, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if run.StampedInterval > 0 {
+		t.Fatalf("the fixture must carry no stamped interval, got %v", run.StampedInterval)
+	}
+	if run.EmptyRounds != 0 || len(run.Rounds) != 2 {
+		t.Fatalf("got %d rounds and %d reconstructed, want 2 and 0 without a stamped cadence", len(run.Rounds), run.EmptyRounds)
+	}
+}
+
+// A run killed mid-tick leaves a partial final round. It is kept as
+// recorded, and nothing is invented past the last index written.
+func TestLoadRun_KeepsAnInterruptedFinalTick(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1)
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(1, "catalog-2", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(2, "catalog-1", 1, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if len(run.Rounds) != 2 {
+		t.Fatalf("got %d rounds, want 2", len(run.Rounds))
+	}
+	if len(run.Rounds[1].Rows) != 1 {
+		t.Fatalf("the interrupted tick must keep its one row, got %d", len(run.Rounds[1].Rows))
+	}
+}
+
+// The corruption direction, and the only disagreement that is one. The
+// write-order rule can never SPLIT a true tick -- within a tick the
+// recorder writes each pod once, in order -- so it can only merge. A pod
+// name that does not increase INSIDE one index round therefore means the
+// file is not what its rows say it is, and the load fails.
+func TestLoadRun_RefusesAMalformedStampedFile(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1)
+	tests := []struct {
+		name    string
+		samples string
+		wantMsg string
+	}{
+		{
+			"a pod repeats inside one round",
+			sampleRound(1, "catalog-2", 0, 100, 1, 100, 5, "ready-warming", "") +
+				sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", ""),
+			"does not strictly increase",
+		},
+		{
+			"the indices do not advance",
+			sampleRound(2, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+				sampleRound(1, "catalog-1", 1, 100, 1, 100, 5, "ready-warming", ""),
+			"do not advance",
+		},
+		{
+			"only half the rows are stamped",
+			sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+				sample("catalog-1", 1, 100, 1, 100, 5, "ready-warming", ""),
+			"wholly stamped or wholly unstamped",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadRun(writeRun(t, events, tc.samples))
+			if err == nil {
+				t.Fatal("LoadRun() = nil, want a refusal: such a file is not what its rows say it is")
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("error = %q, want it to name %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
+// -- writer to reader, across the seam (epic-8 retro items 59 and 60) --
+
+// roundTripCluster is the smallest Cluster the recorder will drive. Pods is
+// called once per tick, before anything in that tick reads the clock, so it
+// is where this fake advances both its tick pointer and the recorder's
+// virtual clock -- letting Recorder.Run drive the sequence itself.
+type roundTripCluster struct {
+	ticks       [][]scaleout.PodState
+	n           int
+	at          time.Time
+	served, cpu float64
+	advance     func()
+}
+
+func (c *roundTripCluster) Pods(context.Context, string) ([]scaleout.PodState, error) {
+	if c.advance != nil {
+		c.advance()
+	}
+	i := c.n
+	c.n++
+	if i < len(c.ticks) {
+		return c.ticks[i], nil
+	}
+	return nil, nil
+}
+
+func (c *roundTripCluster) Scrape(_ context.Context, pod scaleout.PodState) scaleout.Scrape {
+	c.at = c.at.Add(time.Millisecond)
+	c.served += 100
+	c.cpu++
+	return scaleout.Scrape{
+		Pod: pod.Name, At: c.at, ServedTotal: c.served, CPUSeconds: c.cpu,
+		Buckets: map[float64]float64{0.005: c.served, 0.01: c.served, 0.025: c.served, math.Inf(1): c.served},
+	}
+}
+
+func (c *roundTripCluster) Logs(context.Context, scaleout.PodState) ([]byte, error) {
+	return nil, errors.New("no logs in this fake")
+}
+
+func (c *roundTripCluster) Scale(context.Context, string, int32) error { return nil }
+
+// TestRoundTrip_ReaderRecoversExactlyTheTicksTheRecorderWrote is the only
+// test that crosses the writer/reader seam, and it is what acceptance
+// criterion 1 actually requires: the rounds the report recovers must be the
+// ticks the recorder judged, not the ticks a hand-written fixture asserts.
+//
+// Everything else pins one side. recorder_test.go checks the indices the
+// recorder stamps; the tests above check what the loader does with indices a
+// fixture hard-codes. Neither notices if the two disagree -- reversing
+// `sortedRowKeys` passed both packages before this test existed, which is
+// exactly the write-order contract epic-8 retro item 60 (F-19) reports as
+// never having had a producer-side test.
+//
+// Tick 2 has no Ready pod, so the recording carries the silent-tick state
+// end to end: the recorder consumes an index and writes nothing, and the
+// loader has to recover that round from the gap.
+func TestRoundTrip_ReaderRecoversExactlyTheTicksTheRecorderWrote(t *testing.T) {
+	base := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	ready := func(name string) scaleout.PodState {
+		return scaleout.PodState{
+			Name: name, Port: "8080", Container: "catalog",
+			Created: base, Scheduled: base.Add(time.Second),
+			Started: base.Add(2 * time.Second), Ready: base.Add(3 * time.Second),
+		}
+	}
+	notReady := scaleout.PodState{
+		Name: "catalog-cold", Port: "8080", Container: "catalog",
+		Created: base, Scheduled: base.Add(time.Second), Started: base.Add(2 * time.Second),
+	}
+
+	// Tick 1: two pods. Tick 2: nothing Ready. Tick 3: two pods, named so
+	// the pair is name-order-disjoint from tick 1's -- the F-11 shape,
+	// produced by the real writer rather than by hand.
+	cluster := &roundTripCluster{at: base.Add(10 * time.Second), ticks: [][]scaleout.PodState{
+		{ready("catalog-aaa"), ready("catalog-abb")},
+		{notReady},
+		{ready("catalog-yyy"), ready("catalog-zzz")},
+	}}
+
+	dir := t.TempDir()
+	eventsPath := filepath.Join(dir, "scaleout-events-catalog-20261031T000000Z.jsonl")
+	samplesPath := filepath.Join(dir, "scaleout-samples-catalog-20261031T000000Z.jsonl")
+	eventsFile, err := os.Create(eventsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	samplesFile, err := os.Create(samplesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const interval = time.Millisecond
+	now := base.Add(10 * time.Second)
+	cluster.advance = func() { now = now.Add(interval) }
+
+	thPath := filepath.Join(dir, "thresholds.yaml")
+	body := "window: 10ms\nwarmSustainedFor: 3ms\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
+		"warmBaseline:\n  p95LatencyMs: 20\n  servedRatePerCPU: 50\n  recordedFrom: \"round-trip fixture\"\n  recordedAtPerPodRate: 200\n"
+	if err := os.WriteFile(thPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	th, err := warmjudge.Load(thPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := scaleout.New(cluster, warmjudge.New(th, 1), scaleout.NewWriter(eventsFile, samplesFile), scaleout.Options{
+		Service:  "catalog",
+		Interval: interval,
+		Window:   10 * interval,
+		Now:      func() time.Time { return now },
+	})
+
+	// Recorder.Run, not hand-driven ticks: only Run writes the close-out row
+	// carrying `timestamp_resolution_seconds`, and without a stamped cadence
+	// the loader will not reconstruct a silent tick at all. The virtual clock
+	// advances one interval per tick, so the deadline lands after the third.
+	if err := rec.Run(context.Background(), 3*interval); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := eventsFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := samplesFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := LoadRun(eventsPath, samplesPath)
+	if err != nil {
+		// This is the assertion that catches a reversed `sortedRowKeys`:
+		// stamped rows written out of pod order fail the cross-check.
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if len(run.Rounds) != 3 {
+		t.Fatalf("recovered %d rounds from 3 recorded ticks: %s", len(run.Rounds), run.RoundSource)
+	}
+	for i, round := range run.Rounds {
+		if round.Index != i+1 {
+			t.Fatalf("round %d carries index %d, want %d", i, round.Index, i+1)
+		}
+		for j := 1; j < len(round.Rows); j++ {
+			if round.Rows[j].Pod <= round.Rows[j-1].Pod {
+				t.Fatalf("round %d holds %q after %q: the recorder's write order did not survive the file",
+					round.Index, round.Rows[j].Pod, round.Rows[j-1].Pod)
+			}
+		}
+	}
+	// Tick 2 had no Ready pod, so it wrote nothing and must come back from
+	// its gap -- F-9 mechanism 1, produced by the real writer.
+	if len(run.Rounds[1].Rows) != 0 {
+		t.Fatalf("round 2 recovered %d rows, but no pod was Ready for that tick", len(run.Rounds[1].Rows))
+	}
+	if run.EmptyRounds != 1 {
+		t.Fatalf("EmptyRounds = %d, want 1", run.EmptyRounds)
+	}
+	if len(run.Rounds[0].Rows) == 0 || len(run.Rounds[2].Rows) == 0 {
+		t.Fatal("the two live ticks must both carry rows")
+	}
+	for i := 1; i < len(run.Rounds); i++ {
+		if run.Rounds[i].ClockSeconds < run.Rounds[i-1].ClockSeconds {
+			t.Fatalf("round clocks are not monotonic: %v then %v", run.Rounds[i-1].ClockSeconds, run.Rounds[i].ClockSeconds)
+		}
+	}
+}
+
+// A negative index is neither a tick number nor the absent-field 0. Without
+// a guard it falls outside groupRounds' `>= 1` test, so the file loads down
+// the legacy path while the page asserts it carries no round index at all.
+func TestLoadRun_RefusesANegativeRoundIndex(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1)
+	samples := sampleRound(-7, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(-3, "catalog-1", 1, 100, 1, 100, 5, "ready-warming", "")
+
+	_, err := LoadRun(writeRun(t, events, samples))
+	if err == nil {
+		t.Fatal("LoadRun() = nil, want a refusal: a negative index is a malformed row, not an absent field")
+	}
+	if !strings.Contains(err.Error(), "round_index is -7") {
+		t.Fatalf("error = %q, want it to name the offending value", err)
+	}
+}
+
+// The documented boundary exception, pinned so it cannot drift into an
+// unstated one. Only gaps BETWEEN two rows-bearing rounds are filled: an
+// edge gap is anchored on one side only, so its clock would have to be
+// extrapolated outside the observed window. Nothing is judged there either
+// way -- no streak exists before the first rows-bearing tick.
+func TestLoadRun_DoesNotReconstructAtTheEdges(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 2, 1)
+	// The recording opens at tick 3: ticks 1 and 2 had no Ready pod, which
+	// is the normal opening of a scale-from-zero or post-reset run.
+	samples := sampleRound(3, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(4, "catalog-1", 1, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if len(run.Rounds) != 2 || run.EmptyRounds != 0 {
+		t.Fatalf("got %d rounds and %d reconstructed, want 2 and 0: a leading gap is not filled", len(run.Rounds), run.EmptyRounds)
+	}
+	if run.Rounds[0].Index != 3 {
+		t.Fatalf("first round index = %d, want 3 preserved as recorded", run.Rounds[0].Index)
+	}
+}
+
+// The stamped interval is the recorder's configured cadence, not a
+// measurement, so when the real ticks ran closer together than it claims --
+// the disagreement resolveInterval already prints a note for -- stepping an
+// empty round's clock by it would date that round PAST the real round after
+// it. Monotonicity is the only property this clock carries.
+func TestLoadRun_ReconstructedClocksStayMonotonic(t *testing.T) {
+	events := event("catalog-1", "ready", "ready-warming", "measured", 0, 1) +
+		event("catalog-1", "never-warmed", "ready-warming", "measured", 1, 1)
+	// Rows stamp a 1s cadence while the real ticks are 0.2s apart, and four
+	// index steps separate the last two rows-bearing rounds.
+	samples := sampleRound(1, "catalog-1", 0, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(2, "catalog-1", 0.2, 100, 1, 100, 5, "ready-warming", "") +
+		sampleRound(6, "catalog-1", 1.0, 100, 1, 100, 5, "ready-warming", "")
+
+	run, err := LoadRun(writeRun(t, events, samples))
+	if err != nil {
+		t.Fatalf("LoadRun: %v", err)
+	}
+	if run.EmptyRounds != 3 {
+		t.Fatalf("EmptyRounds = %d, want 3 reconstructed between indices 2 and 6", run.EmptyRounds)
+	}
+	for i := 1; i < len(run.Rounds); i++ {
+		if run.Rounds[i].ClockSeconds < run.Rounds[i-1].ClockSeconds {
+			var got []float64
+			for _, r := range run.Rounds {
+				got = append(got, r.ClockSeconds)
+			}
+			t.Fatalf("round clocks are not monotonic: %v", got)
+		}
 	}
 }

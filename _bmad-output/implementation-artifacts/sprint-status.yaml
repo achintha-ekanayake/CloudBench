@@ -555,9 +555,13 @@ action_items:
     epic: 8
     action: "Close the live-vs-replay divergences: stamp a round index on every sample
       row and group on it, judge every recovered round boundary including empty ones,
-      and compute sustained only from the stamped interval (F-9, F-11)"
+      and compute sustained only from the stamped interval (F-9, F-11). All three
+      clauses implemented (a88ac25 for the stamped cadence, spec-retro-59-round-recovery
+      for the index and the empty rounds). NOTE: this closes F-11 and F-9 mechanisms 1
+      and 2 only -- F-9 mechanism 3, the 8 archived runs whose warmed rows predate the
+      sustained rule, stays disclosure-only and is ledgered in deferred-work.md"
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
   - id: "epic-8-retro-item-60-add-the-producer-side-test-the-write-ord"
     epic: 8
@@ -579,17 +583,17 @@ action_items:
     epic: 8
     action: "Pin all three served-load floors by value and add a boundary-straddling
       behavioural case per implementation; two of the three survive any value today
-      (F-20)"
+      (F-20) All three floors now pinned by value with a boundary case either side, each verified by mutation at 0.45 and 0.54 (PR #30)."
     owner: "dev"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
   - id: "epic-8-retro-item-63-state-the-statistic-each-served-load-sit"
     epic: 8
     action: "State the statistic each served-load site computes and correct reset.gos
       claim that it is check-run.pys rule 6 and its measured floor; the floor was
-      calibrated on whole-run averages and is applied to one windowed round (F-14)"
+      calibrated on whole-run averages and is applied to one windowed round (F-14) Each site now states the statistic it computes and reset.go's false claim is corrected; re-measuring the floor per statistic, or widening the Go reading to a multi-round mean, remains open architect work (PR #30)."
     owner: "dev/architect"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
   - id: "epic-8-retro-item-64-add-check-run-pys-missing-counter-reset"
     epic: 8

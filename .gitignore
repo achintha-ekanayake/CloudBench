@@ -23,3 +23,8 @@ __pycache__/
 # regenerates the Node lockfile or builds the jar by hand.
 Benchmark/calibration/catalog-node/node_modules/
 Benchmark/calibration/catalog-java/target/
+
+# Reference PDFs: third-party papers, kept on disk and never committed.
+# Copyright is not ours to redistribute, and the anonymised artifact mirror
+# must not carry them. Same convention as ~/github_projects/lit-review.
+paper/references/
