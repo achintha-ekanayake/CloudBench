@@ -357,3 +357,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-retro-59-round-recovery.md`
   summary: `scaleoutreport`'s row positions in refusal messages are sample-slice indices, not file line numbers, so `foo.jsonl:7` can name the wrong line in a file containing blank lines.
   evidence: `load.go`'s refusals use `i+1` where `i` indexes `r.Samples`, while `decodeLines` skips blank lines. Pre-existing in `validateSample`'s loop and shared by the round-index refusals added by this story; newly load-bearing because those messages ask an operator to go and read a specific row. Fixing it means carrying the source line number through `decodeLines`.
+
+- source_spec: none
+  summary: E1 scripted conformance run and its results table T1 for paper 1 section 5.1 -- all five interfaces exercised end to end on a live cluster.
+  evidence: Split out of the same Build intent as the section 6 HPA discriminating probe on 2026-11-22; the probe was taken first as the wall-clock-bound long pole with no measured fallback for figure F4. Queue item 2 of `paper/OUTLINE.md` "Ordered work queue to 1 Dec", estimated 0.5 d: Metadata internally consistent, Metrics reporting offered and served as distinct values from separate counters, `set_rate` moving the offered rate, `scale` moving the replica count, `inject`/`clear` observable and reversible. Independently shippable -- nothing in the probe depends on it -- but it is paper-1 scope and section 5.1 is unwritable without it.
