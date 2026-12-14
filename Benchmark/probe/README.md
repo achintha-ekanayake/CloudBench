@@ -40,7 +40,16 @@ HPA-vs-anything, it is the wrong sentence.
    configuration has to be exactly those three things, or two repeats can
    differ by whatever a previous command left in the release);
 2. scales `catalog` to the HPA's floor **operator-side, before the marker**,
-   and rolls the pods so **both** arms start from freshly created ones;
+   and rolls **the whole request path** -- `catalog`, `frontend`, `checkout`,
+   `orders` -- so every arm starts from freshly created pods, then refuses if
+   any of them is not Running or has restarted since that roll, or if a
+   datastore is not Ready (the datastores hold the seeded schema and are
+   checked rather than rolled). The same check runs again at the recorder's
+   start, because the ladder is 510s of real load. **Two `jvm-like` pilots
+   were lost to the absence of this**, 25 minutes each, against a `frontend`
+   pod that had been up 46 days with 69 restarts: a crash loop one hop
+   upstream presents downstream as a saturated request path, and the harness
+   rolled and judged `catalog` alone;
 3. refuses before any load if the three values files do not **render** an
    HPA, if its floor is below two, or if the pre-measurement *minus the
    recorder's pre-roll* does not clear the arm's own declared climb with

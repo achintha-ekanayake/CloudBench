@@ -123,6 +123,62 @@ done
 
 die() { echo "run-probe: $*" >&2; exit 1; }
 
+# The request path POST /orders traverses (AD-2), minus $SERVICE which is
+# handled separately throughout because it is the dialled and autoscaled one.
+REQUEST_PATH_OTHERS="frontend checkout orders"
+# Datastores: checked for Ready, never rolled -- see the rollout block.
+DATASTORES="postgres-catalog postgres-orders redis nats"
+
+# check_request_path refuses a run whose request path is not in a state a
+# measurement can rest on. Added 2026-12-14; see the rollout block for what
+# its absence cost.
+#
+# Two conditions, and the second is the one that matters. Ready is the
+# obvious half. The other is restartCount: every pod on this path has just
+# been rolled, so a non-zero count means the pod has died SINCE the roll --
+# a crash loop in progress, which is exactly the state that produced two
+# 25-minute refusals reading as "the request path is already saturated".
+# Checking the count rather than a Ready flag catches it, because a
+# crash-looping pod is Ready for most of each cycle.
+check_request_path() {
+        when="$1"
+        for svc in $SERVICE $REQUEST_PATH_OTHERS; do
+                # deletionTimestamp comes last so an absent one is simply a
+                # missing trailing field. A pod being deleted still matches the
+                # selector and still reports `phase: Running` -- the same
+                # Terminating-pod hazard the provenance block below names -- so
+                # right after a rollout the OLD pod, with its whole restart
+                # history, is still here. Judging it would refuse every run.
+                pods="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$svc" \
+                        -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].restartCount}{" "}{.status.phase}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null)"
+                [ -n "$pods" ] || die "no pods found for $svc ($when): the request path is incomplete"
+                live=0
+                while read -r name restarts phase deleting; do
+                        [ -n "$name" ] || continue
+                        [ -z "${deleting:-}" ] || continue
+                        live=$((live + 1))
+                        [ "$phase" = "Running" ] ||
+                                die "$name is $phase ($when): a run started here would measure a request path that is not serving"
+                        [ "${restarts:-0}" = "0" ] ||
+                                die "$name has restarted ${restarts} time(s) since this run rolled it ($when): that is a crash loop in progress, and it presents downstream as a saturated request path rather than as the restart it is -- two jvm-like pilots were lost to exactly this on 2026-12-14"
+                done <<EOFPODS
+$pods
+EOFPODS
+                # Every pod skipped as Terminating is a pod not serving, so a
+                # service with none left standing fails here rather than
+                # passing on an empty loop.
+                [ "$live" -gt 0 ] ||
+                        die "every pod for $svc is Terminating ($when): nothing on the request path is serving for that service"
+        done
+        for ds in $DATASTORES; do
+                ready="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$ds" \
+                        -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)"
+                [ "$ready" = "True" ] ||
+                        die "datastore $ds is not Ready ($when): it is not rolled by this script, so it has to be healthy before the run rather than after it"
+        done
+        echo "   request path checked $when: $SERVICE $REQUEST_PATH_OTHERS Running with no restarts, $DATASTORES Ready"
+}
+
 PRESETS="$BENCHMARK/deploy/helm/cloudbench-benchmark/presets"
 CHART="$BENCHMARK/deploy/helm/cloudbench-benchmark"
 PROFILE="$HERE/profiles/discriminating-probe.yaml"
@@ -355,9 +411,34 @@ kubectl -n "$NS" scale "deployment/$SERVICE" --replicas="$HPA_MIN" >/dev/null ||
 # history -- while the other arm's are newly created. That is a second
 # difference between the arms, and the one thing this probe may not have.
 # It follows the scale above so only `minReplicas` pods are ever rolled.
-echo "   rollout restart $SERVICE (both arms start from freshly created pods)"
-kubectl -n "$NS" rollout restart "deployment/$SERVICE" >/dev/null || die "rollout restart failed"
-kubectl -n "$NS" rollout status "deployment/$SERVICE" --timeout=420s >/dev/null || die "rollout did not settle at $HPA_MIN"
+#
+# THE WHOLE REQUEST PATH, not just $SERVICE -- added 2026-12-14, after two
+# jvm-like pilots were lost to it. The paragraph above argues that a pod
+# "whatever the last run left running -- days old, with their own restart
+# history" is a second difference between the arms. That argument does not
+# stop at the dialled service: `frontend` is on the same request path
+# (AD-2's POST /orders goes through it), and it was rolled by nothing.
+#
+# What it cost: `20261214T062602Z-jvm-like-r0` and `20261214T070038Z-jvm-like-r0`
+# both refused at the ladder's 300 req/s rung, 25 minutes each, against a
+# `frontend` pod that had been up 46 days with 69 restarts and was being
+# OOMKilled in a crash loop. A freshly rolled pod carries the same 400 req/s
+# at 10 Mi (`runs/20261214T080106Z-frontend-capacity`). The harness rolled
+# `catalog` and judged `catalog`'s restarts, and was blind to the pod that
+# was actually failing.
+#
+# The datastores are deliberately NOT rolled: they are StatefulSets holding
+# the seeded schema, rolling them is slow and risks the data the run needs.
+# They are checked for Ready instead, below.
+echo "   rollout restart $SERVICE + the rest of the request path (every arm starts from freshly created pods)"
+for d in $SERVICE $REQUEST_PATH_OTHERS; do
+        kubectl -n "$NS" rollout restart "deployment/$d" >/dev/null || die "rollout restart failed for $d"
+done
+for d in $SERVICE $REQUEST_PATH_OTHERS; do
+        kubectl -n "$NS" rollout status "deployment/$d" --timeout=420s >/dev/null ||
+                die "the rollout of $d did not settle: a run started here would be measuring a request path that is still coming up"
+done
+check_request_path "after the rollout, before any load"
 READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyReplicas}')"
 [ "${READY:-0}" = "$HPA_MIN" ] ||
         die "expected $HPA_MIN Ready replica(s) before the run, got ${READY:-0}: fewer than two warm reference pods means the newcomer is judged under AuthorityBaseline (Finding 5)"
@@ -593,6 +674,11 @@ if [ -n "$LADDER_TARGET" ] && [ -n "$LADDER_ACHIEVED" ]; then
 else
         echo "run-probe: warning: could not read the ladder's achieved rate from the workload status; the measurement-stage check still applies" >&2
 fi
+
+# Again, here: the first check was before the ladder, and the ladder is
+# 510s of real load during which a pod can die. Catching it now costs one
+# API call and saves the 13-minute measurement window.
+check_request_path "at the recorder's start, after the ladder"
 
 REPLICAS_AT_START="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyReplicas}')"
 [ "${REPLICAS_AT_START:-0}" = "$HPA_MIN" ] ||

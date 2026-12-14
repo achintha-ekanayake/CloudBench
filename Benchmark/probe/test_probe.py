@@ -1022,6 +1022,42 @@ class TheHarnessHoldsTheArmsIdentical(unittest.TestCase):
                            f"dialled pod burning CPU per request would be killed before "
                            f"it finished warming")
 
+    def test_the_whole_request_path_is_rolled_and_checked(self):
+        """Added 2026-12-14. Two jvm-like pilots were lost, 25 minutes each,
+        to a `frontend` pod the harness neither rolled nor judged: it rolled
+        `catalog` and checked `catalog`'s restarts, while the pod actually
+        failing was one hop upstream. The rollout block's own argument -- a
+        pod left running from a previous run is a second difference between
+        the arms -- never stopped at the dialled service."""
+        with open(os.path.join(HERE, "run-probe.sh")) as f:
+            src = f.read()
+        self.assertIn('REQUEST_PATH_OTHERS="frontend checkout orders"', src,
+                      "run-probe.sh no longer names the rest of the request path")
+        self.assertIn('for d in $SERVICE $REQUEST_PATH_OTHERS; do', src,
+                      "run-probe.sh no longer rolls the whole request path")
+        # Twice: once before any load, once at the recorder's start. The
+        # ladder is 510s of real load, and a pod that dies inside it would
+        # otherwise cost the 13-minute measurement window too.
+        self.assertEqual(src.count("check_request_path \""), 2,
+                         "the request-path check must run both before the ladder "
+                         "and at the recorder's start")
+        # The Terminating skip is the part that is easy to drop and fatal to
+        # drop: a deleted pod still matches the selector and still reports
+        # `phase: Running`, so without it every run refuses on the pod the
+        # rollout just replaced.
+        self.assertIn("deletionTimestamp", src,
+                      "the check no longer skips Terminating pods, so it would "
+                      "judge the pod the rollout just replaced")
+        self.assertIn("every pod for $svc is Terminating", src,
+                      "the check no longer fails a service whose pods are all "
+                      "Terminating, so it could pass on an empty loop")
+        # Datastores are checked, never rolled -- they hold the seeded schema.
+        self.assertIn('DATASTORES="postgres-catalog postgres-orders redis nats"', src,
+                      "run-probe.sh no longer names the datastores it checks")
+        for ds in ("postgres-catalog", "postgres-orders", "redis", "nats"):
+            self.assertNotIn("rollout restart statefulset/%s" % ds, src,
+                             "%s must not be rolled: it holds the seeded schema" % ds)
+
     def test_the_overlay_keeps_the_median_authority_reachable(self):
         try:
             import yaml
