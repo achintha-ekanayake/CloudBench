@@ -17,7 +17,7 @@ services:
     # TestLoadEmbeddedChart_DomainServiceResourcesMatchMetadata holds the two
     # in agreement, so this declaration and the chart move together or the
     # gate fails.
-    resources: {cpu_millicores: 250, memory_mib: 64}
+    resources: {cpu_millicores: 250, memory_mib: 384}
   - name: catalog
     slo: {latency_p99_ms: 150, error_rate_max: 0.01}
     resources: {cpu_millicores: 250, memory_mib: 256}

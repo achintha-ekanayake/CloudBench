@@ -328,19 +328,41 @@ frontend:
   # Why 6.4x rather than something closer to the peak. Go's default GOGC lets
   # the heap double between collections, so a limit near the working set is a
   # limit near an OOMKill; and the regime this pod was actually observed
-  # failing in is the one below, which 10 Mi does not describe. This margin is
-  # deliberately the generous end of "derived from the measurement": it halves
-  # a figure nothing had measured, without sizing the pod against a single
-  # 23-minute window.
+  # failing in is the one below, which 10 Mi does not describe.
   #
-  # KNOWN RISK, accepted deliberately: this REDUCES headroom against the
-  # unexplained 128Mi failure described below. If that failure is a slow leak
-  # rather than a cold start, 64Mi reaches it sooner than 128Mi did. What
-  # makes it acceptable is that a leak reaching 64Mi also reaches 128Mi, so
-  # the limit changes when the pod dies and not whether -- and a pod dying
-  # sooner under a figure with a stated provenance is easier to diagnose than
-  # one dying at 46 days under a placeholder. Raise it back, and say why, if a
-  # run is ever lost to it.
+  # SUPERSEDED 2026-12-14 (same day) -- 64Mi became 384Mi. The 10 Mi figure
+  # was NOT wrong: re-measured against cgroup v2's own high-water mark
+  # (`memory.peak`, which no sampling interval can miss, unlike the
+  # metrics-server average `kubectl top` reports), the unfaulted peak at
+  # 200 req/s is 10.6 Mi. What was wrong is that nothing had ever injected a
+  # fault during the sizing run. With a `latency` fault on `catalog` at the
+  # same 200 req/s, frontend's peak is 293.8 Mi -- 27.7x the unfaulted peak
+  # and 4.6x the limit it had been given. It plateaus at ~286.5 Mi from
+  # t+120s and does not move for the next two minutes, and resident memory
+  # drains to 32.8 Mi once the fault clears, so this is a bounded in-flight
+  # queue and not a leak. Measured in
+  # `probe/runs/20261214T161712Z-frontend-fault-capacity` (NOTES.md there
+  # carries the stage table and the two failed attempts before it).
+  #
+  # 384Mi is 293.8 Mi x 1.31. The margin is relative-smaller than the old
+  # 6.4x and absolute-larger (90 Mi of headroom against 54 Mi): a measured
+  # peak that plateaus needs headroom for the next condition nobody has
+  # exercised yet, not a multiple of itself. The node has 30.6 GiB
+  # allocatable, so Guaranteed QoS at this size costs nothing that matters
+  # here. Request still equals limit, so the pod stays Guaranteed and
+  # requests drive an HPA's CPU utilisation.
+  #
+  # This also retires the "unexplained 128Mi failure" that the superseded
+  # text below treated as a possible 46-day leak: a pod that needs ~290 Mi
+  # under a slow upstream passes 128Mi as readily as it passes 64Mi, so no
+  # leak is required to account for it.
+  #
+  # WHAT THIS DOES NOT FIX: frontend bounds nothing in flight. A slow
+  # upstream converts offered load into resident memory at roughly 1.4 Mi
+  # per req/s at this rate, so a slower upstream or a higher rate needs a
+  # bigger number again. Sizing the limit makes the benchmark survive the
+  # condition; bounding the queue is the actual fix and is recorded in
+  # deferred-work.md as a code change.
   #
   # It is the CPU limit that is close: 199m of 250m at 400 req/s, which is one
   # reason 400 req/s is a stated limitation of the probe rather than a rate
@@ -349,21 +371,13 @@ frontend:
   # under the worst case, and trimming the only headroom the request path has
   # at the probe's rate would buy nothing.
   #
-  # `checkout` and `orders` measured 11 Mi peak against the same 128Mi
-  # placeholder in the same run and are deliberately NOT changed: nothing has
-  # exercised them the way that run exercised `frontend`, and one measured
-  # service is not a licence to resize three.
-  #
-  # What this measurement does NOT explain: a `frontend` pod that had been
-  # up 46 days with 69 restarts was OOMKilled at this same 128Mi during two
-  # probe pilots on 2026-12-14, 38s into one of its lives, while a freshly
-  # rolled pod peaks at 10 Mi under the same load. A leak over 46 days and a
-  # cold start into an already-saturating load both fit the evidence and
-  # this run separates neither. Request still equals limit, so the pod stays
-  # Guaranteed; requests drive an HPA's CPU utilisation.
+  # `checkout` and `orders` measured 24.9 Mi and 12.6 Mi of peak against 128Mi
+  # and 256Mi in the FAULTED run above, and `catalog` 46.4 Mi against 256Mi --
+  # all comfortably inside, so this stays a frontend-specific correction and
+  # one measured service is still not a licence to resize three.
   resources:
-    requests: {cpu: 250m, memory: 64Mi}
-    limits: {cpu: 250m, memory: 64Mi}
+    requests: {cpu: 250m, memory: 384Mi}
+    limits: {cpu: 250m, memory: 384Mi}
   # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
   # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
   # means, which are mandatory, what is rejected and which template enforces

@@ -1,0 +1,5 @@
+   catalog-7b995885f6-fvm58 restarts=0
+   catalog-7b995885f6-l7d5h restarts=0
+   checkout-7cdd9c6b48-zj2q5 restarts=0
+   frontend-6975fd74b8-5p8bh restarts=0
+   orders-79fb6dddc7-p784d restarts=0

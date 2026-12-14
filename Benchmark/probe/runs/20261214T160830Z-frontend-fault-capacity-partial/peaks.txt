@@ -1,0 +1,3 @@
+   checkout  peak 24.9 MiB
+   orders    peak 12.6 MiB
+   catalog   peak 22.8 MiB
