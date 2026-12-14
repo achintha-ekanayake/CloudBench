@@ -322,12 +322,37 @@ frontend:
   #           the whole run, so nothing here grows with time at this rate
   #   cpu     peak 199m, which is 80% of the 250m limit below
   #
-  # So the 128Mi is now a measured figure with ~12x headroom rather than the
-  # placeholder it was, and it does NOT need raising for this load. It is
-  # the CPU limit that is close: 199m of 250m at 400 req/s, which is one
+  # THE MEMORY LIMIT BELOW IS SET FROM THAT PEAK: 64Mi, a 6.4x margin on the
+  # measured 10 Mi, down from the 128Mi placeholder.
+  #
+  # Why 6.4x rather than something closer to the peak. Go's default GOGC lets
+  # the heap double between collections, so a limit near the working set is a
+  # limit near an OOMKill; and the regime this pod was actually observed
+  # failing in is the one below, which 10 Mi does not describe. This margin is
+  # deliberately the generous end of "derived from the measurement": it halves
+  # a figure nothing had measured, without sizing the pod against a single
+  # 23-minute window.
+  #
+  # KNOWN RISK, accepted deliberately: this REDUCES headroom against the
+  # unexplained 128Mi failure described below. If that failure is a slow leak
+  # rather than a cold start, 64Mi reaches it sooner than 128Mi did. What
+  # makes it acceptable is that a leak reaching 64Mi also reaches 128Mi, so
+  # the limit changes when the pod dies and not whether -- and a pod dying
+  # sooner under a figure with a stated provenance is easier to diagnose than
+  # one dying at 46 days under a placeholder. Raise it back, and say why, if a
+  # run is ever lost to it.
+  #
+  # It is the CPU limit that is close: 199m of 250m at 400 req/s, which is one
   # reason 400 req/s is a stated limitation of the probe rather than a rate
   # the chart's defaults were calibrated for (the presets were calibrated at
-  # 200 req/s on `catalog` alone).
+  # 200 req/s on `catalog` alone). CPU stays at 250m: 199m is a measured peak
+  # under the worst case, and trimming the only headroom the request path has
+  # at the probe's rate would buy nothing.
+  #
+  # `checkout` and `orders` measured 11 Mi peak against the same 128Mi
+  # placeholder in the same run and are deliberately NOT changed: nothing has
+  # exercised them the way that run exercised `frontend`, and one measured
+  # service is not a licence to resize three.
   #
   # What this measurement does NOT explain: a `frontend` pod that had been
   # up 46 days with 69 restarts was OOMKilled at this same 128Mi during two
@@ -337,8 +362,8 @@ frontend:
   # this run separates neither. Request still equals limit, so the pod stays
   # Guaranteed; requests drive an HPA's CPU utilisation.
   resources:
-    requests: {cpu: 250m, memory: 128Mi}
-    limits: {cpu: 250m, memory: 128Mi}
+    requests: {cpu: 250m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 64Mi}
   # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
   # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
   # means, which are mandatory, what is rejected and which template enforces

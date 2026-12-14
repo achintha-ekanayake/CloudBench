@@ -905,7 +905,12 @@ func TestLoadEmbeddedChart_MetadataConfigMap(t *testing.T) {
 		memoryMiB     int
 	}
 	wantDomainServices := map[string]wantSLOResources{
-		"frontend": {latencyP99Ms: 200, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 128},
+		// frontend's memoryMiB is the one figure here that is MEASURED rather
+		// than AD-12's authored illustration: 64 from a 10 Mi peak working set
+		// under the section 6 probe's dialled load (2026-12-14), provenance in
+		// the chart's values.yaml. AD-12's worked example carries the same
+		// value, so this test and the architecture document still agree.
+		"frontend": {latencyP99Ms: 200, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 64},
 		"catalog":  {latencyP99Ms: 150, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 256},
 		"checkout": {latencyP99Ms: 200, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 128},
 		"orders":   {latencyP99Ms: 300, errorRateMax: 0.01, cpuMillicores: 250, memoryMiB: 256},

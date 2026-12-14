@@ -134,7 +134,7 @@ flowchart LR
   services:
     - name: frontend
       slo: {latency_p99_ms: 200, error_rate_max: 0.01}
-      resources: {cpu_millicores: 250, memory_mib: 128}
+      resources: {cpu_millicores: 250, memory_mib: 64}   # measured 2026-12-14
     - name: catalog
       slo: {latency_p99_ms: 150, error_rate_max: 0.01}
       resources: {cpu_millicores: 250, memory_mib: 256}
