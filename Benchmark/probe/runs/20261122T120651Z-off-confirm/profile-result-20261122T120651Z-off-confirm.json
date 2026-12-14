@@ -1,0 +1,47 @@
+{
+  "profile_files": [
+    "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml"
+  ],
+  "stages": [
+    {
+      "configured_rate": 100,
+      "achieved_rate": 99.97647159776598,
+      "start_time": "2026-11-22T17:37:17.270022383+05:30",
+      "end_time": "2026-11-22T17:38:17.343184065+05:30",
+      "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+      "source_entry": 1
+    },
+    {
+      "configured_rate": 200,
+      "achieved_rate": 199.9811422624723,
+      "start_time": "2026-11-22T17:38:17.345022829+05:30",
+      "end_time": "2026-11-22T17:39:17.444914822+05:30",
+      "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+      "source_entry": 2
+    },
+    {
+      "configured_rate": 300,
+      "achieved_rate": 299.9979610334804,
+      "start_time": "2026-11-22T17:39:17.446599366+05:30",
+      "end_time": "2026-11-22T17:43:47.545908026+05:30",
+      "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+      "source_entry": 3
+    },
+    {
+      "configured_rate": 400,
+      "achieved_rate": 399.99817726999436,
+      "start_time": "2026-11-22T17:43:47.548848366+05:30",
+      "end_time": "2026-11-22T17:56:47.647924601+05:30",
+      "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+      "source_entry": 4
+    },
+    {
+      "configured_rate": 400,
+      "achieved_rate": 400.00992172117833,
+      "start_time": "2026-11-22T17:56:47.650383195+05:30",
+      "end_time": "2026-11-22T17:57:17.748903292+05:30",
+      "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+      "source_entry": 5
+    }
+  ]
+}

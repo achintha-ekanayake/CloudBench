@@ -1,0 +1,99 @@
+# probe-apparatus.yaml -- the part of the section 6 probe's apparatus that
+# must be in place from the pods' first instant, applied to BOTH arms
+# (spec-s6-hpa-discriminating-probe, Decisions 1a and 1b).
+#
+# WHY THIS IS A SEPARATE FILE FROM `hpa-catalog.yaml`. Everything here
+# changes the `catalog` Deployment's pod template, so it has to be applied
+# before the pods are created -- a later `helm upgrade` carrying it would
+# roll the Deployment in the middle of a measurement. The HPA does not
+# touch the pod template, which is exactly why it can be, and is, attached
+# later at the measurement step (Decision 1b). Splitting the two is what
+# makes "attach the instrument at a declared instant" safe rather than a
+# mid-run rollout.
+#
+# Both files go to both arms, so the arms still differ by exactly one file:
+# the preset.
+
+catalog:
+  # --- Decision 1a: change the HPA's DENOMINATOR, not the offered rate ---
+  #
+  # The pilot (`runs/20261122T101811Z-off-pilot`) measured two warm pods at
+  # 400 req/s reading 42-47 m -- 17-19 % of a 250 m request, not the ~23 %
+  # Decision 1 predicted -- so a 20 % target never fired: the HPA's own
+  # status recorded `desiredReplicas: 2`, "recommended size matches current
+  # size", for the whole 781-round window.
+  #
+  # An HPA's CPU utilisation is a percentage OF THE REQUEST (the chart's
+  # values.yaml says so, and templates/hpa.yaml refuses a service with no
+  # request for that reason). So the fix is the request, and the offered
+  # rate stays at 400 req/s -- which the pilot proved the whole request
+  # path carries, serving 1.000 of it.
+  #
+  # 100 m request against the SAME 250 m limit: the measured 42-47 m becomes
+  # 42-47 % utilisation, read against `targetCPUUtilizationPercentage: 35`
+  # with ~10 points of margin on the firing side. The limit is untouched on
+  # purpose -- every shipped preset was calibrated at a 250 m CPU limit, and
+  # the throttling ceiling that calibration measured under is what the
+  # dial's curve describes. The chart expresses requests and limits
+  # independently, so this needs no chart change.
+  #
+  # TWO CONSEQUENCES, STATED RATHER THAN DISCOVERED:
+  #
+  #   1. The pod's QoS class moves **Guaranteed -> Burstable**, because
+  #      Guaranteed requires request == limit for every resource. Under node
+  #      memory pressure a Burstable pod is evicted before a Guaranteed one.
+  #      The probe runs serialised on an idle single node with nothing else
+  #      scheduled, so the eviction ordering has nothing to act on -- and
+  #      a restart or a disappearing pod is refused as a measurement
+  #      anyway, with the artifacts kept as evidence.
+  #   2. CPU **shares** scale with the request, so under contention this pod
+  #      would get a smaller slice of a busy node than a 250 m request would.
+  #      Again: idle single node, runs serialised. What does NOT change is
+  #      the CFS **quota**, which comes from the limit -- so the pod's
+  #      ceiling, and therefore the saturation behaviour the presets were
+  #      measured under, is identical.
+  #
+  # No calibration run used a 100 m request, so Decision 1a requires one
+  # short CONFIRMING pilot showing served rate and per-pod CPU unchanged
+  # against `runs/20261122T101811Z-off-pilot` before the matrix runs.
+  # Memory is left at the chart's 256Mi on both sides: only the CPU
+  # denominator is at issue, and request == limit on memory keeps the one
+  # resource this probe does not reason about out of the picture.
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+
+  probes:
+    # --- Decision 1b: the liveness runway, widened past the climb --------
+    #
+    # For the reason `calibration/run-calibration.sh` widens it: a pod
+    # climbing to the measurement rate can exceed the kubelet's 1 s
+    # `/healthz` timeout while it is still warming and be restarted before
+    # it ever joins the Service -- measured twice on the JVM at 250 m
+    # (Story 8.7, Finding 4). A restart resets every counter the sampler
+    # reads, so it ends the run as a measurement.
+    #
+    # 180 s + (30 - 1) x 10 s = **470 s of runway**, against `jvm-like`'s
+    # declared **377.1 s** climb. The calibration script's 180/6 gives only
+    # 240 s, which this probe cannot use: its dialled pods burn CPU per
+    # request for the whole climb (`internal/warmup`: the `cpu` knob is
+    # "the only mechanism that lowers served rate while raising CPU use"),
+    # so the window 240-377 s is precisely where a dialled pod would be
+    # liveness-killed mid-climb. test_probe.py checks this runway against
+    # the preset's own last ramp point, so a preset with a longer climb
+    # fails the gate rather than a run.
+    #
+    # Applied to both arms, not just the dialled one: a 180 s liveness delay
+    # never fires on a pod that is healthy in seconds, so one probe spec
+    # holds across the matrix instead of the dialled arm being measured
+    # under a different one. It is also the first difference to suspect if
+    # a probe run ever shows a restart.
+    #
+    # Unlike the calibration script's `kubectl patch`, this is a chart
+    # value, so the runway a run ran under is part of the declared
+    # configuration run.json names -- not a patch the next `helm upgrade`
+    # silently reverts.
+    liveness:
+      initialDelaySeconds: 180
+      periodSeconds: 10
+      failureThreshold: 30

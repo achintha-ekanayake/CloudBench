@@ -1,0 +1,118 @@
+# discriminating-probe.yaml -- the ONE declared load profile both arms of
+# the section 6 probe are offered (spec-s6-hpa-discriminating-probe).
+#
+# WHY A PROFILE FILE AND NOT AN INLINE RATE LADDER. "Both arms were offered
+# the same load" has to be something an artifact can carry and a reader can
+# re-run. A profile file is that; a sequence of set_rate calls inside a
+# shell script is not. `cmd/profile-runner` also dumps configured-vs-
+# achieved per stage into its own results artifact, which is where
+# `analyse-probe.py` reads the measurement stage's achieved rate from.
+#
+# Run it with:
+#   ./run-probe.sh <off|jvm-like> --repeat N
+# which drives this file through cmd/profile-runner and records
+# `catalog` with cmd/scaleout-recorder concurrently. Never run it by hand
+# for a measurement: the recorder has to be sampling while this plays, and
+# nothing else sets the autoscaler-owned marker or writes the provenance.
+#
+# THE OPERATING POINT (spec Decision 1a, 2026-11-22, after the first
+# pilot). The offered rate here is 400 req/s and the HPA's target is 35% of
+# a **100m request** -- not the 20% of 250m Decision 1 began with, which the
+# pilot measured as never firing (two warm pods drew 42-47m, which is
+# 17-19% of 250m, and the HPA's own status read `desiredReplicas: 2` for
+# the whole window). The rate did not move: the pilot proved the request
+# path carries 400 req/s, serving 1.000 of it. The DENOMINATOR moved, in
+# `../values/probe-apparatus.yaml`, while the 250m LIMIT the presets were
+# calibrated under is untouched. The same 42-47m is then 42-47% against a
+# 35% target: two pods fire, three land below it and settle. minReplicas 2
+# / maxReplicas 3 keeps the 2->3 regime the calibration method was changed
+# to (Finding 5), so the newcomer is judged under `AuthorityMedian` against
+# two already-warm pods rather than against a single-pod baseline it cannot
+# clear.
+#
+# 400 req/s is OUTSIDE the rate the three shipped presets were calibrated
+# at, which was 200 req/s on `catalog` alone. That is a stated limitation,
+# not a hidden one (paper section 8), and it is why `run-probe.sh` refuses
+# to record a run whose generator did not achieve the rate: the whole
+# request path -- frontend, checkout and orders are each a single 250m pod
+# at the same offered rate -- has to carry 400 req/s, and only a pilot run
+# can show that it does.
+#
+# THE STAGE SHAPE, and the contract `run-probe.sh` and `test_probe.py`
+# both hold this file to:
+#
+#   1-2. the warm-up ladder, 100 then 200 req/s at 60s a rung. The same
+#        device `calibration/run-calibration.sh` uses, scaled to this
+#        rate: a pod that is Ready is not a pod that can carry the offered
+#        rate, and a cold pod handed 100% of it saturates and is killed by
+#        its own liveness probe (measured, Story 8.7 Finding 4). Applied
+#        to BOTH arms, because one procedure across the matrix is what
+#        "identical conditions" means.
+#   3.   the reference window: 300 req/s held for **270s**. Two jobs, and
+#        the longer of the two sizes it.
+#
+#        (a) It is what the recorder's pre-roll samples, because the
+#            newcomer is judged against the LIVE MEDIAN of the two pods
+#            beside it -- a reference that has to hold still inside the
+#            artifact's 0.05 epsilon, which `thresholds/go.yaml` measured
+#            as needing a 60s window.
+#        (b) **It is what makes the `jvm-like` arm possible at all**
+#            (Decision 1b). The chart dials the whole `catalog`
+#            Deployment, so in that arm the two REFERENCE pods are
+#            themselves climbing, and `jvm-like` declares a 377.1s climb.
+#            With the 180s pre-measurement this file shipped with, those
+#            pods were still ramping at the step: seeding them
+#            `warm-at-start` would have made the reference a COLD pod's
+#            capacity -- the `AuthorityBaseline` confound in a different
+#            costume -- and their per-request CPU burn would have fired
+#            the HPA during the ladder. A pre-measurement of 60+60+270 =
+#            **390s** clears the 377.1s climb.
+#
+#        The `off` arm gets the same longer ladder, harmlessly: it is one
+#        identical profile file, which is the only form of "both arms were
+#        offered the same load" an artifact can carry.
+#   4.   the measurement: the step to 400 req/s, held 13m. The step is
+#        what fires the HPA, and the HPA is attached at this instant
+#        rather than before the ladder (Decision 1b), so a dialled arm's
+#        burning reference pods cannot fire it early. 13m is sized to
+#        outlast the slowest thing being measured: `jvm-like`'s 377.1s
+#        climb, plus the recorder's 60s window, plus the 30s sustained
+#        confirmation, plus the HPA's own reaction and the new pod's time
+#        to Ready. The `off` arm holds the same wall clock so the two arms
+#        are not also a duration comparison.
+#   5.   the drain: 400 req/s for a further 30s. The recorder stops at the
+#        end of stage 4, so this keeps load flowing past the last sample
+#        -- without it `cmd/profile-runner`'s own stop() lands inside the
+#        recorded series and the tail reads as a collapsing request path.
+#
+# The contract, checked by `test_probe.py` rather than trusted:
+#   - every stage is a `hold` (one rate, one duration): a ramp's ten
+#     expanded sub-stages would put ten rate changes inside a window this
+#     measurement reads as one offered rate;
+#   - stage 4 is the measurement stage, and `run-probe.sh` records its
+#     1-based index in run.json so no reader has to infer it;
+#   - stage 4's rate equals stage 5's, so the drain does not change the
+#     load the recorder's last samples saw;
+#   - the pre-roll `run-probe.sh` defaults to does not exceed stage 3's
+#     duration, or the pre-roll would straddle a rate change;
+#   - the script's own defaults for the pre-measurement total and the
+#     measurement duration equal this file's, so the recorder's window and
+#     this file cannot drift apart silently;
+#   - **the pre-measurement total clears the dialled preset's own declared
+#     climb** -- `jvm-like`'s last `rampByTime` point, 377.1s. This is the
+#     invariant Decision 1b exists for, and it is checked against the
+#     preset file rather than restated here, so a preset with a longer
+#     climb fails the gate instead of silently producing a run whose
+#     reference pods were never warm.
+
+stages:
+  # --- warm-up ladder -------------------------------------------------
+  - hold: {rate: 100, duration: 60s}
+  - hold: {rate: 200, duration: 60s}
+  # --- the reference window the recorder's pre-roll samples, and the
+  #     stretch in which a dialled arm's reference pods finish climbing ---
+  - hold: {rate: 300, duration: 270s}
+  # --- the measurement: the step that fires the HPA --------------------
+  - hold: {rate: 400, duration: 13m}
+  # --- drain, so the load outlasts the recording -----------------------
+  - hold: {rate: 400, duration: 30s}
