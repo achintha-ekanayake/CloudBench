@@ -128,7 +128,11 @@ range 13.14 s) -- 61x, with no overlap between the arms' ranges. Served-rate sho
 0.00 s in every cell of both arms, and declared-SLO violation separates the arms only weakly
 (0.00 s against a 2.00 s mean carried entirely by one cell at 6.00 s). **The gap is F4; the
 other two figures must be reported as not separating the arms.** Data:
-`Benchmark/probe/runs/matrix-20261214T142353Z.json`. The figure itself is not yet rendered.*
+`Benchmark/probe/runs/matrix-20261214T142353Z.json`. **Figure rendered 2026-12-14:**
+`paper/figures/F4-discrimination.svg` with its caption beside it, drawn from that artifact
+by `Benchmark/probe/render-f4.py` -- three panels, the gap plus the two nulls, each null
+labelled as not separating the arms. Re-render rather than edit; `make check-probe` fails if
+the committed SVG is not what the committed matrix renders to.*
 
 ### §7 Related work — 0.75 pp
 Three shelves, per `related-work.md`:

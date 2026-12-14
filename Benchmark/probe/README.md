@@ -243,6 +243,38 @@ band (20% of 384.36s = 76.9s) about five times over. The dial declared warm
 15.10, 4.62 and 12.66s early across the three repeats, all inside the preset's
 +/-75s.
 
+### Rendering the figure
+
+```sh
+python3 render-f4.py \
+  --matrix runs/matrix-20261214T142353Z.json \
+  --out ../../paper/figures/F4-discrimination.svg \
+  --caption ../../paper/figures/F4-discrimination.md
+```
+
+`render-f4.py` draws F4 from the matrix artifact, never from numbers retyped out
+of this README, and writes the caption from the same artifact -- so the figure,
+its caption and the measurement cannot drift apart. Three panels, because the
+measurement produced one result and two null results and both have to be shown:
+**A** the Ready-to-warmed gap (the result, with the declared dial marked),
+**B** declared-SLO violation and **C** served-rate shortfall, each labelled *does
+not separate the arms*. Every run is drawn as its own point; no error bar is
+drawn, because n=3 does not support one.
+
+It inherits the analyser's refusals rather than re-deciding them: it will not
+draw a figure from a matrix that is not `comparable`, one with any excluded run,
+any cell that is not a measurement, or an arm with fewer than the three
+repetitions section 6 states. `test_render_f4.py` (in `make check-probe`) pins
+those refusals, pins that the committed SVG is exactly what the committed matrix
+renders to -- so a hand-edited or stale figure fails the gate -- and pins that
+nothing is drawn outside the frame or on top of a data point.
+
+The output is a standalone SVG with no script, no external reference and no
+embedded font, in the spirit of `cmd/scaleout-report`'s self-contained HTML. For
+a pdflatex submission convert it once at the end (`rsvg-convert -f pdf`, or
+inkscape); **neither converter was installed in the environment the figure was
+rendered in, so the PDF path is unverified.**
+
 ## The three figures, and what each is worth
 
 1. **`declared_slo_violation_seconds` -- the headline.** Seconds of the

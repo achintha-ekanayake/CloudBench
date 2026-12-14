@@ -145,7 +145,7 @@ check-trace-replay:
 .PHONY: check-probe
 check-probe:
 	@command -v python3 >/dev/null 2>&1 || { echo "check-probe: python3 not found, SKIPPED (the probe tools are unverified in this run)"; exit 0; }
-	cd probe && python3 test_probe.py
+	cd probe && python3 test_probe.py && python3 test_render_f4.py
 
 # analyse-e1.py decides what the E1 conformance run may claim in paper 1's
 # table T1 -- one row per CloudBench interface, and a row with no positive
