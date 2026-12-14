@@ -1,0 +1,1 @@
+{"refused": true, "reason": "BAD frontend-d94f56c7f-n4dqh has restarted 4 time(s): a crash loop anywhere on the request path presents downstream as a saturated path, and nothing in T1 would say so", "ts": "20261214T153356Z"}

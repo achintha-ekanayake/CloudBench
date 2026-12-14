@@ -1,0 +1,41 @@
+== E1 conformance run 20261214T153539Z
+   control plane: http://127.0.0.1:18080
+   namespace:     cloudbench
+   service:       catalog
+   rates:         200 -> 300 -> 200 req/s, 45s settle
+   fault:         cpu-stress at 50 req/s (reduced; see the comment at the top)
+   out:           /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T153539Z-e1
+   preconditions: no HPA, marker clear, frontend/catalog/checkout/orders Running with no restarts
+   built control-plane CLI for the Lifecycle interface
+
+-- phase 1: Metadata -- the declaration, and whether the cluster agrees with it
+   control-plane pod started 2026-12-14T15:18:43Z (Metadata is loaded once, at startup)
+
+-- phase 2: Workload -- start, then set_rate at two values
+   started; settling 45s for the metrics window to fill
+   at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":200.01808797345743}
+   at 300 req/s: {"state":"running","target_rate":300,"achieved_rate":299.96380243194574}
+   back at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":199.9803656225657}
+
+-- phase 3: Metrics -- offered and served at a healthy steady state
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0.0010101010101011276,"offered_rate":198.00000000000003,"served_throughput":197.8}
+
+-- phase 4: Lifecycle -- scale()
+   scaling catalog 2 -> 3
+   scale(): scale: "catalog" patched to 3 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+Waiting for deployment "catalog" rollout to finish: 2 of 3 updated replicas are available...
+deployment "catalog" successfully rolled out
+   after scale: {"cpu_millicores":71,"memory_mib":25,"replicas_desired":3,"replicas_ready":3}
+
+-- phase 5: Fault -- inject cpu-stress on catalog, then clear it
+   baseline at 50 req/s: {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":30,"served_throughput":30.000000000000004}
+   injected: {"p50_ms":2.5,"p95_ms":4.749999999999999,"p99_ms":4.949999999999999,"error_rate":0,"offered_rate":41.6,"served_throughput":41.6}
+   fault status: {"target":"catalog","fault_type":"cpu-stress","pod_names":["catalog-7b995885f6-2x9b9","catalog-7b995885f6-7q862","catalog-7b995885f6-fvm58"]}
+   cleared: {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":50,"served_throughput":50.00000000000001}
+   fault status: {"target":"catalog","fault_type":"","pod_names":[]}
+
+-- restoring: stop the workload, scale back to 2
+scale: "catalog" patched to 2 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+
+run-e1: recorded 45 observations to /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T153539Z-e1/e1.json
+run-e1: judge it with: python3 -I /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/analyse-e1.py /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T153539Z-e1

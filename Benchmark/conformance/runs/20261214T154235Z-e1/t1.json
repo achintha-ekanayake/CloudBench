@@ -1,0 +1,162 @@
+{
+ "runs": [
+  {
+   "run_id": "20261214T154235Z-e1",
+   "service": "catalog",
+   "rows": [
+    {
+     "interface": "Metadata",
+     "claim": "the declaration is internally consistent and the cluster agrees with it",
+     "verdict": "PASS",
+     "evidence": [
+      {
+       "domain_services": [
+        "frontend",
+        "catalog",
+        "checkout",
+        "orders"
+       ],
+       "list_services_matches": true,
+       "dependencies": 6,
+       "problems": []
+      }
+     ],
+     "notes": []
+    },
+    {
+     "interface": "Workload",
+     "claim": "set_rate moves the offered rate",
+     "verdict": "PASS",
+     "evidence": [
+      {
+       "settings": [
+        {
+         "setting": "low",
+         "requested": 200.0,
+         "target_rate": 200,
+         "achieved_rate": 199.98585341878243,
+         "target_followed": true,
+         "achieved_within_tolerance": true
+        },
+        {
+         "setting": "high",
+         "requested": 300.0,
+         "target_rate": 300,
+         "achieved_rate": 299.96333178394843,
+         "target_followed": true,
+         "achieved_within_tolerance": true
+        },
+        {
+         "setting": "back",
+         "requested": 200.0,
+         "target_rate": 200,
+         "achieved_rate": 199.98093404476197,
+         "target_followed": true,
+         "achieved_within_tolerance": true
+        }
+       ],
+       "achieved_rose_with_target": true,
+       "returned_to_the_low_setting": true
+      }
+     ],
+     "notes": [
+      "set_rate is read against the project's own 0.05 achieved-rate tolerance, not a looser one invented here."
+     ]
+    },
+    {
+     "interface": "Metrics",
+     "claim": "offered and served are distinct values from separate counters",
+     "verdict": "UNPROVEN",
+     "evidence": [
+      {
+       "pairs": [
+        {
+         "phase": "healthy",
+         "offered_rate": 194.4,
+         "served_throughput": 194.4,
+         "error_rate": 0,
+         "equal": true
+        },
+        {
+         "phase": "faulted",
+         "offered_rate": 0,
+         "served_throughput": 0,
+         "error_rate": 0,
+         "equal": true
+        }
+       ],
+       "both_nonzero": true
+      }
+     ],
+     "notes": [
+      "At a healthy steady state with a zero error rate the two values legitimately COINCIDE, so agreement is not evidence that they are forced equal. What carries this row is the faulted phase, where they part company -- only separate counters can do that.",
+      "the two never parted company in this run, so the claim is not disproven but it is also not shown: UNPROVEN, not PASS",
+      "and the faulted phase could not have shown it: both values read 0.0 because the fault took the pods out of the Service, so Prometheus had no target to scrape. A fault that does not silence the scrape (cpu-stress, which is an ephemeral container and touches no network) is what this row needs."
+     ]
+    },
+    {
+     "interface": "Lifecycle",
+     "claim": "scale() moves the replica count",
+     "verdict": "PASS",
+     "evidence": [
+      {
+       "replicas_desired_before": 2,
+       "replicas_desired_after": 3,
+       "replicas_ready_after": 3,
+       "requested": 3,
+       "scale_output": "scale: \"catalog\" patched to 3 replicas in namespace \"cloudbench\"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "interface": "Fault",
+     "claim": "inject/clear is observable and reversible",
+     "verdict": "PASS",
+     "evidence": [
+      {
+       "fault_type": "latency",
+       "status_while_injected": {
+        "target": "catalog",
+        "fault_type": "latency",
+        "pod_names": [
+         "catalog-7b995885f6-2x9b9",
+         "catalog-7b995885f6-fvm58",
+         "catalog-7b995885f6-l7d5h"
+        ]
+       },
+       "status_after_clear": {
+        "target": "catalog",
+        "fault_type": "",
+        "pod_names": []
+       },
+       "p95_healthy_ms": 4.75,
+       "p95_faulted_ms": 0.0,
+       "p95_after_clear_ms": 4.75,
+       "offered_rate_faulted": 0.0,
+       "generator_still_sending": true,
+       "red_channel_blank": true,
+       "replicas_ready_healthy": 3,
+       "replicas_ready_faulted": 0,
+       "replicas_ready_cleared": 3,
+       "reported_by_the_fault_port": true,
+       "cleared_from_the_fault_port": true,
+       "observed_through": "replica readiness (3 -> 0 -> 3 of desired)",
+       "observable": true,
+       "reversible": true
+      }
+     ],
+     "notes": [
+      "THE RED CHANNEL WENT BLANK, NOT HIGH: offered_rate read 0.0 while the generator was still achieving 49.99 req/s. The fault took every pod out of the Service (replicas_ready 0 of 3), and Prometheus does not scrape unready endpoints, so a zero here is an absent scrape target rather than absent traffic. This is the Ready-is-not-able mechanism of section 5.3's F3 arriving from the fault side, and it is a finding in its own right -- not a failure of inject/clear.",
+      "this row is carried by the readiness series, not by the RED metrics. Section 5.1 may say inject/clear is observable and reversible through the Metrics port; it may NOT say the latency itself was measured, because the fault silenced the channel that would have measured it."
+     ]
+    }
+   ],
+   "all_rows_decided": false,
+   "all_rows_pass": false,
+   "is_measurement": false,
+   "may_be_quoted_as_t1": false
+  }
+ ],
+ "t1_markdown": "| Interface | Claim | Verdict | Evidence |\n|---|---|---|---|\n| Metadata | the declaration is internally consistent and the cluster agrees with it | **PASS** | 4 domain services, 6 dependencies |\n| Workload | set_rate moves the offered rate | **PASS** | low: target 200, achieved 199.99; high: target 300, achieved 299.96; back: target 200, achieved 199.98 |\n| Metrics | offered and served are distinct values from separate counters | **UNPROVEN** | healthy: offered 194.40 / served 194.40; faulted: offered 0.00 / served 0.00 |\n| Lifecycle | scale() moves the replica count | **PASS** | replicas 2 -> 3, 3 ready |\n| Fault | inject/clear is observable and reversible | **PASS** | latency injected and cleared; observed through replica readiness (3 -> 0 -> 3 of desired) (RED channel blank: pods left the Service) |"
+}

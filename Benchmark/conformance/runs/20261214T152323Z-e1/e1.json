@@ -1,0 +1,526 @@
+{
+ "run_id": "20261214T152323Z-e1",
+ "ts": "20261214T152323Z",
+ "service": "catalog",
+ "rate_low": 200.0,
+ "rate_high": 300.0,
+ "settle_seconds": 45.0,
+ "configmap_metadata_path": "configmap-metadata.yaml",
+ "deployments_path": "deployments.json",
+ "observations": [
+  {
+   "phase": "metadata",
+   "label": "served_metadata",
+   "t": "2026-12-14T15:23:29Z",
+   "value": {
+    "services": [
+     {
+      "name": "frontend",
+      "slo": {
+       "latency_p99_ms": 200,
+       "error_rate_max": 0.01
+      },
+      "resources": {
+       "cpu_millicores": 250,
+       "memory_mib": 64
+      }
+     },
+     {
+      "name": "catalog",
+      "slo": {
+       "latency_p99_ms": 150,
+       "error_rate_max": 0.01
+      },
+      "resources": {
+       "cpu_millicores": 250,
+       "memory_mib": 256
+      }
+     },
+     {
+      "name": "checkout",
+      "slo": {
+       "latency_p99_ms": 200,
+       "error_rate_max": 0.01
+      },
+      "resources": {
+       "cpu_millicores": 250,
+       "memory_mib": 128
+      }
+     },
+     {
+      "name": "orders",
+      "slo": {
+       "latency_p99_ms": 300,
+       "error_rate_max": 0.01
+      },
+      "resources": {
+       "cpu_millicores": 250,
+       "memory_mib": 256
+      }
+     },
+     {
+      "name": "postgres-catalog",
+      "kind": "datastore"
+     },
+     {
+      "name": "postgres-orders",
+      "kind": "datastore"
+     },
+     {
+      "name": "redis",
+      "kind": "datastore"
+     },
+     {
+      "name": "nats",
+      "kind": "datastore"
+     }
+    ],
+    "dependencies": [
+     {
+      "from": "frontend",
+      "to": "catalog",
+      "kind": "sync"
+     },
+     {
+      "from": "frontend",
+      "to": "checkout",
+      "kind": "sync"
+     },
+     {
+      "from": "checkout",
+      "to": "orders",
+      "kind": "async"
+     },
+     {
+      "from": "catalog",
+      "to": "redis",
+      "kind": "cache"
+     },
+     {
+      "from": "catalog",
+      "to": "postgres-catalog",
+      "kind": "db"
+     },
+     {
+      "from": "orders",
+      "to": "postgres-orders",
+      "kind": "db"
+     }
+    ]
+   }
+  },
+  {
+   "phase": "metadata",
+   "label": "listed_services",
+   "t": "2026-12-14T15:23:29Z",
+   "value": {
+    "services": [
+     "frontend",
+     "catalog",
+     "checkout",
+     "orders"
+    ]
+   }
+  },
+  {
+   "phase": "metadata",
+   "label": "control_plane_start",
+   "t": "2026-12-14T15:23:29Z",
+   "value": "2026-12-14T15:18:43Z"
+  },
+  {
+   "phase": "workload",
+   "label": "start_response",
+   "t": "2026-12-14T15:23:29Z",
+   "value": {
+    "state": "running"
+   }
+  },
+  {
+   "phase": "workload",
+   "label": "rate_set_low",
+   "t": "2026-12-14T15:24:14Z",
+   "value": {
+    "state": "running",
+    "rate": 200
+   }
+  },
+  {
+   "phase": "workload_low",
+   "label": "workload_status",
+   "t": "2026-12-14T15:24:59Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 200.0056895576748
+   }
+  },
+  {
+   "phase": "workload_low",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:24:59Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 200,
+    "served_throughput": 200
+   }
+  },
+  {
+   "phase": "workload_low",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:24:59Z",
+   "value": {
+    "cpu_millicores": 58,
+    "memory_mib": 14,
+    "replicas_desired": 2,
+    "replicas_ready": 2
+   }
+  },
+  {
+   "phase": "workload_low",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:24:59Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  },
+  {
+   "phase": "workload",
+   "label": "rate_set_high",
+   "t": "2026-12-14T15:25:00Z",
+   "value": {
+    "state": "running",
+    "rate": 300
+   }
+  },
+  {
+   "phase": "workload_high",
+   "label": "workload_status",
+   "t": "2026-12-14T15:25:45Z",
+   "value": {
+    "state": "running",
+    "target_rate": 300,
+    "achieved_rate": 299.9730201702205
+   }
+  },
+  {
+   "phase": "workload_high",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:25:45Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 302.4,
+    "served_throughput": 302.6
+   }
+  },
+  {
+   "phase": "workload_high",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:25:45Z",
+   "value": {
+    "cpu_millicores": 58,
+    "memory_mib": 14,
+    "replicas_desired": 2,
+    "replicas_ready": 2
+   }
+  },
+  {
+   "phase": "workload_high",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:25:45Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  },
+  {
+   "phase": "workload",
+   "label": "rate_set_back",
+   "t": "2026-12-14T15:25:45Z",
+   "value": {
+    "state": "running",
+    "rate": 200
+   }
+  },
+  {
+   "phase": "workload_back",
+   "label": "workload_status",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 199.98300961409848
+   }
+  },
+  {
+   "phase": "workload_back",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 221.20000000000002,
+    "served_throughput": 221.20000000000002
+   }
+  },
+  {
+   "phase": "workload_back",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "cpu_millicores": 71,
+    "memory_mib": 15,
+    "replicas_desired": 2,
+    "replicas_ready": 2
+   }
+  },
+  {
+   "phase": "workload_back",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  },
+  {
+   "phase": "metrics_healthy",
+   "label": "workload_status",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 199.98266533501152
+   }
+  },
+  {
+   "phase": "metrics_healthy",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 221.20000000000002,
+    "served_throughput": 221.20000000000002
+   }
+  },
+  {
+   "phase": "metrics_healthy",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "cpu_millicores": 71,
+    "memory_mib": 15,
+    "replicas_desired": 2,
+    "replicas_ready": 2
+   }
+  },
+  {
+   "phase": "metrics_healthy",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  },
+  {
+   "phase": "lifecycle",
+   "label": "resources_before_scale",
+   "t": "2026-12-14T15:26:30Z",
+   "value": {
+    "cpu_millicores": 71,
+    "memory_mib": 15,
+    "replicas_desired": 2,
+    "replicas_ready": 2
+   }
+  },
+  {
+   "phase": "lifecycle",
+   "label": "scale_out_output",
+   "t": "2026-12-14T15:26:30Z",
+   "value": "scale: \"catalog\" patched to 3 replicas in namespace \"cloudbench\"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)"
+  },
+  {
+   "phase": "lifecycle_scaled_out",
+   "label": "workload_status",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 199.98715053337924
+   }
+  },
+  {
+   "phase": "lifecycle_scaled_out",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 200.00000000000003,
+    "served_throughput": 200.00000000000003
+   }
+  },
+  {
+   "phase": "lifecycle_scaled_out",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "cpu_millicores": 68,
+    "memory_mib": 20,
+    "replicas_desired": 3,
+    "replicas_ready": 3
+   }
+  },
+  {
+   "phase": "lifecycle_scaled_out",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  },
+  {
+   "phase": "lifecycle",
+   "label": "resources_after_scale",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "cpu_millicores": 68,
+    "memory_mib": 20,
+    "replicas_desired": 3,
+    "replicas_ready": 3
+   }
+  },
+  {
+   "phase": "fault",
+   "label": "inject_response",
+   "t": "2026-12-14T15:27:22Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "latency",
+    "status": "injected"
+   }
+  },
+  {
+   "phase": "fault_injected",
+   "label": "workload_status",
+   "t": "2026-12-14T15:28:08Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 199.99096457423812
+   }
+  },
+  {
+   "phase": "fault_injected",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:28:08Z",
+   "value": {
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "error_rate": 0,
+    "offered_rate": 0,
+    "served_throughput": 0
+   }
+  },
+  {
+   "phase": "fault_injected",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:28:08Z",
+   "value": {
+    "cpu_millicores": 50,
+    "memory_mib": 37,
+    "replicas_desired": 3,
+    "replicas_ready": 0
+   }
+  },
+  {
+   "phase": "fault_injected",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:28:08Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "latency",
+    "pod_names": [
+     "catalog-7b995885f6-2x9b9",
+     "catalog-7b995885f6-4qw6j",
+     "catalog-7b995885f6-fvm58"
+    ]
+   }
+  },
+  {
+   "phase": "fault",
+   "label": "clear_response",
+   "t": "2026-12-14T15:28:08Z",
+   "value": {
+    "target": "catalog",
+    "status": "cleared"
+   }
+  },
+  {
+   "phase": "fault_cleared",
+   "label": "workload_status",
+   "t": "2026-12-14T15:28:53Z",
+   "value": {
+    "state": "running",
+    "target_rate": 200,
+    "achieved_rate": 199.9935942738124
+   }
+  },
+  {
+   "phase": "fault_cleared",
+   "label": "metrics_catalog",
+   "t": "2026-12-14T15:28:53Z",
+   "value": {
+    "p50_ms": 2.5,
+    "p95_ms": 4.75,
+    "p99_ms": 4.95,
+    "error_rate": 0,
+    "offered_rate": 62,
+    "served_throughput": 62
+   }
+  },
+  {
+   "phase": "fault_cleared",
+   "label": "resources_catalog",
+   "t": "2026-12-14T15:28:53Z",
+   "value": {
+    "cpu_millicores": 50,
+    "memory_mib": 37,
+    "replicas_desired": 3,
+    "replicas_ready": 3
+   }
+  },
+  {
+   "phase": "fault_cleared",
+   "label": "fault_status_catalog",
+   "t": "2026-12-14T15:28:53Z",
+   "value": {
+    "target": "catalog",
+    "fault_type": "",
+    "pod_names": []
+   }
+  }
+ ]
+}

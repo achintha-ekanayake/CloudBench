@@ -98,7 +98,7 @@ load-calibration-images-k3d: build-calibration-images
 GO_PKGS ?= ./...
 
 .PHONY: verify
-verify: build vet fmt-check test check-calibration check-trace-replay check-probe
+verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance
 
 # The calibration analysis tools decide what ships: check-run.py decides
 # which runs are measurements, runs/citable.txt lists the ones that passed,
@@ -146,6 +146,21 @@ check-trace-replay:
 check-probe:
 	@command -v python3 >/dev/null 2>&1 || { echo "check-probe: python3 not found, SKIPPED (the probe tools are unverified in this run)"; exit 0; }
 	cd probe && python3 test_probe.py
+
+# analyse-e1.py decides what the E1 conformance run may claim in paper 1's
+# table T1 -- one row per CloudBench interface, and a row with no positive
+# evidence is UNPROVEN rather than a pass. Same reason as check-probe: a
+# grader that passes everything is indistinguishable from no grader, and
+# two of its fixtures are failures this project actually hit (a stale
+# Metadata copy served for hours after the ConfigMap moved, and a scale()
+# correctly refused autoscaler_owned being mistakable for a broken
+# interface).
+#
+# Skipped, loudly, when python3 is absent.
+.PHONY: check-conformance
+check-conformance:
+	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }
+	cd conformance && python3 test_e1.py
 
 .PHONY: build
 build:

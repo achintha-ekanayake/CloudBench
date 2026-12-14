@@ -1,0 +1,39 @@
+== E1 conformance run 20261214T152323Z
+   control plane: http://127.0.0.1:18080
+   namespace:     cloudbench
+   service:       catalog
+   rates:         200 -> 300 -> 200 req/s, 45s settle
+   out:           /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T152323Z-e1
+   preconditions: no HPA, marker clear, frontend/catalog/checkout/orders Running with no restarts
+   built control-plane CLI for the Lifecycle interface
+
+-- phase 1: Metadata -- the declaration, and whether the cluster agrees with it
+   control-plane pod started 2026-12-14T15:18:43Z (Metadata is loaded once, at startup)
+
+-- phase 2: Workload -- start, then set_rate at two values
+   started; settling 45s for the metrics window to fill
+   at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":200.01380071717392}
+   at 300 req/s: {"state":"running","target_rate":300,"achieved_rate":299.9592189642236}
+   back at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":199.96989494697942}
+
+-- phase 3: Metrics -- offered and served at a healthy steady state
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":221.20000000000002,"served_throughput":221.20000000000002}
+
+-- phase 4: Lifecycle -- scale()
+   scaling catalog 2 -> 3
+   scale(): scale: "catalog" patched to 3 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+Waiting for deployment "catalog" rollout to finish: 2 of 3 updated replicas are available...
+deployment "catalog" successfully rolled out
+   after scale: {"cpu_millicores":68,"memory_mib":20,"replicas_desired":3,"replicas_ready":3}
+
+-- phase 5: Fault -- inject latency on catalog, then clear it
+   injected: {"p50_ms":0,"p95_ms":0,"p99_ms":0,"error_rate":0,"offered_rate":0,"served_throughput":0}
+   fault status: {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-2x9b9","catalog-7b995885f6-4qw6j","catalog-7b995885f6-fvm58"]}
+   cleared: {"p50_ms":0,"p95_ms":0,"p99_ms":0,"error_rate":0,"offered_rate":0,"served_throughput":0}
+   fault status: {"target":"catalog","fault_type":"","pod_names":[]}
+
+-- restoring: stop the workload, scale back to 2
+scale: "catalog" patched to 2 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+
+run-e1: recorded 40 observations to /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T152323Z-e1/e1.json
+run-e1: judge it with: python3 -I /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/analyse-e1.py /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261214T152323Z-e1
