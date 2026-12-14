@@ -47,10 +47,14 @@
 #                     the thresholds' window and must not exceed the
 #                     profile's last pre-measurement stage.
 #   --pre-measurement N  seconds the profile spends before the measurement
-#                     stage (default 390: 60+60+270). It has to clear the
-#                     dialled preset's declared climb (`jvm-like`: 377.1s),
-#                     or that arm's REFERENCE pods are still ramping at the
-#                     step -- Decision 1b.
+#                     stage (default 600: 60+60+480). What has to clear the
+#                     dialled preset's declared climb (`jvm-like`: 377.1s)
+#                     is not this figure but this figure MINUS --pre-roll:
+#                     the recorder starts a pre-roll early, and that window
+#                     is the reference the newcomer is judged against, so a
+#                     climb still running inside it makes the reference a
+#                     climbing pod's capacity -- Decision 1b, corrected
+#                     2026-12-14. See the gate below for the margin rule.
 #   --measurement N   seconds the measurement stage holds (default 780)
 #   --measurement-stage N  that stage's 1-based index in the profile
 #                     (default 4), recorded so no reader has to infer it
@@ -88,7 +92,7 @@ RUN_ID=""
 CP="http://127.0.0.1:18080"
 INTERVAL=1s
 PRE_ROLL=90
-PRE_MEASUREMENT=390
+PRE_MEASUREMENT=600
 MEASUREMENT=780
 MEASUREMENT_STAGE=4
 SETTLE=45
@@ -186,9 +190,38 @@ done
 # one whose reference pods were never warm.
 CLIMB="$(sed -n 's/^[[:space:]]*-[[:space:]]*{at:[[:space:]]*\([0-9]\{1,\}\)s,.*/\1/p' "$PRESET" | sort -n | tail -1)"
 if [ -n "${CLIMB:-}" ]; then
-        [ "$PRE_MEASUREMENT" -ge "$CLIMB" ] ||
-                die "--pre-measurement $PRE_MEASUREMENT does not clear $ARM's declared ${CLIMB}s climb: that arm's own REFERENCE pods would still be ramping at the measurement step, so seeding them warm would make the reference a cold pod's capacity (Finding 5's confound) and their per-request CPU burn would fire the HPA during the ladder (Decision 1b)"
-        echo "   preset declares a ${CLIMB}s climb; pre-measurement is ${PRE_MEASUREMENT}s"
+        # Decision 1b, corrected 2026-12-14 by the first live `jvm-like`
+        # pilot (runs/20261214T062602Z-jvm-like-r0).
+        #
+        # The invariant is NOT `pre-measurement >= climb`. That was the
+        # rule until this date, 390 >= 377 passed it, and the arm was
+        # still unmeasurable -- because the recorder starts --pre-roll
+        # seconds BEFORE the step, and that window is the reference the
+        # newcomer is judged against. With 390/90 it opened at t=300s,
+        # inside the steepest stretch of jvm-like's S-curve (capacity
+        # 0.55 -> 1.0), so the two reference pods climbed THROUGH the
+        # window whose median has to hold still inside the artifact's
+        # 0.05 epsilon. That is Finding 5's confound again, wearing the
+        # reference window instead of the baseline authority.
+        #
+        # So the lead -- pre-measurement minus pre-roll -- is what must
+        # clear the climb. The same pilot refused at that lead for the
+        # related reason: the ladder's achieved-rate check reads the
+        # request path at exactly that instant, measured 205 of 300 req/s,
+        # and 0.68 is the dial's OWN declared capacity at t=300s, not a
+        # saturated path (the same path served 400 req/s at share 1.0000
+        # in runs/20261122T120651Z-off-confirm).
+        #
+        # The 1.2 factor is this project's own tolerance rule, not a new
+        # number: presets state tolerance as max(20% of the measured gap,
+        # half the window, half the observed range), and for jvm-like the
+        # relative term binds at 75.4s. A lead of exactly `climb` would
+        # refuse the slow half of runs -- the five calibration reps ran
+        # 322.67-421.15s against a 377.1s mean.
+        LADDER_LEAD=$((PRE_MEASUREMENT - PRE_ROLL))
+        [ $((LADDER_LEAD * 10)) -ge $((CLIMB * 12)) ] ||
+                die "--pre-measurement $PRE_MEASUREMENT minus --pre-roll $PRE_ROLL leaves a ${LADDER_LEAD}s lead, which does not clear $ARM's declared ${CLIMB}s climb with the 20% tolerance the preset states (needs $(( (CLIMB * 12 + 9) / 10 ))s): the recorder's reference window would open while that arm's own REFERENCE pods are still ramping, making the reference a climbing pod's capacity (Finding 5's confound) and leaving the ladder's achieved-rate check reading the dial rather than the request path (Decision 1b)"
+        echo "   preset declares a ${CLIMB}s climb; the lead before the recorder is ${LADDER_LEAD}s (pre-measurement ${PRE_MEASUREMENT}s - pre-roll ${PRE_ROLL}s)"
 fi
 
 THRESHOLDS_WINDOW="$(sed -n 's/^window:[[:space:]]*\([0-9]\{1,\}\)s[[:space:]]*$/\1/p' "$THRESHOLDS" | head -1)"

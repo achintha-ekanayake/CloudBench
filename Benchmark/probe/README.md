@@ -42,8 +42,9 @@ HPA-vs-anything, it is the wrong sentence.
 2. scales `catalog` to the HPA's floor **operator-side, before the marker**,
    and rolls the pods so **both** arms start from freshly created ones;
 3. refuses before any load if the three values files do not **render** an
-   HPA, if its floor is below two, or if the pre-measurement does not clear
-   the arm's own declared climb;
+   HPA, if its floor is below two, or if the pre-measurement *minus the
+   recorder's pre-roll* does not clear the arm's own declared climb with
+   the tolerance that preset states;
 4. sets the **autoscaler-owned marker** -- for every run, not as a courtesy:
    for the duration of a run the autoscaler is the only legitimate writer
    of `replicas`;
@@ -89,7 +90,7 @@ python3 -I analyse-probe.py --settled-from 60 runs/<run-id>
 |---|---|
 | Service dialled, service autoscaled | `catalog` only |
 | Offered rate | 400 req/s through the Workload API (frontend's `POST /orders`, AD-2) |
-| Warm-up ladder | 100, 200 req/s at 60s a rung, then 300 req/s for 270s (390s of pre-measurement) |
+| Warm-up ladder | 100, 200 req/s at 60s a rung, then 300 req/s for 480s (600s of pre-measurement, a 510s lead before the recorder starts) |
 | Reference window (recorder pre-roll) | 90s at 300 req/s |
 | Measurement | 400 req/s held 13m, then a 30s drain |
 | HPA | CPU at **35%** of the **100m request**, bounds **2-3**, `behavior` set explicitly |
@@ -158,15 +159,31 @@ byte-identical Deployment, so Helm has nothing to patch on the pod template -- a
 the pod set changed, because a rollout there would swap the two warm reference pods for cold
 ones while every other rule still passed.
 
-**Why the pre-measurement is 390s in both arms (Decision 1b).** `jvm-like` declares a
-**377.1s** climb, so a pre-measurement shorter than that leaves its reference pods still
-ramping at the step: seeding them `warm-at-start` would make the reference a *cold* pod's
-capacity, which is the `AuthorityBaseline` confound in a different costume. 60+60+270 = 390s
-clears it. The `off` arm gets the same longer ladder harmlessly -- it is one identical profile
-file, which is the only form of "both arms were offered the same load" an artifact can carry.
-`run-probe.sh` reads the climb off the arm's own preset and refuses a pre-measurement that
-does not clear it, so a preset with a longer ramp fails the run rather than quietly spoiling
-it.
+**Why the pre-measurement is 600s in both arms, and why the figure that matters is the
+510s lead (Decision 1b, corrected 2026-12-14).** `jvm-like` declares a **377.1s** climb, so a
+pre-measurement shorter than that leaves its reference pods still ramping at the step:
+seeding them `warm-at-start` would make the reference a *cold* pod's capacity, which is the
+`AuthorityBaseline` confound in a different costume.
+
+**60+60+270 = 390s clears 377.1s and was still wrong**, which the first live `jvm-like` pilot
+showed (`runs/20261214T062602Z-jvm-like-r0`). The recorder opens its reference window
+`--pre-roll` seconds *before* the step, so at 390s that window ran t=300-390s -- the steepest
+stretch of the S-curve, capacity 0.55 -> 1.0 -- and the median it exists to hold still inside
+a 0.05 epsilon was climbing through it. The pilot refused at that same instant, reading
+**205 of the ladder's 300 req/s**: 0.68 is the dial's own declared capacity at t=300s, not a
+saturated request path, and the same path serves 400 req/s at share 1.0000 in
+`runs/20261122T120651Z-off-confirm`. The gate was reading the treatment.
+
+So the rule is on the **lead** -- pre-measurement minus pre-roll -- and it carries the
+tolerance the preset states: `max(20% of the measured gap, half the window, half the observed
+range)`, whose relative term binds at 75.4s. 60+60+480 = 600s leaves a **510s** lead against
+a 453s requirement, covering the slowest of the preset's five calibration reps (421.15s). A
+lead of exactly the climb would refuse the slow half of runs.
+
+The `off` arm gets the same longer ladder harmlessly -- it is one identical profile file,
+which is the only form of "both arms were offered the same load" an artifact can carry.
+`run-probe.sh` reads the climb off the arm's own preset and refuses a lead that does not
+clear it, so a preset with a longer ramp fails the run rather than quietly spoiling it.
 
 **Why bounds 2-3.** `warmjudge.MinWarmPodsForMedian` is 2. Below it the
 newcomer is judged against the single-pod `warmBaseline`, which Story 8.7's
@@ -273,11 +290,14 @@ dropped repeat is how a figure stops being reproducible -- the mistake
 - **The arms' reference pods are dialled too, and that is what sizes the ladder.** The chart
   applies a preset to the whole `catalog` Deployment, so in the `jvm-like` arm the two
   pre-window *reference* pods are themselves ramping. It is handled rather than ignored --
-  390s of pre-measurement clears the declared 377.1s climb in both arms, the liveness runway
-  is widened to 470s so a burning pod is not killed mid-climb, and the HPA is attached at the
-  measurement step so those pods cannot fire it early (Decision 1b) -- but it is the reason
-  a repeat costs ~20 minutes, and it is a property of the chart's per-service dial that any
-  future arm with a slower preset inherits.
+  600s of pre-measurement leaves a 510s lead that clears the declared 377.1s climb with its
+  stated tolerance in both arms, the liveness runway is widened to 470s so a burning pod is
+  not killed mid-climb, and the HPA is attached at the measurement step so those pods cannot
+  fire it early (Decision 1b) -- but it is the reason a repeat costs ~25 minutes, and it is a
+  property of the chart's per-service dial that any future arm with a slower preset inherits.
+  The 2026-12-14 correction is the cautionary case: the first version of this rule cleared
+  the climb against the pre-measurement total and left the reference window inside the climb,
+  which passed every check in the suite.
 - **The operating point is outside the presets' calibrated rate.** The
   presets were measured at 200 req/s on `catalog` alone; this probe runs at
   400. The dial's ramp is a function of time, not of load, so the

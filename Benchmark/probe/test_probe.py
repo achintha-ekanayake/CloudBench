@@ -967,7 +967,16 @@ class TheHarnessHoldsTheArmsIdentical(unittest.TestCase):
         """Decision 1b's core invariant, checked against the preset rather
         than restated: the chart dials the whole Deployment, so an arm
         whose pre-measurement is shorter than its own declared climb has
-        REFERENCE pods still ramping at the step."""
+        REFERENCE pods still ramping at the step.
+
+        Corrected 2026-12-14. This test asserted `pre >= climb` and passed
+        at 390 >= 377.1 while the arm was unmeasurable: the recorder opens
+        its reference window PRE_ROLL seconds before the step, so the
+        figure that has to clear the climb is the LEAD, pre-measurement
+        minus pre-roll. At 390/90 the window ran t=300-390s, inside the
+        steepest stretch of jvm-like's S-curve, and the median it exists
+        to hold still was climbing through it. A weaker invariant that
+        passes while the thing it protects is broken is the bug."""
         try:
             import yaml
         except ImportError:
@@ -979,12 +988,29 @@ class TheHarnessHoldsTheArmsIdentical(unittest.TestCase):
         with open(os.path.join(HERE, "run-probe.sh")) as f:
             src = f.read()
         pre = float(re.search(r"^PRE_MEASUREMENT=(\d+)$", src, re.MULTILINE).group(1))
-        self.assertGreaterEqual(pre, climb,
+        pre_roll = float(re.search(r"^PRE_ROLL=(\d+)$", src, re.MULTILINE).group(1))
+        lead = pre - pre_roll
+        # The 1.2 is the tolerance rule the presets themselves state --
+        # max(20% of the measured gap, half the window, half the observed
+        # range) -- whose relative term binds for jvm-like at 75.4s. A lead
+        # of exactly `climb` refuses the slow half of runs: the five
+        # calibration reps ran 322.67-421.15s against a 377.1s mean.
+        self.assertGreaterEqual(lead, climb * 1.2,
                                 f"jvm-like declares a {climb}s climb but the "
-                                f"pre-measurement is {pre}s: that arm's own reference "
-                                f"pods would still be ramping at the measurement step, so "
-                                f"seeding them warm would make the reference a cold pod's "
-                                f"capacity (Finding 5's confound in a different costume)")
+                                f"pre-measurement is {pre}s against a {pre_roll}s pre-roll, "
+                                f"leaving a {lead}s lead before the recorder's reference "
+                                f"window opens: that window would sample this arm's own "
+                                f"REFERENCE pods while they are still ramping, making the "
+                                f"reference a climbing pod's capacity (Finding 5's confound "
+                                f"in a different costume) -- needs {climb * 1.2}s")
+        # And the gate in the script has to be the one on the lead, not the
+        # superseded one on the total, or this file and the harness would
+        # hold two different rules.
+        self.assertIn("LADDER_LEAD=$((PRE_MEASUREMENT - PRE_ROLL))", src,
+                      "run-probe.sh no longer derives the lead it gates on")
+        self.assertIn("$((CLIMB * 12))", src,
+                      "run-probe.sh no longer gates the lead against the climb plus "
+                      "the preset's stated 20% tolerance")
         # And the liveness runway has to outlast the same climb, or a
         # dialled pod is killed mid-climb and the run is refused for a
         # restart it was set up to suffer.

@@ -58,6 +58,14 @@ climb; and the **HPA is attached at the measurement step**, not before the ladde
 dialled arm's burning reference pods cannot fire it early. Expect ~20 min per repeat, ~2 h
 for the 2 × 3 matrix.
 
+> **Corrected 2026-12-14 by the first live `jvm-like` run.** The ≥ 390 s figure above is
+> superseded: it states the rule on the pre-measurement *total*, and the figure that has to
+> clear the climb is the total **minus the recorder's pre-roll**, because that pre-roll is
+> the reference window the newcomer is judged against. The pre-measurement is now **600 s**
+> (60+60+480), leaving a **510 s lead**, and the gate carries the preset's stated ± 20 %
+> tolerance (453 s required). ~25 min per repeat, ~2.5 h for the 2 × 3 matrix. See the
+> change-log entry for that date.
+
 **Decision 2 — what F4 measures (2026-11-22).** Headline: violation of the SLO the
 application declares — `files/metadata.yaml` gives `catalog` `latency_p99_ms: 150,
 error_rate_max: 0.01` — so the threshold comes from the Metadata interface and §6 stays a
@@ -270,7 +278,9 @@ measurement that argued for them, kept as the evidence trail:
 
 - the profile's pre-measurement goes to **>= ~390 s in BOTH arms** (the profile stays one
   identical file, so the `off` arm simply gets a longer, harmless ladder), costing ~3.5 min
-  per repeat -- about 20 min per repeat, ~2 h for the 2 x 3 matrix;
+  per repeat -- about 20 min per repeat, ~2 h for the 2 x 3 matrix. **Superseded
+  2026-12-14: 600 s, a 510 s lead, ~25 min per repeat** -- the rule belongs on the lead, not
+  on the total;
 - the liveness runway widens past the climb -- `failureThreshold` 30 gives 180 + 290 =
   **470 s** of runway against the 377 s climb, where the current 180/6 gives only 240 s and
   a dialled pod would be liveness-killed mid-climb, ending the run;
@@ -329,11 +339,35 @@ except `reset`: the run used `--no-reset`, so `is_measurement` is `false` and it
 pooled with matrix repeats. That is the intended verdict for a go/no-go cell -- the figures
 above are evidence that the apparatus produces an F4, not F4 itself.
 
-**Status: the matrix is the only task left.** `run-matrix.sh --repeats 3` is written and
-tested; the `jvm-like` arm has never been run live, so its 377 s climb inside the widened
-runway, and whether a dialled newcomer's gap is measurable at all, are the open questions.
+**Status: the matrix is the only task left, and the `jvm-like` arm has now had its first
+live exercise** (2026-12-14, `probe/runs/20261214T062602Z-jvm-like-r0`). It refused before
+spending any recording, and the refusal was correct: the reference window opened inside the
+climb. The pre-measurement is corrected to 600 s and the gate now binds the lead rather than
+the total. Still open, and what the re-run answers: whether a dialled newcomer's gap is
+measurable at all once the reference pods are genuinely past their climb.
 
 ## Spec Change Log
+
+- **2026-12-14 -- the first live `jvm-like` run corrects Decision 1b: the rule belongs on the
+  lead, not on the pre-measurement total.** `probe/runs/20261214T062602Z-jvm-like-r0` refused
+  at the ladder's achieved-rate check, reading **205.24 of 300 req/s** at t=300 s. That is not
+  a saturated request path -- stages 1 and 2 achieved 99.83 and 99.92 % of target, and the
+  same path served 400 req/s at share 1.0000 in `20261122T120651Z-off-confirm` -- it is the
+  dial's own declared capacity at t=300 s, which the preset's ramp puts in the 0.55-0.80
+  bracket. The gate was reading the treatment.
+  **The deeper defect the refusal exposed:** the recorder opens its reference window
+  `--pre-roll` seconds before the step, so at 390/90 that window ran t=300-390 s, the steepest
+  stretch of the S-curve, and the median that has to hold still inside a 0.05 epsilon was
+  climbing through it. `pre_measurement >= climb` passed at 390 >= 377.1 while the arm was
+  unmeasurable; the invariant needed is `pre_measurement - pre_roll >= climb`, with the
+  preset's stated 20 % tolerance, since the five calibration reps ran 322.67-421.15 s.
+  Changed: stage 3 of `profiles/discriminating-probe.yaml` 270 s -> **480 s**
+  (pre-measurement 600 s, lead 510 s against 453 s required); `run-probe.sh`'s gate now
+  derives `LADDER_LEAD` and refuses against `CLIMB * 1.2`, verified to refuse the superseded
+  390 s; `test_probe.py` asserts the lead rule and that the harness still carries it.
+  Unchanged: the operating point (Decision 1a), the HPA figures, the liveness runway, the
+  two-phase apply. Nothing Decision 1a established depends on stage 3's length, though its
+  confirm run was taken under the 390 s profile.
 
 - **2026-11-22 -- the renegotiated operating point is confirmed live; the matrix is
   unblocked.** Decisions 1a and 1b were settled by the human and the confirming pilot 1a

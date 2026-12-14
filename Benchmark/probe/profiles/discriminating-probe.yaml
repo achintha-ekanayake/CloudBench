@@ -48,7 +48,7 @@
 #        its own liveness probe (measured, Story 8.7 Finding 4). Applied
 #        to BOTH arms, because one procedure across the matrix is what
 #        "identical conditions" means.
-#   3.   the reference window: 300 req/s held for **270s**. Two jobs, and
+#   3.   the reference window: 300 req/s held for **480s**. Two jobs, and
 #        the longer of the two sizes it.
 #
 #        (a) It is what the recorder's pre-roll samples, because the
@@ -65,8 +65,26 @@
 #            `warm-at-start` would have made the reference a COLD pod's
 #            capacity -- the `AuthorityBaseline` confound in a different
 #            costume -- and their per-request CPU burn would have fired
-#            the HPA during the ladder. A pre-measurement of 60+60+270 =
-#            **390s** clears the 377.1s climb.
+#            the HPA during the ladder.
+#
+#            **Corrected 2026-12-14, after the first live `jvm-like`
+#            pilot.** 60+60+270 = 390s clears 377.1s and is still wrong,
+#            because what has to clear the climb is not the
+#            pre-measurement but the pre-measurement MINUS the recorder's
+#            pre-roll. The recorder opens its reference window 90s before
+#            the step, so at 390s that window ran t=300-390s -- the
+#            steepest stretch of the S-curve, capacity 0.55 -> 1.0 -- and
+#            the median it exists to hold still was climbing through it.
+#            The pilot refused at the same instant and for the same
+#            reason, reading 205 of the ladder's 300 req/s: 0.68 is the
+#            dial's own declared capacity at t=300s, not a saturated
+#            request path, which the same path disproves by serving
+#            400 req/s at share 1.0000 in the `off` arm.
+#            60+60+480 = **600s** leaves a 510s lead before the recorder
+#            starts, which clears 377.1s with the +/-75s tolerance the
+#            preset states and covers the slowest of its five calibration
+#            reps (421.15s). `run-probe.sh` gates on the lead, not on the
+#            total, and `test_probe.py` holds it to the same rule.
 #
 #        The `off` arm gets the same longer ladder, harmlessly: it is one
 #        identical profile file, which is the only form of "both arms were
@@ -98,12 +116,16 @@
 #   - the script's own defaults for the pre-measurement total and the
 #     measurement duration equal this file's, so the recorder's window and
 #     this file cannot drift apart silently;
-#   - **the pre-measurement total clears the dialled preset's own declared
-#     climb** -- `jvm-like`'s last `rampByTime` point, 377.1s. This is the
-#     invariant Decision 1b exists for, and it is checked against the
-#     preset file rather than restated here, so a preset with a longer
-#     climb fails the gate instead of silently producing a run whose
-#     reference pods were never warm.
+#   - **the pre-measurement total MINUS the recorder's pre-roll clears the
+#     dialled preset's own declared climb, with its stated 20% tolerance**
+#     -- `jvm-like`'s last `rampByTime` point is 377.1s, so the lead must
+#     be at least 453s and is 510s. This is the invariant Decision 1b
+#     exists for, it is checked against the preset file rather than
+#     restated here, so a preset with a longer climb fails the gate
+#     instead of silently producing a run whose reference pods were never
+#     warm -- and it is the TOTAL rather than the lead only until
+#     2026-12-14, when a live pilot showed the total clearing the climb
+#     while the reference window did not.
 
 stages:
   # --- warm-up ladder -------------------------------------------------
@@ -111,7 +133,7 @@ stages:
   - hold: {rate: 200, duration: 60s}
   # --- the reference window the recorder's pre-roll samples, and the
   #     stretch in which a dialled arm's reference pods finish climbing ---
-  - hold: {rate: 300, duration: 270s}
+  - hold: {rate: 300, duration: 480s}
   # --- the measurement: the step that fires the HPA --------------------
   - hold: {rate: 400, duration: 13m}
   # --- drain, so the load outlasts the recording -----------------------
