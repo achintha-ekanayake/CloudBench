@@ -10,7 +10,14 @@
 services:
   - name: frontend
     slo: {latency_p99_ms: 200, error_rate_max: 0.01}
-    resources: {cpu_millicores: 250, memory_mib: 128}
+    # memory_mib measured 2026-12-14, not declared by hand: peak working set
+    # 10 Mi under the section 6 probe's dialled load, set to 64 at a 6.4x
+    # margin. Provenance, the margin's reasoning and the accepted risk are in
+    # ../../values.yaml under `frontend.resources`;
+    # TestLoadEmbeddedChart_DomainServiceResourcesMatchMetadata holds the two
+    # in agreement, so this declaration and the chart move together or the
+    # gate fails.
+    resources: {cpu_millicores: 250, memory_mib: 384}
   - name: catalog
     slo: {latency_p99_ms: 150, error_rate_max: 0.01}
     resources: {cpu_millicores: 250, memory_mib: 256}

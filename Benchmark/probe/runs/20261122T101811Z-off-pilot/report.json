@@ -1,0 +1,261 @@
+{
+  "arm": "off",
+  "declared_slo_violation_seconds": 0.0,
+  "figures": {
+    "gap": {
+      "authority": null,
+      "created_to_ready_seconds": null,
+      "declared_gap_seconds": null,
+      "declared_rows": 0,
+      "gap_seconds": null,
+      "never_warmed_pods": [],
+      "newcomers": 0,
+      "pod": null,
+      "post_latch_min": null,
+      "ready_seconds": null,
+      "seeded_pods": 2
+    },
+    "served": {
+      "epsilon": 0.05,
+      "fanout_ratio": 1.0000047370720813,
+      "median_served_rate": 399.9995740478794,
+      "min_served_rate": 299.9921727365358,
+      "offered_rate": 400.0,
+      "shortfall_requests": 2908.677973169624,
+      "shortfall_seconds": 48.000926057000015,
+      "unusable_seconds": 0.0,
+      "usable_rounds": 781
+    },
+    "slo": {
+      "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+      "threshold_ms": 150.0,
+      "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+      "unusable_seconds": 0.0,
+      "violating_rounds": 0,
+      "violation_seconds": 0.0,
+      "worst_pod_p95_ms": 4.750000000000001
+    }
+  },
+  "hpa": {
+    "max_replicas": 3,
+    "min_replicas": 2,
+    "name": "catalog",
+    "scale_target_ref": "Deployment/catalog",
+    "spec": {
+      "behavior": {
+        "scaleDown": {
+          "policies": [
+            {
+              "periodSeconds": 1800,
+              "type": "Pods",
+              "value": 1
+            }
+          ],
+          "selectPolicy": "Max",
+          "stabilizationWindowSeconds": 1800
+        },
+        "scaleUp": {
+          "policies": [
+            {
+              "periodSeconds": 15,
+              "type": "Pods",
+              "value": 1
+            }
+          ],
+          "selectPolicy": "Max",
+          "stabilizationWindowSeconds": 0
+        }
+      },
+      "maxReplicas": 3,
+      "metrics": [
+        {
+          "resource": {
+            "name": "cpu",
+            "target": {
+              "averageUtilization": 20,
+              "type": "Utilization"
+            }
+          },
+          "type": "Resource"
+        }
+      ],
+      "minReplicas": 2,
+      "scaleTargetRef": {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "name": "catalog"
+      }
+    },
+    "status_after": {
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-11-22T10:12:41Z",
+          "message": "recommended size matches current size",
+          "reason": "ReadyForNewScale",
+          "status": "True",
+          "type": "AbleToScale"
+        },
+        {
+          "lastTransitionTime": "2026-11-22T10:20:11Z",
+          "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+          "reason": "ValidMetricFound",
+          "status": "True",
+          "type": "ScalingActive"
+        },
+        {
+          "lastTransitionTime": "2026-11-22T10:14:11Z",
+          "message": "the desired count is within the acceptable range",
+          "reason": "DesiredWithinRange",
+          "status": "False",
+          "type": "ScalingLimited"
+        }
+      ],
+      "currentMetrics": [
+        {
+          "resource": {
+            "current": {
+              "averageUtilization": 18,
+              "averageValue": "47m"
+            },
+            "name": "cpu"
+          },
+          "type": "Resource"
+        }
+      ],
+      "currentReplicas": 2,
+      "desiredReplicas": 2
+    },
+    "status_at_settle": {
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-11-22T10:12:41Z",
+          "message": "recommended size matches current size",
+          "reason": "ReadyForNewScale",
+          "status": "True",
+          "type": "AbleToScale"
+        },
+        {
+          "lastTransitionTime": "2026-11-22T10:20:11Z",
+          "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+          "reason": "ValidMetricFound",
+          "status": "True",
+          "type": "ScalingActive"
+        },
+        {
+          "lastTransitionTime": "2026-11-22T10:14:11Z",
+          "message": "the desired count is within the acceptable range",
+          "reason": "DesiredWithinRange",
+          "status": "False",
+          "type": "ScalingLimited"
+        }
+      ],
+      "currentMetrics": [
+        {
+          "resource": {
+            "current": {
+              "averageUtilization": 17,
+              "averageValue": "42m"
+            },
+            "name": "cpu"
+          },
+          "type": "Resource"
+        }
+      ],
+      "currentReplicas": 2,
+      "desiredReplicas": 2
+    },
+    "target_cpu_utilization_percentage": 20
+  },
+  "hpa_scaled": false,
+  "is_measurement": true,
+  "measurement_stage": {
+    "achieved_rate": 399.99798914608226,
+    "configured_rate": 400,
+    "end_time": "2026-11-22T16:04:37.064912627+05:30",
+    "source_entry": 4,
+    "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+    "start_time": "2026-11-22T15:51:36.965260878+05:30"
+  },
+  "provenance": {
+    "arm": "off",
+    "conditions": "probe-s6,arm-off,rate-400,hpa-cpu-20pct,hpa-bounds-2-3,cpu-request-250m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-0",
+    "cpu_limit": "250m",
+    "cpu_request": "250m",
+    "ended_at": "2026-11-22T10:34:36Z",
+    "image": "cloudbench/catalog:dev",
+    "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+    "interval": "1s",
+    "measurement_seconds": 780,
+    "offered_rate": 400,
+    "pre_roll_seconds": 90,
+    "preset_file": "presets/off.yaml",
+    "preset_sha256": "6d55baf1bb40742893f3b9562a8666b9549af2442d27ebc3e2258491a371559a",
+    "profile_sha256": "1589cb7bf7397c93ea19f7e466d2890d0c5d919fd30068c608365fc93c4e5002",
+    "run_id": "20261122T101811Z-off-pilot",
+    "service": "catalog",
+    "started_at": "2026-11-22T10:18:36Z",
+    "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+    "thresholds_window_seconds": null,
+    "values_sha256": "ea21c3f1b28d6121e28c9891ec1d4502d744f50a5b212d0f6e9c27178c0ca9d7"
+  },
+  "ready_to_warmed_gap_seconds": null,
+  "repeat": 0,
+  "rows": [
+    {
+      "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 2",
+      "level": "PASS",
+      "rule": "autoscaler-owned"
+    },
+    {
+      "detail": "Deployment/catalog on CPU at 20%, bounds 2-3",
+      "level": "PASS",
+      "rule": "hpa"
+    },
+    {
+      "detail": "2 warm reference pods before the first scale",
+      "level": "PASS",
+      "rule": "seeding"
+    },
+    {
+      "detail": "the HPA never produced a measured-warm newcomer: either it did not scale (CPU stayed under target for the whole run) or the pod it added never latched warm inside the window. This is a datum about the arm, not a failed run -- but it contributes no Ready-to-warmed gap",
+      "level": "INFO",
+      "rule": "hpa scaled"
+    },
+    {
+      "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+      "level": "PASS",
+      "rule": "rate"
+    },
+    {
+      "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+      "level": "PASS",
+      "rule": "stage"
+    },
+    {
+      "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+      "level": "PASS",
+      "rule": "served load"
+    },
+    {
+      "detail": "781 rounds over 781s from t=90s, grouped by round_index",
+      "level": "INFO",
+      "rule": "window"
+    },
+    {
+      "detail": "run.json records no thresholds_window_seconds, so the figures start AT the step to the measurement rate. The recorder derives served rate, CPU and p95 over a trailing window, so the first window's worth of those figures still has the previous rung inside it and reads low -- in every run of every arm alike. Re-read this run with --settled-from <window seconds> for a figure that does not include the straddle",
+      "level": "INFO",
+      "rule": "figure start"
+    }
+  ],
+  "run": "20261122T101811Z-off-pilot",
+  "served_load_share": 0.999974307431738,
+  "served_rate_shortfall_requests": 2908.677973169624,
+  "served_rate_shortfall_seconds": 48.000926057000015,
+  "window": {
+    "grouping": "round_index",
+    "rounds": 781,
+    "seconds": 781.0000579402501,
+    "start_note": "run.json records no thresholds_window_seconds, so the figures start AT the step to the measurement rate. The recorder derives served rate, CPU and p95 over a trailing window, so the first window's worth of those figures still has the previous rung inside it and reads low -- in every run of every arm alike. Re-read this run with --settled-from <window seconds> for a figure that does not include the straddle",
+    "starts_at_seconds": 90.0
+  }
+}

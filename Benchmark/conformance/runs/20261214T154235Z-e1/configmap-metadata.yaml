@@ -1,0 +1,44 @@
+# CloudBench Metadata declaration (AD-12, ARCHITECTURE-SPINE.md). Static and
+# authored by hand, not generated -- shipped verbatim into the
+# "cloudbench-metadata" ConfigMap by ../templates/metadata-configmap.yaml.
+# services: every node in the topology -- the four domain services (each
+# declaring slo/resources) and the four datastores (kind: datastore, no
+# slo/resources). dependencies: every edge as {from, to, kind}, kind one of
+# sync/async/db/cache. Every dependencies[].to/.from must resolve to a
+# services[].name (Story 3.1's own acceptance criterion, checked by
+# TestLoadEmbeddedChart_MetadataConfigMap).
+services:
+  - name: frontend
+    slo: {latency_p99_ms: 200, error_rate_max: 0.01}
+    # memory_mib measured 2026-12-14, not declared by hand: peak working set
+    # 10 Mi under the section 6 probe's dialled load, set to 64 at a 6.4x
+    # margin. Provenance, the margin's reasoning and the accepted risk are in
+    # ../../values.yaml under `frontend.resources`;
+    # TestLoadEmbeddedChart_DomainServiceResourcesMatchMetadata holds the two
+    # in agreement, so this declaration and the chart move together or the
+    # gate fails.
+    resources: {cpu_millicores: 250, memory_mib: 64}
+  - name: catalog
+    slo: {latency_p99_ms: 150, error_rate_max: 0.01}
+    resources: {cpu_millicores: 250, memory_mib: 256}
+  - name: checkout
+    slo: {latency_p99_ms: 200, error_rate_max: 0.01}
+    resources: {cpu_millicores: 250, memory_mib: 128}
+  - name: orders
+    slo: {latency_p99_ms: 300, error_rate_max: 0.01}
+    resources: {cpu_millicores: 250, memory_mib: 256}
+  - name: postgres-catalog
+    kind: datastore
+  - name: postgres-orders
+    kind: datastore
+  - name: redis
+    kind: datastore
+  - name: nats
+    kind: datastore
+dependencies:
+  - {from: frontend, to: catalog, kind: sync}
+  - {from: frontend, to: checkout, kind: sync}
+  - {from: checkout, to: orders, kind: async}
+  - {from: catalog, to: redis, kind: cache}
+  - {from: catalog, to: postgres-catalog, kind: db}
+  - {from: orders, to: postgres-orders, kind: db}

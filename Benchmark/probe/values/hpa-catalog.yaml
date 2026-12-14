@@ -1,0 +1,89 @@
+# hpa-catalog.yaml -- the HPA itself, and NOTHING else, identical in both
+# arms of the section 6 probe (spec-s6-hpa-discriminating-probe).
+#
+# WHAT THIS IS. One Helm values overlay holding exactly one thing: the
+# autoscaler's bounds, its control law and its scaling behaviour.
+# `run-probe.sh` applies it to BOTH arms, and `analyse-probe.py` compares
+# the LIVE HPA's own fields across every admitted run, so the two arms
+# differ by exactly one file -- the preset.
+#
+# **IT IS APPLIED LATE, AT THE MEASUREMENT STEP** (Decision 1b). Everything
+# in this file renders a `HorizontalPodAutoscaler` object and touches no
+# pod template, so the second `helm upgrade` that adds it produces a
+# byte-identical Deployment and no rollout. That is what makes attaching
+# the instrument at a declared instant safe. The reason to attach it late:
+# the chart dials the whole `catalog` Deployment, so in the `jvm-like` arm
+# the two *reference* pods are themselves climbing during the ladder, and a
+# dialled pod's per-request CPU burn would push utilisation over any
+# workable target and fire the HPA before the measurement step -- leaving
+# three pods and nothing to scale out from. Anything that must be in place
+# from the pods' first instant lives in `probe-apparatus.yaml` instead.
+#
+# `run-probe.sh` reads the three numeric fields below out of this file
+# (with `sed`) BEFORE the HPA object exists, because it has to set the
+# replica floor operator-side first; it then verifies the live object
+# against the same figures once attached. One source of truth, checked from
+# both ends.
+#
+# THE HPA IS AN INSTRUMENT, NOT A SUBJECT. Nothing here ranks autoscalers
+# and nothing in CloudBench reads these objects: the control-plane has no
+# code that looks at an HPA, no endpoint changed shape, and
+# `docs/00-locked-definition-v3.md` stays at v3. The chart's own default is
+# `autoscaling.hpa.enabled: false` and this file does not change that
+# default -- it is an overlay a run applies.
+
+autoscaling:
+  hpa:
+    enabled: true
+    # `catalog` alone. The dial is only validated on `catalog` (three dials
+    # on one request path killed it -- see the presets' README), so dialling
+    # one service and autoscaling another would make the arms differ in two
+    # places at once.
+    services: [catalog]
+    # minReplicas 2 is not a convenience. `warmjudge.MinWarmPodsForMedian`
+    # is 2, and below it the newcomer is judged against the single-pod
+    # warmBaseline -- which Story 8.7's Finding 5 measured as up to 15.8%
+    # too high for a pod that shares the offered rate, so `warm` latches on
+    # a noise excursion instead of on the pod warming. The floor guarantees
+    # the two warm reference pods the median authority needs.
+    minReplicas: 2
+    # maxReplicas 3 keeps the run in the 2 -> 3 regime the calibration
+    # method was changed to, and on a single-node kind cluster (AD-11) a
+    # higher ceiling only buys Pending pods.
+    maxReplicas: 3
+    # --- Decision 1a: the target, against the 100 m request -------------
+    #
+    # 35 % of the 100 m request `probe-apparatus.yaml` sets. The pilot
+    # measured two warm pods at 400 req/s drawing 42-47 m, which is
+    # **42-47 %** of a 100 m request -- so the controller sits ~10 points
+    # above its target with two pods and fires, and lands near 28-31 % with
+    # three, below the target, which is where it settles.
+    #
+    # Decision 1's 20 % against a 250 m request did not fire: the same
+    # 42-47 m is 17-19 % there, under the target for the whole run. The
+    # offered rate is unchanged at 400 req/s -- the pilot proved the path
+    # carries it -- and so is the 250 m LIMIT the presets were calibrated
+    # under. Only the denominator moved.
+    targetCPUUtilizationPercentage: 35
+    # SET EXPLICITLY AND RECORDED, because unset is not neutral: Kubernetes
+    # applies a 300 s scale-DOWN stabilisation window by default, which on a
+    # run of this length silently dominates the result (values.yaml says
+    # so). Section 6 reads the scale-UP path, so:
+    behavior:
+      scaleUp:
+        # No stabilisation: the figure being measured is how long the new
+        # pod takes to become capacity, and a stabilisation window would
+        # add an interval of the controller's own to the front of it.
+        stabilizationWindowSeconds: 0
+        policies:
+          - {type: Pods, value: 1, periodSeconds: 15}
+      scaleDown:
+        # Longer than the whole run on purpose. Once the third pod is up,
+        # three pods read below the target, so an ordinary HPA would scale
+        # back down mid-measurement and the series would carry a flap rather
+        # than one scale-out. This pins the run to exactly one scale event;
+        # it is a condition of the measurement, recorded with it, and NOT a
+        # claim about how an HPA should be configured.
+        stabilizationWindowSeconds: 1800
+        policies:
+          - {type: Pods, value: 1, periodSeconds: 1800}

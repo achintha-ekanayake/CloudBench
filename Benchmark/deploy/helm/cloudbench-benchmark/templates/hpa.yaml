@@ -1,0 +1,131 @@
+{{- /*
+Horizontal Pod Autoscalers for the domain services -- experiment apparatus,
+off by default.
+
+WHY THIS EXISTS. Story 8.2 put CPU requests and limits on the four domain
+Deployments specifically so that "a CPU-based baseline such as an HPA can
+work", and every domain Deployment deliberately OMITS `replicas` (Story 2.2)
+so that an autoscaler owns that field. Both halves of that groundwork were
+shipped without ever rendering an actual HPA, so the claim was untested. This
+template closes it: it is the stock Kubernetes autoscaler, configured, not a
+new CloudBench capability.
+
+WHAT IT IS NOT. CloudBench does not autoscale itself and does not evaluate
+autoscalers (Locked Definition v3 section 1). An HPA here is a CONSUMER of
+the benchmark, stood up as a measuring instrument so that benchmark-side
+properties -- notably the Ready-to-warmed gap the warm-up dial controls --
+can be observed through something that reacts to them. Nothing in the
+control-plane reads these objects, and no interface response changes shape
+because one exists (AD-4, AD-16).
+
+RELATION TO THE AUTOSCALER-OWNED FLAG (Story 8.8). An HPA writes `replicas`
+through the Deployment's scale subresource directly, not through CloudBench's
+own scale() path, so the autoscaler-owned marker does NOT block it -- which
+is the intended division: the marker stops an OPERATOR scaling out from under
+a run, while the autoscaler is the thing legitimately owning the field. Set
+the marker when an HPA is driving a run.
+
+CONTRACT. One file ranging over the configured services rather than four
+near-identical per-service files: an HPA carries no per-service shape (unlike
+the Deployments, whose args, probes, volumes and dependencies all differ), so
+four copies would differ only in a name and would drift. Every service named
+in `autoscaling.hpa.services` gets exactly the same shape.
+
+Rendered only when `autoscaling.hpa.enabled` is true, so with the default
+values this file produces nothing at all and the chart's output is byte
+identical to before it existed.
+*/ -}}
+{{- if (default dict .Values.autoscaling).hpa }}
+{{- $hpa := .Values.autoscaling.hpa }}
+{{- if $hpa.enabled }}
+{{- $cfgFile := "templates/hpa.yaml" }}
+{{- $domain := list "frontend" "catalog" "checkout" "orders" }}
+
+{{- /* services: required, non-empty, and only the four scalable domain services. */ -}}
+{{- $services := $hpa.services | default list }}
+{{- if not (kindIs "slice" $services) }}
+{{- fail (printf "%s: autoscaling.hpa.services is a %s, not a list. Write the services to autoscale as a YAML list (for example [catalog]); a single bare name is a string and would be ranged over character by character." $cfgFile (kindOf $services)) }}
+{{- end }}
+{{- if eq (len $services) 0 }}
+{{- fail (printf "%s: autoscaling.hpa.enabled is true but autoscaling.hpa.services is empty, so this would render no HPA at all while reading as though autoscaling were on. Name at least one of %s, or set enabled to false." $cfgFile (join ", " $domain)) }}
+{{- end }}
+{{- range $svc := $services }}
+{{- if not (has $svc $domain) }}
+{{- fail (printf "%s: autoscaling.hpa.services contains %q, which is not one of this chart's four scalable domain services (%s). The control-plane, monitoring and datastore workloads are fixed infrastructure for a run -- autoscaling one of them would change the measuring apparatus mid-measurement, not the thing being measured." $cfgFile $svc (join ", " $domain)) }}
+{{- end }}
+{{- end }}
+
+{{- /* minReplicas / maxReplicas: a bound an autoscaler run is read against must be a
+     stated number, so neither is defaulted silently to something convenient. */ -}}
+{{- $min := $hpa.minReplicas }}
+{{- include "cloudbench.hpa.wholeNumber" (dict "cfgFile" $cfgFile "field" "autoscaling.hpa.minReplicas" "value" $min "why" "The floor an autoscaler is allowed to scale down to is part of what a run measures.") }}
+{{- if lt ($min | int) 1 }}
+{{- fail (printf "%s: autoscaling.hpa.minReplicas = %v is below 1. An HPA cannot scale a Deployment to zero replicas (that needs a different controller), and a benchmark with no pods serves no traffic to measure." $cfgFile $min) }}
+{{- end }}
+{{- $max := $hpa.maxReplicas }}
+{{- include "cloudbench.hpa.wholeNumber" (dict "cfgFile" $cfgFile "field" "autoscaling.hpa.maxReplicas" "value" $max "why" "There is no safe default: on a single-node kind cluster (AD-11) an unbounded ceiling fills the node with Pending pods, and a run whose pods never schedule measures the scheduler, not the benchmark.") }}
+{{- if lt ($max | int) ($min | int) }}
+{{- fail (printf "%s: autoscaling.hpa.maxReplicas = %v is below autoscaling.hpa.minReplicas = %v. Kubernetes rejects this, and it reads as a ceiling when it is really a contradiction." $cfgFile $max $min) }}
+{{- end }}
+
+{{- /* The CPU utilisation target. This is the whole control law of a CPU-based HPA,
+     so it is required rather than defaulted -- see values.yaml for why the figure
+     interacts with request == limit. */ -}}
+{{- $target := $hpa.targetCPUUtilizationPercentage }}
+{{- include "cloudbench.hpa.wholeNumber" (dict "cfgFile" $cfgFile "field" "autoscaling.hpa.targetCPUUtilizationPercentage" "value" $target "why" "This single figure IS the control law of a CPU-based HPA, so a run cannot be reported without stating it.") }}
+{{- if or (lt ($target | int) 1) (gt ($target | int) 100) }}
+{{- fail (printf "%s: autoscaling.hpa.targetCPUUtilizationPercentage = %v is outside 1-100. Utilisation is a percentage of the container's CPU REQUEST, and because this chart sets request == limit on every domain service (see values.yaml), a pod cannot exceed 100%%: a target above it can never be reached and the HPA would scale out forever." $cfgFile $target) }}
+{{- end }}
+
+{{- range $svc := $services }}
+{{- $svcCfg := index $.Values $svc }}
+{{- /* An HPA targeting CPU utilisation is computed against the container's CPU
+     REQUEST. Without one the metrics API returns no utilisation, `kubectl get hpa`
+     shows <unknown>, and the HPA silently never scales -- a run that looks
+     configured, produces a flat replica count, and is indistinguishable from an
+     autoscaler that correctly decided to do nothing. Refuse at render time. */ -}}
+{{- $req := ((default dict (default dict $svcCfg.resources).requests).cpu) }}
+{{- if not $req }}
+{{- fail (printf "%s: autoscaling.hpa.services names %q, but %s.resources.requests.cpu is not set. An HPA's CPU utilisation is a percentage OF THE REQUEST, so with no request the metrics API returns no utilisation, the HPA reports <unknown> and never scales -- which looks exactly like an autoscaler that chose to do nothing. Set the request (Story 8.2 put one on every domain service for this reason) or remove %q from the list." $cfgFile $svc $svc $svc) }}
+{{- end }}
+---
+# HPA for {{ $svc }} -- literal name, no fullname prefixing (AD-20), matching
+# the Deployment it targets. autoscaling/v2 is the current API: v2beta* are
+# gone and v1 cannot express `behavior`, without which scale-down
+# stabilisation is an invisible 300s default that dominates any short run.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $svc }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $svc }}
+    app.kubernetes.io/part-of: cloudbench-benchmark
+    # Marks this object as experiment apparatus rather than part of the
+    # benchmark proper, so a teardown or an audit can tell them apart.
+    cloudbench.io/role: experiment-apparatus
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $svc }}
+  minReplicas: {{ $min | int }}
+  maxReplicas: {{ $max | int }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $target | int }}
+  {{- /* behavior is passed through verbatim and omitted entirely when unset, so
+       an unconfigured run gets Kubernetes' OWN documented defaults (notably the
+       300s scale-down stabilisation window) rather than a figure this chart
+       invented. A run that tunes it must say so in its own record. */ -}}
+  {{- with $hpa.behavior }}
+  behavior:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

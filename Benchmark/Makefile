@@ -98,7 +98,7 @@ load-calibration-images-k3d: build-calibration-images
 GO_PKGS ?= ./...
 
 .PHONY: verify
-verify: build vet fmt-check test check-calibration check-trace-replay
+verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance
 
 # The calibration analysis tools decide what ships: check-run.py decides
 # which runs are measurements, runs/citable.txt lists the ones that passed,
@@ -130,6 +130,37 @@ check-calibration:
 check-trace-replay:
 	@command -v python3 >/dev/null 2>&1 || { echo "check-trace-replay: python3 not found, SKIPPED (the trace-replay tools are unverified in this run)"; exit 0; }
 	cd trace-replay && python3 test_trace_replay.py
+
+# The probe tool decides what paper 1's figure F4 may QUOTE: analyse-probe.py
+# decides which probe runs are measurements, which repeats are excluded and
+# why, and whether the two arms were comparable at all -- and a figure whose
+# arms differ in more than the preset is not evidence for anything section 6
+# claims. It is Python, so `go test` never sees it, and it is the third tool
+# in this repo to be in that position: check-calibration and
+# check-trace-replay above both exist because the first two shipped
+# untested. Its fixtures are synthesised in a tempdir, so the suite needs no
+# cluster run and takes under a second.
+#
+# Skipped, loudly, when python3 is absent -- same treatment, same reason.
+.PHONY: check-probe
+check-probe:
+	@command -v python3 >/dev/null 2>&1 || { echo "check-probe: python3 not found, SKIPPED (the probe tools are unverified in this run)"; exit 0; }
+	cd probe && python3 test_probe.py && python3 test_render_f4.py
+
+# analyse-e1.py decides what the E1 conformance run may claim in paper 1's
+# table T1 -- one row per CloudBench interface, and a row with no positive
+# evidence is UNPROVEN rather than a pass. Same reason as check-probe: a
+# grader that passes everything is indistinguishable from no grader, and
+# two of its fixtures are failures this project actually hit (a stale
+# Metadata copy served for hours after the ConfigMap moved, and a scale()
+# correctly refused autoscaler_owned being mistakable for a broken
+# interface).
+#
+# Skipped, loudly, when python3 is absent.
+.PHONY: check-conformance
+check-conformance:
+	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }
+	cd conformance && python3 test_e1.py
 
 .PHONY: build
 build:

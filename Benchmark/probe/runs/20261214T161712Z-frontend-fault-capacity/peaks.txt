@@ -1,0 +1,4 @@
+   frontend  peak 293.8 MiB
+   checkout  peak 24.9 MiB
+   orders    peak 12.6 MiB
+   catalog   peak 46.4 MiB

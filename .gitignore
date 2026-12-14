@@ -28,3 +28,8 @@ Benchmark/calibration/catalog-java/target/
 # Copyright is not ours to redistribute, and the anonymised artifact mirror
 # must not carry them. Same convention as ~/github_projects/lit-review.
 paper/references/
+
+# The E1 conformance harness builds the control-plane CLI here to exercise
+# the Lifecycle interface (which is a CLI, not an HTTP route). Build output,
+# not evidence.
+Benchmark/conformance/bin/

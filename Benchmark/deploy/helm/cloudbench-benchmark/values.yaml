@@ -230,6 +230,75 @@
 # be churn.
 # ---------------------------------------------------------------------------
 
+# Horizontal Pod Autoscaler (experiment apparatus, off by default)
+#
+# The stock Kubernetes autoscaler, configured against the domain services.
+# It is NOT a CloudBench capability: the Locked Definition (v3 section 1) says
+# this project does not evaluate autoscalers, and nothing here changes that.
+# An HPA is stood up as a MEASURING INSTRUMENT -- a consumer that reacts to
+# the benchmark, so benchmark-side properties (above all the Ready-to-warmed
+# gap the warm-up dial above controls) can be observed through something whose
+# behaviour depends on them. No control-plane code reads these objects and no
+# interface response changes shape when one exists (AD-4, AD-16).
+#
+# Two pieces of groundwork already shipped for exactly this and were never
+# exercised: Story 8.2 put CPU requests and limits on all four domain services
+# so "a CPU-based baseline such as an HPA can work", and Story 2.2 omits
+# `replicas` from every domain Deployment so an autoscaler owns the field.
+# templates/hpa.yaml is what finally renders one.
+#
+# Off by default, and off means off: with `enabled: false` the template
+# produces no document at all, so the chart's rendered output is byte
+# identical to before it existed.
+#
+# Nothing here is defaulted to a convenient number. `maxReplicas` and
+# `targetCPUUtilizationPercentage` are both null and the render FAILS if
+# either is left that way while enabled, for the same reason no warm-up
+# figure ships above: a bound or a control law a run is read against has to
+# be a stated choice, recorded with the run, not a chart default nobody
+# noticed. `behavior` is omitted entirely when unset so an unconfigured run
+# gets Kubernetes' own documented defaults rather than this chart's invention.
+#
+# The one arithmetic trap, worth stating because it is silent: HPA CPU
+# utilisation is a percentage of the container's CPU REQUEST, and every domain
+# service below sets request == limit. A pod therefore cannot exceed 100%, so
+# a target above 100 can never be reached (the render rejects it), and a
+# target near 100 leaves an HPA almost no headroom to react within. With
+# request == limit == 250m, a target of 50 fires at 125m of actual use.
+#
+# Interaction with the autoscaler-owned marker (Story 8.8): an HPA writes
+# `replicas` through the scale subresource directly, not through CloudBench's
+# scale() path, so the marker does not block it. That is the intended split --
+# the marker stops an operator scaling out from under a run, while the HPA is
+# the thing legitimately owning the field. Set the marker when an HPA drives a
+# run.
+autoscaling:
+  hpa:
+    # enabled: render HPAs at all. false renders nothing.
+    enabled: false
+    # services: which of frontend/catalog/checkout/orders get an HPA. A YAML
+    # list; an empty list while enabled is a render error, since it reads as
+    # autoscaling being on while producing nothing. Infrastructure workloads
+    # (control-plane, Prometheus, metrics-server, datastores) are refused:
+    # autoscaling the apparatus changes the instrument mid-measurement.
+    services: []
+    # minReplicas: the floor. 1 is the Kubernetes minimum -- an HPA cannot
+    # reach zero.
+    minReplicas: 1
+    # maxReplicas: the ceiling. MUST be set when enabled. There is no safe
+    # default: on a single-node kind cluster (AD-11) an unbounded ceiling
+    # fills the node with Pending pods, and a run whose pods never schedule
+    # measures the scheduler rather than the benchmark.
+    maxReplicas: null
+    # targetCPUUtilizationPercentage: the whole control law. MUST be set when
+    # enabled; 1-100 (see the request == limit note above).
+    targetCPUUtilizationPercentage: null
+    # behavior: passed through verbatim to the HPA's own `behavior` block, or
+    # omitted when empty. Worth setting explicitly for short runs: left unset,
+    # Kubernetes applies a 300s scale-DOWN stabilisation window, which on a
+    # run shorter than a few minutes silently dominates the result.
+    behavior: {}
+
 controlPlane:
   image:
     repository: cloudbench/control-plane
@@ -243,12 +312,72 @@ frontend:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8080
-  # Default figures are metadata.yaml's declared resources for frontend, as a
-  # visible placeholder (request equals limit). Replace with measured values
-  # after the first capacity run; requests drive an HPA's CPU utilisation.
+  # MEASURED 2026-12-14, under the section 6 probe's own dialled load: the
+  # full `probe/profiles/discriminating-probe.yaml` (ladder to 300 req/s,
+  # then 400 req/s held 13m) with `jvm-like` on `catalog`, catalog pinned at
+  # 2 replicas and no HPA -- the worst case for this pod's queue, since the
+  # third pod never arrives to take a share. Sampled every 5s for 23m.
+  #
+  #   memory  min 7 / median 9 / PEAK 10 Mi, flat: no upward trend across
+  #           the whole run, so nothing here grows with time at this rate
+  #   cpu     peak 199m, which is 80% of the 250m limit below
+  #
+  # THE MEMORY LIMIT BELOW IS SET FROM THAT PEAK: 64Mi, a 6.4x margin on the
+  # measured 10 Mi, down from the 128Mi placeholder.
+  #
+  # Why 6.4x rather than something closer to the peak. Go's default GOGC lets
+  # the heap double between collections, so a limit near the working set is a
+  # limit near an OOMKill; and the regime this pod was actually observed
+  # failing in is the one below, which 10 Mi does not describe.
+  #
+  # SUPERSEDED 2026-12-14 (same day) -- 64Mi became 384Mi. The 10 Mi figure
+  # was NOT wrong: re-measured against cgroup v2's own high-water mark
+  # (`memory.peak`, which no sampling interval can miss, unlike the
+  # metrics-server average `kubectl top` reports), the unfaulted peak at
+  # 200 req/s is 10.6 Mi. What was wrong is that nothing had ever injected a
+  # fault during the sizing run. With a `latency` fault on `catalog` at the
+  # same 200 req/s, frontend's peak is 293.8 Mi -- 27.7x the unfaulted peak
+  # and 4.6x the limit it had been given. It plateaus at ~286.5 Mi from
+  # t+120s and does not move for the next two minutes, and resident memory
+  # drains to 32.8 Mi once the fault clears, so this is a bounded in-flight
+  # queue and not a leak. Measured in
+  # `probe/runs/20261214T161712Z-frontend-fault-capacity` (NOTES.md there
+  # carries the stage table and the two failed attempts before it).
+  #
+  # 384Mi is 293.8 Mi x 1.31. The margin is relative-smaller than the old
+  # 6.4x and absolute-larger (90 Mi of headroom against 54 Mi): a measured
+  # peak that plateaus needs headroom for the next condition nobody has
+  # exercised yet, not a multiple of itself. The node has 30.6 GiB
+  # allocatable, so Guaranteed QoS at this size costs nothing that matters
+  # here. Request still equals limit, so the pod stays Guaranteed and
+  # requests drive an HPA's CPU utilisation.
+  #
+  # This also retires the "unexplained 128Mi failure" that the superseded
+  # text below treated as a possible 46-day leak: a pod that needs ~290 Mi
+  # under a slow upstream passes 128Mi as readily as it passes 64Mi, so no
+  # leak is required to account for it.
+  #
+  # WHAT THIS DOES NOT FIX: frontend bounds nothing in flight. A slow
+  # upstream converts offered load into resident memory at roughly 1.4 Mi
+  # per req/s at this rate, so a slower upstream or a higher rate needs a
+  # bigger number again. Sizing the limit makes the benchmark survive the
+  # condition; bounding the queue is the actual fix and is recorded in
+  # deferred-work.md as a code change.
+  #
+  # It is the CPU limit that is close: 199m of 250m at 400 req/s, which is one
+  # reason 400 req/s is a stated limitation of the probe rather than a rate
+  # the chart's defaults were calibrated for (the presets were calibrated at
+  # 200 req/s on `catalog` alone). CPU stays at 250m: 199m is a measured peak
+  # under the worst case, and trimming the only headroom the request path has
+  # at the probe's rate would buy nothing.
+  #
+  # `checkout` and `orders` measured 24.9 Mi and 12.6 Mi of peak against 128Mi
+  # and 256Mi in the FAULTED run above, and `catalog` 46.4 Mi against 256Mi --
+  # all comfortably inside, so this stays a frontend-specific correction and
+  # one measured service is still not a licence to resize three.
   resources:
-    requests: {cpu: 250m, memory: 128Mi}
-    limits: {cpu: 250m, memory: 128Mi}
+    requests: {cpu: 250m, memory: 384Mi}
+    limits: {cpu: 250m, memory: 384Mi}
   # warmup: this service's own warm-up dial (SPEC-autoscaler-readiness
   # CAP-2, AD-24/AD-25), off by default. The schema is below; what every key
   # means, which are mandatory, what is rejected and which template enforces
