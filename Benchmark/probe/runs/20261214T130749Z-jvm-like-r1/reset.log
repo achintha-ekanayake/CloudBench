@@ -1,0 +1,10 @@
+reset: catalog -> 2 replicas
+  validate                 ok: target catalog=2, offered 200 req/s, window 1m0s, warmSustainedFor 30s (30 rounds at 1s), wait budget 6m0s
+  autoscaler-owned guard   ok: flag is clear, so no run is active
+  inspect                  ok: catalog has 3 desired replica(s) and 3 Ready pod(s)
+  load gate                ok: not applicable: 3 Ready pod(s) is at or above warmjudge's 2, so the reference is the live median at the newcomer's own load and the stored baseline is never consulted
+  scale                    ok: patched catalog from 3 to 2 replica(s), held until the pods already present had a full 1m0s window of history
+  wait for warm            ok: 2 of 2 replica(s) Ready and warm after 1m1s: catalog-7f84bdf4fd-nfmw9 (assumed: already serving before the reset began), catalog-7f84bdf4fd-rhc9d (assumed: already serving before the reset began); served-load check ran and passed
+  purge backlog            ok: purged 504309 message(s) from the checkout stream (the stream, its file storage and orders' durable consumer are left in place)
+  episode id               ok: recorded episode 20261214T133307Z-4cb085dc at 2026-12-14T13:33:07Z
+reset: complete -- episode 20261214T133307Z-4cb085dc is the new baseline

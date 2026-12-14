@@ -2,7 +2,7 @@
 title: 'Section 6 discriminating probe: HPA at warm-up off vs jvm-like'
 type: 'feature'
 created: '2026-11-22'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '3b47133b00c02ba1f471e29b828d3b9b03cd53cd'
@@ -130,7 +130,7 @@ off by default; no second warm or SLO verdict rule — `internal/warmjudge` is t
 - [x] Pilot one cell live, confirming ~400 req/s is actually achieved -- the go/no-go Schedule A never reached. **Run, clean, admitted: `probe/runs/20261122T101811Z-off-pilot`. 400 req/s is achieved AND carried (served load 1.000 of offered). The verdict is NO-GO on the operating point: the HPA read 17-18 % against its 20 % target and never scaled. See Implementation Notes.**
 - [x] Decision 1a's confirming pilot: served rate and per-pod CPU unchanged under a 100 m request before the matrix runs. **Run, clean: `probe/runs/20261122T120651Z-off-confirm`. Per-pod CPU 42 m, identical to the 42 m `metrics-server` read in the 20 % pilot, so the request change moved the denominator and nothing else; served rate 400.0 with share 1.0000 of offered. The target now fires: the HPA scaled 2 -> 3 and a Ready-to-warmed gap was measured. See Implementation Notes.**
 - [x] `Benchmark/probe/run-matrix.sh` -- both arms × N repeats, strictly serialised; owns the order and no rule.
-- [ ] Run the matrix: 2 arms × ≥3 repeats, serialised, episode reset between repeats; then analyse. **UNBLOCKED as of the confirming pilot -- the operating point fires and produces a gap. Not yet run: ~2 h serialised, and the `jvm-like` arm has never been exercised live, so its 377 s climb against the widened 470 s liveness runway is still unmeasured. Re-install the chart and reset the episode first -- the cluster the pilots ran on has since accumulated restarts across suspends.**
+- [x] Run the matrix: 2 arms × ≥3 repeats, serialised, episode reset between repeats; then analyse. **Run 2026-12-14, `run-matrix.sh --repeats 3`, exit 0: six cells, all admitted, comparability PASS. `runs/matrix-20261214T142353Z.json`.**
 
 **Acceptance Criteria:**
 - Given both arms and ≥3 repeats each, when `analyse-probe.py` runs over the matrix, then it reports per-arm declared-SLO violation time, served-rate shortfall and Ready-to-warmed gap with each run's provenance, naming any repeat it excluded and why.
@@ -339,15 +339,46 @@ except `reset`: the run used `--no-reset`, so `is_measurement` is `false` and it
 pooled with matrix repeats. That is the intended verdict for a go/no-go cell -- the figures
 above are evidence that the apparatus produces an F4, not F4 itself.
 
-**Status: the matrix is the only task left, and the `jvm-like` arm has now had its first
-live exercise** (2026-12-14, `probe/runs/20261214T062602Z-jvm-like-r0`). It refused before
-spending any recording, and the refusal was correct: the reference window opened inside the
-climb. The pre-measurement is corrected to 600 s and the gate now binds the lead rather than
-the total. Still open, and what the re-run answers: whether a dialled newcomer's gap is
-measurable at all once the reference pods are genuinely past their climb.
+**Status: done -- the matrix ran on 2026-12-14 and F4's data exists.** Six cells, 2 arms x 3
+repeats, strictly serialised, ~25 min each; every cell `is_measurement: true`, nothing
+excluded, and `[PASS] comparability` across profile, offered rate, HPA settings, image
+digest, runway and thresholds, with only the preset differing
+(`runs/matrix-20261214T142353Z.json`).
+
+| figure | `off` (n=3) | `jvm-like` (n=3) |
+|---|---|---|
+| Ready-to-warmed gap | mean 6.30 s, median 6.60, min 5.68, max 6.61, range 0.93 | mean 384.36 s, median 386.69, min 376.62, max 389.76, range 13.14 |
+| declared-SLO violation | mean 0.00 s | mean 2.00 s, median 0.00, max 6.00 |
+| served-rate shortfall | mean 0.00 s | mean 0.00 s |
+
+The question the matrix was run to answer -- whether a dialled newcomer's gap is measurable
+at all once the reference pods are genuinely past their climb -- is answered yes: 384.36 s
+against 6.30 s, the arms' ranges not touching (376.62 min against 6.61 max), and the
+separation clearing the dialled arm's own tolerance band (20 % of 384.36 = 76.9 s) about
+five times over. The dial declared warm 15.10, 4.62 and 12.66 s early, all inside the
+preset's ± 75 s.
+
+**What may not be claimed from it.** Served-rate shortfall is 0.00 s in all six cells, and
+declared-SLO violation does not separate the arms: the `jvm-like` 2.00 s mean comes entirely
+from `r3` (6.00 s, worst p95 164.05 ms), the other two reading 0.00 s at p95 90.96 and
+86.91 ms, so with range equal to max the mean sits inside its own noise band. Section 6 may
+state that a dialled service at this operating point costs warm-up time, not throughput and
+not -- reliably -- latency. Decision 2 named SLO violation as the headline; the measurement
+overrides it, and the gap is the headline.
+
+**Not done here, and tracked outside this spec:** F4's visual. `cmd/scaleout-report` is built
+and has never been run over a run directory; no figure image exists, only the numbers above.
 
 ## Spec Change Log
 
+- **2026-12-14 -- the matrix ran; F4's data exists and the headline figure changes.** Six
+  cells, all admitted, comparability PASS (`runs/matrix-20261214T142353Z.json`). The
+  Ready-to-warmed gap separates the arms 384.36 s against 6.30 s with no overlap; the other
+  two figures do not separate them at all. Decision 2 (2026-11-22) named declared-SLO
+  violation as the headline on the reasoning that the threshold comes from the Metadata
+  contract; that reasoning still holds for *where the threshold comes from*, but the measured
+  figure carries no separation, so the gap is what section 6 reports first and the SLO figure
+  is reported beside it as a null result. Status moved to done.
 - **2026-12-14 -- the first live `jvm-like` run corrects Decision 1b: the rule belongs on the
   lead, not on the pre-measurement total.** `probe/runs/20261214T062602Z-jvm-like-r0` refused
   at the ladder's achieved-rate check, reading **205.24 of 300 req/s** at t=300 s. That is not

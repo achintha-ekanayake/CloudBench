@@ -120,7 +120,15 @@ offered-load profile, replayed identically, >=3 repetitions. Report SLO violatio
 the Ready-to-warmed gap the scaler was blind to. **Figure F4.**
 **Framing guard:** if a sentence here starts to read as HPA-vs-KEDA, it is wrong. No
 ranking. KEDA and the RL scaler are paper 2.
-*Status: not yet run. The minimum new work for paper 1.*
+*Status: **measured 2026-12-14.** 2 arms x 3 repeats, serialised, all six cells admitted
+(`is_measurement: true`) and the analyser PASSed comparability -- profile, offered rate, HPA
+settings, image digest, runway and thresholds identical, only the preset differing.
+Ready-to-warmed gap: **6.30 s mean** (`off`, range 0.93 s) against **384.36 s** (`jvm-like`,
+range 13.14 s) -- 61x, with no overlap between the arms' ranges. Served-rate shortfall is
+0.00 s in every cell of both arms, and declared-SLO violation separates the arms only weakly
+(0.00 s against a 2.00 s mean carried entirely by one cell at 6.00 s). **The gap is F4; the
+other two figures must be reported as not separating the arms.** Data:
+`Benchmark/probe/runs/matrix-20261214T142353Z.json`. The figure itself is not yet rendered.*
 
 ### §7 Related work — 0.75 pp
 Three shelves, per `related-work.md`:

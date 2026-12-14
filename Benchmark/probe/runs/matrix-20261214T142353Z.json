@@ -1,0 +1,1740 @@
+{
+  "matrix": {
+    "arms": {
+      "jvm-like": {
+        "declared_slo_violation_seconds": {
+          "max": 6.000983074333362,
+          "mean": 2.000327691444454,
+          "median": 0.0,
+          "min": 0.0,
+          "n": 3,
+          "range": 6.000983074333362,
+          "values": [
+            0.0,
+            0.0,
+            6.000983074333362
+          ]
+        },
+        "preset_sha256": [
+          "6843a9670ba52f36c4973268cda40477cccb33a10ba259d85ecffc0447e41bf9"
+        ],
+        "ready_to_warmed_gap_seconds": {
+          "max": 389.759318897,
+          "mean": 384.356042396,
+          "median": 386.686284978,
+          "min": 376.622523313,
+          "n": 3,
+          "range": 13.136795584000026,
+          "values": [
+            386.686284978,
+            376.622523313,
+            389.759318897
+          ]
+        },
+        "repeats": 3,
+        "runs": [
+          "20261214T130749Z-jvm-like-r1",
+          "20261214T133308Z-jvm-like-r2",
+          "20261214T135831Z-jvm-like-r3"
+        ],
+        "runs_without_a_scale": [],
+        "served_rate_shortfall_seconds": {
+          "max": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "min": 0.0,
+          "n": 3,
+          "range": 0.0,
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "off": {
+        "declared_slo_violation_seconds": {
+          "max": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "min": 0.0,
+          "n": 3,
+          "range": 0.0,
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "preset_sha256": [
+          "6d55baf1bb40742893f3b9562a8666b9549af2442d27ebc3e2258491a371559a"
+        ],
+        "ready_to_warmed_gap_seconds": {
+          "max": 6.608312914999999,
+          "mean": 6.295919782000003,
+          "median": 6.599106359000004,
+          "min": 5.680340072000007,
+          "n": 3,
+          "range": 0.927972842999992,
+          "values": [
+            6.608312914999999,
+            5.680340072000007,
+            6.599106359000004
+          ]
+        },
+        "repeats": 3,
+        "runs": [
+          "20261214T115139Z-off-r1",
+          "20261214T121708Z-off-r2",
+          "20261214T124232Z-off-r3"
+        ],
+        "runs_without_a_scale": [],
+        "served_rate_shortfall_seconds": {
+          "max": 0.0,
+          "mean": 0.0,
+          "median": 0.0,
+          "min": 0.0,
+          "n": 3,
+          "range": 0.0,
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "comparability": [],
+    "comparable": true,
+    "excluded": [],
+    "notes": []
+  },
+  "runs": [
+    {
+      "arm": "off",
+      "declared_slo_violation_seconds": 0.0,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 7.0,
+          "declared_gap_seconds": null,
+          "declared_rows": 0,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +148.01s; latched for this pod's lifetime",
+          "gap_seconds": 6.608312914999999,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-cd646cd46-4fcbk",
+          "post_latch_min": 0.9532694708958274,
+          "post_latch_samples": 751,
+          "ready_seconds": 112.404417137,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 0.9999931418304113,
+          "median_served_rate": 400.0032365953946,
+          "min_served_rate": 394.9881352816197,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 0,
+          "violation_seconds": 0.0,
+          "worst_pod_p95_ms": 4.750000000000001
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 34,
+                  "averageValue": "34m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:02:22Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:02:22Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 39,
+                  "averageValue": "39m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:02:22Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.9992821912638,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T17:45:06.28946699+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T17:32:06.19026299+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "off",
+        "conditions": "probe-s6,arm-off,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-1",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T12:15:06Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/off.yaml",
+        "preset_sha256": "6d55baf1bb40742893f3b9562a8666b9549af2442d27ebc3e2258491a371559a",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T115139Z-off-r1",
+        "service": "catalog",
+        "started_at": "2026-12-14T11:52:06Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 6.608312914999999,
+      "repeat": 1,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.95 of the reference over 751 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T115139Z-off-r1",
+      "served_load_share": 1.0000043524351139,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 720.9993540676667,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    },
+    {
+      "arm": "off",
+      "declared_slo_violation_seconds": 0.0,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 7.0,
+          "declared_gap_seconds": null,
+          "declared_rows": 0,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +147.01s; latched for this pod's lifetime",
+          "gap_seconds": 5.680340072000007,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-54f57d7b78-c98br",
+          "post_latch_min": 0.9257994651330476,
+          "post_latch_samples": 752,
+          "ready_seconds": 112.33318779,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 1.0000018455514854,
+          "median_served_rate": 400.00135773586453,
+          "min_served_rate": 394.7920319811836,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 0,
+          "violation_seconds": 0.0,
+          "worst_pod_p95_ms": 4.750678765361531
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 33,
+                  "averageValue": "33m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:27:46Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:27:46Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 43,
+                  "averageValue": "43m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:27:46Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.99774843924877,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T18:10:30.483475234+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T17:57:30.383495999+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "off",
+        "conditions": "probe-s6,arm-off,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-2",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T12:40:30Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/off.yaml",
+        "preset_sha256": "6d55baf1bb40742893f3b9562a8666b9549af2442d27ebc3e2258491a371559a",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T121708Z-off-r2",
+        "service": "catalog",
+        "started_at": "2026-12-14T12:17:30Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 5.680340072000007,
+      "repeat": 2,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.93 of the reference over 752 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T121708Z-off-r2",
+      "served_load_share": 0.999994423388537,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 720.9989868810001,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    },
+    {
+      "arm": "off",
+      "declared_slo_violation_seconds": 0.0,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 7.0,
+          "declared_gap_seconds": null,
+          "declared_rows": 0,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +148.01s; latched for this pod's lifetime",
+          "gap_seconds": 6.599106359000004,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-6cc9886796-qzpjg",
+          "post_latch_min": 0.9648611880393057,
+          "post_latch_samples": 751,
+          "ready_seconds": 112.411080599,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 0.9999933685884337,
+          "median_served_rate": 400.00014327542056,
+          "min_served_rate": 394.6620905192552,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 0,
+          "violation_seconds": 0.0,
+          "worst_pod_p95_ms": 4.750000000000001
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 32,
+                  "averageValue": "32m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:53:04Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T12:53:04Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 42,
+                  "averageValue": "42m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T12:53:04Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.9977499492994,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T18:35:48.275462538+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T18:22:48.176128884+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "off",
+        "conditions": "probe-s6,arm-off,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-3",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T13:05:48Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/off.yaml",
+        "preset_sha256": "6d55baf1bb40742893f3b9562a8666b9549af2442d27ebc3e2258491a371559a",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T124232Z-off-r3",
+        "service": "catalog",
+        "started_at": "2026-12-14T12:42:48Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 6.599106359000004,
+      "repeat": 3,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.96 of the reference over 751 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T124232Z-off-r3",
+      "served_load_share": 0.999992135278926,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 721.0006567943333,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    },
+    {
+      "arm": "jvm-like",
+      "declared_slo_violation_seconds": 0.0,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 7.0,
+          "declared_gap_seconds": 371.58375554099996,
+          "declared_rows": 3,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +528.02s; latched for this pod's lifetime",
+          "gap_seconds": 386.686284978,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-7f84bdf4fd-lkvxw",
+          "post_latch_min": 0.932459380771049,
+          "post_latch_samples": 372,
+          "ready_seconds": 112.329261516,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 0.999996058930862,
+          "median_served_rate": 399.99941940979636,
+          "min_served_rate": 394.895450813887,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 0,
+          "violation_seconds": 0.0,
+          "worst_pod_p95_ms": 90.96153846153845
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T13:18:22Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:18:22Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:24:07Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 33,
+                  "averageValue": "33m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T13:18:22Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T13:18:22Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:18:22Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:18:22Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 39,
+                  "averageValue": "39m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T13:18:22Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.9987585230174,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T19:01:06.35148092+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T18:48:06.251585103+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "jvm-like",
+        "conditions": "probe-s6,arm-jvm-like,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-1",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T13:31:06Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/jvm-like.yaml",
+        "preset_sha256": "6843a9670ba52f36c4973268cda40477cccb33a10ba259d85ecffc0447e41bf9",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T130749Z-jvm-like-r1",
+        "service": "catalog",
+        "started_at": "2026-12-14T13:08:06Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 386.686284978,
+      "repeat": 1,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.93 of the reference over 372 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T130749Z-jvm-like-r1",
+      "served_load_share": 1.0000072184971305,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 720.9998575826664,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    },
+    {
+      "arm": "jvm-like",
+      "declared_slo_violation_seconds": 0.0,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 7.0,
+          "declared_gap_seconds": 372.001869788,
+          "declared_rows": 3,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +533.01s; latched for this pod's lifetime",
+          "gap_seconds": 376.622523313,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-598fb546c7-kjf5j",
+          "post_latch_min": 0.9520206077631554,
+          "post_latch_samples": 366,
+          "ready_seconds": 127.388924794,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 0.9999957247015544,
+          "median_served_rate": 400.0019300956403,
+          "min_served_rate": 394.7088973349553,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 0,
+          "violation_seconds": 0.0,
+          "worst_pod_p95_ms": 86.90789473684208
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T13:43:45Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:43:45Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:49:00Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 33,
+                  "averageValue": "33m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T13:44:00Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T13:43:45Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:43:45Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T13:43:45Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 43,
+                  "averageValue": "43m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T13:44:00Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.9977843020576,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T19:26:29.311469845+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T19:13:29.211833869+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "jvm-like",
+        "conditions": "probe-s6,arm-jvm-like,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-2",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T13:56:29Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/jvm-like.yaml",
+        "preset_sha256": "6843a9670ba52f36c4973268cda40477cccb33a10ba259d85ecffc0447e41bf9",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T133308Z-jvm-like-r2",
+        "service": "catalog",
+        "started_at": "2026-12-14T13:33:29Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 376.622523313,
+      "repeat": 2,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.95 of the reference over 366 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T133308Z-jvm-like-r2",
+      "served_load_share": 1.000000560770917,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 720.9995744975,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    },
+    {
+      "arm": "jvm-like",
+      "declared_slo_violation_seconds": 6.000983074333362,
+      "figures": {
+        "gap": {
+          "authority": "median-warm-pod",
+          "created_to_ready_seconds": 3.0,
+          "declared_gap_seconds": 377.098706592,
+          "declared_rows": 3,
+          "detail": "measured: p95 and served-rate-per-CPU within thresholds, held for 30 consecutive rounds (29s); dated to the first of them, confirmed at +527.01s; latched for this pod's lifetime",
+          "gap_seconds": 389.759318897,
+          "never_warmed_pods": [],
+          "newcomers": 1,
+          "pod": "catalog-98554d8b6-sb44z",
+          "post_latch_min": 0.9534270038947709,
+          "post_latch_samples": 372,
+          "ready_seconds": 108.255151948,
+          "seeded_pods": 2
+        },
+        "served": {
+          "epsilon": 0.05,
+          "fanout_ratio": 1.0000055034390578,
+          "median_served_rate": 400.00176830355645,
+          "min_served_rate": 394.55441246176247,
+          "offered_rate": 400.0,
+          "shortfall_requests": 0.0,
+          "shortfall_seconds": 0.0,
+          "unusable_seconds": 0.0,
+          "usable_rounds": 721
+        },
+        "slo": {
+          "statistic": "per-pod windowed p95 against a declared p99: a LOWER bound on declared-SLO violation time",
+          "threshold_ms": 150.0,
+          "threshold_source": "catalog's declared latency_p99_ms, read from the Metadata interface",
+          "unusable_seconds": 0.0,
+          "violating_rounds": 6,
+          "violation_seconds": 6.000983074333362,
+          "worst_pod_p95_ms": 164.05405405405386
+        }
+      },
+      "hpa": {
+        "max_replicas": 3,
+        "min_replicas": 2,
+        "name": "catalog",
+        "scale_target_ref": "Deployment/catalog",
+        "spec": {
+          "behavior": {
+            "scaleDown": {
+              "policies": [
+                {
+                  "periodSeconds": 1800,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 1800
+            },
+            "scaleUp": {
+              "policies": [
+                {
+                  "periodSeconds": 15,
+                  "type": "Pods",
+                  "value": 1
+                }
+              ],
+              "selectPolicy": "Max",
+              "stabilizationWindowSeconds": 0
+            }
+          },
+          "maxReplicas": 3,
+          "metrics": [
+            {
+              "resource": {
+                "name": "cpu",
+                "target": {
+                  "averageUtilization": 35,
+                  "type": "Utilization"
+                }
+              },
+              "type": "Resource"
+            }
+          ],
+          "minReplicas": 2,
+          "scaleTargetRef": {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "catalog"
+          }
+        },
+        "status_after": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T14:09:07Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T14:09:07Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T14:15:07Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 31,
+                  "averageValue": "31m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T14:09:07Z"
+        },
+        "status_at_settle": {
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-14T14:09:07Z",
+              "message": "recommended size matches current size",
+              "reason": "ReadyForNewScale",
+              "status": "True",
+              "type": "AbleToScale"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T14:09:07Z",
+              "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+              "reason": "ValidMetricFound",
+              "status": "True",
+              "type": "ScalingActive"
+            },
+            {
+              "lastTransitionTime": "2026-12-14T14:09:07Z",
+              "message": "the desired count is within the acceptable range",
+              "reason": "DesiredWithinRange",
+              "status": "False",
+              "type": "ScalingLimited"
+            }
+          ],
+          "currentMetrics": [
+            {
+              "resource": {
+                "current": {
+                  "averageUtilization": 41,
+                  "averageValue": "41m"
+                },
+                "name": "cpu"
+              },
+              "type": "Resource"
+            }
+          ],
+          "currentReplicas": 3,
+          "desiredReplicas": 3,
+          "lastScaleTime": "2026-12-14T14:09:07Z"
+        },
+        "target_cpu_utilization_percentage": 35
+      },
+      "hpa_scaled": true,
+      "is_measurement": true,
+      "measurement_stage": {
+        "achieved_rate": 399.9980481083842,
+        "configured_rate": 400,
+        "end_time": "2026-12-14T19:51:51.459465514+05:30",
+        "source_entry": 4,
+        "source_file": "/home/achintha-ekanayake/github_projects/CloudBench/Benchmark/probe/profiles/discriminating-probe.yaml",
+        "start_time": "2026-12-14T19:38:51.360388314+05:30"
+      },
+      "provenance": {
+        "apparatus_sha256": "6d99c0f1ebc73b6312e67388e5fd8e0ecdb03ddf56aaa4602a722083affdcccc",
+        "arm": "jvm-like",
+        "conditions": "probe-s6,arm-jvm-like,rate-400,hpa-cpu-35pct,hpa-bounds-2-3,cpu-request-100m,image-cached,single-node,serialised-runs,autoscaler-owned,repeat-3",
+        "cpu_limit": "250m",
+        "cpu_request": "100m",
+        "ended_at": "2026-12-14T14:21:51Z",
+        "image": "cloudbench/catalog:dev",
+        "image_digest": "sha256:8b1389ec70b7604fcb55656b8caa103d6118e872772ba4fd6dda09ea15d3b1aa",
+        "interval": "1s",
+        "measurement_seconds": 780,
+        "offered_rate": 400,
+        "pre_roll_seconds": 90,
+        "preset_file": "presets/jvm-like.yaml",
+        "preset_sha256": "6843a9670ba52f36c4973268cda40477cccb33a10ba259d85ecffc0447e41bf9",
+        "profile_sha256": "3ba69895580f6154e459f6de0e3b49669e8da12fd4b5ace1b34301f286ba6333",
+        "run_id": "20261214T135831Z-jvm-like-r3",
+        "service": "catalog",
+        "started_at": "2026-12-14T13:58:51Z",
+        "thresholds_sha256": "9ac01a35675576fe58ece75f8eec26a0f85eb998e9331ef97e80f56944149ab2",
+        "thresholds_window_seconds": 60,
+        "values_sha256": "a0f720cdc7a1063c3776afdc26bb3b2231d82fa93af58c8de4b4807f4cfced7b"
+      },
+      "ready_to_warmed_gap_seconds": 389.759318897,
+      "repeat": 3,
+      "rows": [
+        {
+          "detail": "an operator scale() was refused 409 autoscaler_owned mid-window; replicas unchanged at 3",
+          "level": "PASS",
+          "rule": "autoscaler-owned"
+        },
+        {
+          "detail": "Deployment/catalog on CPU at 35%, bounds 2-3",
+          "level": "PASS",
+          "rule": "hpa"
+        },
+        {
+          "detail": "2 warm reference pods before the first scale",
+          "level": "PASS",
+          "rule": "seeding"
+        },
+        {
+          "detail": "median-warm-pod",
+          "level": "PASS",
+          "rule": "authority"
+        },
+        {
+          "detail": "held for 30 consecutive rounds (29s)",
+          "level": "PASS",
+          "rule": "sustained"
+        },
+        {
+          "detail": "stayed at >= 0.95 of the reference over 372 samples after the latch (uncapped; only the minimum is a quality signal)",
+          "level": "PASS",
+          "rule": "post-latch hold"
+        },
+        {
+          "detail": "the generator achieved 400.0 of 400 req/s at the settle",
+          "level": "PASS",
+          "rule": "rate"
+        },
+        {
+          "detail": "over the whole measurement stage the generator achieved 400.0 of 400 req/s",
+          "level": "PASS",
+          "rule": "stage"
+        },
+        {
+          "detail": "the pods served 400.0 req/s against 400 offered (1.000 of it) over the measurement window",
+          "level": "PASS",
+          "rule": "served load"
+        },
+        {
+          "detail": "721 rounds over 721s from t=150s, grouped by round_index",
+          "level": "INFO",
+          "rule": "window"
+        }
+      ],
+      "run": "20261214T135831Z-jvm-like-r3",
+      "served_load_share": 1.000003345972666,
+      "served_rate_shortfall_requests": 0.0,
+      "served_rate_shortfall_seconds": 0.0,
+      "window": {
+        "grouping": "round_index",
+        "rounds": 721,
+        "seconds": 721.0001085695,
+        "start_note": null,
+        "starts_at_seconds": 150.0
+      }
+    }
+  ]
+}

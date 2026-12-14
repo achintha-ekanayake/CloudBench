@@ -209,6 +209,40 @@ window is pinned longer than a whole run so the series carries exactly one
 scale event rather than a flap -- a condition of the measurement, recorded
 with it, and **not** a claim about how an HPA should be configured.
 
+## What the matrix measured (2026-12-14)
+
+`run-matrix.sh --repeats 3` ran two arms x three repeats, strictly serialised,
+~25 minutes a cell. All six cells came back `is_measurement: true`, nothing was
+excluded, and the analyser PASSed comparability: profile, offered rate, HPA
+settings, image digest, probe runway and thresholds identical across every
+admitted run, only the preset differing. Data:
+`runs/matrix-20261214T142353Z.json`.
+
+| figure | `off` (n=3) | `jvm-like` (n=3) |
+|---|---|---|
+| Ready-to-warmed gap | mean **6.30s**, median 6.60, min 5.68, max 6.61, range 0.93 | mean **384.36s**, median 386.69, min 376.62, max 389.76, range 13.14 |
+| declared-SLO violation | mean 0.00s (all three 0.00) | mean 2.00s, median 0.00, max 6.00 |
+| served-rate shortfall | mean 0.00s (0 requests unserved) | mean 0.00s (0 requests unserved) |
+
+Every cell offered and served 400.0 of 400 req/s at share 1.000, seeded two warm
+reference pods before the first scale, judged under `median-warm-pod`, and had an
+operator `scale()` refused `409 autoscaler_owned` mid-window.
+
+**Only the gap separates the arms, and the other two figures must be reported as
+null results rather than left out.** Served-rate shortfall is 0.00s on both
+sides. The `jvm-like` SLO mean of 2.00s comes entirely from one cell (`r3`,
+6.00s, worst pod p95 164.05ms); the other two read 0.00s at p95 90.96 and
+86.91ms, so with the range equal to the max the mean sits inside its own noise
+band -- which is exactly the first-bucket limitation stated under figure 1 below,
+showing up in the data. What section 6 may say is that a dialled service at this
+operating point costs warm-up time, not throughput and not -- reliably -- latency.
+
+The gap, by contrast, separates cleanly: the arms' ranges do not touch (376.62s
+min against 6.61s max) and the separation clears the dialled arm's own tolerance
+band (20% of 384.36s = 76.9s) about five times over. The dial declared warm
+15.10, 4.62 and 12.66s early across the three repeats, all inside the preset's
++/-75s.
+
 ## The three figures, and what each is worth
 
 1. **`declared_slo_violation_seconds` -- the headline.** Seconds of the
