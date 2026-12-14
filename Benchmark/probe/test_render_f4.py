@@ -425,6 +425,33 @@ class TheToolRunsAsACommand(unittest.TestCase):
         self.assertIn("unknown option", proc.stderr)
 
 
+class AZeroReferenceArmIsAResultNotACrash(unittest.TestCase):
+    """An `off` arm measuring 0.00 s in every repeat is what a service with
+    no warm-up at all would produce. The first draft divided by it."""
+
+    def setUp(self):
+        self.doc = a_matrix(off=(0.0, 0.0, 0.0))
+
+    def test_the_figure_still_renders(self):
+        svg = draw(self.doc)
+        self.assertIn("off measured 0.00 s in every repeat", svg)
+
+    def test_no_ratio_is_claimed(self):
+        svg = draw(self.doc)
+        self.assertNotIn("0x,", svg)
+
+    def test_the_caption_states_the_separation_without_a_factor(self):
+        text = rf.caption(self.doc, rf.check(self.doc))
+        self.assertNotIn("a factor of 0", text)
+        self.assertIn("every repeat", text)
+
+    def test_overlapping_ranges_are_not_described_as_disjoint(self):
+        # The honesty case the figure must not get wrong: if a re-run ever
+        # produced arms that touch, the figure has to say so.
+        doc = a_matrix(off=(6.0, 7.0, 380.0), jvm=(300.0, 370.0, 389.0))
+        self.assertIn("ranges overlap", draw(doc))
+
+
 class TheAxisDoesNotPutAPointOnTheFrame(unittest.TestCase):
     def test_the_top_of_the_axis_is_above_the_largest_datum(self):
         for value in (0.1, 1.0, 6.0, 389.76, 1000.0):

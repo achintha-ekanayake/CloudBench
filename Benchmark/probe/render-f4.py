@@ -322,6 +322,26 @@ def fmt(v, places=2):
     return f"{v:.{places}f}"
 
 
+def separation(gap):
+    """How the two arms' gaps differ, as a factor where one exists.
+
+    A ratio needs a non-zero reference arm, and an `off` arm measuring a
+    0.00 s gap in every repeat is a legitimate result, not a broken one --
+    it is what a service with no warm-up at all would produce. Reporting it
+    as "0x" would be a false statement about a true measurement, and
+    dividing by it would crash on one. Either way the disjointness of the
+    ranges is the claim that does not depend on a ratio, so that is what is
+    always said.
+    """
+    disjoint = (gap["off"]["max"] < gap["jvm-like"]["min"]
+                or gap["jvm-like"]["max"] < gap["off"]["min"])
+    overlap = "ranges do not overlap" if disjoint else "ranges overlap"
+    if not gap["off"]["mean"]:
+        return None, f"off measured 0.00 s in every repeat; {overlap}"
+    ratio = gap["jvm-like"]["mean"] / gap["off"]["mean"]
+    return ratio, f"{ratio:.0f}x, {overlap}"
+
+
 def render(doc, by_arm):
     m = doc["matrix"]
     gap = {a: m["arms"][a]["ready_to_warmed_gap_seconds"] for a in ARMS}
@@ -336,7 +356,7 @@ def render(doc, by_arm):
     hpa = doc["runs"][0]["hpa"]
     window = doc["runs"][0]["window"]
     n = {a: gap[a]["n"] for a in ARMS}
-    ratio = gap["jvm-like"]["mean"] / gap["off"]["mean"] if gap["off"]["mean"] else 0.0
+    _, separation_text = separation(gap)
 
     svg = []
     svg.append(text(28, 34,
@@ -395,8 +415,7 @@ def render(doc, by_arm):
                     f"(range {fmt(gap['jvm-like']['range'])} s)",
                     10.5, "end", ARM_STYLE["jvm-like"]["fill"], "bold"))
     svg.append(text(pa.x0 + pa.width / 2, PLOT_BOTTOM + 36,
-                    f"{ratio:.0f}x, ranges do not overlap", 11.5, "middle",
-                    "#1a1a1a", "bold"))
+                    separation_text, 11.5, "middle", "#1a1a1a", "bold"))
 
     # --- panels B and C, the two null results ---
     b_top = nice_ceiling(max(slo[a]["max"] for a in ARMS)) or 1.0
@@ -489,7 +508,7 @@ def caption(doc, by_arm):
     gap = {a: m["arms"][a]["ready_to_warmed_gap_seconds"] for a in ARMS}
     slo = m["arms"]["jvm-like"]["declared_slo_violation_seconds"]
     prov = doc["runs"][0]["provenance"]
-    ratio = gap["jvm-like"]["mean"] / gap["off"]["mean"]
+    ratio, separation_text = separation(gap)
     carriers = [r for r in by_arm["jvm-like"] if float(r["declared_slo_violation_seconds"]) > 0]
     lines = [
         "**Figure F4 — a consumer's behaviour changes measurably with the declared "
@@ -503,8 +522,9 @@ def caption(doc, by_arm):
         f"{gap['off']['mean']:.2f} s (range {gap['off']['range']:.2f} s, n={gap['off']['n']}) "
         f"with warm-up off and {gap['jvm-like']['mean']:.2f} s "
         f"(range {gap['jvm-like']['range']:.2f} s, n={gap['jvm-like']['n']}) at jvm-like: "
-        f"a factor of {ratio:.0f}, with no overlap between the arms' ranges. The autoscaler "
-        f"is blind to this interval in both arms. "
+        + (f"a factor of {ratio:.0f}, with no overlap between the arms' ranges. "
+           if ratio else f"{separation_text}. ")
+        + "The autoscaler is blind to this interval in both arms. "
         f"**(B)** Declared-SLO violation time does not separate the arms: "
         f"{len(carriers)} of {gap['jvm-like']['n']} jvm-like runs is non-zero "
         f"(max {slo['max']:.2f} s), so the {slo['mean']:.2f} s arm mean rests on a single run. "
