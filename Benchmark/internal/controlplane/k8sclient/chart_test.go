@@ -1970,7 +1970,11 @@ func TestLoadEmbeddedChart_FaultDaemonSecurityPosture(t *testing.T) {
 		t.Error("securityContext.privileged = false, want true (required for nsenter/tc/iptables to reconfigure another process's network namespace)")
 	}
 
-	wantArgs := []string{"--addr", ":8090", "--cri-socket", "unix:///run/containerd/containerd.sock"}
+	// --latency-delay joined this list when AD-14's configurable delay
+	// stopped being a constant compiled into the binary; the value itself,
+	// and the bound that refuses an unsafe one, are covered in
+	// fault_chart_test.go.
+	wantArgs := []string{"--addr", ":8090", "--cri-socket", "unix:///run/containerd/containerd.sock", "--latency-delay", "100ms"}
 	if !reflect.DeepEqual(c.Args, wantArgs) {
 		t.Errorf("args = %v, want %v", c.Args, wantArgs)
 	}
@@ -3451,8 +3455,8 @@ func TestLoadEmbeddedChart_ProbeBlockFailures(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantText) {
 				t.Errorf("render error = %v, want it to explain %q", err, tc.wantText)
 			}
-			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
-				t.Errorf("render error = %v, want it to name templates/_warmup.tpl, the file holding the guard -- not a raw Helm nil-pointer naming an expression", err)
+			if !namesAGuardFile(err.Error()) {
+				t.Errorf("render error = %v, want it to name the file holding a guard -- not a raw Helm nil-pointer naming an expression", err)
 			}
 		})
 	}
@@ -3471,11 +3475,29 @@ func TestLoadEmbeddedChart_ProbeBlockFailures(t *testing.T) {
 			if want := service + ".probes is not set"; !strings.Contains(err.Error(), want) {
 				t.Errorf("render error = %v, want it to explain %q", err, want)
 			}
-			if !strings.Contains(err.Error(), "templates/_warmup.tpl") {
-				t.Errorf("render error = %v, want it to name the file holding the guard", err)
+			if !namesAGuardFile(err.Error()) {
+				t.Errorf("render error = %v, want it to name the file holding a guard", err)
 			}
 		})
 	}
+}
+
+// namesAGuardFile reports whether a render failure names one of the two
+// templates that guard the services' `probes` blocks.
+//
+// Either is correct, and which one fires is not this chart's to decide: two
+// guards read those blocks, for two different quantities -- the startup
+// burn against a startup deadline (_warmup.tpl, AD-26) and the latency
+// fault's magnitude against a per-probe timeout (_fault.tpl, AD-14) -- and
+// whichever template Helm renders first reports the failure. The property
+// these tests were written to pin survives either way: a NAMED failure from
+// the file holding a guard, rather than a raw nil-pointer error naming an
+// expression in whichever Deployment happened to render first. The checks
+// are duplicated on purpose; a bound must not depend on another guard
+// having run, and _fault.tpl covers a service (orders) that _warmup.tpl
+// never sees.
+func namesAGuardFile(msg string) bool {
+	return strings.Contains(msg, "templates/_warmup.tpl") || strings.Contains(msg, "templates/_fault.tpl")
 }
 
 // TestLoadEmbeddedChart_LivenessDelayCoversItsStartupRetryChain pins the

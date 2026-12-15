@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -250,5 +251,123 @@ func TestRun_InvalidAddr(t *testing.T) {
 	err := run([]string{"--addr", "not-a-valid-addr"})
 	if err == nil {
 		t.Fatal("run() error = nil, want a listen error")
+	}
+}
+
+// TestRun_RejectsMalformedLatencyDelay pins the ordering as much as the
+// check: --latency-delay is validated before checkRequiredHostTools and
+// before net.Listen, so a misconfigured daemon fails on the thing that is
+// actually wrong and does so on any machine, with or without crictl/tc
+// installed.
+func TestRun_RejectsMalformedLatencyDelay(t *testing.T) {
+	cases := []struct {
+		name  string
+		delay string
+	}{
+		{"not a duration", "garbage"},
+		{"a bare number", "250"},
+		{"negative", "-10ms"},
+		// netem accepts `delay 0ms` as a legal no-op qdisc, so this one is
+		// the dangerous case: it would report a fault applied while leaving
+		// the request path untouched.
+		{"zero", "0s"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := run([]string{"--addr", ":0", "--latency-delay", tc.delay})
+			if err == nil {
+				t.Fatalf("run(--latency-delay %q) error = nil, want a refusal", tc.delay)
+			}
+			if !strings.Contains(err.Error(), "--latency-delay") {
+				t.Errorf("error = %q, want it to name the flag that is wrong", err.Error())
+			}
+			if !strings.Contains(err.Error(), tc.delay) {
+				t.Errorf("error = %q, want it to quote the rejected value %q", err.Error(), tc.delay)
+			}
+		})
+	}
+}
+
+// TestValidateLatencyDelay_AcceptsUsableDurations is the other direction:
+// every spelling the chart can render has to get through, including the
+// shipped placeholder and the ceiling the render-time guard allows.
+func TestValidateLatencyDelay_AcceptsUsableDurations(t *testing.T) {
+	for _, raw := range []string{defaultLatencyDelay, "1ms", "166ms", "250ms", "1s", "1500ms"} {
+		if err := validateLatencyDelay(raw); err != nil {
+			t.Errorf("validateLatencyDelay(%q) error = %v, want nil", raw, err)
+		}
+	}
+}
+
+// TestRun_RejectsSpellingsTcCannotRead covers the gap between Go's duration
+// parser and iproute2's: every value here is a valid Go duration that `tc`
+// itself rejects (ns, micro-seconds spelled with a mu) or that is too small
+// to be detectable against the 4.75ms healthy p95 this benchmark measures.
+// Without this check they reach `netem delay` and fail per-request, inside
+// a fault window somebody is already measuring.
+func TestRun_RejectsSpellingsTcCannotRead(t *testing.T) {
+	for _, delay := range []string{"1000ns", "500\u00b5s", "500us", "1m", "1h", "1m30s"} {
+		t.Run(delay, func(t *testing.T) {
+			err := run([]string{"--addr", ":0", "--latency-delay", delay})
+			if err == nil {
+				t.Fatalf("run(--latency-delay %q) error = nil, want a refusal", delay)
+			}
+			if !strings.Contains(err.Error(), "spelling tc can read") {
+				t.Errorf("error = %q, want it to explain which spellings tc accepts", err.Error())
+			}
+		})
+	}
+}
+
+// TestDefaultLatencyDelay_MatchesTheChart ties the daemon's own default to
+// the chart value, which is the only thing stopping the two drifting: the
+// chart passes --latency-delay explicitly on every render, so a default
+// raised past the bound templates/_fault.tpl enforces would pass `make
+// verify` untouched and only show up on a daemon run by hand. Story 2
+// replaces one measured value here; this test is what makes it one edit
+// that cannot be half-done.
+func TestDefaultLatencyDelay_MatchesTheChart(t *testing.T) {
+	const valuesPath = "../../deploy/helm/cloudbench-benchmark/values.yaml"
+	body, err := os.ReadFile(valuesPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", valuesPath, err)
+	}
+	// A line scan rather than a YAML dependency: the one key is uniquely
+	// named in this file, and the assertion is about two literals agreeing.
+	var found string
+	for _, line := range strings.Split(string(body), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if after, ok := strings.CutPrefix(trimmed, "latencyDelay:"); ok {
+			found = strings.Trim(strings.TrimSpace(after), `"'`)
+			break
+		}
+	}
+	if found == "" {
+		t.Fatalf("%s carries no latencyDelay key; if it was renamed, this test and defaultLatencyDelay both need updating", valuesPath)
+	}
+	if found != defaultLatencyDelay {
+		t.Errorf("chart faultDaemon.latencyDelay = %q, defaultLatencyDelay = %q -- the two must agree, or a daemon run by hand applies a magnitude no render ever bounded", found, defaultLatencyDelay)
+	}
+	if err := validateLatencyDelay(defaultLatencyDelay); err != nil {
+		t.Errorf("defaultLatencyDelay = %q does not pass this daemon's own check: %v", defaultLatencyDelay, err)
+	}
+}
+
+// TestRun_RejectsDelaysBelowTheFloor covers the hole the spelling rule does
+// NOT close: a fractional millisecond is a legal ms spelling, so "0.5ms"
+// parses, matches, and would reach tc as a delay nothing can measure --
+// while inject() reports a fault active. An earlier version of this check
+// claimed the spelling rule floored the value; it does not.
+func TestRun_RejectsDelaysBelowTheFloor(t *testing.T) {
+	for _, delay := range []string{"0.5ms", "0.001ms", "0.0001s"} {
+		t.Run(delay, func(t *testing.T) {
+			err := run([]string{"--addr", ":0", "--latency-delay", delay})
+			if err == nil {
+				t.Fatalf("run(--latency-delay %q) error = nil, want a refusal", delay)
+			}
+			if !strings.Contains(err.Error(), "below the 1ms floor") {
+				t.Errorf("error = %q, want it to name the floor", err.Error())
+			}
+		})
 	}
 }

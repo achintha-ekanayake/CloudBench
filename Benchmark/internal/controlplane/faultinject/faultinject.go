@@ -74,14 +74,16 @@ var networkFaultTypes = map[string]bool{
 	FaultAbort:      true,
 }
 
-// Fixed magnitudes (spec's Never section: no configurable fault magnitude
-// in this story -- easy-to-retune named constants instead, chosen to be
-// unambiguously visible in get_metrics's p95/error-rate output, not tuned
-// against any specific SLO). latencyDelay/packetLoss are threaded through
-// to fault-daemon in the request body's fault_type alone -- fault-daemon
-// itself owns translating fault_type into the actual tc/netem magnitude
-// (cmd/fault-daemon/main.go); cpuStressWorkers is used directly here, since
-// this package builds the ephemeral container's own command line.
+// Magnitudes are not this package's concern, and that is unchanged by the
+// latency delay becoming configurable (AD-14,
+// spec-observable-latency-fault): the request body still carries fault_type
+// alone, and fault-daemon still owns translating a fault_type into the
+// actual tc/netem argument (cmd/fault-daemon/main.go) -- it now reads its
+// latency magnitude from --latency-delay, fed by the chart and bounded at
+// render time, instead of from a constant compiled into it. Nothing on this
+// side of the wire changed. packet-loss keeps its fixed magnitude there.
+// cpuStressWorkers below is the exception, used directly here, since this
+// package builds the ephemeral container's own command line.
 const cpuStressWorkers = 2
 
 // cpuStressImage is the ephemeral container's image for cpu-stress (AD-5):

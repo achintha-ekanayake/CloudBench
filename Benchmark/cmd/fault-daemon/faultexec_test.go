@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+// testLatencyDelay is deliberately neither the flag's default nor the
+// chart's value: a test that asserts the configured delay reaches tc's argv
+// has to be able to fail when the delay is read from a constant somewhere
+// instead of from the parameter, and it cannot do that against a figure that
+// also appears as a default.
+const testLatencyDelay = "120ms"
+
 // recordedCmd captures one cmdRunner invocation's own name+args, so a test
 // can assert exactly which nsenter/tc/iptables command line each fixed
 // step actually produced.
@@ -56,7 +63,7 @@ func TestApplyFault_AbortSelfCleansUpINPUTRuleWhenOUTPUTFails(t *testing.T) {
 		}
 	})
 
-	err := applyFault(context.Background(), 1234, faultAbort)
+	err := applyFault(context.Background(), 1234, faultAbort, testLatencyDelay)
 	if err == nil {
 		t.Fatal("applyFault() error = nil, want the OUTPUT failure to propagate")
 	}
@@ -93,7 +100,7 @@ func TestApplyFault_AbortReportsSelfCleanupFailureToo(t *testing.T) {
 		}
 	})
 
-	err := applyFault(context.Background(), 1234, faultAbort)
+	err := applyFault(context.Background(), 1234, faultAbort, testLatencyDelay)
 	if err == nil {
 		t.Fatal("applyFault() error = nil, want an error")
 	}
@@ -110,7 +117,7 @@ func TestApplyFault_AbortSuccessMakesExactlyTwoCalls(t *testing.T) {
 		return nil, nil
 	})
 
-	if err := applyFault(context.Background(), 1234, faultAbort); err != nil {
+	if err := applyFault(context.Background(), 1234, faultAbort, testLatencyDelay); err != nil {
 		t.Fatalf("applyFault() error = %v, want nil", err)
 	}
 	if len(*calls) != 2 {
@@ -253,4 +260,88 @@ func containsAll(haystack []string, wants ...string) bool {
 		}
 	}
 	return true
+}
+
+// -- the configurable latency delay (AD-14) --
+
+// TestApplyFault_LatencyUsesTheConfiguredDelay is the whole point of making
+// the magnitude a parameter: the value handed in has to be the value tc
+// receives. It asserts the argv position too, since `netem delay` takes its
+// magnitude positionally -- a delay that arrived in the wrong slot would be
+// a silently different qdisc rather than an error.
+func TestApplyFault_LatencyUsesTheConfiguredDelay(t *testing.T) {
+	calls := stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		if callIndex > 0 {
+			t.Fatalf("unexpected extra cmdRunner call #%d: %+v", callIndex, args)
+		}
+		return nil, nil
+	})
+
+	if err := applyFault(context.Background(), 1234, faultLatency, testLatencyDelay); err != nil {
+		t.Fatalf("applyFault() error = %v, want nil", err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("cmdRunner called %d times, want 1: %+v", len(*calls), *calls)
+	}
+	args := (*calls)[0].args
+	if !containsAll(args, "tc", "qdisc", "add", "netem", "delay", testLatencyDelay) {
+		t.Errorf("argv = %q, want a netem delay of %q", args, testLatencyDelay)
+	}
+	for i, a := range args {
+		if a == "delay" {
+			if i+1 >= len(args) || args[i+1] != testLatencyDelay {
+				t.Errorf("argv = %q, want %q immediately after `delay`", args, testLatencyDelay)
+			}
+		}
+	}
+	if containsAll(args, "250ms") {
+		t.Errorf("argv = %q, want no trace of the old compiled-in 250ms magnitude", args)
+	}
+}
+
+// TestNewApplyFault_BindsTheDelayIntoTheHandlerSeam covers the constructor
+// rather than its body: the handler is wired with a faultActionFunc whose
+// signature carries no magnitude, so the delay has to survive in the
+// closure.
+func TestNewApplyFault_BindsTheDelayIntoTheHandlerSeam(t *testing.T) {
+	calls := stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		return nil, nil
+	})
+
+	var apply faultActionFunc = newApplyFault(testLatencyDelay)
+	if err := apply(context.Background(), 1234, faultLatency); err != nil {
+		t.Fatalf("newApplyFault(...)(...) error = %v, want nil", err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("cmdRunner called %d times, want 1: %+v", len(*calls), *calls)
+	}
+	if !containsAll((*calls)[0].args, "netem", "delay", testLatencyDelay) {
+		t.Errorf("argv = %q, want the constructor's delay %q", (*calls)[0].args, testLatencyDelay)
+	}
+}
+
+// TestApplyFault_PacketLossIsUnchangedByTheDelay pins this story's own
+// boundary: packet-loss keeps its compiled-in magnitude, and a configured
+// latency delay must not leak into its qdisc.
+func TestApplyFault_PacketLossIsUnchangedByTheDelay(t *testing.T) {
+	calls := stubCmdRunner(t, func(callIndex int, name string, args []string) ([]byte, error) {
+		return nil, nil
+	})
+
+	if err := applyFault(context.Background(), 1234, faultPacketLoss, testLatencyDelay); err != nil {
+		t.Fatalf("applyFault() error = %v, want nil", err)
+	}
+	// Length first, like both siblings above: without it a dispatch
+	// regression that makes this case a no-op panics the test binary with
+	// an index-out-of-range instead of printing the message below.
+	if len(*calls) != 1 {
+		t.Fatalf("cmdRunner called %d times, want 1: %+v", len(*calls), *calls)
+	}
+	args := (*calls)[0].args
+	if !containsAll(args, "netem", "loss", packetLossPercent) {
+		t.Errorf("argv = %q, want a netem loss of %q", args, packetLossPercent)
+	}
+	if containsAll(args, testLatencyDelay) || containsAll(args, "delay") {
+		t.Errorf("argv = %q, want no delay argument on a packet-loss qdisc", args)
+	}
 }

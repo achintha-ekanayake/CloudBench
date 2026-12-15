@@ -47,12 +47,31 @@ func resolvePID(ctx context.Context, criSocket, containerID string) (int, error)
 	return parsed.Info.PID, nil
 }
 
-// applyFault applies faultType's fixed magnitude (this package's own
-// latencyDelay/packetLossPercent constants) to pid's network namespace via
-// nsenter, dispatching to tc/netem (latency, packet-loss) or iptables
-// (abort). faultType is guaranteed to be one of supportedFaultTypes by the
-// calling handler.
-func applyFault(ctx context.Context, pid int, faultType string) error {
+// newApplyFault returns the production faultActionFunc: it applies
+// faultType's magnitude to pid's network namespace via nsenter, dispatching
+// to tc/netem (latency, packet-loss) or iptables (abort). faultType is
+// guaranteed to be one of supportedFaultTypes by the calling handler.
+//
+// latencyDelay is the one magnitude that is configured rather than compiled
+// in (--latency-delay, AD-14) and is bound in here, at construction, so the
+// handler seam faultActionFunc defines stays exactly as it was -- the wire
+// (container_id + fault_type) carries no magnitude, and the daemon still
+// owns translating a fault_type into a tc/netem argument.
+// packetLossPercent remains this package's own constant: packet-loss is out
+// of this story's scope.
+//
+// The caller has already rejected an unusable latencyDelay
+// (validateLatencyDelay, main.go), which is why nothing re-checks it per
+// request.
+func newApplyFault(latencyDelay string) faultActionFunc {
+	return func(ctx context.Context, pid int, faultType string) error {
+		return applyFault(ctx, pid, faultType, latencyDelay)
+	}
+}
+
+// applyFault is newApplyFault's body, taking the delay as a parameter so a
+// test can drive the dispatch directly without going through the closure.
+func applyFault(ctx context.Context, pid int, faultType, latencyDelay string) error {
 	switch faultType {
 	case faultLatency:
 		return runInNetNS(ctx, pid, "tc", "qdisc", "add", "dev", netInterface, "root", "netem", "delay", latencyDelay)

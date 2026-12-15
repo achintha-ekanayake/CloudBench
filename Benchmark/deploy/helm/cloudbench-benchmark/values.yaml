@@ -156,8 +156,8 @@
 # ---------------------------------------------------------------------------
 # Probe timings (SPEC-autoscaler-readiness CAP-2, AD-26)
 #
-# frontend, catalog and checkout each carry a `probes:` block holding their
-# own readiness and liveness timings. Those are the SAME figures their
+# frontend, catalog, checkout AND orders each carry a `probes:` block
+# holding their own readiness and liveness timings. Those are the SAME figures their
 # Deployment templates rendered as literals before, defaults unchanged --
 # the move exists for one reason: AD-26 requires the startup CPU burn to be
 # bounded at render time against *that service's own rendered probe
@@ -219,15 +219,27 @@
 #     does.
 #
 # Each field is checked at render time for type, whole-numberness and a
-# minimum (failureThreshold at least 1, the others at least 0), for every
-# dialled service, whether or not it carries a burn -- a deleted or
-# half-overridden block would otherwise render a Helm nil-pointer error or
-# an empty field the API server rejects after Helm reported success.
+# minimum (failureThreshold at least 1, the others at least 0) -- a deleted
+# or half-overridden block would otherwise render a Helm nil-pointer error
+# or an empty field the API server rejects after Helm reported success. The
+# check itself lives in templates/_probes.tpl and runs for every service
+# either guard reads, whether or not that service carries a dial or a burn.
 #
-# Only these six probes moved. The chart's other 18 probes (orders,
-# control-plane, fault-daemon, metrics-server, prometheus, nats, redis,
-# both postgres) are untouched: no guard reads them, so moving them would
-# be churn.
+# TWO guards read these blocks now, for two different quantities, and the
+# difference decides which services need a block at all:
+#
+#   - the startup CPU burn, against a startup DEADLINE
+#     (initialDelaySeconds + (failureThreshold - 1) x periodSeconds,
+#     templates/_warmup.tpl, AD-26), for the three DIALLED services; and
+#   - the latency fault's magnitude, against a per-probe TIMEOUT
+#     (templates/_fault.tpl, AD-14), for the four FAULTABLE services.
+#
+# `orders` is faultable and never dialled, which is why its block joined
+# this set when the fault's bound landed: covering three faultable services
+# out of four was the alternative. Its probes are the LAST two to move --
+# the chart's other 16 (control-plane, fault-daemon, metrics-server,
+# prometheus, nats, redis, both postgres) are untouched, because no guard
+# reads them and moving them would be churn.
 # ---------------------------------------------------------------------------
 
 # Horizontal Pod Autoscaler (experiment apparatus, off by default)
@@ -495,6 +507,37 @@ orders:
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: 250m, memory: 256Mi}
+  # probes: orders' own readiness and liveness timings. These moved out of
+  # orders-deployment.yaml for the same reason frontend/catalog/checkout's
+  # did -- a render-time guard cannot read a literal buried in a Deployment
+  # template -- but for a different guard: orders carries no warm-up dial
+  # (cloudbench.warmup.services excludes it deliberately), and what reads
+  # these is the latency fault's bound (templates/_fault.tpl), because
+  # `orders` IS a valid fault target under AD-18. Covering three faultable
+  # services out of four was the alternative.
+  #
+  # Today's exact figures, with one visible change: `failureThreshold: 3` is
+  # now written out on the readiness probe, where it was previously
+  # Kubernetes' own default. Same reason Story 4 wrote it out on the other
+  # three -- a guard reading a field the chart does not render is reading a
+  # figure somebody supplied from memory.
+  #
+  # The 125s liveness initialDelaySeconds is NOT a generic default and must
+  # not be trimmed to look like its siblings': /healthz only starts
+  # answering once cmd/orders' four-step startup.Retry chain (prepare
+  # postgres schema, connect to nats, ensure jetstream stream, ensure
+  # jetstream consumer -- StepTimeout=30s each) finishes, up to 120s worst
+  # case. 125 + 2x10 = 145s of runway, 25s of margin past it (epic-2 retro
+  # Finding A).
+  probes:
+    readiness:
+      initialDelaySeconds: 2
+      periodSeconds: 5
+      failureThreshold: 3
+    liveness:
+      initialDelaySeconds: 125
+      periodSeconds: 10
+      failureThreshold: 3
 
 # postgresCatalog/postgresOrders: one Postgres instance per owning service
 # (AD-8) -- catalog and orders each own their own database, no cross-
@@ -659,3 +702,40 @@ faultDaemon:
     tag: dev
     pullPolicy: IfNotPresent
   port: 8090
+  # latencyDelay: the delay tc/netem applies to a `latency` fault's target
+  # (AD-14, which specifies this type as a CONFIGURABLE delay -- it was a
+  # constant compiled into cmd/fault-daemon until this value existed).
+  # Cluster-wide: one magnitude for whichever target is injected, since
+  # AD-13's inject request schema carries no magnitude.
+  #
+  # THIS VALUE IS A PLACEHOLDER, not a measured figure. It is the largest
+  # round value comfortably inside the bound templates/_fault.tpl enforces,
+  # and nothing has yet measured what delay perturbs a target's p95 while
+  # leaving it inside its own Service. The delay that ships is the one a
+  # recorded run produces (this project's standing rule: no preset ships
+  # before the run that produced it is in the repo).
+  #
+  # Raising it is bounded, and the bound is a render failure rather than a
+  # cluster outage: a delay whose modelled per-probe cost breaches a
+  # faultable service's probe timeout is refused by templates/_fault.tpl,
+  # which names the service, the probe and the arithmetic. 250ms -- the old
+  # compiled-in value -- is refused, and measurement is why: E1 run
+  # 20261214T154235Z-e1 recorded catalog's replicas_ready falling to 0 of 3
+  # under it, with offered_rate and served_throughput both 0.00, which
+  # silenced the RED channel the fault exists to be visible in.
+  #
+  # Do NOT widen a probe to buy a larger delay. The same rule this file
+  # states for the startup CPU burn binds here identically: widening trades
+  # a render failure for a pod that silently leaves its Service's endpoints,
+  # or crash-loops, in the cluster.
+  #
+  # WHAT THE BOUND DOES NOT COVER, stated so it is not mistaken for
+  # complete. It models one kubelet probe round trip and nothing else. It
+  # says nothing about what a delay does to the services AROUND the target:
+  # conformance/README.md records `frontend` OOMKilled (exit 137) four times
+  # inside a 250ms latency window at 200 req/s, from requests queueing
+  # upstream of the delayed pod. That silences the measurement channel by a
+  # route no render failure will catch, and it is why walking the delay up
+  # (Story 2) is a measured exercise on a live cluster rather than a value
+  # chosen because the chart accepted it.
+  latencyDelay: 100ms

@@ -47,15 +47,32 @@ diverge is `UNPROVEN`, not `PASS`.
 2026-12-14 (`runs/20261214T152323Z-e1`): with `latency` injected on
 `catalog` at ~220 req/s, every RED value read `0.0` while the generator was
 still achieving 199.99 req/s, because `replicas_ready` went to **0 of 3**
-and Prometheus does not scrape unready endpoints. `fault-daemon` puts a
-fixed **250 ms** netem delay on every packet
-(`cmd/fault-daemon/main.go`), and `catalog`'s readiness probe allows
-`timeoutSeconds: 1` with `failureThreshold: 3`; under load a fresh
-connection pays the delay on SYN, SYN-ACK, request and response, so the
-budget goes three times running and the pods leave the Service. The
-magnitude's own comment says it was "chosen to be unambiguously visible in
-get_metrics's p95/error-rate output" -- it was never held against the probe
-budget, and the probe wins. This is section 5.3's F3 mechanism arriving
+and Prometheus does not scrape unready endpoints. At the time of that run `fault-daemon` put a
+fixed **250 ms** netem delay on every egress packet, a constant compiled
+into `cmd/fault-daemon/main.go`, and `catalog`'s readiness probe allows
+`timeoutSeconds: 1` with `failureThreshold: 3`; the budget goes three times
+running and the pods leave the Service. The magnitude's own comment said it
+was "chosen to be unambiguously visible in get_metrics's p95/error-rate
+output" -- it was never held against the probe budget, and the probe wins.
+
+**Which packets pay the delay, corrected.** An earlier version of this
+paragraph said a fresh connection pays the delay on SYN, SYN-ACK, request
+and response. That is wrong in a way that matters for sizing: netem is
+applied as an **egress** root qdisc inside the pod's own namespace
+(`cmd/fault-daemon/faultexec.go`), so only packets *leaving* the pod are
+delayed -- the SYN-ACK and the response, not the kubelet's SYN or request.
+The 4x cost at `catalog` comes from somewhere else: its `/readyz` pings
+Postgres **and** Redis, and each of those is an egress round trip that pays
+the delay too. A service whose readiness probe makes no dependency calls
+(`frontend`'s is a static `/healthz`) pays about 2x.
+
+**The magnitude is no longer compiled in.** It is
+`faultDaemon.latencyDelay`, held at render time against every faultable
+service's probe timeout
+(`deploy/helm/cloudbench-benchmark/templates/_fault.tpl`), which refuses the
+250 ms this section describes. The shipped value is a placeholder until a
+recorded run produces one (spec-observable-latency-fault Story 2); this
+section's figures describe the run above, not the chart's current default. This is section 5.3's F3 mechanism arriving
 from the fault side. `analyse-e1.py` will not report it as a failed Fault
 interface: it reads the effect through the readiness series instead, names
 which channel carried the row, and refuses to claim the latency itself was
