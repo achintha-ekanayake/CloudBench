@@ -37,13 +37,14 @@ LEDGER = os.path.join(HERE, "runs", "citable.txt")
 
 def citable(runtime):
     runs = []
-    for raw in open(LEDGER):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        rt, run_id = line.split()
-        if rt == runtime:
-            runs.append(os.path.join(HERE, "runs", run_id))
+    with open(LEDGER) as fh:
+        for raw in fh:
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            rt, run_id = line.split()
+            if rt == runtime:
+                runs.append(os.path.join(HERE, "runs", run_id))
     if not runs:
         raise SystemExit(
             f"no citable runs for {runtime!r} in runs/citable.txt -- "
@@ -261,11 +262,12 @@ def tolerance(gap, window, gaps=()):
 
 def window(runtime):
     path = os.path.join(HERE, "thresholds", f"{runtime}.yaml")
-    for raw in open(path):
-        line = raw.split("#", 1)[0].strip()
-        if line.startswith("window:"):
-            value = line.split(":", 1)[1].strip().strip("'\"")
-            return float(value.rstrip("s"))
+    with open(path) as fh:
+        for raw in fh:
+            line = raw.split("#", 1)[0].strip()
+            if line.startswith("window:"):
+                value = line.split(":", 1)[1].strip().strip("'\"")
+                return float(value.rstrip("s"))
     raise SystemExit(f"{path}: no window")
 
 

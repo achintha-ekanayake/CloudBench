@@ -179,14 +179,16 @@ class DialOnModeVerifiesItsPremise(unittest.TestCase):
         import glob as g
         import json
         ev = g.glob(os.path.join(run_dir("20261028T052333Z-go-scale-r1"), "scaleout-events-*.jsonl"))[0]
-        started = [l for l in open(ev) if l.strip() and json.loads(l).get("event") == "dial-started"]
+        with open(ev) as fh:
+            started = [l for l in fh if l.strip() and json.loads(l).get("event") == "dial-started"]
         self.assertEqual(started, [], "fixture assumption: this citable run was recorded dial-off")
 
     def test_a_dial_on_run_does(self):
         import glob as g
         import json
         ev = g.glob(os.path.join(run_dir("20261028T220226Z-go-scale-r1"), "scaleout-events-*.jsonl"))[0]
-        started = [l for l in open(ev) if l.strip() and json.loads(l).get("event") == "dial-started"]
+        with open(ev) as fh:
+            started = [l for l in fh if l.strip() and json.loads(l).get("event") == "dial-started"]
         self.assertTrue(started)
 
 
