@@ -100,6 +100,18 @@ def observations(doc, phase=None, label=None):
     return out
 
 
+def observations_matching(doc, phase_pattern, label):
+    """Observations whose phase matches a regex, in recorded order.
+
+    judge_metrics needs every fault_cycleN phase without knowing how many
+    cycles the run used, which the fixed-phase `observations` cannot express.
+    Order is the file's order, so cycle 1 stays cycle 1 in the evidence.
+    """
+    rx = re.compile(phase_pattern)
+    return [o for o in doc.get("observations", [])
+            if o.get("label") == label and rx.match(o.get("phase") or "")]
+
+
 def one(doc, phase, label):
     found = observations(doc, phase, label)
     return found[-1]["value"] if found else None
@@ -260,49 +272,160 @@ def judge_workload(doc, row):
                     "returned_to_the_low_setting": returned})
 
 
+# METRICS_DEFICIT_FLOOR_RPS is the margin by which the faulted mean
+# offered_rate must exceed the faulted mean served_throughput before the
+# Metrics row may pass. Stated BY VALUE, because a floor computed from
+# whatever the run happened to record is not a floor.
+#
+# It sits between two measured scales, and the derivation is the point:
+#
+#   SIGNAL, the deficit a real fault forms. The queue is about rate x delay
+#   requests, spread over the fixed 10s window every metricsquery rate()
+#   uses: 50 req/s x 0.1s / 10s = 0.50 req/s. That is a CEILING on the
+#   floor -- a floor set at the signal cannot be cleared by it.
+#
+#   NOISE, the difference between the two counters with no fault at all.
+#   Measured at 0.367 req/s stdev, reaching 0.80, over 90 steady-state
+#   samples of Benchmark/fault-magnitude/runs/. It is scrape MISALIGNMENT:
+#   sampling the two counters a little apart contributes about
+#   rate x misalignment / window to their rate difference. Note what that
+#   means -- the noise scales with rate exactly as the signal does, so
+#   raising the offered rate buys nothing. Measured, not assumed: a 150
+#   req/s run (20261215T114806Z-catalog-100ms) moved SNR from 1.36 to 1.62.
+#
+# The noise is zero-mean (-0.009 over those 90 samples), so run-e1.sh
+# repeats the transition FAULT_CYCLES times and this judge averages, which
+# divides the noise by sqrt(n): 0.367 / sqrt(5) = 0.164 req/s. The floor is
+# two of those sigma.
+#
+# What that buys, stated rather than implied: a run with NO real separation
+# clears this floor about 2% of the time, and a run with the full predicted
+# signal clears it about 85% of the time. Today's strict inequality lets a
+# noise-only run through about half the time, which is what this replaces.
+# The remaining 15% is why a below-floor run is UNPROVEN rather than FAIL.
+METRICS_DEFICIT_FLOOR_RPS = 0.33
+
+# The cycle count the floor's arithmetic assumes. Averaging fewer and
+# comparing against the same floor would quietly weaken it, so judge_metrics
+# refuses instead.
+METRICS_MIN_CYCLES = 5
+
 def judge_metrics(doc, row):
-    healthy = one(doc, "metrics_healthy", "metrics_" + doc["service"])
-    faulted = one(doc, "fault_injected", "metrics_" + doc["service"])
+    svc = doc["service"]
+    healthy = one(doc, "metrics_healthy", "metrics_" + svc)
     if healthy is None:
         row.note("no steady-state Metrics observation was recorded")
         return
-    pairs = []
-    for label, obs in (("healthy", healthy), ("faulted", faulted)):
-        if obs is None:
+
+    # One transition sample per inject/clear cycle. These, not the settled
+    # fault, are what can carry the row: a latency fault that keeps pods
+    # Ready re-converges to offered == served once the pipeline has filled.
+    cycles = []
+    for obs in observations_matching(doc, r"^fault_cycle\d+$", "metrics_" + svc):
+        off = obs["value"].get("offered_rate")
+        srv = obs["value"].get("served_throughput")
+        if off is None or srv is None:
             continue
-        pairs.append({
-            "phase": label,
-            "offered_rate": obs.get("offered_rate"),
-            "served_throughput": obs.get("served_throughput"),
-            "error_rate": obs.get("error_rate"),
-            "equal": obs.get("offered_rate") == obs.get("served_throughput"),
+        cycles.append({
+            "phase": obs["phase"],
+            "offered_rate": off,
+            "served_throughput": srv,
+            "deficit": off - srv,
+            # A cycle whose offered rate is 0 is not a small deficit, it is
+            # no channel: the pods left the Service and Prometheus had
+            # nothing to scrape. Counting it as deficit 0.0 would let a run
+            # that silenced the scrape be carried by its other cycles.
+            "blank": off == 0 and srv == 0,
         })
+
     both_live = (healthy.get("offered_rate", 0) > 0 and
                  healthy.get("served_throughput", 0) > 0)
-    # Independence is shown by the two values parting company, which they
-    # can only do if they come from separate counters.
-    independent = any(not p["equal"] for p in pairs)
     row.note(
         "At a healthy steady state with a zero error rate the two values "
         "legitimately COINCIDE, so agreement is not evidence that they are "
         "forced equal. What carries this row is the faulted phase, where "
         "they part company -- only separate counters can do that.")
-    if not independent:
+    row.note(
+        "Bounded evidence, stated rather than implied: a windowed deficit is "
+        "equally consistent with ONE counter sampled with lag. What it shows "
+        "is a pipeline filling, not that two counters exist independently. "
+        "The three-counter identity that would settle it needs "
+        "cloudbench_requests_failed_total, which deferred-work.md names and "
+        "this spec puts out of scope.")
+
+    evidence = {
+        "cycles": cycles,
+        "both_nonzero": both_live,
+        "floor_rps": METRICS_DEFICIT_FLOOR_RPS,
+        "min_cycles": METRICS_MIN_CYCLES,
+    }
+
+    blank = [c for c in cycles if c["blank"]]
+    if blank:
         row.note(
-            "the two never parted company in this run, so the claim is not "
-            "disproven but it is also not shown: UNPROVEN, not PASS")
-        if faulted is not None and (faulted.get("offered_rate") or 0) == 0:
+            "%d of %d transition samples read 0.0 for BOTH values: the fault "
+            "took the pods out of the Service, so Prometheus had no target "
+            "to scrape. That is not a small deficit, it is no channel, and "
+            "the remaining cycles may not carry the row on its behalf. "
+            "UNPROVEN. The remedy is a delay small enough to keep the pods "
+            "Ready, which is what faultDaemon.latencyDelay and the render "
+            "bound in templates/_fault.tpl now provide -- NOT a switch to "
+            "cpu-stress, which this note used to recommend and which is "
+            "measured to move p95 not at all (4.75 -> 4.75 -> 4.75, "
+            "spec-observable-latency-fault Non-goals)." % (
+                len(blank), len(cycles)))
+        evidence["blank_cycles"] = len(blank)
+        row.evidence.append(evidence)
+        return
+
+    if len(cycles) < METRICS_MIN_CYCLES:
+        row.note(
+            "only %d transition sample(s) were recorded, and the floor's "
+            "arithmetic assumes %d: averaging fewer against the same floor "
+            "would quietly weaken it. UNPROVEN." % (
+                len(cycles), METRICS_MIN_CYCLES))
+        # A run whose fault silenced the scrape altogether deserves the
+        # existing diagnosis, not just a count.
+        settled = one(doc, "fault_injected", "metrics_" + svc)
+        if settled is not None and (settled.get("offered_rate") or 0) == 0:
             row.note(
                 "and the faulted phase could not have shown it: both values "
                 "read 0.0 because the fault took the pods out of the "
-                "Service, so Prometheus had no target to scrape. A fault "
-                "that does not silence the scrape (cpu-stress, which is an "
-                "ephemeral container and touches no network) is what this "
-                "row needs.")
-        row.evidence.append({"pairs": pairs, "both_nonzero": both_live})
+                "Service, so Prometheus had no target to scrape.")
+        row.evidence.append(evidence)
         return
-    row.decide(both_live and independent,
-               {"pairs": pairs, "both_nonzero": both_live})
+
+    deficits = [c["deficit"] for c in cycles]
+    mean = sum(deficits) / len(deficits)
+    evidence["mean_deficit_rps"] = mean
+    evidence["cycles_counted"] = len(cycles)
+
+    # `<=`: a mean exactly at the floor does not clear it. Not pinned by a
+    # test, and test_e1.py says why -- 0.33 is not representable, so a
+    # fixture cannot land a mean on it. The cases either side are.
+    if mean <= METRICS_DEFICIT_FLOOR_RPS:
+        row.note(
+            "the mean transition deficit over %d cycles is %.3f req/s, which "
+            "does not clear the %.2f req/s floor, so the claim is not "
+            "disproven but it is also not shown: UNPROVEN, not PASS. At this "
+            "operating point the measured noise alone reaches 0.80 req/s, "
+            "which is why the floor exists." % (
+                len(cycles), mean, METRICS_DEFICIT_FLOOR_RPS))
+        if mean <= 0:
+            row.note(
+                "the mean is at or below zero: served kept pace with or "
+                "exceeded offered, so nothing parted company at all.")
+        row.evidence.append(evidence)
+        return
+
+    row.note(
+        "the mean transition deficit over %d cycles is %.3f req/s, clearing "
+        "the %.2f req/s floor. The floor sits two noise-sigma above zero and "
+        "below the %.2f req/s a real queue is predicted to form, so this is "
+        "a separation rather than a sample that happened to differ." % (
+            len(cycles), mean, METRICS_DEFICIT_FLOOR_RPS,
+            (doc.get("fault_rate") or 0) * 0.1 / 10.0))
+    row.decide(both_live, evidence)
 
 
 def judge_lifecycle(doc, row):
@@ -527,11 +650,20 @@ def t1_markdown(results):
                             c["achieved_rate"] or 0)
                         for c in e.get("settings", []))
                 elif row["interface"] == "Metrics":
-                    ev = "; ".join(
-                        "%s: offered %.2f / served %.2f" % (
-                            p["phase"], p["offered_rate"] or 0,
-                            p["served_throughput"] or 0)
-                        for p in e.get("pairs", []))
+                    # CAP-5 wants the floor and its derivation legible in the
+                    # artifact, so T1 carries the mean, the floor and the
+                    # cycle count rather than every cycle's pair. The cycles
+                    # themselves are in e1.json's evidence.
+                    if e.get("mean_deficit_rps") is None:
+                        ev = "no transition deficit was averaged (%d of %d cycles recorded%s)" % (
+                            len(e.get("cycles", [])), e.get("min_cycles", 0),
+                            ", %d blank" % e["blank_cycles"]
+                            if e.get("blank_cycles") else "")
+                    else:
+                        ev = ("mean transition deficit %.3f req/s over %d cycles, "
+                              "floor %.2f req/s" % (
+                                  e["mean_deficit_rps"], e["cycles_counted"],
+                                  e["floor_rps"]))
                 elif row["interface"] == "Lifecycle":
                     ev = "replicas %s -> %s, %s ready" % (
                         e.get("replicas_desired_before"),

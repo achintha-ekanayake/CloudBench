@@ -1,0 +1,39 @@
+== fault-magnitude sweep run 20261215T114806Z
+   candidate delay: 100ms
+   service:         catalog
+   offered rate:    150 req/s
+   hold:            90s, sampling every 5s, 20s settle
+   out:             /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/fault-magnitude/runs/20261215T114806Z-catalog-100ms
+   restarts before: catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;
+
+-- baseline: workload at 150 req/s, no fault
+   {"p50_ms":2.5,"p95_ms":4.749999999999999,"p99_ms":4.949999999999999,"error_rate":0,"offered_rate":137.2,"served_throughput":137.2}
+   {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+
+-- inject latency on catalog, hold 90s
+   t+5s  metrics={"p50_ms":148.5759493670886,"p95_ms":349.77272727272725,"p99_ms":488.1363636363645,"error_rate":0.015523932729624823,"offered_rate":154.60000000000002,"served_throughput":152.20000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+10s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.50000000000003,"error_rate":0.005376344086021612,"offered_rate":148.8,"served_throughput":148}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+15s  metrics={"p50_ms":175,"p95_ms":242.50000000000003,"p99_ms":248.49999999999997,"error_rate":0,"offered_rate":151.4,"served_throughput":151.4}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+20s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.50000000000003,"error_rate":0.001312335958005395,"offered_rate":152.4,"served_throughput":152.2}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+25s  metrics={"p50_ms":175,"p95_ms":242.50000000000003,"p99_ms":248.5,"error_rate":0,"offered_rate":147.60000000000002,"served_throughput":148.8}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+30s  metrics={"p50_ms":175,"p95_ms":242.49999999999997,"p99_ms":248.5,"error_rate":0.010582010582010692,"offered_rate":75.60000000000001,"served_throughput":74.8}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+35s  metrics={"p50_ms":175,"p95_ms":242.49999999999997,"p99_ms":248.5,"error_rate":0,"offered_rate":148.4,"served_throughput":148.4}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+40s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.5,"error_rate":0,"offered_rate":150.4,"served_throughput":150.60000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+45s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.50000000000003,"error_rate":0.008010680907877044,"offered_rate":149.8,"served_throughput":148.60000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+50s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.5,"error_rate":0,"offered_rate":148.60000000000002,"served_throughput":150}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+55s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.5,"error_rate":0,"offered_rate":150.4,"served_throughput":150.60000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+60s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.50000000000003,"error_rate":0,"offered_rate":150.4,"served_throughput":150.40000000000003}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+65s  metrics={"p50_ms":175,"p95_ms":242.50000000000003,"p99_ms":248.5,"error_rate":0,"offered_rate":157.60000000000002,"served_throughput":158.20000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+70s  metrics={"p50_ms":175,"p95_ms":242.50000000000003,"p99_ms":248.5,"error_rate":0,"offered_rate":148.4,"served_throughput":148.8}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+75s  metrics={"p50_ms":175,"p95_ms":242.49999999999997,"p99_ms":248.5,"error_rate":0.0013351134846461,"offered_rate":149.8,"served_throughput":149.60000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+80s  metrics={"p50_ms":175,"p95_ms":242.49999999999997,"p99_ms":248.5,"error_rate":0.007957559681697535,"offered_rate":150.8,"served_throughput":149.60000000000002}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+85s  metrics={"p50_ms":175,"p95_ms":242.50000000000003,"p99_ms":248.49999999999997,"error_rate":0,"offered_rate":150.20000000000002,"served_throughput":152}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   t+90s  metrics={"p50_ms":175,"p95_ms":242.5,"p99_ms":248.50000000000003,"error_rate":0.010738255033556854,"offered_rate":149,"served_throughput":147.40000000000003}  kube={"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+
+-- clear, then observe recovery
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.949999999999999,"error_rate":0,"offered_rate":155.60000000000002,"served_throughput":155.60000000000002}
+   {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}
+   restarts after:  catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;
+
+== recorded: /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/fault-magnitude/runs/20261215T114806Z-catalog-100ms
+   this run states no verdict; read it against the rule in run.json

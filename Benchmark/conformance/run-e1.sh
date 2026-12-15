@@ -61,14 +61,17 @@ SETTLE=45
 # touches no network, so the effect stayed visible in the port that is
 # supposed to show it.
 #
-# The delay is no longer compiled in: it is faultDaemon.latencyDelay, held
-# at render time against each faultable service's probe timeout
-# (deploy/helm/cloudbench-benchmark/templates/_fault.tpl), which refuses the
-# 250ms this comment describes. Flipping this default back to `latency` is
-# spec-observable-latency-fault Story 3's, once Story 2 has measured a delay
-# that perturbs the target without silencing the port -- not something to
-# change here on the strength of the bound alone.
-FAULT_TYPE=cpu-stress
+# That is history. The delay is no longer compiled in: it is
+# faultDaemon.latencyDelay, held at render time against each faultable
+# service's probe timeout (deploy/helm/cloudbench-benchmark/templates/
+# _fault.tpl), which refuses the 250ms this comment describes. The shipped
+# 100ms is measured -- fault-magnitude/runs/ holds eight recorded runs, and
+# at 100ms catalog's replicas_ready never left replicas_desired while
+# reported p95 rose from 4.75ms to 242.5ms. So the default is `latency`
+# again, which is the only fault type that can carry the Metrics row:
+# cpu-stress stays reachable with --fault-type, and is recorded as
+# unobservable (p95 did not move at all) in this spec's Non-goals.
+FAULT_TYPE=latency
 
 # The fault phase runs at a REDUCED rate, and that is a scoping decision
 # with a measured reason, not a convenience. At 200 req/s a fault on
@@ -82,6 +85,14 @@ FAULT_TYPE=cpu-stress
 # finding in its own right and is recorded in deferred-work.md -- E1 is
 # not the place it gets measured, and lowering this rate hides nothing.
 FAULT_RATE=50
+# How many inject/clear cycles the Metrics row's transition sample is averaged
+# over, and where in each cycle that sample is taken. Five is what makes the
+# 0.50 req/s signal clear a floor set above the measured 0.37 req/s noise:
+# the noise is zero-mean, so averaging n cycles divides it by sqrt(n), and
+# 0.367/sqrt(5) = 0.16. analyse-e1.py refuses to average over fewer.
+FAULT_CYCLES=5
+TRANSITION_AT=8
+CYCLE_RECOVER=15
 RESTORE=true
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BENCHMARK="$(cd "$HERE/.." && pwd)"
@@ -269,10 +280,60 @@ record fault rate_for_the_fault_phase "$(api POST /api/workload/rate "{\"rate\":
 sleep "$SETTLE"
 snapshot "fault_baseline"
 say "   baseline at $FAULT_RATE req/s: $(api GET "/api/metrics/$SERVICE")"
+
+# The Metrics row needs the TRANSITION window, not the settled fault. Once
+# the pipeline has filled, a latency fault that keeps pods Ready re-converges
+# to offered == served, and the row's whole question is whether the two can
+# part company at all. They part in the rolling 10s window containing the
+# injection, where the served count is short by the queue the fault forms --
+# about rate x delay requests, 0.50 req/s at 50 req/s and 100ms.
+#
+# That signal is SMALLER than the noise between the two counters: measured at
+# up to 0.80 req/s with no fault at all, because scraping them a little apart
+# contributes rate x misalignment / window to their rate difference. Raising
+# the offered rate does not help -- it scales signal and noise together, and
+# was measured not to (fault-magnitude/runs/20261215T114806Z-catalog-100ms,
+# SNR 1.36 -> 1.62 for a 3x rate). The noise IS zero-mean, so the fix is to
+# repeat the transition and average: FAULT_CYCLES of them, with the mean
+# compared against a floor analyse-e1.py states by value.
+#
+# Each cycle samples the transition window and NOT the settled fault, so
+# SETTLE stays where it is: shortening it to reach the transition would also
+# move the baseline the Fault row's p95 ratio is read against, coupling two
+# rows through one knob.
+_cycle=1
+while [ "$_cycle" -le "$FAULT_CYCLES" ]; do
+	say "   cycle $_cycle of $FAULT_CYCLES: inject, sample the transition, clear"
+	record "fault_cycle$_cycle" inject_response \
+		"$(api POST /api/fault/inject "{\"target\": \"$SERVICE\", \"fault_type\": \"$FAULT_TYPE\"}")"
+	# Inside the 10s window that contains the injection, and after the qdisc
+	# is actually in effect: at t+5s the delay is not yet applied and p95
+	# still reads baseline (measured across all eight fault-magnitude runs).
+	sleep "$TRANSITION_AT"
+	# Sample ONCE and both record and print that sample. Printing a second
+	# api call instead made the log disagree with the artifact -- the first
+	# run of this phase logged a 0.40 req/s deficit for a cycle the record
+	# puts at 0.60, because they were different samples taken a moment apart.
+	_m="$(api GET "/api/metrics/$SERVICE")"
+	record "fault_cycle$_cycle" "metrics_$SERVICE" "$_m"
+	record "fault_cycle$_cycle" "resources_$SERVICE" "$(api GET "/api/metrics/$SERVICE/resources")"
+	record "fault_cycle$_cycle" "fault_status_$SERVICE" "$(api GET "/api/fault/$SERVICE/status")"
+	say "      transition: $_m"
+	record "fault_cycle$_cycle" clear_response \
+		"$(api POST /api/fault/clear "{\"target\": \"$SERVICE\"}")"
+	# Long enough for the window to flush the faulted requests, so the next
+	# cycle's transition starts from a clean baseline rather than this one's
+	# tail.
+	sleep "$CYCLE_RECOVER"
+	_cycle=$((_cycle + 1))
+done
+
+# The settled-fault observation the Fault row reads, taken once after the
+# cycles, with the fault held for a full SETTLE as before.
 record fault inject_response "$(api POST /api/fault/inject "{\"target\": \"$SERVICE\", \"fault_type\": \"$FAULT_TYPE\"}")"
 sleep "$SETTLE"
 snapshot "fault_injected"
-say "   injected: $(api GET "/api/metrics/$SERVICE")"
+say "   injected (settled): $(api GET "/api/metrics/$SERVICE")"
 say "   fault status: $(api GET "/api/fault/$SERVICE/status")"
 
 record fault clear_response "$(api POST /api/fault/clear "{\"target\": \"$SERVICE\"}")"
@@ -291,7 +352,7 @@ if [ "$RESTORE" = "true" ]; then
 fi
 
 # --- assemble -----------------------------------------------------------
-E1_FAULT_RATE="$FAULT_RATE" python3 -I - "$OUT" "$TS" "$SERVICE" "$RATE" "$RATE_HIGH" "$SETTLE" "$FAULT_TYPE" <<'PYEOF' >"$JSON"
+E1_FAULT_RATE="$FAULT_RATE" E1_FAULT_CYCLES="$FAULT_CYCLES" E1_TRANSITION_AT="$TRANSITION_AT" python3 -I - "$OUT" "$TS" "$SERVICE" "$RATE" "$RATE_HIGH" "$SETTLE" "$FAULT_TYPE" <<'PYEOF' >"$JSON"
 import json, sys, os
 out, ts, service, rate, rate_high, settle, fault_type = sys.argv[1:8]
 obs = []
@@ -309,6 +370,8 @@ doc = {
     "settle_seconds": float(settle),
     "fault_type": fault_type,
     "fault_rate": float(os.environ.get("E1_FAULT_RATE", "0")) or None,
+    "fault_cycles": int(os.environ.get("E1_FAULT_CYCLES", "0")) or None,
+    "transition_at_seconds": float(os.environ.get("E1_TRANSITION_AT", "0")) or None,
     "configmap_metadata_path": "configmap-metadata.yaml",
     "deployments_path": "deployments.json",
     "observations": obs,

@@ -43,6 +43,26 @@ the faulted phase, where the two part company, which only separate
 counters can do. `analyse-e1.py` enforces this: a run in which they never
 diverge is `UNPROVEN`, not `PASS`.
 
+**Nor by jitter.** Divergence alone is not enough either. The two counters
+differ by up to 0.80 req/s with no fault at all — scraping them a little
+apart contributes about `rate x misalignment / window` to their rate
+difference — so a strict inequality passes `offered 49.98 / served 50.01`
+exactly as it passes a real separation. The faulted mean must therefore
+clear `METRICS_DEFICIT_FLOOR_RPS`, stated by value in `analyse-e1.py` with
+its derivation, and the deficit is averaged over five inject/clear cycles
+because the noise is zero-mean while the queue the fault forms is not.
+Below the floor the row is `UNPROVEN`. Raising the offered rate does **not**
+sharpen this: it scales signal and noise together (measured —
+`fault-magnitude/runs/20261215T114806Z-catalog-100ms` moved SNR only from
+1.36 to 1.62 for a 3x rate).
+
+**And the evidence it does carry is bounded.** A windowed deficit is equally
+consistent with ONE counter sampled with lag. What a passing row shows is a
+pipeline filling, not that two counters exist independently. The
+three-counter identity that would settle it needs
+`cloudbench_requests_failed_total`, which `deferred-work.md` names and which
+is out of scope. `analyse-e1.py` prints this on every run, passing or not.
+
 **A network fault silences the port that would measure it.** Measured
 2026-12-14 (`runs/20261214T152323Z-e1`): with `latency` injected on
 `catalog` at ~220 req/s, every RED value read `0.0` while the generator was
@@ -76,8 +96,7 @@ section's figures describe the run above, not the chart's current default. This 
 from the fault side. `analyse-e1.py` will not report it as a failed Fault
 interface: it reads the effect through the readiness series instead, names
 which channel carried the row, and refuses to claim the latency itself was
-measured. The default fault type is therefore **`cpu-stress`**, an
-ephemeral container that touches no network.
+measured. That made the default fault type **`cpu-stress`** for a time.
 
 **And `cpu-stress` does not perturb its target.** Measured 2026-12-14
 (`runs/20261214T153539Z-e1`): injected on `catalog` at 50 req/s it was
@@ -86,10 +105,21 @@ did not move (4.75 -> 4.75 -> 4.75) and `catalog`'s own `cpu_millicores`
 **fell from 52 to 26**. The ephemeral container runs stress-ng with two
 workers and no CPU limit of its own, so on a multi-core node it competes
 with the node, not with the targeted container's share. Together with the
-finding above this means **neither** fault type is observable through the
-RED metrics on this cluster: `latency` disconnects the channel, and
-`cpu-stress` never reaches the target. Both are recorded in
-`deferred-work.md` as decisions, not patches.
+finding above, that meant for a time that **neither** fault type was
+observable through the RED metrics on this cluster: `latency` disconnected
+the channel, and `cpu-stress` never reached the target. Both are recorded
+in `deferred-work.md` as decisions, not patches.
+
+**That is resolved for `latency`, and the default is `latency` again.** The
+250ms those runs used was compiled into fault-daemon; it is now
+`faultDaemon.latencyDelay`, refused at render time above a probe-derived
+ceiling, and measured. `fault-magnitude/README.md` holds the ladder: at the
+shipped 100ms, `catalog`'s `replicas_ready` never leaves `replicas_desired`
+and reported p95 rises from 4.75ms to 242.5ms, so the channel stays
+connected and the fault is visible in it. Run
+`runs/20261215T120027Z-e1` is the first with five PASS rows.
+`cpu-stress` stays reachable with `--fault-type` and stays unobservable;
+nothing here claims otherwise.
 
 **The fault phase runs at a reduced rate (50 req/s), and that is a scoping
 decision with a measured reason.** At 200 req/s a fault on `catalog` slows

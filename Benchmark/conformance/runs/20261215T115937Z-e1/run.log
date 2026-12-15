@@ -1,0 +1,7 @@
+== E1 conformance run 20261215T115937Z
+   control plane: http://127.0.0.1:18080
+   namespace:     cloudbench
+   service:       catalog
+   rates:         200 -> 300 -> 200 req/s, 45s settle
+   fault:         latency at 50 req/s (reduced; see the comment at the top)
+   out:           /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261215T115937Z-e1

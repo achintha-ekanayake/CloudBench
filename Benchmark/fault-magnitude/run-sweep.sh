@@ -103,8 +103,22 @@ kube_view() {
 		"${_ready:-0}" "${_desired:-0}" "$_restarts" "$_phases"
 }
 
+# Every domain service's restarts and phases, not just the target's. The
+# fault's effect on the services AROUND it is the one conformance/README.md
+# records biting: frontend OOMKilled four times inside a 250ms window at 200
+# req/s, from requests queueing upstream of the delayed pod. Watching only
+# the target would have recorded that run as clean.
+neighbours() {
+	for _s in frontend catalog checkout orders; do
+		printf '"%s": "%s", ' "$_s" \
+			"$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$_s" \
+				-o jsonpath='{range .items[*]}{.metadata.name}={.status.containerStatuses[0].restartCount}/{.status.phase};{end}' 2>/dev/null)"
+	done | sed 's/, $//'
+}
+
 snapshot() {
 	_phase="$1"
+	record "$_phase" "neighbours" "{$(neighbours)}"
 	record "$_phase" "metrics" "$(api GET "/api/metrics/$SERVICE")"
 	record "$_phase" "resources" "$(api GET "/api/metrics/$SERVICE/resources")"
 	record "$_phase" "fault_status" "$(api GET "/api/fault/$SERVICE/status")"
