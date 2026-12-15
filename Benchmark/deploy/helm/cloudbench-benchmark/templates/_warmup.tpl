@@ -86,46 +86,18 @@ of seconds, so this file can compare two points on a time axis -- Helm
 has no duration parser, the same gap that made prometheus's scrape
 interval a bare integer.
 
-It accepts a single number and unit only (45s, 1500ms, 2m), not Go's
-compound form (1m30s), because it has to be able to order the points and
-a compound form has no purpose a plain one cannot serve: write 90s. The
-service's own time.ParseDuration accepts the wider form, so this chart is
-deliberately the stricter of the two halves; a hand-written ConfigMap
-that uses the compound form still loads, and still has to pass the same
-value rules there.
+It is a thin wrapper over cloudbench.duration.seconds
+(templates/_duration.tpl), which owns the accepted spellings and the
+arithmetic, and supplies the clause its failures end with. The parser moved
+out of this file when the latency fault's bound (templates/_fault.tpl)
+needed the same conversion: two copies of what "250ms" means is how one of
+them ends up accepting a unit the other refuses -- the same reason this
+file exists rather than a validation block per service.
 
 Takes: cfgFile, field (what to name in a failure), value.
 */ -}}
 {{- define "cloudbench.warmup.seconds" -}}
-{{- $cfgFile := .cfgFile -}}
-{{- $field := .field -}}
-{{- if not (kindIs "string" .value) -}}
-{{- fail (printf "%s: %s = %v is a %s, not a duration string. Write it quoted or bare as YAML text (0s, 45s, 2m); a bare number here is a number, and internal/warmup's loader unmarshals this field into a string, so a number would fail at pod startup instead of at render time." $cfgFile $field .value (kindOf .value)) -}}
-{{- end -}}
-{{- $raw := .value -}}
-{{- if hasPrefix "-" $raw -}}
-{{- fail (printf "%s: %s = %q is negative. A point's position on the time axis, a startup delay and a startup burn are all measured forward from the pod's own start -- the burn as an amount of CPU time to spend, the other two as positions on a clock -- so a negative value has no meaning for any of them: there is no time before the dial began, and no negative quantity of CPU to burn." $cfgFile $field $raw) -}}
-{{- end -}}
-{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h)$" $raw) -}}
-{{- fail (printf "%s: %s = %q is not a duration this chart can order. Write one number and one unit from ns/us (also spelled \u00b5s, which is what Go's own duration formatting prints, so both are accepted here)/ms/s/m/h (for example 0s, 1500ms, 45s, 2m) -- not a bare number and not Go's compound form like 1m30s (write 90s). This file has to convert each point to seconds to check that a ramp's points are in increasing order, and Helm has no duration parser of its own." $cfgFile $field $raw) -}}
-{{- end -}}
-{{- $num := float64 (regexFind "^[0-9]+(\\.[0-9]+)?" $raw) -}}
-{{- /* \u00b5 is not in [a-z], so it has to be named explicitly or "5\u00b5s"
-       would yield the unit "s" and be read as 5 SECONDS. */ -}}
-{{- $unit := regexFind "[a-z\u00b5]+$" $raw -}}
-{{- if eq $unit "ns" -}}
-{{- divf $num 1000000000.0 -}}
-{{- else if or (eq $unit "us") (eq $unit "\u00b5s") -}}
-{{- divf $num 1000000.0 -}}
-{{- else if eq $unit "ms" -}}
-{{- divf $num 1000.0 -}}
-{{- else if eq $unit "s" -}}
-{{- $num -}}
-{{- else if eq $unit "m" -}}
-{{- mulf $num 60.0 -}}
-{{- else -}}
-{{- mulf $num 3600.0 -}}
-{{- end -}}
+{{- include "cloudbench.duration.seconds" (dict "cfgFile" .cfgFile "field" .field "value" .value "reason" "A point's position on the time axis, a startup delay and a startup burn are all measured forward from the pod's own start -- the burn as an amount of CPU time to spend, the other two as positions on a clock -- so a negative value has no meaning for any of them, and this chart has to convert each point to seconds to check that a ramp's points are in increasing order. internal/warmup's loader unmarshals these fields into strings, so a value this chart accepted but Go could not parse would fail at pod startup instead of at render time.") -}}
 {{- end -}}
 
 {{- /*
@@ -167,38 +139,19 @@ Takes: cfgFile, field, value.
 
 {{- /*
 cloudbench.warmup.probeInt checks one integer probe field -- its type,
-that it is whole, and a minimum -- and returns it. One definition rather
-than six: these six fields became load-bearing chart values the moment a
-guard started reading them, and a per-field copy of "is it an int" is how
-one of the six ends up accepting a string.
+that it is whole, and a minimum -- and returns it.
 
-A field that is absent reaches here as nil and is refused by name. That
-matters more than it looks: a `probes` block an operator half-overrode
-would otherwise render an EMPTY field, which Helm reports as a successful
-render and the API server rejects afterwards -- a failure a long way from
-its cause.
+It is a thin wrapper over cloudbench.probe.int (templates/_probes.tpl),
+which owns the checks, and supplies the clause saying what reads the field
+here. The checks moved out of this file when the latency fault's bound
+(templates/_fault.tpl) needed the same six fields validated for a service
+this guard does not cover at all -- `orders` is faultable and never
+dialled. See that file's header.
 
 Takes: cfgFile, field, value, min.
 */ -}}
 {{- define "cloudbench.warmup.probeInt" -}}
-{{- $cfgFile := .cfgFile -}}
-{{- $field := .field -}}
-{{- $v := .value -}}
-{{- $min := .min -}}
-{{- if kindIs "invalid" $v -}}
-{{- fail (printf "%s: %s is not set. Every field of a dialled service's `probes` block is read by the startup CPU burn's render-time guard (AD-26), and a field left out renders EMPTY -- which Helm reports as a successful render and the API server rejects afterwards, a long way from its cause. See values.yaml's \"Probe timings\"." $cfgFile $field) -}}
-{{- end -}}
-{{- if or (kindIs "string" $v) (kindIs "bool" $v) (kindIs "map" $v) (kindIs "slice" $v) -}}
-{{- fail (printf "%s: %s = %v is a %s, not a whole number of seconds (or, for failureThreshold, of consecutive failures). Write it bare and unquoted. Every field of a dialled service's `probes` block is read by the startup CPU burn's render-time guard (AD-26), so this chart refuses a shape it cannot compute a bound from rather than rendering a probe Kubernetes will reject later." $cfgFile $field $v (kindOf $v)) -}}
-{{- end -}}
-{{- $n := float64 $v -}}
-{{- if ne $n (floor $n) -}}
-{{- fail (printf "%s: %s = %v is not a whole number. Kubernetes probe fields are integers." $cfgFile $field $v) -}}
-{{- end -}}
-{{- if lt $n (float64 $min) -}}
-{{- fail (printf "%s: %s = %v is below its minimum of %v. Kubernetes rejects it, and the startup CPU burn's bound is computed from it (AD-26), so a value out of range here would produce a bound that means nothing." $cfgFile $field $v $min) -}}
-{{- end -}}
-{{- int64 $n -}}
+{{- include "cloudbench.probe.int" (dict "cfgFile" .cfgFile "field" .field "value" .value "min" .min "reason" "Every field of a dialled service's `probes` block is read by the startup CPU burn's render-time guard (AD-26).") -}}
 {{- end -}}
 
 {{- /*

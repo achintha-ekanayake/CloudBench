@@ -1,3 +1,14 @@
+{{- /*
+orders' probe fields are values rather than literals because the latency
+fault's render-time bound reads them (templates/_fault.tpl) -- orders is a
+valid fault target under AD-18. The check is included HERE as well as from
+the guard itself, and first, for the reason the guard alone cannot cover: a
+`probes` block overridden away produces a raw Helm nil-pointer error naming
+an expression from THIS template, whichever of the two renders first. A
+named failure has to be reachable from the file whose fields are missing --
+the same position catalog-deployment.yaml puts its own probe check in.
+*/ -}}
+{{- include "cloudbench.fault.validateProbes" (dict "cfgFile" "templates/_fault.tpl" "Values" .Values "service" "orders") -}}
 # Literal Service/Deployment name "orders" (AD-20) -- see
 # control-plane-deployment.yaml for why no fullname prefixing is used.
 # --nats-url/--postgres-* point at this chart's own "nats"/
@@ -72,8 +83,9 @@ spec:
             httpGet:
               path: /readyz
               port: http
-            initialDelaySeconds: 2
-            periodSeconds: 5
+            initialDelaySeconds: {{ .Values.orders.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.orders.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.orders.probes.readiness.failureThreshold }}
           # livenessProbe's own initialDelaySeconds is sized past orders'
           # worst-case startup budget, not the generic default: /healthz
           # only starts answering once cmd/orders' startup.Retry chain
@@ -82,11 +94,17 @@ spec:
           # each, cloudbench/internal/startup) finishes, up to 120s worst
           # case -- see catalog-deployment.yaml's comment for the same
           # reasoning (epic-2 retro Finding A). 125s + 2*10s = 145s of
-          # runway, 25s of margin past that 120s worst case.
+          # runway, 25s of margin past that 120s worst case. The figures
+          # themselves now live in values.yaml's orders.probes block, which
+          # the latency fault's render-time bound reads (templates/
+          # _fault.tpl) -- orders is a valid fault target under AD-18, and a
+          # guard cannot read a literal buried in this template. That
+          # comment above and this one are the rationale those figures must
+          # not be trimmed without; values.yaml carries it too.
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 125
-            periodSeconds: 10
-            failureThreshold: 3
+            initialDelaySeconds: {{ .Values.orders.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.orders.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.orders.probes.liveness.failureThreshold }}

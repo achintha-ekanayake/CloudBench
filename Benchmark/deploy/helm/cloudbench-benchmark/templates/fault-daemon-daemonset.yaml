@@ -1,3 +1,12 @@
+{{- /*
+The latency fault's render-time bound (SPEC-observable-latency-fault CAP-2,
+AD-14). Placed first, above this file's own comment block, so the include's
+whitespace trimming cannot swallow the line that follows it -- the same
+position catalog-deployment.yaml puts its warm-up guard in. It runs on every
+render, whether or not a fault is ever injected, because the value it bounds
+is rendered unconditionally into the args below.
+*/ -}}
+{{- include "cloudbench.fault.validateLatencyDelay" (dict "cfgFile" "templates/_fault.tpl" "Values" .Values) -}}
 # fault-daemon (Story 6.1, AD-5): a privileged, hostPID DaemonSet -- one
 # pod per node -- serving the small internal HTTP API InjectWith
 # (internal/controlplane/faultinject) calls to apply/revert the latency,
@@ -24,6 +33,12 @@
 # calls `crictl inspect` against it, a read-only query -- it never creates,
 # starts, or stops a container via the CRI socket itself, and never talks
 # to the Kubernetes API at all (AD-1).
+#
+# --latency-delay is bounded at render time by templates/_fault.tpl's guard,
+# included at the top of this file. The guard fires from here rather than
+# from each service's Deployment because the delay is one cluster-wide
+# value: this is the one template that carries it, so the guard runs
+# exactly once per render.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -59,6 +74,12 @@ spec:
             - ":{{ .Values.faultDaemon.port }}"
             - "--cri-socket"
             - "unix:///run/containerd/containerd.sock"
+            # The magnitude AD-14 specifies as configurable. Passed
+            # explicitly on every render, so the binary's own default
+            # governs only a daemon run by hand -- and bounded by
+            # templates/_fault.tpl before it can reach a cluster.
+            - "--latency-delay"
+            - "{{ .Values.faultDaemon.latencyDelay }}"
           # FAULT_DAEMON_TOKEN is the shared-secret bearer token
           # newApplyHandler's/newRevertHandler's own authorized() check
           # requires on every request (handlers.go) -- see

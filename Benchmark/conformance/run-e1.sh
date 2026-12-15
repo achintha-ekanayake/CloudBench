@@ -52,14 +52,22 @@ SERVICE="catalog"
 RATE=200
 RATE_HIGH=300
 SETTLE=45
-# cpu-stress by default, and the default is a measured choice. `latency`
-# injects fault-daemon's fixed 250ms netem delay on every packet, which
-# blows catalog's 1s readiness budget under load: every pod leaves the
-# Service, Prometheus stops scraping it, and the RED metrics read a flat
-# zero instead of an elevated p95 (measured 2026-12-14,
+# cpu-stress by default, and the default is a measured choice. At the time
+# it was made, `latency` injected a 250ms netem delay compiled into
+# fault-daemon, which blew catalog's 1s readiness budget under load: every
+# pod left the Service, Prometheus stopped scraping it, and the RED metrics
+# read a flat zero instead of an elevated p95 (measured 2026-12-14,
 # runs/20261214T152323Z-e1). cpu-stress is an ephemeral container and
-# touches no network, so the effect stays visible in the port that is
+# touches no network, so the effect stayed visible in the port that is
 # supposed to show it.
+#
+# The delay is no longer compiled in: it is faultDaemon.latencyDelay, held
+# at render time against each faultable service's probe timeout
+# (deploy/helm/cloudbench-benchmark/templates/_fault.tpl), which refuses the
+# 250ms this comment describes. Flipping this default back to `latency` is
+# spec-observable-latency-fault Story 3's, once Story 2 has measured a delay
+# that perturbs the target without silencing the port -- not something to
+# change here on the strength of the bound alone.
 FAULT_TYPE=cpu-stress
 
 # The fault phase runs at a REDUCED rate, and that is a scoping decision
