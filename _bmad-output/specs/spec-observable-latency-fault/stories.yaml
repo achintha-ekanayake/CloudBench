@@ -1,0 +1,101 @@
+- id: "1"
+  title: Configurable latency delay, held at render time against the probe budget
+  description: >-
+    Replaces fault-daemon's hardcoded 250ms with a chart value, and refuses at
+    render time any delay that would push a faultable service out of its own
+    Service (SPEC.md CAP-1, CAP-2). No change to the inject request schema or
+    the daemon's wire.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The const is `latencyDelay = "250ms"` (cmd/fault-daemon/main.go:76), read
+    by applyFault's faultLatency case (faultexec.go:58). Turn it into a flag
+    fed from .Values.faultDaemon.latencyDelay, wired in
+    fault-daemon-daemonset.yaml's existing args block (which already passes
+    --addr and --cri-socket). Leave packetLossPercent and the abort path
+    alone -- abort is a blanket iptables INPUT/OUTPUT DROP, a different
+    mechanism, and out of scope. The guard is a NEW template partial: do NOT
+    reuse cloudbench.warmup.probeBudget, which computes a startup deadline
+    (initialDelay + (failureThreshold-1)*period), a different quantity from
+    the per-probe timeout a steady-state fault is bounded by -- read
+    probe-budgets.md before writing a line of it. Bound against readiness AND
+    liveness per service, tighter wins: a delayed /healthz restarts the
+    container, which is worse than losing the endpoints, and E1 refuses any
+    run showing a restart on the request path. timeoutSeconds sits at
+    Kubernetes' 1s default and is unreachable from the chart's closed
+    three-key probes block, so compute against that default but compute it
+    per service, which keeps a future configurable timeout a one-line edit.
+    Move orders' readiness/liveness literals (orders-deployment.yaml) into a
+    probes: block in values.yaml so the guard reads every field it checks
+    from the same chart (AD-26's own principle) -- and answer in this story's
+    Design Notes whether that block joins the warm-up guard's render-time key
+    checks, which today iterate DIALLED services only and orders carries no
+    dial. Never widen a probe to buy the fault room; values.yaml states that
+    rule for the startup burn and it binds here identically. Chart render
+    tests both directions, a breaching value and the shipped one; note that
+    k8sclient/chart_test.go is already 3,547 lines and flagged for splitting
+    (epic-8 action item 9), so do not grow it further without reason. The
+    delay's shipped VALUE is Story 2's output, not this story's -- land a
+    documented placeholder and say so.
+
+- id: "2"
+  title: Measure the delay that perturbs the target without silencing the port
+  description: >-
+    Finds, on a live cluster, the delay at which a faulted pod stays in its
+    Service while p95 still rises at least 2x through the RED channel, and
+    records the run that produced it (SPEC.md CAP-3, CAP-4). That measured
+    value becomes the chart default.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Needs a live kind/k3d cluster: `make build-images` and
+    `make load-images-kind` before any step, then helm upgrade --install. The
+    quantity being measured is the per-probe cost: netem is applied as an
+    EGRESS root qdisc, so a probe pays the delay on SYN-ACK and response but
+    not on SYN and request -- about 2x the delay plus the handler's own time
+    against a 1s timeout. Treat 2x as a floor on the cost, not the cost: a
+    multi-segment response pays per segment and a loaded pod adds queueing.
+    Walk the delay up from a small value rather than down from 250ms. Two
+    observations decide each candidate: replicas_ready holding at
+    replicas_desired for the whole fault window (read from the Metrics port
+    AND cross-checked with kubectl, since E1's own Lifecycle row only proves
+    the port reports it), and p95 rising at least 2x with offered, served and
+    p95 all non-zero throughout. Watch for container restarts as well as
+    endpoint removal -- liveness has the same 1s timeout. Record the run the
+    way this project records every measured value: no preset ships before the
+    run that produced it is in the repo. Decide where it lands (alongside
+    conformance/runs/ or its own directory) in this story's Design Notes.
+    Expect the healthy p95 to read 0.0 at these rates -- metricsmw's first
+    histogram bucket is 5ms -- so state the ratio against a floor rather than
+    dividing by zero.
+
+- id: "3"
+  title: E1 decides the Metrics row on evidence above a stated floor
+  description: >-
+    Flips E1's default fault type back to latency, adds the Metrics
+    observation inside the injection transition window, and gives
+    analyse-e1.py a floor the deficit must clear before the row may pass
+    (SPEC.md CAP-5). Closes with a recorded run whose T1 shows five PASS rows.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    run-e1.sh: FAULT_TYPE back to latency (line 63), keeping --fault-type so
+    cpu-stress stays reachable, and add a Metrics observation inside the 10s
+    window containing the injection transition. Do NOT shorten SETTLE to get
+    it: that knob also moves the baseline the Fault row's p95 ratio is read
+    against, and coupling the two rows through one knob was rejected during
+    elicitation (see .memlog.md). analyse-e1.py's judge_metrics (lines
+    263-305) decides independence from a strict inequality, which passes
+    49.98 against 50.01 exactly as it passes a 2x separation -- add the floor
+    as a module constant stated BY VALUE, derived from rate x delay over the
+    10s window, with a boundary case either side in test_e1.py (the
+    discipline test_trace_replay.py:572 already follows, and epic-8 action
+    item 5 asks for). Below the floor the row stays UNPROVEN, which is a
+    correct outcome and not a failure of this story. Keep the existing
+    "agreement is not evidence" note and add the bounded-evidence one: a
+    windowed deficit is consistent with a single counter sampled with lag, so
+    the row shows a pipeline filled rather than two counters proven
+    independent -- the three-counter identity that would settle it needs
+    cloudbench_requests_failed_total, which deferred-work.md already names
+    and this spec puts out of scope. check-conformance must stay green in
+    make verify. The run itself needs the cluster in its shipped default
+    state: no HPA, autoscaler-owned marker clear, control-plane rolled so its
+    Metadata copy is not stale, and every domain service Running with no
+    restarts.
