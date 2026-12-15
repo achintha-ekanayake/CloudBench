@@ -708,12 +708,23 @@ faultDaemon:
   # Cluster-wide: one magnitude for whichever target is injected, since
   # AD-13's inject request schema carries no magnitude.
   #
-  # THIS VALUE IS A PLACEHOLDER, not a measured figure. It is the largest
-  # round value comfortably inside the bound templates/_fault.tpl enforces,
-  # and nothing has yet measured what delay perturbs a target's p95 while
-  # leaving it inside its own Service. The delay that ships is the one a
-  # recorded run produces (this project's standing rule: no preset ships
-  # before the run that produced it is in the repo).
+  # THIS VALUE IS MEASURED. fault-magnitude/runs/ holds a ladder of eight
+  # recorded runs (5, 10, 20, 40, 80, 100, 120, 166ms) against catalog at
+  # 50 req/s, 2026-12-15; 100ms is confirmed by two independent runs
+  # (20261215T110141Z and 20261215T110335Z). Across every sample of both
+  # fault windows, replicas_ready held at replicas_desired by the Metrics
+  # port AND the API server, no container restarted, offered rate and served
+  # throughput stayed non-zero, and reported p95 rose from 4.75ms to 242.5ms.
+  #
+  # Read fault-magnitude/README.md before quoting any of that. The headline
+  # ratio is resolution-limited: the duration histogram uses Prometheus'
+  # default buckets, so a 100ms delay puts nearly every request inside the
+  # (100, 250] bucket and histogram_quantile interpolates to 242.5ms.
+  # Requests did not take 242ms. The sweep also found no delay that fails --
+  # 166ms, the most this chart will render, holds Ready as comfortably as
+  # 5ms does -- so the breaking point is somewhere above 166ms and at or
+  # below the 250ms that emptied the Service in E1, and the 6x multiplier in
+  # templates/_fault.tpl is conservative by an amount nothing has measured.
   #
   # Raising it is bounded, and the bound is a render failure rather than a
   # cluster outage: a delay whose modelled per-probe cost breaches a
@@ -735,7 +746,8 @@ faultDaemon:
   # conformance/README.md records `frontend` OOMKilled (exit 137) four times
   # inside a 250ms latency window at 200 req/s, from requests queueing
   # upstream of the delayed pod. That silences the measurement channel by a
-  # route no render failure will catch, and it is why walking the delay up
-  # (Story 2) is a measured exercise on a live cluster rather than a value
-  # chosen because the chart accepted it.
+  # route no render failure will catch. The sweep that set this value did
+  # not reproduce it: it ran catalog at 50 req/s with two replicas, not
+  # frontend at 200, so nothing here bounds the upstream queueing that
+  # OOMKill came from.
   latencyDelay: 100ms

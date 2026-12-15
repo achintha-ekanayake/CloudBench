@@ -1,0 +1,63 @@
+{"phase": "pre", "label": "restarts_before", "t": "2026-12-15T10:55:02Z", "value": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;"}
+{"phase": "pre", "label": "daemonset_args", "t": "2026-12-15T10:55:02Z", "value": "[\"--addr\",\":8090\",\"--cri-socket\",\"unix:///run/containerd/containerd.sock\",\"--latency-delay\",\"80ms\"]"}
+{"phase": "baseline", "label": "start_response", "t": "2026-12-15T10:55:02Z", "value": {"state":"running"}}
+{"phase": "baseline", "label": "rate_response", "t": "2026-12-15T10:55:02Z", "value": {"state":"running","rate":50}}
+{"phase": "baseline", "label": "metrics", "t": "2026-12-15T10:55:22Z", "value": {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":55.60000000000001,"served_throughput":55.60000000000001}}
+{"phase": "baseline", "label": "resources", "t": "2026-12-15T10:55:22Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "baseline", "label": "fault_status", "t": "2026-12-15T10:55:22Z", "value": {"target":"catalog","fault_type":"","pod_names":[]}}
+{"phase": "baseline", "label": "kube", "t": "2026-12-15T10:55:23Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault", "label": "inject_response", "t": "2026-12-15T10:55:23Z", "value": {"target":"catalog","fault_type":"latency","status":"injected"}}
+{"phase": "fault_t5s", "label": "metrics", "t": "2026-12-15T10:55:28Z", "value": {"p50_ms":55.96153846153846,"p95_ms":96.63461538461537,"p99_ms":304.1666666666653,"error_rate":0.00423728813559332,"offered_rate":47.2,"served_throughput":47}}
+{"phase": "fault_t5s", "label": "resources", "t": "2026-12-15T10:55:28Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t5s", "label": "fault_status", "t": "2026-12-15T10:55:28Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t5s", "label": "kube", "t": "2026-12-15T10:55:28Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t10s", "label": "metrics", "t": "2026-12-15T10:55:34Z", "value": {"p50_ms":75.10040160642569,"p95_ms":97.69076305220884,"p99_ms":99.69879518072288,"error_rate":0.003984063745020028,"offered_rate":50.2,"served_throughput":50}}
+{"phase": "fault_t10s", "label": "resources", "t": "2026-12-15T10:55:34Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t10s", "label": "fault_status", "t": "2026-12-15T10:55:34Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t10s", "label": "kube", "t": "2026-12-15T10:55:34Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t15s", "label": "metrics", "t": "2026-12-15T10:55:39Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0.012396694214876214,"offered_rate":48.400000000000006,"served_throughput":47.8}}
+{"phase": "fault_t15s", "label": "resources", "t": "2026-12-15T10:55:39Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t15s", "label": "fault_status", "t": "2026-12-15T10:55:39Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t15s", "label": "kube", "t": "2026-12-15T10:55:39Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t20s", "label": "metrics", "t": "2026-12-15T10:55:45Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0,"offered_rate":49.800000000000004,"served_throughput":50.400000000000006}}
+{"phase": "fault_t20s", "label": "resources", "t": "2026-12-15T10:55:45Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t20s", "label": "fault_status", "t": "2026-12-15T10:55:45Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t20s", "label": "kube", "t": "2026-12-15T10:55:45Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t25s", "label": "metrics", "t": "2026-12-15T10:55:50Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0.0039215686274508554,"offered_rate":51,"served_throughput":50.800000000000004}}
+{"phase": "fault_t25s", "label": "resources", "t": "2026-12-15T10:55:50Z", "value": {"cpu_millicores":16,"memory_mib":17,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t25s", "label": "fault_status", "t": "2026-12-15T10:55:50Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t25s", "label": "kube", "t": "2026-12-15T10:55:50Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t30s", "label": "metrics", "t": "2026-12-15T10:55:56Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0,"offered_rate":51,"served_throughput":51}}
+{"phase": "fault_t30s", "label": "resources", "t": "2026-12-15T10:55:56Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t30s", "label": "fault_status", "t": "2026-12-15T10:55:56Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t30s", "label": "kube", "t": "2026-12-15T10:55:56Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t35s", "label": "metrics", "t": "2026-12-15T10:56:01Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0.007905138339920903,"offered_rate":50.60000000000001,"served_throughput":50.2}}
+{"phase": "fault_t35s", "label": "resources", "t": "2026-12-15T10:56:01Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t35s", "label": "fault_status", "t": "2026-12-15T10:56:01Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t35s", "label": "kube", "t": "2026-12-15T10:56:02Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t40s", "label": "metrics", "t": "2026-12-15T10:56:07Z", "value": {"p50_ms":75.10460251046025,"p95_ms":97.69874476987448,"p99_ms":99.7071129707113,"error_rate":0,"offered_rate":48,"served_throughput":48}}
+{"phase": "fault_t40s", "label": "resources", "t": "2026-12-15T10:56:07Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t40s", "label": "fault_status", "t": "2026-12-15T10:56:07Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t40s", "label": "kube", "t": "2026-12-15T10:56:07Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t45s", "label": "metrics", "t": "2026-12-15T10:56:12Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0,"offered_rate":50.6,"served_throughput":50.800000000000004}}
+{"phase": "fault_t45s", "label": "resources", "t": "2026-12-15T10:56:12Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t45s", "label": "fault_status", "t": "2026-12-15T10:56:12Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t45s", "label": "kube", "t": "2026-12-15T10:56:13Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t50s", "label": "metrics", "t": "2026-12-15T10:56:18Z", "value": {"p50_ms":75.09727626459146,"p95_ms":97.68482490272373,"p99_ms":99.69260700389106,"error_rate":0.0038610038610037423,"offered_rate":51.800000000000004,"served_throughput":51.60000000000001}}
+{"phase": "fault_t50s", "label": "resources", "t": "2026-12-15T10:56:18Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t50s", "label": "fault_status", "t": "2026-12-15T10:56:18Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t50s", "label": "kube", "t": "2026-12-15T10:56:18Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t55s", "label": "metrics", "t": "2026-12-15T10:56:23Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0,"offered_rate":49.60000000000001,"served_throughput":49.800000000000004}}
+{"phase": "fault_t55s", "label": "resources", "t": "2026-12-15T10:56:23Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t55s", "label": "fault_status", "t": "2026-12-15T10:56:23Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t55s", "label": "kube", "t": "2026-12-15T10:56:24Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "fault_t60s", "label": "metrics", "t": "2026-12-15T10:56:29Z", "value": {"p50_ms":75.00000000000001,"p95_ms":97.5,"p99_ms":99.5,"error_rate":0,"offered_rate":49.400000000000006,"served_throughput":49.60000000000001}}
+{"phase": "fault_t60s", "label": "resources", "t": "2026-12-15T10:56:29Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "fault_t60s", "label": "fault_status", "t": "2026-12-15T10:56:29Z", "value": {"target":"catalog","fault_type":"latency","pod_names":["catalog-7b995885f6-fvm58","catalog-7b995885f6-l7d5h"]}}
+{"phase": "fault_t60s", "label": "kube", "t": "2026-12-15T10:56:29Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "recovery", "label": "clear_response", "t": "2026-12-15T10:56:30Z", "value": {"target":"catalog","status":"cleared"}}
+{"phase": "recovery", "label": "metrics", "t": "2026-12-15T10:56:50Z", "value": {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":50,"served_throughput":50}}
+{"phase": "recovery", "label": "resources", "t": "2026-12-15T10:56:50Z", "value": {"cpu_millicores":19,"memory_mib":20,"replicas_desired":2,"replicas_ready":2}}
+{"phase": "recovery", "label": "fault_status", "t": "2026-12-15T10:56:50Z", "value": {"target":"catalog","fault_type":"","pod_names":[]}}
+{"phase": "recovery", "label": "kube", "t": "2026-12-15T10:56:50Z", "value": {"ready": 2, "desired": 2, "restarts": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;", "phases": "Running;Running;"}}
+{"phase": "recovery", "label": "restarts_after", "t": "2026-12-15T10:56:50Z", "value": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;"}

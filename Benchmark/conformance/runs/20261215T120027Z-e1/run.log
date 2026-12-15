@@ -1,0 +1,51 @@
+== E1 conformance run 20261215T120027Z
+   control plane: http://127.0.0.1:18080
+   namespace:     cloudbench
+   service:       catalog
+   rates:         200 -> 300 -> 200 req/s, 45s settle
+   fault:         latency at 50 req/s (reduced; see the comment at the top)
+   out:           /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261215T120027Z-e1
+   preconditions: no HPA, marker clear, frontend/catalog/checkout/orders Running with no restarts
+   built control-plane CLI for the Lifecycle interface
+
+-- phase 1: Metadata -- the declaration, and whether the cluster agrees with it
+   control-plane pod started 2026-12-14T16:27:21Z (Metadata is loaded once, at startup)
+
+-- phase 2: Workload -- start, then set_rate at two values
+   started; settling 45s for the metrics window to fill
+   at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":199.98177256519662}
+   at 300 req/s: {"state":"running","target_rate":300,"achieved_rate":299.9521735684033}
+   back at 200 req/s: {"state":"running","target_rate":200,"achieved_rate":199.9667872336839}
+
+-- phase 3: Metrics -- offered and served at a healthy steady state
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":196.2,"served_throughput":196.2}
+
+-- phase 4: Lifecycle -- scale()
+   scaling catalog 2 -> 3
+   scale(): scale: "catalog" patched to 3 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+Waiting for deployment "catalog" rollout to finish: 2 of 3 updated replicas are available...
+deployment "catalog" successfully rolled out
+   after scale: {"cpu_millicores":71,"memory_mib":19,"replicas_desired":3,"replicas_ready":3}
+
+-- phase 5: Fault -- inject latency on catalog, then clear it
+   baseline at 50 req/s: {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.949999999999999,"error_rate":0,"offered_rate":46.2,"served_throughput":46.2}
+   cycle 1 of 5: inject, sample the transition, clear
+      transition: {"p50_ms":150.22935779816515,"p95_ms":246.8348623853211,"p99_ms":777.1428571428571,"error_rate":0.012658227848101222,"offered_rate":63.2,"served_throughput":62.400000000000006}
+   cycle 2 of 5: inject, sample the transition, clear
+      transition: {"p50_ms":175,"p95_ms":242.5,"p99_ms":248.5,"error_rate":0.012578616352201255,"offered_rate":31.800000000000004,"served_throughput":31.400000000000006}
+   cycle 3 of 5: inject, sample the transition, clear
+      transition: {"p50_ms":159.62500000000003,"p95_ms":240.96249999999998,"p99_ms":248.19250000000002,"error_rate":0.012295081967213184,"offered_rate":48.800000000000004,"served_throughput":48.2}
+   cycle 4 of 5: inject, sample the transition, clear
+      transition: {"p50_ms":155.97014925373134,"p95_ms":241.26865671641792,"p99_ms":248.8507462686567,"error_rate":0.015503875968992276,"offered_rate":51.60000000000001,"served_throughput":50.800000000000004}
+   cycle 5 of 5: inject, sample the transition, clear
+      transition: {"p50_ms":173.89162561576356,"p95_ms":242.38916256157637,"p99_ms":248.47783251231525,"error_rate":0,"offered_rate":41,"served_throughput":41.2}
+   injected (settled): {"p50_ms":175,"p95_ms":242.5,"p99_ms":248.5,"error_rate":0.003937007874015852,"offered_rate":50.8,"served_throughput":50.599999999999994}
+   fault status: {"target":"catalog","fault_type":"latency","pod_names":["catalog-67bc98769f-84kfj","catalog-67bc98769f-r58rh","catalog-67bc98769f-vhnv7"]}
+   cleared: {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":46.99999999999999,"served_throughput":46.99999999999999}
+   fault status: {"target":"catalog","fault_type":"","pod_names":[]}
+
+-- restoring: stop the workload, scale back to 2
+scale: "catalog" patched to 2 replicas in namespace "cloudbench"; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)
+
+run-e1: recorded 70 observations to /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261215T120027Z-e1/e1.json
+run-e1: judge it with: python3 -I /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/analyse-e1.py /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/conformance/runs/20261215T120027Z-e1

@@ -45,6 +45,37 @@ def put(doc, phase, label, value):
     raise AssertionError("fixture has no %s/%s to replace" % (phase, label))
 
 
+def cycle_obs(deficits, offered=50.0, p95=105.0):
+    """One transition observation per inject/clear cycle.
+
+    deficits are offered minus served in req/s -- the quantity
+    METRICS_DEFICIT_FLOOR_RPS is compared against, as a mean. Passing them
+    directly is what lets a test sit a hair either side of the floor without
+    restating a whole fixture.
+    """
+    out = []
+    for i, d in enumerate(deficits, start=1):
+        out.append(obs("fault_cycle%d" % i, "metrics_catalog",
+                       metrics(offered, offered - d, p95)))
+        out.append(obs("fault_cycle%d" % i, "resources_catalog",
+                       resources(3, 3)))
+    return out
+
+
+def put_cycles(doc, deficits, keep=5, offered=50.0):
+    """Reset the fixture's transition samples to these deficits.
+
+    `keep` is how many cycle phases survive, so a case can present fewer
+    cycles than the floor's arithmetic assumes.
+    """
+    doc["observations"] = [o for o in doc["observations"]
+                           if not o["phase"].startswith("fault_cycle")]
+    tail = [o for o in doc["observations"] if o["phase"] == "fault_injected"]
+    at = doc["observations"].index(tail[0]) if tail else len(doc["observations"])
+    doc["observations"][at:at] = cycle_obs(deficits[:keep], offered=offered)
+    return doc
+
+
 def metrics(offered, served, p95, error_rate=0.0):
     return {"p50_ms": p95 / 2, "p95_ms": p95, "p99_ms": p95 * 1.1,
             "error_rate": error_rate, "offered_rate": offered,
@@ -104,7 +135,10 @@ def a_clean_run():
         "rate_low": 200.0,
         "rate_high": 300.0,
         "settle_seconds": 45.0,
-        "fault_type": "cpu-stress",
+        "fault_type": "latency",
+        "fault_rate": 50.0,
+        "fault_cycles": 5,
+        "transition_at_seconds": 8.0,
         "observations": [
             obs("metadata", "served_metadata", METADATA),
             obs("metadata", "listed_services",
@@ -119,12 +153,13 @@ def a_clean_run():
             obs("lifecycle", "resources_before_scale", resources(2, 2)),
             obs("lifecycle", "scale_out_output", "scaled catalog to 3"),
             obs("lifecycle", "resources_after_scale", resources(3, 3)),
+        ] + cycle_obs([0.6, 0.4, 0.8, 0.5, 0.7]) + [
             obs("fault_injected", "metrics_catalog",
                 metrics(200.0, 180.0, 40.0, 0.1)),
             obs("fault_injected", "resources_catalog", resources(3, 3)),
             obs("fault_injected", "workload_status", status(200, 199.9)),
             obs("fault_injected", "fault_status_catalog",
-                fault_status("catalog", "cpu-stress", ["catalog-a"])),
+                fault_status("catalog", "latency", ["catalog-a"])),
             obs("fault_cleared", "metrics_catalog",
                 metrics(200.0, 200.0, 7.0)),
             obs("fault_cleared", "resources_catalog", resources(3, 3)),
@@ -374,6 +409,13 @@ def a_run_whose_fault_silenced_the_scrape():
     generator was still achieving ~200 req/s."""
     doc = a_clean_run()
     doc["fault_type"] = "latency"
+    # The transition samples go blank with the settled one: the pods left
+    # the Service, so every cycle scraped nothing. Zeroing only the settled
+    # observation would leave the cycles carrying the Metrics row for a run
+    # that measured nothing at all.
+    for i in range(1, 6):
+        put(doc, "fault_cycle%d" % i, "metrics_catalog", metrics(0.0, 0.0, 0.0))
+        put(doc, "fault_cycle%d" % i, "resources_catalog", resources(3, 0))
     put(doc, "fault_injected", "metrics_catalog", metrics(0.0, 0.0, 0.0))
     put(doc, "fault_injected", "resources_catalog", resources(3, 0))
     put(doc, "fault_injected", "fault_status_catalog",
@@ -430,7 +472,13 @@ class ABlankChannelIsNotAFailedFaultInterface(unittest.TestCase):
         self.assertEqual(verdicts(res)["Metrics"], "UNPROVEN")
         notes = " ".join(res["rows"][2]["notes"])
         self.assertIn("no target to scrape", notes)
-        self.assertIn("cpu-stress", notes)
+        # This used to assert that the note RECOMMENDS cpu-stress. It no
+        # longer may: cpu-stress is measured to move p95 not at all, so the
+        # advice was wrong, and the note now names the real remedy -- a
+        # delay small enough to keep the pods Ready -- while saying why the
+        # old recommendation is gone.
+        self.assertIn("keep the pods", notes)
+        self.assertIn("4.75", notes)
 
     def test_t1_marks_the_blank_channel_in_the_evidence_column(self):
         with RunDir(a_run_whose_fault_silenced_the_scrape()) as rd:
@@ -438,9 +486,9 @@ class ABlankChannelIsNotAFailedFaultInterface(unittest.TestCase):
         self.assertIn("RED channel blank: pods left the Service", table)
 
     def test_the_fault_type_the_run_declares_is_the_one_checked_for(self):
-        doc = a_clean_run()           # declares cpu-stress
+        doc = a_clean_run()           # declares latency, E1's default again
         put(doc, "fault_injected", "fault_status_catalog",
-            fault_status("catalog", "latency", ["a"]))
+            fault_status("catalog", "cpu-stress", ["a"]))
         with RunDir(doc) as rd:
             res = analyse.judge(rd.doc)
         self.assertEqual(verdicts(res)["Fault"], "FAIL")
@@ -577,3 +625,128 @@ class TheRunnerAndTheAnalyserAgree(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TheMetricsFloorIsPinnedByValue(unittest.TestCase):
+    """The floor exists so the row cannot be carried by jitter.
+
+    analyse-e1.py states METRICS_DEFICIT_FLOOR_RPS by value and derives it
+    in its comment; these cases pin the value itself. Without them the
+    constant could drift to anything -- including back to the strict
+    inequality it replaced, which a noise-only run clears about half the
+    time. The discipline test_trace_replay.py:572 follows, and epic 8's
+    action item 5 asks for.
+    """
+
+    def test_the_floor_is_the_value_the_derivation_produces(self):
+        # Two noise-sigma on the mean of five: 0.367 / sqrt(5) = 0.164,
+        # doubled and rounded to 0.33. Below the 0.50 req/s signal that
+        # 50 req/s at 100ms is predicted to form, which is the other half
+        # of the derivation -- a floor at the signal cannot be cleared.
+        self.assertEqual(analyse.METRICS_DEFICIT_FLOOR_RPS, 0.33)
+        self.assertEqual(analyse.METRICS_MIN_CYCLES, 5)
+        self.assertLess(analyse.METRICS_DEFICIT_FLOOR_RPS, 50.0 * 0.1 / 10.0)
+
+    def test_a_mean_just_above_the_floor_carries_the_row(self):
+        doc = a_clean_run()
+        put_cycles(doc, [0.34, 0.34, 0.34, 0.34, 0.34])
+        with RunDir(doc) as rd:
+            res = analyse.judge(rd.doc)
+        self.assertEqual(verdicts(res)["Metrics"], "PASS")
+        self.assertIn("clearing the 0.33 req/s floor",
+                      " ".join(res["rows"][2]["notes"]))
+
+    def test_a_mean_just_below_the_floor_leaves_it_unproven(self):
+        doc = a_clean_run()
+        put_cycles(doc, [0.32, 0.32, 0.32, 0.32, 0.32])
+        with RunDir(doc) as rd:
+            res = analyse.judge(rd.doc)
+        self.assertEqual(verdicts(res)["Metrics"], "UNPROVEN")
+        notes = " ".join(res["rows"][2]["notes"])
+        self.assertIn("does not clear the 0.33 req/s floor", notes)
+        self.assertIn("0.320", notes)
+
+    # NOT pinned, deliberately: whether a mean EXACTLY at the floor passes.
+    # 0.33 is not representable in binary, and the deficit is computed as
+    # offered - served, so the closest a fixture gets is
+    # 0.3299999999999983 -- already below the floor, and identical under
+    # `<` and `<=`. A test asserting the boundary here would pass for the
+    # wrong reason and kill no mutation; this file had one for an hour. The
+    # comparison is `<=` (at the floor does not pass) and the neighbouring
+    # cases either side are what hold it.
+
+    def test_one_large_cycle_cannot_carry_four_quiet_ones(self):
+        # The mean is what is judged, not the best sample. These average to
+        # 0.30, under the floor, though one cycle is far above it.
+        doc = a_clean_run()
+        put_cycles(doc, [1.5, 0.0, 0.0, 0.0, 0.0])
+        with RunDir(doc) as rd:
+            res = analyse.judge(rd.doc)
+        self.assertEqual(verdicts(res)["Metrics"], "UNPROVEN")
+
+    def test_a_negative_mean_says_nothing_parted_company(self):
+        doc = a_clean_run()
+        put_cycles(doc, [-0.4, -0.2, 0.1, -0.3, -0.1])
+        with RunDir(doc) as rd:
+            res = analyse.judge(rd.doc)
+        self.assertEqual(verdicts(res)["Metrics"], "UNPROVEN")
+        self.assertIn("at or below zero",
+                      " ".join(res["rows"][2]["notes"]))
+
+    def test_too_few_cycles_is_unproven_however_large_the_deficit(self):
+        # Averaging three cycles against a floor derived for five would
+        # quietly weaken it: the noise on the mean is sigma/sqrt(n).
+        doc = a_clean_run()
+        put_cycles(doc, [5.0, 5.0, 5.0], keep=3)
+        with RunDir(doc) as rd:
+            res = analyse.judge(rd.doc)
+        self.assertEqual(verdicts(res)["Metrics"], "UNPROVEN")
+        notes = " ".join(res["rows"][2]["notes"])
+        self.assertIn("only 3 transition sample(s)", notes)
+        self.assertIn("assumes 5", notes)
+
+
+class T1CarriesTheFloorInTheMetricsCell(unittest.TestCase):
+    """CAP-5 wants the floor and its derivation legible in the artifact.
+
+    The Metrics evidence cell read empty for one run because the formatter
+    still looked for the `pairs` key the judge had stopped writing -- a
+    silent blank, since every other row rendered. These pin both branches.
+    """
+
+    def test_a_passing_row_shows_the_mean_the_count_and_the_floor(self):
+        doc = a_clean_run()
+        put_cycles(doc, [0.5, 0.5, 0.5, 0.5, 0.5])
+        with RunDir(doc) as rd:
+            table = analyse.t1_markdown([analyse.judge(rd.doc)])
+        self.assertIn("mean transition deficit 0.500 req/s over 5 cycles", table)
+        self.assertIn("floor 0.33 req/s", table)
+
+    def test_an_unproven_row_says_what_was_missing(self):
+        doc = a_clean_run()
+        put_cycles(doc, [0.5, 0.5], keep=2)
+        with RunDir(doc) as rd:
+            table = analyse.t1_markdown([analyse.judge(rd.doc)])
+        self.assertIn("no transition deficit was averaged (2 of 5 cycles", table)
+
+    def test_a_blank_channel_is_named_in_the_cell(self):
+        with RunDir(a_run_whose_fault_silenced_the_scrape()) as rd:
+            table = analyse.t1_markdown([analyse.judge(rd.doc)])
+        self.assertIn("5 blank", table)
+
+    def test_the_metrics_cell_is_never_empty(self):
+        # The regression itself: a non-empty cell for every outcome.
+        for name, mutate in (
+                ("passing", lambda d: put_cycles(d, [0.5] * 5)),
+                ("below floor", lambda d: put_cycles(d, [0.1] * 5)),
+                ("too few", lambda d: put_cycles(d, [0.5] * 2, keep=2)),
+        ):
+            with self.subTest(name):
+                doc = a_clean_run()
+                mutate(doc)
+                with RunDir(doc) as rd:
+                    table = analyse.t1_markdown([analyse.judge(rd.doc)])
+                metrics_line = [l for l in table.splitlines()
+                                if l.startswith("| Metrics ")][0]
+                cell = metrics_line.rsplit("|", 2)[1].strip()
+                self.assertTrue(cell, "Metrics evidence cell is empty")

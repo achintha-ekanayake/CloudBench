@@ -1,0 +1,33 @@
+== fault-magnitude sweep run 20261215T104614Z
+   candidate delay: 5ms
+   service:         catalog
+   offered rate:    50 req/s
+   hold:            60s, sampling every 5s, 20s settle
+   out:             /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/fault-magnitude/runs/20261215T104614Z-catalog-5ms
+   restarts before: 
+
+-- baseline: workload at 50 req/s, no fault
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":56,"served_throughput":56}
+   {"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+
+-- inject latency on catalog, hold 60s
+   t+5s  metrics={"p50_ms":3.1111111111111116,"p95_ms":8.727272727272727,"p99_ms":9.745454545454544,"error_rate":0.007092198581560183,"offered_rate":56.4,"served_throughput":56.00000000000001}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+10s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":54.00000000000001,"served_throughput":54.2}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+15s  metrics={"p50_ms":7.5100401606425695,"p95_ms":9.769076305220883,"p99_ms":9.96987951807229,"error_rate":0,"offered_rate":50,"served_throughput":50}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+20s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":44,"served_throughput":44}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+25s  metrics={"p50_ms":7.5,"p95_ms":9.750000000000002,"p99_ms":9.950000000000001,"error_rate":0.0035714285714286698,"offered_rate":56,"served_throughput":55.8}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+30s  metrics={"p50_ms":7.5,"p95_ms":9.749999999999998,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":48,"served_throughput":48}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+35s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":50,"served_throughput":50.4}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+40s  metrics={"p50_ms":7.5,"p95_ms":9.750000000000002,"p99_ms":9.950000000000001,"error_rate":0.004347826086956386,"offered_rate":46,"served_throughput":45.800000000000004}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+45s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":50,"served_throughput":50}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+50s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":51.60000000000001,"served_throughput":51.80000000000001}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+55s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0.004132231404958553,"offered_rate":48.39999999999999,"served_throughput":48.199999999999996}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   t+60s  metrics={"p50_ms":7.5,"p95_ms":9.75,"p99_ms":9.950000000000001,"error_rate":0,"offered_rate":50,"served_throughput":50}  kube={"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+
+-- clear, then observe recovery
+   {"p50_ms":2.5,"p95_ms":4.75,"p99_ms":4.95,"error_rate":0,"offered_rate":52.39999999999999,"served_throughput":52.400000000000006}
+   {"ready": 2, "desired": 2, "restarts": "", "phases": ""}
+   restarts after:  
+
+== recorded: /home/achintha-ekanayake/github_projects/CloudBench/Benchmark/fault-magnitude/runs/20261215T104614Z-catalog-5ms
+   this run states no verdict; read it against the rule in run.json
