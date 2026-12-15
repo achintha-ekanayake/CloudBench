@@ -712,7 +712,7 @@ class UnreadableRunsAreRefusedRatherThanCrashing(unittest.TestCase):
             self.assertIn("conditions", names(ar.rows(ar.analyse(run)), "WARN"))
 
 
-class AScaleEventIsNotDifferencedAcross(unittest.TestCase):
+class IntervalsAcrossAPodSetChangeOrResetAreUnderivable(unittest.TestCase):
     """A changed pod set between two ticks is not a like-for-like
     comparison, and a counter that went backwards is a container restart.
     Both leave the interval underivable rather than producing a number."""

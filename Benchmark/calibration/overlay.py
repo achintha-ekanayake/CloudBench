@@ -149,7 +149,9 @@ def main(argv):
             ev = glob.glob(os.path.join(r, "scaleout-events-*.jsonl"))
             if not ev:
                 raise SystemExit(f"{os.path.basename(r.rstrip(os.sep))}: no events file")
-            if not any(json.loads(l).get("event") == "dial-started" for l in open(ev[0]) if l.strip()):
+            with open(ev[0]) as fh:
+                dialled = any(json.loads(l).get("event") == "dial-started" for l in fh if l.strip())
+            if not dialled:
                 raise SystemExit(f"{os.path.basename(r.rstrip(os.sep))} has no `dial-started` event, so it was recorded with the dial OFF: it cannot support a dial-on verdict (that is the circularity this mode exists to rule out)")
 
     offsets = [dp.dial_offset(r) for r in runs] if args.mode == "dial-on" else [0.0]

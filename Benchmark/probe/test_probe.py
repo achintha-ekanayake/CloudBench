@@ -714,7 +714,7 @@ class TheFiguresStartOneWindowAfterTheStep(unittest.TestCase):
         self.assertIn("window", levels(rows, "FAIL"))
 
 
-class TheRoundGroupingHandlesBothRowVintages(unittest.TestCase):
+class TheRoundGroupingHandlesStampedAndUnstampedRows(unittest.TestCase):
     """`round_index` is what the epic-8 round-recovery work added so a tick
     in which no pod was Ready is visible at all. Rows written before it
     decode to 0, and every recording committed before then is such rows."""
