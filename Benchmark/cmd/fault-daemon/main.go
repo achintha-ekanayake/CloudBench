@@ -83,15 +83,20 @@ const (
 	packetLossPercent = "25%"
 )
 
-// defaultLatencyDelay is the --latency-delay flag's default, and a
-// PLACEHOLDER: it is the largest round value comfortably inside the bound
-// templates/_fault.tpl enforces (6 x 100ms = 600ms of modelled per-probe
-// cost against a 1s probe timeout), not a measured figure. The delay that
-// ships is the one a recorded run produces -- no preset ships before the
-// run that produced it is in the repo -- and until that run exists this
-// value is deliberately conservative rather than tuned. The chart always
-// passes the flag explicitly, so this default only governs a daemon run by
-// hand.
+// defaultLatencyDelay is the --latency-delay flag's default, and it is
+// MEASURED: fault-magnitude/runs/ holds a ladder of eight recorded runs
+// against catalog at 50 req/s (2026-12-15), with 100ms confirmed twice --
+// replicas_ready held at replicas_desired by the Metrics port and the API
+// server across every sample of both fault windows, nothing restarted, and
+// reported p95 rose from 4.75ms to 242.5ms. fault-magnitude/README.md
+// states what that figure is worth: the histogram's default buckets put
+// every request in the (100, 250] bucket, so the reported p95 overstates
+// the latency, and no candidate up to the chart's 166ms ceiling failed at
+// all. It stays comfortably inside the render bound either way (6 x 100ms =
+// 600ms of modelled per-probe cost against a 1s probe timeout). The chart
+// always passes the flag explicitly, so this default only governs a daemon
+// run by hand -- and it has to equal the chart's value, which
+// TestDefaultLatencyDelay_MatchesTheChart enforces.
 const defaultLatencyDelay = "100ms"
 
 // commandTimeout bounds each individual crictl/nsenter/tc/iptables

@@ -1,0 +1,21 @@
+{
+  "candidate_delay": "100ms",
+  "decision_rule": "replicas_ready == replicas_desired for every sample of the fault window (port AND API server), p95 >= 2x the baseline, and offered/served/p95 all non-zero throughout",
+  "git_commit": "a36a8162cc2dffd63cfcd8e29fe21b44a4b09254",
+  "git_dirty": true,
+  "hold_seconds": 60,
+  "note": "candidate value, run 1 of 2",
+  "offered_rate": 50,
+  "restarts_after": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;",
+  "restarts_before": "catalog-7b995885f6-fvm58=2;catalog-7b995885f6-l7d5h=2;",
+  "restarts_changed": false,
+  "run_id": "20261215T110141Z-catalog-100ms",
+  "sample_seconds": 5,
+  "service": "catalog",
+  "settle_seconds": 20,
+  "spec": "spec-observable-latency-fault story 2 (the shipped latency magnitude)",
+  "ts": "20261215T110141Z",
+  "values_file": "deploy/helm/cloudbench-benchmark/values.yaml",
+  "values_sha256": "d038190ec31de08b66c6cf9ddfffe0db349f0eccada350c793b33e8dacaa96d0",
+  "verdict": null
+}
