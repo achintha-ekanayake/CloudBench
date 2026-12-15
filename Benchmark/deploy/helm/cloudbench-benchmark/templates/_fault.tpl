@@ -200,13 +200,12 @@ Takes: cfgFile, Values.
        tool this value is ultimately an argument to -- per request, as a 500
        from one pod, inside a fault window an operator is already measuring.
        This value is therefore narrowed further than the parser: ms or s
-       only. That also puts a FLOOR under it at 1ms without inventing a
-       threshold, which matters for the same reason the zero check below
-       does -- the measured healthy p95 is 4.75ms, so a sub-millisecond
-       delay is as undetectable as no delay at all, and m/h are refused here
-       with a clear message rather than by the cost bound further down. */ -}}
+       only, which also refuses m/h here with a clear message rather than
+       by the cost bound further down. The sub-millisecond FLOOR is a
+       separate check below, not a consequence of this one: "0.5ms" is a
+       legal ms spelling. */ -}}
 {{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(ms|s)$" (toString $raw)) -}}
-{{- fail (printf "%s: %s = %q is not a spelling `tc` can read. Write it in milliseconds or seconds (100ms, 0.5s, 1s): iproute2's own get_time accepts s/sec/secs, ms/msec/msecs and us/usec/usecs only, so ns and µs reach `netem delay` and are rejected there -- per request, as a 500 from one pod, inside a fault window somebody is already measuring. Sub-millisecond spellings are excluded on top of that: the measured healthy p95 is 4.75ms, so a delay below 1ms is as undetectable as none at all. m and h are refused here rather than by the cost bound below, which would reject them anyway with a less useful message." $cfgFile $field $raw) -}}
+{{- fail (printf "%s: %s = %q is not a spelling `tc` can read. Write it in milliseconds or seconds (100ms, 0.5s, 1s): iproute2's own get_time accepts s/sec/secs, ms/msec/msecs and us/usec/usecs only, so ns and µs reach `netem delay` and are rejected there -- per request, as a 500 from one pod, inside a fault window somebody is already measuring. m and h are refused here rather than by the cost bound below, which would reject them anyway with a less useful message. Note that `us` IS a spelling tc reads; it is refused here only because this chart orders durations in ms and s, and anything it could express is below the floor checked next." $cfgFile $field $raw) -}}
 {{- end -}}
 
 {{- /* Zero is refused rather than treated as an off position, which is the
@@ -217,6 +216,21 @@ Takes: cfgFile, Values.
        agreement between every component and the request path untouched.
        cmd/fault-daemon refuses it too (validateLatencyDelay), but there it
        is a cluster-wide DaemonSet crash loop; here it is one message. */ -}}
+{{- /* The floor, checked separately from the spelling above because a
+       fractional ms ("0.5ms", "0.001ms") is a legal spelling that the
+       regex accepts. It exists for the same reason the zero check below
+       does, one step weaker: the measured healthy p95 on the request path
+       is 4.75ms (E1 run 20261214T154235Z-e1), so a delay an order of
+       magnitude under it perturbs nothing a measurement can see, while
+       inject() still succeeds and get_fault_status still reports a fault
+       active. 1ms is the floor rather than the p95 itself because what a
+       given delay actually does to p95 has not been measured yet -- that
+       is Story 2 -- and a bound sized from a figure nobody has measured
+       would be the invented constant this project refuses. */ -}}
+{{- if and (gt $delay 0.0) (lt $delay 0.001) -}}
+{{- fail (printf "%s: %s = %q is below this chart's 1ms floor. The measured healthy p95 on the request path is 4.75ms (E1 run 20261214T154235Z-e1), so a sub-millisecond delay perturbs nothing a measurement can see -- while inject() still succeeds and get_fault_status still reports a fault active, which is the same shape of lie the zero check refuses. If you are trying to run without a fault, do not inject one; if you are trying to find the smallest delay that shows up, that is a measurement (Story 2), not a chart value." $cfgFile $field $raw) -}}
+{{- end -}}
+
 {{- if le $delay 0.0 -}}
 {{- fail (printf "%s: %s = %q is not positive. `tc ... netem delay 0ms` is a legal no-op qdisc, so a zero delay would apply cleanly and report a fault as active while leaving the request path untouched -- inject(), get_fault_status and a conformance run would all agree a fault was running, and nothing would have been perturbed. There is no off position for this value; to run without faults, do not inject one." $cfgFile $field $raw) -}}
 {{- end -}}

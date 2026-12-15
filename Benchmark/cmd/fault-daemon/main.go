@@ -221,19 +221,31 @@ func validateLatencyDelay(raw string) error {
 	// perfectly valid Go duration like "1000ns" or "500µs" parses here and
 	// is then rejected by the tool it is an argument to -- per request, as a
 	// 500 from one pod, inside a fault window somebody is already measuring.
-	// Narrowed to ms or s, which also floors the value at 1ms: the measured
-	// healthy p95 is 4.75ms, so a sub-millisecond delay is as undetectable
-	// as none at all. The chart enforces the identical rule at render time
+	// Narrowed to ms or s. It does NOT floor the value -- "0.5ms" is a legal
+	// ms spelling -- which is why the magnitude floor is its own check
+	// above. The chart enforces both rules identically at render time
 	// (templates/_fault.tpl); this is the half that covers a daemon run by
 	// hand.
 	if !latencyDelaySpelling.MatchString(raw) {
 		return fmt.Errorf("fault-daemon: --latency-delay %q is not a spelling tc can read; write it in milliseconds or seconds (100ms, 0.5s, 1s). iproute2's get_time accepts s/ms/us spellings only, so ns and \u00b5s reach `netem delay` and fail there, and anything below 1ms is undetectable against a 4.75ms healthy p95", raw)
 	}
+	// The floor, checked after the spelling rule and separately from it: a
+	// fractional ms ("0.5ms") is a legal ms spelling, so the spelling rule
+	// floors nothing. Same reason as the zero check one step weaker -- the
+	// measured healthy p95 on the request path is 4.75ms, so a
+	// sub-millisecond delay perturbs nothing a measurement can see while
+	// every component still reports a fault active. Order matters: a value
+	// tc cannot read at all is reported as that rather than as a magnitude
+	// problem, which is also the order templates/_fault.tpl checks in.
+	if d < time.Millisecond {
+		return fmt.Errorf("fault-daemon: --latency-delay %q is below the 1ms floor; the measured healthy p95 on the request path is 4.75ms, so a sub-millisecond delay perturbs nothing a measurement can see while every component still reports a fault active", raw)
+	}
 	return nil
 }
 
-// latencyDelaySpelling is the subset of Go durations that both `tc` can
-// parse and this benchmark can measure -- see validateLatencyDelay. It
+// latencyDelaySpelling is the subset of Go duration SPELLINGS `tc` can
+// parse -- see validateLatencyDelay. It says nothing about magnitude; the
+// floor and the zero check are separate. It
 // mirrors templates/_fault.tpl's own regex deliberately; the two halves
 // refusing different values is worse than the duplication.
 var latencyDelaySpelling = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?(ms|s)$`)

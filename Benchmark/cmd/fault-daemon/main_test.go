@@ -352,3 +352,22 @@ func TestDefaultLatencyDelay_MatchesTheChart(t *testing.T) {
 		t.Errorf("defaultLatencyDelay = %q does not pass this daemon's own check: %v", defaultLatencyDelay, err)
 	}
 }
+
+// TestRun_RejectsDelaysBelowTheFloor covers the hole the spelling rule does
+// NOT close: a fractional millisecond is a legal ms spelling, so "0.5ms"
+// parses, matches, and would reach tc as a delay nothing can measure --
+// while inject() reports a fault active. An earlier version of this check
+// claimed the spelling rule floored the value; it does not.
+func TestRun_RejectsDelaysBelowTheFloor(t *testing.T) {
+	for _, delay := range []string{"0.5ms", "0.001ms", "0.0001s"} {
+		t.Run(delay, func(t *testing.T) {
+			err := run([]string{"--addr", ":0", "--latency-delay", delay})
+			if err == nil {
+				t.Fatalf("run(--latency-delay %q) error = nil, want a refusal", delay)
+			}
+			if !strings.Contains(err.Error(), "below the 1ms floor") {
+				t.Errorf("error = %q, want it to name the floor", err.Error())
+			}
+		})
+	}
+}

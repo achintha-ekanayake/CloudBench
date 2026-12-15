@@ -81,6 +81,8 @@ func TestLoadEmbeddedChart_LatencyDelayReachesTheDaemonSet(t *testing.T) {
 // floats -- exactly-at must pass, or the ceiling the guard's own message
 // quotes ("at most 166ms") is off by one millisecond.
 func TestLoadEmbeddedChart_LatencyDelayWithinBound(t *testing.T) {
+	// 1ms is the floor's own boundary and has to pass, or the floor the
+	// guard's message quotes is off by one; 166ms is the cost bound's.
 	for _, delay := range []string{"1ms", "100ms", "150ms", "166ms"} {
 		t.Run(delay, func(t *testing.T) {
 			rendered := renderChartWithValues(t, func(vals map[string]any) {
@@ -188,6 +190,31 @@ func TestLoadEmbeddedChart_LatencyDelayNonPositive(t *testing.T) {
 			}
 			if !strings.Contains(got, "no-op qdisc") {
 				t.Errorf("render error does not say why zero is dangerous rather than merely useless:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestLoadEmbeddedChart_LatencyDelayBelowTheFloor covers the hole the
+// spelling rule does not close. A fractional millisecond is a legal ms
+// spelling, so "0.5ms" parses, matches, and would otherwise render -- a
+// delay an order of magnitude under the measured 4.75ms healthy p95, which
+// perturbs nothing a measurement can see while inject() still succeeds and
+// get_fault_status still reports a fault active. The first version of the
+// spelling rule claimed to floor the value as a side effect; it did not,
+// and these rows are why the floor is now its own check.
+func TestLoadEmbeddedChart_LatencyDelayBelowTheFloor(t *testing.T) {
+	for _, delay := range []string{"0.5ms", "0.001ms", "0.0001s"} {
+		t.Run(delay, func(t *testing.T) {
+			err := renderChartExpectingError(t, func(vals map[string]any) {
+				latencyDelayValues(t, vals, delay)
+			})
+			got := err.Error()
+			if !strings.Contains(got, "below this chart's 1ms floor") {
+				t.Errorf("render error does not name the floor:\n%s", got)
+			}
+			if !strings.Contains(got, "4.75ms") {
+				t.Errorf("render error does not state the measured p95 the floor is reasoned from:\n%s", got)
 			}
 		})
 	}
