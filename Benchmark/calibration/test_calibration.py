@@ -62,7 +62,7 @@ class CitableRunsAreAccepted(unittest.TestCase):
                 self.assertEqual(names(rows, "FAIL"), set(), f"{run_id} ({runtime}) must pass every rule")
 
 
-class RulesRejectWhatTheyWereBoughtWith(unittest.TestCase):
+class EachRuleIsPinnedByTheRunThatForcedIt(unittest.TestCase):
     """Each rule is pinned by the run that forced it into existence."""
 
     def test_post_latch_hold_rejects_the_false_latch(self):
