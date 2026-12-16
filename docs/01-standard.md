@@ -188,6 +188,19 @@ Objective, no judgment. Measured directly from the declared topology:
 - Critical paths
 - Single-dependency components / structurally critical dependencies
 
+> **Not fixed by v3:** how *dependency depth* and *critical paths* are computed
+> when the declared topology contains a circular dependency. v3 lists both
+> metrics without defining either, and is silent on cycles entirely - on a
+> cyclic graph, depth is unbounded and "the critical path" has no unique
+> referent. A benchmark MAY declare a cyclic topology (nothing in v3 forbids
+> one), so this is reachable, not hypothetical. See
+> [Open Decisions B13](04-open-decisions.md).
+>
+> Until it is decided, a cycle in the declared topology is reported as a
+> structural characteristic of the architecture. It is **not** a conformance
+> failure: Layer 1 fixes the five interfaces and their contracts, and acyclicity
+> is not among them.
+
 **Realism evidence (secondary, optional).** Where published production data
 exists - large-scale trace studies, for example - the Architecture Profile MAY
 be shown alongside it as context. This is supporting evidence only.

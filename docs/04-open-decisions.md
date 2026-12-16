@@ -208,3 +208,32 @@ needs to do that is undecided.
 -> `catalog` (Redis cache + own Postgres) and `frontend` -> `checkout` ->
 `orders` (own Postgres, async via NATS). See
 [AD-6](../_bmad-output/planning-artifacts/architecture/architecture-CloudBench-2026-09-15/ARCHITECTURE-SPINE.md#ad-6--domain-scope).
+
+### B13. Architecture Profile metrics on a cyclic topology
+
+**Affects:** [The Standard §4.1](01-standard.md), every Architecture Profile
+computed for a benchmark whose declared topology contains a cycle.
+
+v3's Architecture Profile lists *dependency depth* and *critical paths* without
+defining either, and says nothing about cycles anywhere. Both metrics assume an
+acyclic graph: depth is unbounded on a cycle, and there is no unique critical
+path through one. Nothing in v3 forbids a benchmark from declaring a cyclic
+topology, so the Architecture Profile has a hole the first time one is
+evaluated.
+
+A candidate - not a decision - is to compute both over the **condensation**:
+collapse each strongly connected component to a single node, which yields a DAG
+by construction, measure depth and paths on that, and report the collapsed
+components alongside (how many, and which services are in each) so the
+collapsing is visible rather than silent. What this does *not* settle is what
+depth across a collapsed component should count as, and whether a "critical
+path" is a structural claim at all or a runtime one - the declared graph cannot
+say which requests actually traverse which edges.
+
+Choosing any of this adds a requirement v3 does not state, so it needs a v4 of
+the locked definition, not an edit to a derived document.
+
+**Status:** Open. Raised 2026-12-16 while establishing whether AD-22's no-cycle
+rule had a downstream dependency; it does not, and the rule was relaxed
+independently of this question - see
+[AD-22](../_bmad-output/planning-artifacts/architecture/architecture-CloudBench-2026-09-15/ARCHITECTURE-SPINE.md).

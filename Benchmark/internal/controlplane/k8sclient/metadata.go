@@ -126,9 +126,14 @@ func LoadMetadata(ctx context.Context, client kubernetes.Interface, namespace st
 //  1. no two services[] entries share a name;
 //  2. every non-"datastore" entry (a domain service) has both slo and
 //     resources;
-//  3. every dependencies[].from/.to resolves to a declared services[].name;
-//  4. the subgraph formed by sync/async dependency edges alone contains no
-//     cycle -- db/cache edges are terminal per AD-22 and never participate.
+//  3. every dependencies[].from/.to resolves to a declared services[].name.
+//
+// AD-22's rule 4 (no cycle in the sync/async subgraph) is deliberately NOT
+// here: as of the 2026-12-16 amendment a declared cycle is permitted and
+// reported rather than refused. Each rule above catches a declaration that
+// cannot be true; a cycle is one that can, so it is an architectural
+// characteristic, not a contract violation. Callers that want it ask
+// DependencyCycle for it -- see that method.
 //
 // It returns on the first violation found, not an accumulated report (spec
 // Design Notes/epics.md AC), with an error naming the specific offending
@@ -185,10 +190,34 @@ func (m Metadata) Validate() error {
 		}
 	}
 
-	// Rule 4: no cycle in the sync/async subgraph. db/cache edges are
-	// AD-22's "terminal" edges (a datastore has no outgoing edges of its
-	// own in this schema) and are deliberately excluded from the
-	// adjacency below -- they can't participate in a call-graph cycle.
+	return nil
+}
+
+// DependencyCycle reports a circular dependency in the declared topology, as
+// the path it walks: the service the cycle closes on, followed by one line per
+// edge carrying that edge's kind. It returns "" when the topology is acyclic.
+//
+// This is AD-22's rule 4, and it is a report rather than a refusal (2026-12-16
+// amendment): a cycle is a true statement about a real shape a system can
+// have, so rejecting it would reject an architecture rather than invalid
+// metadata -- and a researcher comparing fault propagation across a cyclic and
+// an acyclic topology needs the cyclic arm to be declarable. Nothing in the
+// Standard requires acyclicity; the Evaluator does not exist to require it;
+// and no code here reads the topology for an ordering that a cycle would
+// break.
+//
+// Only sync/async edges are considered. db/cache edges stay terminal per
+// AD-22 (a datastore declares no outgoing edges in this schema), so they
+// cannot close a cycle. A self-loop counts: an async edge from a service to
+// itself is how work re-enqueued to its own queue is declared, which is
+// indistinguishable from a legitimate declaration.
+//
+// It reports one cycle, not every cyclic component. Enumerating them means
+// strongly-connected components, which is only worth having alongside the
+// dependency-depth and critical-path definitions a cyclic graph needs -- and
+// the Standard's v3 defines neither and is silent on cycles, so those are
+// registered as open decision B13 rather than invented here.
+func (m Metadata) DependencyCycle() string {
 	adjacency := make(map[string][]cycleEdge, len(m.Services))
 	for _, dep := range m.Dependencies {
 		if dep.Kind != "sync" && dep.Kind != "async" {
@@ -197,16 +226,19 @@ func (m Metadata) Validate() error {
 		adjacency[dep.From] = append(adjacency[dep.From], cycleEdge{to: dep.To, kind: dep.Kind})
 	}
 
+	// Roots are visited in services[] declaration order so which cycle is
+	// reported is deterministic rather than dependent on Go's randomized
+	// map iteration.
 	order := make([]string, len(m.Services))
 	for i, svc := range m.Services {
 		order[i] = svc.Name
 	}
 
-	if start, cycle := findCycle(order, adjacency); len(cycle) > 0 {
-		return fmt.Errorf("validate metadata: dependency cycle detected:\n%s", renderCycle(start, cycle))
+	start, cycle := findCycle(order, adjacency)
+	if len(cycle) == 0 {
+		return ""
 	}
-
-	return nil
+	return renderCycle(start, cycle)
 }
 
 // cycleEdge is one sync/async dependency edge as rule 4's cycle graph

@@ -235,10 +235,13 @@ func TestValidate_DanglingDependencyTo(t *testing.T) {
 	}
 }
 
-// TestValidate_SyncAsyncCycle covers AD-22 rule 4: a cycle in the
-// sync/async dependency subgraph, using the spec's own example
-// (checkout -> orders async, orders -> checkout sync).
-func TestValidate_SyncAsyncCycle(t *testing.T) {
+// TestDependencyCycle_SyncAsyncCycle covers AD-22 rule 4 as amended: a cycle
+// in the sync/async dependency subgraph is detected and reported, and is
+// explicitly NOT a validation failure. Uses the spec's own example
+// (checkout -> orders async, orders -> checkout sync) -- which is also a
+// perfectly workable production topology, since NATS decouples the async
+// leg, and which is exactly why refusing to start on it was wrong.
+func TestDependencyCycle_SyncAsyncCycle(t *testing.T) {
 	m := Metadata{
 		Services: []ServiceEntry{
 			{Name: "checkout", SLO: validSLO, Resources: validResources},
@@ -250,19 +253,21 @@ func TestValidate_SyncAsyncCycle(t *testing.T) {
 		},
 	}
 
-	err := m.Validate()
-	if err == nil {
-		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v, want nil -- a cycle is reported, not rejected", err)
+	}
+	if got := m.DependencyCycle(); got == "" {
+		t.Fatal("DependencyCycle() = \"\", want the cycle to be reported")
 	}
 }
 
-// TestValidate_CycleErrorNamesTheWholePath pins what the cycle error says,
-// not just that it says something. The message used to carry one service
-// name ("involves service %q"), which on anything bigger than a toy graph
-// leaves the reader to rediscover the path themselves -- and which name it
-// picked depended on services[] declaration order, so two orderings of the
-// same broken declaration blamed different services.
-func TestValidate_CycleErrorNamesTheWholePath(t *testing.T) {
+// TestDependencyCycle_NamesTheWholePath pins what the cycle report says, not
+// just that it says something. It used to carry one service name ("involves
+// service %q"), which on anything bigger than a toy graph leaves the reader
+// to rediscover the path themselves -- and which name it picked depended on
+// services[] declaration order, so two orderings of the same declaration
+// blamed different services.
+func TestDependencyCycle_NamesTheWholePath(t *testing.T) {
 	m := Metadata{
 		Services: []ServiceEntry{
 			{Name: "frontend", SLO: validSLO, Resources: validResources},
@@ -276,28 +281,21 @@ func TestValidate_CycleErrorNamesTheWholePath(t *testing.T) {
 		},
 	}
 
-	err := m.Validate()
-	if err == nil {
-		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
-	}
-
-	want := "validate metadata: dependency cycle detected:\n" +
-		"  frontend\n" +
+	want := "  frontend\n" +
 		"    --sync-->  catalog\n" +
 		"    --async--> checkout\n" +
 		"    --sync-->  frontend"
-	if err.Error() != want {
-		t.Errorf("Validate() error =\n%s\nwant\n%s", err.Error(), want)
+	if got := m.DependencyCycle(); got != want {
+		t.Errorf("DependencyCycle() =\n%s\nwant\n%s", got, want)
 	}
 }
 
-// TestValidate_CycleErrorTrimsTheRouteIntoTheCycle guards the one thing
-// that is easy to get wrong when reporting a path instead of a name: the
-// DFS reaches the cycle through "frontend", which is not itself on the
-// cycle, so that leading edge must not appear in the reported path. A
-// message that showed it would be describing a four-service loop that
-// doesn't exist.
-func TestValidate_CycleErrorTrimsTheRouteIntoTheCycle(t *testing.T) {
+// TestDependencyCycle_TrimsTheRouteIntoTheCycle guards the one thing that is
+// easy to get wrong when reporting a path instead of a name: the DFS reaches
+// the cycle through "frontend", which is not itself on the cycle, so that
+// leading edge must not appear in the reported path. A report that showed it
+// would be describing a three-service loop that doesn't exist.
+func TestDependencyCycle_TrimsTheRouteIntoTheCycle(t *testing.T) {
 	m := Metadata{
 		Services: []ServiceEntry{
 			{Name: "frontend", SLO: validSLO, Resources: validResources},
@@ -311,17 +309,11 @@ func TestValidate_CycleErrorTrimsTheRouteIntoTheCycle(t *testing.T) {
 		},
 	}
 
-	err := m.Validate()
-	if err == nil {
-		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
-	}
-
-	want := "validate metadata: dependency cycle detected:\n" +
-		"  catalog\n" +
+	want := "  catalog\n" +
 		"    --sync--> checkout\n" +
 		"    --sync--> catalog"
-	if err.Error() != want {
-		t.Errorf("Validate() error =\n%s\nwant\n%s", err.Error(), want)
+	if got := m.DependencyCycle(); got != want {
+		t.Errorf("DependencyCycle() =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -345,7 +337,10 @@ func TestValidate_DbEdgeNeverClosesACycle(t *testing.T) {
 	}
 
 	if err := m.Validate(); err != nil {
-		t.Fatalf("Validate() error = %v, want nil -- the db edge must not count toward the cycle graph", err)
+		t.Fatalf("Validate() error = %v, want nil", err)
+	}
+	if got := m.DependencyCycle(); got != "" {
+		t.Errorf("DependencyCycle() =\n%s\nwant \"\" -- the db edge must not count toward the cycle graph", got)
 	}
 }
 
@@ -377,8 +372,13 @@ func TestValidate_UnrecognizedDependencyKind(t *testing.T) {
 // TestValidate_SelfLoopIsACycle covers a dependency edge whose from/to are
 // the same service (e.g. a copy-paste mistake) with a sync/async kind --
 // trivially a cycle, and the three-color DFS must catch it the same way it
-// catches any other cycle (revisiting a still-gray node).
-func TestValidate_SelfLoopIsACycle(t *testing.T) {
+// catches any other cycle (revisiting a still-gray node) -- and, as of the
+// 2026-12-16 amendment, reports rather than rejects it. A self-loop is how a
+// service that re-enqueues its own work declares itself, so it is
+// indistinguishable from a legitimate declaration; it is also the likeliest
+// copy-paste slip in a dependency list, which is why the report has to be
+// legible rather than why startup has to fail.
+func TestDependencyCycle_SelfLoopIsACycle(t *testing.T) {
 	m := Metadata{
 		Services: []ServiceEntry{
 			{Name: "catalog", SLO: validSLO, Resources: validResources},
@@ -388,8 +388,12 @@ func TestValidate_SelfLoopIsACycle(t *testing.T) {
 		},
 	}
 
-	if err := m.Validate(); err == nil {
-		t.Fatal("Validate() error = nil, want an error for a self-loop sync/async dependency")
+	if err := m.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v, want nil -- a self-loop is reported, not rejected", err)
+	}
+	want := "  catalog\n    --sync--> catalog"
+	if got := m.DependencyCycle(); got != want {
+		t.Errorf("DependencyCycle() =\n%s\nwant\n%s", got, want)
 	}
 }
 
