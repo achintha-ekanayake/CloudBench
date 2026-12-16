@@ -256,6 +256,75 @@ func TestValidate_SyncAsyncCycle(t *testing.T) {
 	}
 }
 
+// TestValidate_CycleErrorNamesTheWholePath pins what the cycle error says,
+// not just that it says something. The message used to carry one service
+// name ("involves service %q"), which on anything bigger than a toy graph
+// leaves the reader to rediscover the path themselves -- and which name it
+// picked depended on services[] declaration order, so two orderings of the
+// same broken declaration blamed different services.
+func TestValidate_CycleErrorNamesTheWholePath(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "frontend", SLO: validSLO, Resources: validResources},
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+			{Name: "checkout", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "frontend", To: "catalog", Kind: "sync"},
+			{From: "catalog", To: "checkout", Kind: "async"},
+			{From: "checkout", To: "frontend", Kind: "sync"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
+	}
+
+	want := "validate metadata: dependency cycle detected:\n" +
+		"  frontend\n" +
+		"    --sync-->  catalog\n" +
+		"    --async--> checkout\n" +
+		"    --sync-->  frontend"
+	if err.Error() != want {
+		t.Errorf("Validate() error =\n%s\nwant\n%s", err.Error(), want)
+	}
+}
+
+// TestValidate_CycleErrorTrimsTheRouteIntoTheCycle guards the one thing
+// that is easy to get wrong when reporting a path instead of a name: the
+// DFS reaches the cycle through "frontend", which is not itself on the
+// cycle, so that leading edge must not appear in the reported path. A
+// message that showed it would be describing a four-service loop that
+// doesn't exist.
+func TestValidate_CycleErrorTrimsTheRouteIntoTheCycle(t *testing.T) {
+	m := Metadata{
+		Services: []ServiceEntry{
+			{Name: "frontend", SLO: validSLO, Resources: validResources},
+			{Name: "catalog", SLO: validSLO, Resources: validResources},
+			{Name: "checkout", SLO: validSLO, Resources: validResources},
+		},
+		Dependencies: []DependencyEdge{
+			{From: "frontend", To: "catalog", Kind: "sync"}, // route in, not on the cycle
+			{From: "catalog", To: "checkout", Kind: "sync"},
+			{From: "checkout", To: "catalog", Kind: "sync"},
+		},
+	}
+
+	err := m.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want an error for a sync/async dependency cycle")
+	}
+
+	want := "validate metadata: dependency cycle detected:\n" +
+		"  catalog\n" +
+		"    --sync--> checkout\n" +
+		"    --sync--> catalog"
+	if err.Error() != want {
+		t.Errorf("Validate() error =\n%s\nwant\n%s", err.Error(), want)
+	}
+}
+
 // TestValidate_DbEdgeNeverClosesACycle covers the I/O matrix's
 // "cycle-looking but not" row: a db/cache edge and a sync/async edge
 // together look like a two-node loop (catalog -> postgres-catalog db,
