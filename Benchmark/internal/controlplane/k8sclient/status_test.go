@@ -196,8 +196,8 @@ func TestStatusWith_RunningWithMixedComponentReadiness(t *testing.T) {
 	if got.State != StateRunning {
 		t.Fatalf("State = %q, want %q", got.State, StateRunning)
 	}
-	if len(got.Components) != 2 {
-		t.Fatalf("len(Components) = %d, want 2", len(got.Components))
+	if len(got.Components) != len(componentDeployments) {
+		t.Fatalf("len(Components) = %d, want %d (one per componentDeployments entry)", len(got.Components), len(componentDeployments))
 	}
 
 	byName := map[string]ComponentStatus{}

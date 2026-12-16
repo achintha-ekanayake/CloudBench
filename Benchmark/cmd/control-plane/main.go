@@ -491,9 +491,8 @@ func runLifecycleScale(args []string) error {
 // same cluster-wide lifecycle lock install()/deploy()/teardown() already
 // use. Fire-and-forget: it returns once the patch is accepted by the API
 // server, without waiting for pods to converge -- convergence is
-// observable afterward via `kubectl` (and, for frontend only -- status()'s
-// componentDeployments doesn't yet cover catalog/checkout/orders, a
-// pre-existing Story 2.1 gap -- via `control-plane lifecycle status` too).
+// observable afterward via `kubectl` or `control-plane lifecycle status`,
+// whose componentDeployments covers all four domain services.
 // See k8sclient.ScaleWith for the implementation.
 func scale(kubeconfigPath, service string, replicas int32) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cliScaleTimeout)
@@ -504,7 +503,7 @@ func scale(kubeconfigPath, service string, replicas int32) error {
 	}
 
 	fmt.Printf(
-		"scale: %q patched to %d replicas in namespace %q; convergence not awaited -- check with kubectl (or `control-plane lifecycle status` for frontend)\n",
+		"scale: %q patched to %d replicas in namespace %q; convergence not awaited -- check with kubectl or `control-plane lifecycle status`\n",
 		service, replicas, k8sclient.Namespace,
 	)
 	return nil
