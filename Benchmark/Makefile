@@ -19,7 +19,7 @@ KIND_CLUSTER ?= cloudbench
 K3D_CLUSTER  ?= cloudbench
 
 .PHONY: build-images
-build-images:
+build-images: ## Build the service images
 	@for svc in $(SERVICES); do \
 		echo "building cloudbench/$$svc:$(IMAGE_TAG)"; \
 		docker build --build-arg SERVICE=$$svc -t cloudbench/$$svc:$(IMAGE_TAG) -f Dockerfile . || exit 1; \
@@ -28,7 +28,7 @@ build-images:
 	@docker build -t cloudbench/fault-daemon:$(IMAGE_TAG) -f Dockerfile.fault-daemon . || exit 1
 
 .PHONY: load-images-kind
-load-images-kind: build-images
+load-images-kind: build-images ## Build the service images and load them into kind
 	@for svc in $(SERVICES) fault-daemon; do \
 		echo "loading cloudbench/$$svc:$(IMAGE_TAG) into kind cluster $(KIND_CLUSTER)"; \
 		kind load docker-image cloudbench/$$svc:$(IMAGE_TAG) --name $(KIND_CLUSTER) || exit 1; \
@@ -79,6 +79,55 @@ load-calibration-images-k3d: build-calibration-images
 		k3d image import cloudbench/catalog-$$rt:$(IMAGE_TAG) --cluster $(K3D_CLUSTER) || exit 1; \
 	done
 
+# -----------------------------------------------------------------------------
+# Local Cluster Lifecycle
+# -----------------------------------------------------------------------------
+
+# Pinned so the Kubernetes version does not move when the kind binary is
+# upgraded -- the recorded runs under probe/ and conformance/ assume it.
+KIND_NODE_IMAGE ?= kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+NAMESPACE       ?= cloudbench
+RELEASE         ?= cloudbench-benchmark
+CHART           := deploy/helm/cloudbench-benchmark
+
+.PHONY: setup install reset delete wait-metrics help
+
+setup: ## Create the kind cluster, load the images and install the chart
+	@command -v kind >/dev/null 2>&1 || { echo "setup: kind not found"; exit 1; }
+	@if kind get clusters 2>/dev/null | grep -qx '$(KIND_CLUSTER)'; then \
+		echo "Cluster '$(KIND_CLUSTER)' already exists, leaving it alone"; \
+	else \
+		kind create cluster --name $(KIND_CLUSTER) --image $(KIND_NODE_IMAGE) || exit 1; \
+	fi
+	@$(MAKE) load-images-kind
+	@$(MAKE) install
+
+install: ## Install or upgrade the chart on the current cluster
+	helm upgrade --install $(RELEASE) $(CHART) --namespace $(NAMESPACE) --create-namespace
+	kubectl -n $(NAMESPACE) rollout status deploy --timeout=5m
+	@$(MAKE) wait-metrics
+
+reset: ## Remove the chart and namespace, then install again (keeps the cluster)
+	-helm uninstall $(RELEASE) --namespace $(NAMESPACE)
+	-kubectl delete namespace $(NAMESPACE) --wait=true
+	@$(MAKE) install
+
+delete: ## Delete the kind cluster
+	kind delete cluster --name $(KIND_CLUSTER)
+
+# An HPA with no metrics reports <unknown> and never scales, which looks
+# exactly like an autoscaler that chose to do nothing. Gate runs on this.
+wait-metrics:
+	@echo "Waiting for metrics-server to serve..."
+	@for i in $$(seq 1 30); do \
+		kubectl top pods -n $(NAMESPACE) >/dev/null 2>&1 && { echo "metrics-server serving"; exit 0; }; \
+		sleep 5; \
+	done; \
+	echo "metrics-server not serving after 150s -- do not start a measured run"; exit 1
+
+help: ## Show available commands
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-20s %s\n", $$1, $$2}'
+
 # ---------------------------------------------------------------------------
 # Go verification gate (AGENTS.md "Running and verifying"). No CI exists, so
 # these targets are the whole gate -- `make verify` runs everything a change
@@ -98,7 +147,7 @@ load-calibration-images-k3d: build-calibration-images
 GO_PKGS ?= ./...
 
 .PHONY: verify
-verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance
+verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance ## Run the full gate: build, vet, fmt, go test and the Python suites
 
 # The calibration analysis tools decide what ships: check-run.py decides
 # which runs are measurements, runs/citable.txt lists the ones that passed,
@@ -178,12 +227,12 @@ fmt-check:
 	fi
 
 .PHONY: test
-test:
+test: ## Run the Go tests (never -short)
 	go test $(GO_PKGS)
 
 # Required by AGENTS.md for any change touching goroutines, channels or
 # mutexes -- this repo's history has two bugs only -race plus a stress test
 # caught.
 .PHONY: test-race
-test-race:
+test-race: ## Run the Go tests under -race
 	go test -race $(GO_PKGS)
