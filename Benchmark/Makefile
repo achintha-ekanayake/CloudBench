@@ -5,7 +5,7 @@
 
 .PHONY: help build-images load-images-kind load-images-k3d
 .PHONY: build-calibration-images load-calibration-images-kind load-calibration-images-k3d
-.PHONY: setup install reset delete wait-metrics
+.PHONY: setup install reset delete wait-metrics load-dependency-images
 .PHONY: verify build vet fmt-check test test-race
 .PHONY: check-calibration check-trace-replay check-probe check-conformance
 
@@ -86,6 +86,34 @@ NAMESPACE       ?= cloudbench
 RELEASE         ?= cloudbench-benchmark
 CHART           := deploy/helm/cloudbench-benchmark
 
+# Postgres, Redis, NATS, Prometheus and metrics-server are pulled from the
+# internet on a cold cluster, which takes minutes. The domain services give each
+# startup step 30s (internal/startup.StepTimeout) and exit when it expires, so
+# they crash-loop until the pull finishes. Preloading removes that wait. The
+# list is read back from the rendered chart so it cannot drift from values.yaml.
+#
+# Loaded as a single-platform archive, not with `kind load docker-image`: with
+# Docker's containerd image store a registry-pulled image keeps its whole
+# multi-platform index but only the host platform's blobs, and kind imports with
+# --all-platforms, which then fails on the blobs that were never fetched.
+load-dependency-images: ## Pull the chart's upstream images and load them into kind
+	@command -v helm >/dev/null 2>&1 || { echo "load-dependency-images: helm not found"; exit 1; }
+	@platform=$$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}') || exit 1; \
+	images=$$(helm template $(RELEASE) $(CHART) --namespace $(NAMESPACE) \
+		| sed -nE 's/^[[:space:]]*-?[[:space:]]*image:[[:space:]]*"?([^"]+)"?[[:space:]]*$$/\1/p' \
+		| grep -v '^cloudbench/' | sort -u); \
+	if [ -z "$$images" ]; then \
+		echo "load-dependency-images: the chart rendered no upstream images -- refusing to continue silently"; exit 1; \
+	fi; \
+	tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	for img in $$images; do \
+		docker image inspect "$$img" >/dev/null 2>&1 || { echo "pulling $$img"; docker pull -q "$$img" >/dev/null || exit 1; }; \
+		echo "loading $$img into kind cluster $(KIND_CLUSTER)"; \
+		docker save --platform "$$platform" "$$img" -o "$$tmp/image.tar" || exit 1; \
+		kind load image-archive "$$tmp/image.tar" --name $(KIND_CLUSTER) || exit 1; \
+	done
+
 setup: ## Create the kind cluster, load the images and install the chart
 	@command -v kind >/dev/null 2>&1 || { echo "setup: kind not found"; exit 1; }
 	@if kind get clusters 2>/dev/null | grep -qx '$(KIND_CLUSTER)'; then \
@@ -94,6 +122,7 @@ setup: ## Create the kind cluster, load the images and install the chart
 		kind create cluster --name $(KIND_CLUSTER) --image $(KIND_NODE_IMAGE) || exit 1; \
 	fi
 	@$(MAKE) load-images-kind
+	@$(MAKE) load-dependency-images
 	@$(MAKE) install
 
 # The statefulsets are waited on first: catalog, checkout and orders give their
