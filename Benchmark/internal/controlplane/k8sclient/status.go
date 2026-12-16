@@ -42,11 +42,17 @@ const (
 )
 
 // componentDeployments lists the Kubernetes Deployment names status()
-// reports readiness for. It mirrors the chart's literal, unprefixed
-// Service/Deployment names (AD-20): "control-plane" and "frontend" --
-// Epic 1's minimal topology. Extending this list is how a later epic
-// grows status() to the full topology without changing its logic.
-var componentDeployments = []string{"control-plane", "frontend"}
+// reports readiness for, in the chart's literal, unprefixed form (AD-20):
+// the control plane plus every domain service, so `lifecycle status` can
+// answer for anything scale() can touch.
+//
+// The invariant is exactly "control-plane" plus scalableServices (scale.go),
+// pinned in both directions by TestScalableServices_CoversComponentDeploymentsDomainServices
+// and TestComponentDeployments_CoversEveryScalableService -- add a domain
+// service to one list and the other fails until it is added there too.
+// Prometheus, metrics-server and fault-daemon are deliberately absent:
+// they are instruments, not the application under test.
+var componentDeployments = []string{"control-plane", "frontend", "catalog", "checkout", "orders"}
 
 // ComponentStatus is one component's real, directly-observed Kubernetes
 // Deployment readiness -- never a cached or derived health judgment (AD-16,

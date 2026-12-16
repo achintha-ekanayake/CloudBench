@@ -408,12 +408,11 @@ func TestLoadMetadata_AgainstRenderedChart(t *testing.T) {
 // than the larger architectural unification (explicitly deferred to a
 // human/architect call, mirroring Epic 2 retro item 6's same choice), this
 // is the lighter guard: it doesn't force the two lists to be identical
-// (componentDeployments deliberately also monitors "control-plane", which
-// is never a scale() target, and deliberately omits "catalog"/"checkout"/
-// "orders", which aren't monitored for lifecycle status), but it does pin
-// the two invariants that must hold for the lists to still make sense
-// together, so a future rename/addition to either list -- or to the real
-// shipped metadata.yaml -- can't silently drift without a test failing:
+// (componentDeployments also monitors "control-plane", which is never a
+// scale() target), but it does pin the two invariants that must hold for
+// the lists to still make sense together, so a future rename/addition to
+// either list -- or to the real shipped metadata.yaml -- can't silently
+// drift without a test failing:
 //  1. scalableServices' four names are exactly the real shipped
 //     files/metadata.yaml's non-datastore (domain) service names.
 //  2. every componentDeployments entry is either "control-plane" or a

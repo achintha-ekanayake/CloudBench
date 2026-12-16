@@ -293,6 +293,30 @@ func TestScalableServices_CoversComponentDeploymentsDomainServices(t *testing.T)
 	}
 }
 
+// TestComponentDeployments_CoversEveryScalableService is the other half of
+// the tripwire above, and the half whose absence let the two lists sit
+// wrong: checking only that componentDeployments is a subset of
+// scalableServices passes trivially when componentDeployments is missing
+// domain services entirely, which is how status() came to report readiness
+// for only control-plane/frontend while scale() could patch four services.
+// A service scale() can patch that status() never reports is a real gap --
+// `scale catalog` tells the operator to check `lifecycle status`, and
+// before this held, catalog was simply not in the answer.
+func TestComponentDeployments_CoversEveryScalableService(t *testing.T) {
+	monitored := map[string]bool{}
+	for _, name := range componentDeployments {
+		monitored[name] = true
+	}
+	for name := range scalableServices {
+		if !monitored[name] {
+			t.Errorf("scalableServices has %q, but componentDeployments does not monitor it -- status() cannot report a service scale() can patch", name)
+		}
+	}
+	if !monitored["control-plane"] {
+		t.Error(`componentDeployments is missing "control-plane" -- status() must always report the control plane's own readiness`)
+	}
+}
+
 // -- the autoscaler-owned guard (CAP-5, Story 8.8) --
 
 // currentReplicas reads a Deployment's .spec.replicas, failing the test if
