@@ -113,6 +113,87 @@ func TestRunServeWith_ValidateFailurePreventsServe(t *testing.T) {
 	}
 }
 
+// TestRunServeWith_CyclicTopologyStartsAndIsReported is AD-22 rule 4's
+// 2026-12-16 amendment at the level that actually matters: the control plane
+// must come up and serve a cyclic declaration, not die on it. Before the
+// amendment this exact declaration terminated the process, which made a
+// cyclic topology undeclarable -- a benchmark could be built that way but
+// could not say so, defeating Metadata's purpose as the ground truth measured
+// behaviour is read against.
+//
+// The cycle itself is covered where it is computed
+// (k8sclient.TestDependencyCycle_*); what is pinned here is that startup
+// survives it and /api/metadata serves the declaration verbatim, cycle
+// included, rather than a sanitized or partial copy.
+func TestRunServeWith_CyclicTopologyStartsAndIsReported(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	slo := &k8sclient.SLO{LatencyP99Ms: 200, ErrorRateMax: 0.01}
+	res := &k8sclient.Resources{CPUMillicores: 250, MemoryMiB: 128}
+	cyclic := k8sclient.Metadata{
+		Services: []k8sclient.ServiceEntry{
+			{Name: "checkout", SLO: slo, Resources: res},
+			{Name: "orders", SLO: slo, Resources: res},
+		},
+		Dependencies: []k8sclient.DependencyEdge{
+			{From: "checkout", To: "orders", Kind: "async"},
+			{From: "orders", To: "checkout", Kind: "sync"},
+		},
+	}
+	if cyclic.DependencyCycle() == "" {
+		t.Fatal("fixture is not cyclic -- this test would pass vacuously")
+	}
+	loadMetadata := func(ctx context.Context) (k8sclient.Metadata, error) {
+		return cyclic, nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runServeWith(ln, loadMetadata, "http://prometheus.test:9090", "http://frontend.test:8080")
+	}()
+
+	// Same poll as TestRunServeWith_ServesLoadedMetadata, and for the same
+	// reason: Serve accepts concurrently with the load/validate/store, so an
+	// early 503 is expected rather than a failure.
+	var resp *http.Response
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var getErr error
+		resp, getErr = http.Get("http://" + ln.Addr().String() + "/api/metadata")
+		if getErr != nil {
+			t.Fatalf("GET /api/metadata: %v -- a cyclic declaration must not stop the control plane from serving", getErr)
+		}
+		if resp.StatusCode == http.StatusOK {
+			break
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("GET /api/metadata status = %d, want %d (not ready) or %d (ready)", resp.StatusCode, http.StatusServiceUnavailable, http.StatusOK)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("GET /api/metadata never reached 200 within 5s -- the cyclic declaration appears to have stopped startup")
+		}
+	}
+	defer resp.Body.Close()
+
+	var got k8sclient.Metadata
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(got.Dependencies) != 2 {
+		t.Fatalf("served %d dependency edges, want 2 -- the cyclic topology must be served verbatim", len(got.Dependencies))
+	}
+	if got.DependencyCycle() == "" {
+		t.Error("the served declaration is acyclic, want the cycle preserved as declared")
+	}
+
+	_ = ln.Close()
+	<-done
+}
+
 // TestRunServeWith_ServesLoadedMetadata covers the success path
 // TestRunServeWith_MetadataLoadFailurePreventsServe can't reach: that a
 // loadMetadata success actually wires the *loaded* value into

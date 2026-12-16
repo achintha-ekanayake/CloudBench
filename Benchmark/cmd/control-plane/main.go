@@ -1108,8 +1108,8 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 	}
 
 	// A Validate failure (AD-22: a dangling dependency reference, a domain
-	// service missing slo/resources, a duplicate service name, or a
-	// sync/async dependency cycle) triggers the same graceful shutdown as
+	// service missing slo/resources, or a duplicate service name)
+	// triggers the same graceful shutdown as
 	// above, then fails startup the same way the loadMetadata branch does
 	// -- /api/metadata was already serving 503 (never the invalid
 	// declaration; Story 3.3) and now stops entirely. Deliberately not
@@ -1122,6 +1122,18 @@ func runServeWith(ln net.Listener, loadMetadata func(ctx context.Context) (k8scl
 		stopServe()
 		<-serveErrCh
 		return fmt.Errorf("serve: validate metadata: %w", err)
+	}
+
+	// AD-22's rule 4, as of its 2026-12-16 amendment: a declared cycle is an
+	// architectural characteristic, not a contract violation, so it is
+	// reported here and startup continues. Logged before the declaration is
+	// published rather than after, so an operator reading the log top-down
+	// sees what /api/metadata is about to start serving. It is the only
+	// structural finding that does not stop startup, which is why it says so
+	// in as many words -- a line that merely mentioned a cycle would read
+	// like the failure it deliberately is not.
+	if cycle := metadata.DependencyCycle(); cycle != "" {
+		log.Printf("control-plane: serve: the declared dependency topology contains a cycle; this is reported, not rejected, and startup continues:\n%s", cycle)
 	}
 
 	metadataHolder.Store(&metadata)
