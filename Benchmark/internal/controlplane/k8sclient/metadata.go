@@ -3,6 +3,7 @@ package k8sclient
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -188,12 +189,12 @@ func (m Metadata) Validate() error {
 	// AD-22's "terminal" edges (a datastore has no outgoing edges of its
 	// own in this schema) and are deliberately excluded from the
 	// adjacency below -- they can't participate in a call-graph cycle.
-	adjacency := make(map[string][]string, len(m.Services))
+	adjacency := make(map[string][]cycleEdge, len(m.Services))
 	for _, dep := range m.Dependencies {
 		if dep.Kind != "sync" && dep.Kind != "async" {
 			continue
 		}
-		adjacency[dep.From] = append(adjacency[dep.From], dep.To)
+		adjacency[dep.From] = append(adjacency[dep.From], cycleEdge{to: dep.To, kind: dep.Kind})
 	}
 
 	order := make([]string, len(m.Services))
@@ -201,20 +202,36 @@ func (m Metadata) Validate() error {
 		order[i] = svc.Name
 	}
 
-	if cycleMember := findCycle(order, adjacency); cycleMember != "" {
-		return fmt.Errorf("validate metadata: dependency cycle detected (involves service %q)", cycleMember)
+	if start, cycle := findCycle(order, adjacency); len(cycle) > 0 {
+		return fmt.Errorf("validate metadata: dependency cycle detected:\n%s", renderCycle(start, cycle))
 	}
 
 	return nil
 }
 
+// cycleEdge is one sync/async dependency edge as rule 4's cycle graph
+// carries it: the service the edge points at, plus the edge's own kind, so
+// a detected cycle can be reported as the actual path rather than as a
+// single service name. The kind is carried for the error message alone --
+// rule 4 treats sync and async identically when deciding whether a cycle
+// exists (AD-22: both are call-graph edges; only db/cache are terminal).
+type cycleEdge struct {
+	to   string
+	kind string
+}
+
 // findCycle runs a three-color DFS cycle check over adjacency, visiting
 // roots in order (Metadata's own services declaration order, so which
-// cycle member is reported is deterministic rather than depending on Go's
-// randomized map iteration). Returns the name of a service found on a
-// cycle, or "" if the graph (restricted to sync/async edges by the caller)
-// is acyclic.
-func findCycle(order []string, adjacency map[string][]string) string {
+// cycle is reported is deterministic rather than depending on Go's
+// randomized map iteration). It returns the service the cycle closes on
+// and the ordered edges that walk it back to that service, or ("", nil) if
+// the graph (restricted to sync/async edges by the caller) is acyclic.
+//
+// The returned path is the cycle itself, not the route the DFS took to
+// reach it: any prefix of the search path that merely leads into the cycle
+// without being part of it is trimmed off, so the first element's source is
+// always the returned start service.
+func findCycle(order []string, adjacency map[string][]cycleEdge) (string, []cycleEdge) {
 	const (
 		white = iota // not yet visited
 		gray         // on the current DFS path
@@ -222,29 +239,69 @@ func findCycle(order []string, adjacency map[string][]string) string {
 	)
 	color := make(map[string]int, len(order))
 
-	var visit func(node string) string
-	visit = func(node string) string {
+	// path is the edges taken to reach the node currently being visited.
+	// Every gray node but the current root was entered through one of
+	// them, which is what lets the cycle be cut out of it below.
+	var path []cycleEdge
+
+	var visit func(node string) (string, []cycleEdge)
+	visit = func(node string) (string, []cycleEdge) {
 		color[node] = gray
-		for _, next := range adjacency[node] {
-			switch color[next] {
+		for _, edge := range adjacency[node] {
+			switch color[edge.to] {
 			case gray:
-				return next
-			case white:
-				if found := visit(next); found != "" {
-					return found
+				// A gray target is by definition on the current path, so
+				// the cycle is the slice of path from just after the edge
+				// that entered it, plus this closing edge. A root is on the
+				// path without having been entered by any edge, in which
+				// case the whole path is already the cycle.
+				cycle := path
+				for i, taken := range path {
+					if taken.to == edge.to {
+						cycle = path[i+1:]
+						break
+					}
 				}
+				return edge.to, append(append([]cycleEdge{}, cycle...), edge)
+			case white:
+				path = append(path, edge)
+				if start, found := visit(edge.to); start != "" {
+					return start, found
+				}
+				path = path[:len(path)-1]
 			}
 		}
 		color[node] = black
-		return ""
+		return "", nil
 	}
 
 	for _, node := range order {
 		if color[node] == white {
-			if found := visit(node); found != "" {
-				return found
+			if start, found := visit(node); start != "" {
+				return start, found
 			}
 		}
 	}
-	return ""
+	return "", nil
+}
+
+// renderCycle draws a detected cycle as the path it actually is, one edge
+// per line with its kind on the arrow, because the service name alone (what
+// this error used to carry) leaves an operator to rediscover the path by
+// hand -- fine on a three-service graph, not on a real topology. Arrows are
+// padded to a common width so the service names line up in a column.
+func renderCycle(start string, cycle []cycleEdge) string {
+	widest := 0
+	for _, edge := range cycle {
+		if n := len(edge.kind); n > widest {
+			widest = n
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "  %s", start)
+	for _, edge := range cycle {
+		fmt.Fprintf(&b, "\n    --%s-->%s %s", edge.kind, strings.Repeat(" ", widest-len(edge.kind)), edge.to)
+	}
+	return b.String()
 }
