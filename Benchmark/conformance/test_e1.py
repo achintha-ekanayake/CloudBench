@@ -623,10 +623,6 @@ class TheRunnerAndTheAnalyserAgree(unittest.TestCase):
         self.assertIn("configmap-metadata.yaml", self.src)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class TheMetricsFloorIsPinnedByValue(unittest.TestCase):
     """The floor exists so the row cannot be carried by jitter.
 
@@ -750,3 +746,7 @@ class T1CarriesTheFloorInTheMetricsCell(unittest.TestCase):
                                 if l.startswith("| Metrics ")][0]
                 cell = metrics_line.rsplit("|", 2)[1].strip()
                 self.assertTrue(cell, "Metrics evidence cell is empty")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
