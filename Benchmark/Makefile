@@ -7,7 +7,7 @@
 .PHONY: build-calibration-images load-calibration-images-kind load-calibration-images-k3d
 .PHONY: setup install reset delete wait-metrics load-dependency-images
 .PHONY: verify build vet fmt-check test test-race
-.PHONY: check-calibration check-trace-replay check-probe check-conformance
+.PHONY: check-calibration check-trace-replay check-probe check-conformance check-profiles
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-28s %s\n", $$1, $$2}'
@@ -158,7 +158,7 @@ wait-metrics:
 
 GO_PKGS ?= ./...
 
-verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance ## Run the full gate: build, vet, fmt, go test and the Python suites
+verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance check-profiles ## Run the full gate: build, vet, fmt, go test and the Python suites
 
 build: ## Compile every package
 	go build $(GO_PKGS)
@@ -182,9 +182,17 @@ test: ## Run the Go tests (never -short)
 test-race: ## Run the Go tests under -race
 	go test -race $(GO_PKGS)
 
-# The four suites below test the Python tools that decide what may be quoted.
+# The five suites below test the Python tools that decide what may be quoted.
 # `go test` never sees them, and a grader that passes everything is
-# indistinguishable from no grader. Each is skipped, loudly, without python3.
+# indistinguishable from no grader.
+#
+# Each prints a SKIPPED notice when python3 is absent, but only check-profiles
+# then actually skips. In the other four the guard and the run are separate
+# recipe lines, so `exit 0` ends the guard's own shell and the suite runs
+# anyway, failing with error 127 -- verified on all four. `make verify` on a
+# host without python3 therefore fails rather than degrading. The fix is to
+# join each guard to its run with `; \` as check-profiles does; it is left for
+# a follow-up because the four targets are outside Story 9.1's scope.
 
 check-calibration: ## Test the calibration tools (which runs are measurements)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }
@@ -201,3 +209,10 @@ check-probe: ## Test the probe tools (whether the two arms were comparable)
 check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }
 	cd conformance && python3 test_e1.py
+
+# One recipe line, unlike the four above: `exit 0` ends only the shell of the
+# line it is in, so a guard on its own line prints the notice and then runs the
+# suite anyway. Joined with `; \` the skip is a real skip and the target exits 0.
+check-profiles: ## Test the load-profile hygiene invariants (roles, audit path, README wording)
+	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants are unverified in this run)"; exit 0; }; \
+	cd profiles && python3 test_profiles.py

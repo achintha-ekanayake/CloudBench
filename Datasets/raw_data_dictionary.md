@@ -5,7 +5,13 @@ the raw records as they arrive from the provider, before any conversion to a dem
 Compiled 2026-10-24 by inspecting the retrieved files directly, not from provider documentation
 alone. Source URLs, licence terms and attribution requirements are in `PROVENANCE.md`.
 
-Roles follow PPRS Section 2.6 (`sec:dataset-review`) and Appendix E.
+Every entry below carries an explicit **Role** and a **Trace key**. The role is one of the
+values declared in `../Benchmark/profiles/README.md` under "Declared role vocabulary", which is
+the only place the vocabulary is defined; a role spelled any other way fails
+`make check-profiles`. `disputed` means this document and `PROVENANCE.md` do not agree, and the
+disagreement is recorded in that README's table rather than resolved here. The trace key is what
+makes the two documents comparable entry by entry; the two Google Borg releases below are one
+trace in `PROVENANCE.md` and share its key.
 
 ## Contents
 
@@ -25,7 +31,16 @@ those two entries, under `<trace>/derived/`.
 
 ## Alibaba microservices v2021
 
-**Role:** context only. **Location:** `Datasets/Alibaba-microservices-v2021/`. **Size:** 22 GB.
+**Role:** disputed. **Trace key:** `alibaba-microservices-v2021`.
+**Location:** `Datasets/Alibaba-microservices-v2021/`. **Size:** 22 GB.
+
+**Recorded disagreement.** This document previously read `context only`; `PROVENANCE.md` gave the
+trace a retrieval state and no role. The evidence against `context only` is `PROVENANCE.md`'s
+description of `aggregated/msrtqps_by_service.csv`: its `instance_count` is the replica count the
+production platform actually held, sampled every 60 s, so the aggregate carries a per-service
+demand series alongside a capacity series rather than background context. Not settled here —
+Story 9.2 (`spec-load-profiles`) assigns the role from measurement, and
+`../Benchmark/profiles/README.md` carries the open item until it does.
 
 Microservice runtime metrics (`MSRTQps`) from a production cluster, 12 hours. Held in three
 subdirectories: `raw/` (26 `MSRTQps_*.tar.gz`, each containing one CSV), `aggregated/` (26
@@ -68,7 +83,8 @@ an epoch places the trace in January 1970.
 
 ## Azure Functions 2019
 
-**Role:** context only. **Location:** `Datasets/AzureFunctions2019/`.
+**Role:** context only. **Trace key:** `azure-functions-2019`.
+**Location:** `Datasets/AzureFunctions2019/`.
 **Archive:** `azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz`, 40 CSVs, 137 MB.
 
 Per-function invocation counts from a production serverless platform, 14 days of July 2019.
@@ -116,7 +132,8 @@ invocation table on `HashFunction` — only on `HashOwner` + `HashApp`.
 
 ## Bitbrains GWA-T-12
 
-**Role:** context only. **Location:** `Datasets/Bitbrains/`.
+**Role:** context only. **Trace key:** `bitbrains-gwa-t-12`.
+**Location:** `Datasets/Bitbrains/`.
 **Archives:** `gwa_t_12_fastStorage.zip` (1,250 VMs, month `2013-8`),
 `gwa_t_12_rnd.zip` (1,500 VMs, months `2013-7` … `2013-9`). 284 MB total.
 
@@ -148,7 +165,8 @@ context only rather than a replay candidate.
 
 ## ClarkNet-HTTP
 
-**Role:** context only. **Location:** `Datasets/ClarkNet/`.
+**Role:** context only. **Trace key:** `clarknet-http`.
+**Location:** `Datasets/ClarkNet/`.
 **Files:** `clarknet_access_log_Aug28.gz` (24 Aug – 3 Sep 1995),
 `clarknet_access_log_Sep4.gz` (4 – 10 Sep 1995). 41 MB total.
 
@@ -196,9 +214,12 @@ Span 809,582,434 .. 810,791,944 (1995-08-28 04:00:34 .. 1995-09-11 03:59:04 UTC)
 
 ## Google Borg ClusterData2011_2
 
-**Role:** context only. **Location:** `Datasets/GoogleBorg/clusterdata-2011-2/`.
+**Role:** context only. **Trace key:** `google-borg`.
+**Location:** `Datasets/GoogleBorg/clusterdata-2011-2/`.
 **Retrieved subset:** `job_events` (500 parts, 84 MB), `machine_events`, `schema.csv`, `README`,
-and the `MD5SUM` / `SHA1SUM` / `SHA256SUM` manifests. All 503 files SHA-256 verified.
+and the `MD5SUM` / `SHA1SUM` / `SHA256SUM` manifests — 506 items. 503 of the 506 are SHA-256
+verified; the three manifests are the reference and are not themselves verified. See
+`PROVENANCE.md` for the verification record and the digests it was checked against.
 
 One 12.5k-machine Borg cell, 29 days from May 2011. Gzipped CSV, **no header row** — field
 order is defined by `schema.csv`. `STRING_HASH` fields are base64 SHA-256 digests. All times are
@@ -246,9 +267,11 @@ cores or bytes.
 
 ## Google Borg ClusterData2019
 
-**Role:** context only. **Location:** `Datasets/GoogleBorg/clusterdata_2019_a/`.
-**Retrieved subset:** `collection_events` (25 Parquet parts, 792 MB), plus `machine_events` and
-`machine_attributes`.
+**Role:** context only. **Trace key:** `google-borg`.
+**Location:** `Datasets/GoogleBorg/clusterdata_2019_a/`.
+**Retrieved subset:** `collection_events` (25 `.parquet.gz` objects, 784 MiB), plus
+`machine_events` and `machine_attributes`; 792 MiB in the directory. Integrity is unverified —
+this release ships no checksum manifest. See `PROVENANCE.md`.
 
 Cell `a` of eight Borg cells, May 2019. Cell `a` in full is 1,374 GiB and all eight are roughly
 11 TB, so only `collection_events` was taken.
@@ -285,7 +308,8 @@ filter produces a job-arrival series.
 
 ## Wikipedia page views
 
-**Role:** **selected** — real-trace window candidate. **Location:** `Datasets/Wikipedia/`.
+**Role:** selected — real-trace window candidate. **Trace key:** `wikipedia-pageviews`.
+**Location:** `Datasets/Wikipedia/`.
 **File:** `pageviews_en.wikipedia_hourly_2026-07_2026-09.csv`, 2,208 rows, 42 KB.
 
 Per-project hourly view counts for `en.wikipedia`, July–September 2026, retrieved from the
@@ -311,9 +335,11 @@ timing, Wikipedia does not.
 
 ## WorldCup98
 
-**Role:** **selected** — real-trace window candidate. **Location:** `Datasets/WorldCup/`.
-**Files:** 249 gzipped logs `wc_day<D>_<S>.gz`, days 1–92, 8.2 GB. All byte-exact against the
-provider and `gzip -t` clean.
+**Role:** selected — real-trace window candidate. **Trace key:** `worldcup98`.
+**Location:** `Datasets/WorldCup/`.
+**Files:** 249 gzipped logs `wc_day<D>_<S>.gz`, days 1–92, 8.2 GB. All arrived at the byte count
+the server declared and all are `gzip -t` clean; the ITA publishes no digests for these logs, so
+no content hash was checked. The record count below is the stronger check.
 
 Every request to the 1998 FIFA World Cup site, 30 April – 26 July 1998, about 1.35 billion
 records. **Days 1–4 are 20-byte empty files and day 5 is 1,980 bytes** — correct, not failed
