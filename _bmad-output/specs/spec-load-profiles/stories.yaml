@@ -1,0 +1,325 @@
+- id: "1"
+  title: Dataset hygiene, roles and the component skeleton
+  description: >-
+    Keeps the 31 GB of source archives out of version control, brings
+    PROVENANCE.md and raw_data_dictionary.md into agreement on every trace's
+    role, and creates Benchmark/profiles/ with its README contract and the
+    check-profiles make target (SPEC.md CAP-8, part). Blocks nothing but
+    should land first: Datasets/ is untracked and un-ignored, so one
+    `git add .` commits 31 GB.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Datasets/ is 31 GB and `git check-ignore` does not match it. Add the
+    ignore rule with a comment in the style of the paper/references/ rule
+    already in .gitignore, naming AD-27's "source archive is not committed and
+    is an audit path only". Ignore the data but keep the audit path: git cannot
+    re-include a file whose parent directory is excluded, so re-include the
+    provenance documents and the fetch/derive scripts explicitly -- an ignored
+    archive with no provenance is unreproducible and its licence duties are
+    unrecorded. The two dataset documents disagree: PROVENANCE.md gives Alibaba
+    microservices v2021 no role while raw_data_dictionary.md calls it "context
+    only"; neither reflects that its aggregated file carries instance_count. Do
+    not assign new roles in this story -- record the disagreement and defer the
+    roles to Story 2, which measures them. The README must not name an
+    autoscaler (SPEC.md Constraints); write it as the contract for a
+    load-profile library. Wire check-profiles into make verify beside
+    check-calibration, check-trace-replay and check-probe, with the same
+    python3-absent notice.
+
+- id: "2"
+  title: Trace characterization report
+  description: >-
+    One tool that reads Datasets/ and emits a committed characterization
+    report per trace -- resolution, dynamic range, excursion structure,
+    bucket-to-bucket volatility, burst duration, periodicity, idle duration,
+    per-day tables -- and assigns each trace its role from the measurement
+    (SPEC.md CAP-1, and the role half of CAP-8). Blocks Stories 3, 4 and 7.
+    Story 5 is independent and may run in parallel. This is the analytics pass
+    the whole spec cites.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Only WorldCup98 and ClarkNet have derived dense series today
+    (Datasets/scripts/extract_series.py built them); Wikipedia is a 2208-row
+    hourly CSV, Alibaba has aggregated/agg_*.csv at 60 s with an
+    instance_count column, and Azure, Bitbrains and Borg are still archives.
+    Characterize what can be characterized and state plainly what was not
+    decoded, rather than decoding everything. Four pilot findings must be
+    reproduced or contradicted, and they are in SPEC.md Assumptions: Wikipedia
+    peak/mean 1.6 at 3600 s; WorldCup98 37 of 88 days clearing peak>=200 and
+    p05>=20 req/s; WorldCup98 |relative change| per 60 s bucket p50 0.050 /
+    p90 0.181 / p99 0.443; ClarkNet 1 s mean 2.8 and max 45 req/s. A role is a
+    classification, not a verdict: a trace that suits no tracking scenario may
+    be the best evidence available for another family, so say which family each
+    trace serves rather than ranking them against one standard. Where the
+    report contradicts AD-27's candidate list, say so as a contradiction and
+    cite AD-27's own survey clause. Touch no cluster.
+
+- id: "3"
+  title: Family vocabulary and the split axis
+  description: >-
+    Declares the workload family vocabulary and the leakage-split axis as one
+    registered, content-hashed artifact, fixed before any window is cut or any
+    shape generated (SPEC.md CAP-4's family clause and CAP-6's axis clause).
+    Depends on Story 2. Blocks Stories 4, 6, 7 and 8.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Both halves must exist before extraction, for the same reason. The split
+    axis: assigning splits after windows are cut lets two windows be extracted
+    and only then found to overlap. A 09:00-10:00 tuning window and a
+    09:15-10:15 held-out window are different files sharing 45 minutes of the
+    same data -- a content hash does not catch that, because the files
+    genuinely differ. Split by source, day or workload entity, with guard
+    bands, so overlapping source intervals cannot be produced at all rather
+    than being filtered afterwards. The vocabulary: declare the ten families
+    (static, step-up, step-down, ramp, burst, periodic, fluctuation,
+    idle-to-active, saturation, mixed-real) and the behaviour each is scored
+    on, so Stories 6 and 7 classify against a fixed vocabulary instead of
+    inventing labels, and so Story 4's criteria can be written per family.
+    idle-to-active is the family under which a long quiet stretch is the
+    declared question rather than filler; nothing else in the vocabulary gives
+    a genuinely quiet stretch a home. Content-hash both.
+
+- id: "4"
+  title: Window admission criteria and the diversity score
+  description: >-
+    The registered, content-hashed artifact carrying AD-27's four window
+    criteria with numeric thresholds, the minimum-traffic floor, the
+    trackability floor, and the diversity score's terms and weights -- each
+    threshold naming its source measurement, and each criterion scoped to the
+    family it governs (SPEC.md CAP-2). Depends on Stories 2 and 3. Blocks
+    Story 6.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    No criterion is corpus-wide. Classification comes first and admission is
+    per family, because the alternative biases the corpus toward conveniently
+    trackable traffic -- real demand contains quiet stretches, noise, short
+    spikes and overload, and a window failing the tracking criteria is usually
+    good evidence for a different question. Two of the four AD-27 criteria
+    cannot be given a number yet: "the excursion lasts at least the delay"
+    needs a G3 percentile and "at least one bucket saturates the maximum
+    replicas" needs the capacity ladder, neither of which exists (SPEC.md
+    Assumptions). Carry them as named, unresolved references to the calibration
+    records that will supply them, and make the reader of this file refuse a
+    threshold whose source is absent rather than defaulting it -- that refusal
+    is the story's main assertion. The minimum-traffic floor is not from AD-27:
+    Story 2's per-day table is why it is needed, since quiet days produce
+    degenerate peak-to-trough ratios from single-request minutes. The
+    trackability floor is the other half and it is a GATE, NOT A SCORE TERM,
+    applied per family before ranking. Prior evidence that this matters:
+    ~/github_projects/kubepredict ranks windows by a geometric mean of
+    coverage, change density and steadiness -- all three reward movement -- and
+    its committed eval window has 0 of 240 buckets inside a trackable run (137
+    level changes, mean run 1.74 steps against a 36-step lag). Treat a
+    qualifying pool that collapses to one window as a refusal too: that corpus
+    went 37 windows across 5 days down to 1 across 1, then ranked a pool of
+    one. Every threshold cites a named percentile of the provisioning
+    distribution, never "the delay". The score must not read any autoscaler
+    output; assert that by construction, not in a comment.
+
+- id: "5"
+  title: Scenario file schema and golden vectors
+  description: >-
+    The versioned schema for the committed, self-contained scenario file --
+    series in replica-capacity units, annotations, band occupancy, longest
+    static run, segment labels, replica bounds, provenance block, content hash
+    -- plus golden vectors and a validator that refuses an unknown schema
+    version (SPEC.md CAP-3, DRAKE AD-23 contract 6). Independent of Story 2;
+    blocks Stories 6, 7, 8 and 9.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The schema must carry the observation interval as data, not assume it:
+    AD-8's interval is unsettled and a 1 s series is finer than both the 10 s
+    metric window and the 5 s scrape interval (SPEC.md Open Questions). Demand
+    is carried in replica-capacity units -- one unit is one pod's measured
+    sustainable capacity under the declared SLO -- never in absolute req/s and
+    never normalised to [0, 1], because min-max normalisation makes the band
+    structure depend on the window's own extremes. The units-to-replicas
+    conversion is a LOOKUP into a measured per-replica capacity table, not a
+    multiplication: co-located replicas do not serve N times one pod's rate, so
+    the band edges are not the integers. The table must be CloudBench's own; no
+    figure from another project's testbed is adopted, only the representation.
+    The provenance block has to be rich enough that the validator can check
+    self-containment by reconstructing the series from it plus the named source
+    -- design that check first and let it drive the field list, rather than
+    listing fields and hoping. Keep this schema separate from
+    cmd/profile-runner's Profile struct (rate/duration/hold/spike/ramp,
+    json-tagged, sigs.k8s.io/yaml): a runner schema change must not invalidate
+    a frozen scenario hash. Provisional scenarios need a marker field; Story 8
+    refuses to freeze them.
+
+- id: "6"
+  title: Real-trace window extraction into scenario files
+  description: >-
+    The tool that classifies candidate windows by measured behaviour, applies
+    each family's own criteria, ranks the survivors by the diversity score and
+    cuts them into annotated scenario files -- resolution alignment, amplitude
+    anchoring, plateau and change-point annotation, band occupancy, segment
+    labels (SPEC.md CAP-4). Depends on Stories 3, 4 and 5. Emits provisional
+    scenarios until the capacity ladder and a G3 percentile exist.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Amplitude anchoring is the load-bearing decision and it is gated: required
+    replicas is demand against the per-pod capacity table, that table does not
+    exist (calibration/thresholds/go.yaml's 200 req/s is a reference load, not
+    a sustainable ceiling under an SLO), and the proven request path is 400
+    req/s. Write the anchoring as a function of (capacity table, max replicas)
+    read from calibration records, mark the output provisional when a record is
+    missing, and never hardcode a factor. Anchor the window's own high
+    percentile, not its peak, so one outlier bucket cannot set the scale for
+    everything. Downsample a finer source by summing; for a coarser one record
+    a declared interpolation limit or refuse. Plateau means constant required
+    replica count, so plateau detection happens after anchoring, not before.
+    Assign the family from measured content and never accept it as an argument;
+    a window refused by one family is re-offered to the others, and one
+    refused by all is counted and reported rather than silently dropped. Emit
+    band occupancy, the longest static run and per-bucket segment labels into
+    the scenario file -- a consumer reads them and never re-derives them. Touch
+    no cluster and judge no autoscaler.
+
+- id: "7"
+  title: Synthetic shape generator fitted to the measurements
+  description: >-
+    The seeded, deterministic generator over the declared family vocabulary,
+    whose every parameter range names the Story 2 statistic it was fitted to,
+    refusing a range with no source (SPEC.md CAP-5). Depends on Stories 2, 3
+    and 5.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    This closes the open spine decision "shape parameter ranges for generated
+    scenarios" by fitting rather than by choice. The bounded random walk's
+    volatility fits to the |relative change| distribution Story 2 measures; the
+    cycle period fits to the measured diurnal period; step sizes fit to the
+    measured change-point magnitudes. Where no statistic exists to fit to, say
+    so and leave the range unset rather than inventing it. Determinism is the
+    same contract trace-replay/gen-trace.py already holds -- a small LCG
+    implemented in the tool, never `random`, byte-identical output per seed,
+    pinned by test. Draw every level from the INTERIOR of a replica band and
+    bound the jitter by the level's own distance to the nearer edge: a plateau
+    authored at a band edge crosses it on noise alone and becomes a thrash test
+    under a plateau's name. Each shape's behaviour declaration needs a CONTENT
+    test -- a minimum trackable fraction for a tracking shape, untrackable
+    segments by construction for a fluctuation shape -- not an existence test;
+    "the required replica count changes at least once" is the exact gap
+    KubePredict's eval window fell through. Composite scenarios for the
+    selection set must combine shapes in a way the tuning set does not show,
+    and that difference is recorded, not implied.
+
+- id: "8"
+  title: Split assignment with leakage refusals
+  description: >-
+    The tool that assigns scenarios to the tuning, selection and held-out
+    sets, refusing any assignment that breaks temporal, event-structure,
+    statistic or source disjointness or that admits a near-duplicate across
+    sets, and freezing each set by content hash with the held-out set
+    requested explicitly by name (SPEC.md CAP-6). Depends on Stories 3, 6
+    and 7.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The refusals are the story. Story 3 fixed the axis before extraction; this
+    story enforces it and adds what an axis alone cannot catch. Temporal:
+    windows from one source disjoint plus a guard band of at least one diurnal
+    period, because adjacent windows of an autocorrelated trace are
+    near-duplicates. Event structure: for WorldCup98 the axis is the day, never
+    the bucket -- Story 2's per-day table is the axis. Statistic: every
+    anchoring factor and fitted range comes from calibration records or the
+    tuning set, never from a held-out window's own peak; this one is the
+    easiest to break by accident, so test it adversarially. Source: held-out
+    uses a different source than selection where more than one qualifies, which
+    depends on Alibaba's promotion in Story 2 and degrades to a stated
+    limitation if it does not happen. Near-duplicate: compare the SERIES across
+    sets, not just seeds and hashes -- two synthetic draws from different seeds,
+    or two windows from different days, can still be statistically
+    near-identical, and distinct bytes are not independence. Refuse to freeze a
+    scenario marked provisional.
+
+- id: "9"
+  title: Scenario-to-profile compiler with floor accounting
+  description: >-
+    The pure-function compiler from a scenario file to a stages profile
+    cmd/profile-runner accepts unchanged, recording per stage which measured
+    pacing floor it sits below and refusing a scenario whose
+    measurement-carrying stages fall below one (SPEC.md CAP-7). Depends on
+    Story 5.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Reuse the three floor definitions trace-replay/gen-trace.py already pins
+    rather than restating them -- floor A the per-request interval 1/rate,
+    floor B the 100 ms wake period, floor C the two composed including the
+    predecessor stage's wake period -- and note that floor C cuts across the
+    bands so its suppression rule must match warnShortStages'. A 1 s
+    observation resolution makes every stage 1 s, which clears floor B but
+    sits on floor A for any rate below 1 req/s, so an anchored-down quiet
+    stretch is exactly where this refuses. Absolute req/s is derived here, from
+    the scenario's replica-capacity units and the calibration record, so this
+    is the one place the two representations meet. Compilation must be
+    byte-identical for a given scenario; the output is generated and never
+    hand-edited, and the README must say so the way probe/README.md says it of
+    the rendered figure.
+
+- id: "10"
+  title: Replay fidelity check on a live cluster
+  description: >-
+    The one tool in this component that contacts a cluster: replays a compiled
+    profile through cmd/profile-runner and reports configured-against-achieved
+    rate per stage, so a scenario is admitted as replayable on evidence rather
+    than assumption (SPEC.md CAP-7, live half). Depends on Story 9.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Follow the separation conformance/ and probe/ already hold: this records
+    and judges nothing beyond fidelity, and no other tool in the component
+    touches a cluster. cmd/profile-runner already dumps configured-versus-
+    achieved per stage into its results artifact, which is where the figures
+    come from -- do not re-derive them from metrics. AGENTS.md records a
+    pre-Story-7.7 ~1000 req/s ticker ceiling and the probe proved 400 req/s at
+    served share 1.0000, so a replay above 400 req/s is itself new evidence
+    about the generator and must be reported as such. If the runner cannot
+    carry a compiled scenario, report the finding; fixing the runner is
+    another spec's work (SPEC.md Non-goals).
+
+- id: "11"
+  title: Corpus discriminability check
+  description: >-
+    Replays each scenario's own annotated series against trivial declared
+    policies and reports, per family, whether the corpus separates obviously
+    bad behaviour from reasonable behaviour; a non-discriminating report
+    blocks the freeze (SPEC.md CAP-9). Depends on Story 9, gates Story 12.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    A valid scenario is not automatically a useful benchmark scenario, and this
+    is the only check that tests the CORPUS rather than a scenario. The trivial
+    policies are fixtures, not baselines: pin at min, pin at max, never change
+    from the initial count, and jump to the required count every bucket. If a
+    wasteful or an inadequate fixture is indistinguishable from a reasonable
+    one across a family, that family's window selection or coverage is wrong.
+    Stay inside SPEC.md's non-goals: this builds no scorer, defines no SLO and
+    ranks no real autoscaler -- it is arithmetic over the series and labels the
+    scenario file already carries, offline, with no cluster. Paper 1's F4 is
+    the same instrument pointed at the benchmark rather than at the corpus;
+    read probe/README.md before choosing what to report.
+
+- id: "12"
+  title: Freeze the first three sets
+  description: >-
+    Re-derives every scenario against the real calibration records once the
+    capacity ladder, a G3 percentile and the timebase exist, reclassifies and
+    reselects where the corrected band edges change the answer, revalidates,
+    and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half).
+    Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7,
+    which are outside this spec.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Do not start this story until the capacity ladder, the G3 percentile and
+    the timebase exist as records a scenario can cite; it is deliberately last.
+    If it is reached while they are still missing, the correct outcome is to
+    report the gate and stop, not to pick values -- SPEC.md's
+    no-invented-numbers constraint applies hardest here. This is not a
+    parameter-only re-render. A corrected capacity table moves the band edges,
+    hence required replica counts, band occupancy, run lengths, trackability
+    and family classification, so windows admitted before may fail now and
+    windows rejected before may qualify. KubePredict's own correction shrank
+    its qualifying pool from 366 windows across 24 days to 37 across 5 and
+    dropped its selected window out of the pool entirely. Budget for
+    reclassification, reselection and revalidation, and re-run Story 11's
+    discriminability check afterwards. What the parameterization in Stories 6
+    and 7 buys is that no TOOL needs editing, not that no scenario changes.
+    Record the hashes where an analysis plan can cite them before any run.
