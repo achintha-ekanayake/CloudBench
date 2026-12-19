@@ -10,9 +10,17 @@ stories. It exists so `bmad-sprint-planning` can fold this spec into
 (`epic-N`, `N-M-slug`), so each follow-up spec is tracked as one epic continuing
 the Reference Benchmark's 1-6. Spec story `N` is sprint-status story `7.N`;
 commit subjects for this spec say `(Story N, spec-load-profile-driver)`.
-Regenerate `sprint-status.yaml` by passing this file alongside
-`_bmad-output/planning-artifacts/epics.md`; keep this file in step with
-`stories.yaml` whenever stories are added, renamed or renumbered.
+Regenerate `sprint-status.yaml` by passing all four epic files together --
+`_bmad-output/planning-artifacts/epics.md`, which carries Epics 1-6, and each
+follow-up spec's own file: `_bmad-output/specs/spec-load-profile-driver/epics.md`
+(Epic 7), `_bmad-output/specs/spec-autoscaler-readiness/epics.md` (Epic 8) and
+`_bmad-output/specs/spec-load-profiles/epics.md` (Epic 9). Passing fewer drops
+the omitted epics' entries as orphans, because the generator rebuilds
+`development_status` from only the epic files it is given -- and for the same
+reason a comment written inside `development_status` does not survive the next
+run, so anything that must persist belongs in `action_items` or outside that
+block. Keep this file in step with `stories.yaml` whenever stories are added,
+renamed or renumbered.
 
 ## Epic 7: Load Profile Driver
 

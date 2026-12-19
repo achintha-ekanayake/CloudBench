@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 10-31-2026 15:21
+last_updated: 12-20-2026 10:00
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -90,12 +90,7 @@ development_status:
   8-3-prometheus-limits-allowlist-retention-scrape-interval: done
   8-4-warm-up-dial-with-logs: done
   8-11-startup-cpu-burn-with-probe-derived-bounds: done
-  # Key kept at its original spelling although Story 8.5 no longer ships the
-  # HTML report (split to 8.12 on 2026-10-27): the key is an identifier
-  # referenced from story specs and retro queries, and renaming it mid-epic
-  # would invalidate those for no gain. epics.md and stories.yaml carry the
-  # narrowed scope.
-  8-5-g3-scale-out-delay-tool-with-html-report: done
+  8-5-g3-scale-out-delay-recorder: done
   8-12-g3-html-timeline-report: done
   8-6-port-catalog-to-java-spring-boot-node-and-python: done
   8-7-calibration-runs-presets-and-dial-overlay: done
@@ -103,6 +98,21 @@ development_status:
   8-9-episode-reset-to-a-warm-baseline: done
   8-10-trace-replay-check: done
   epic-8-retrospective: done
+
+  epic-9: in-progress
+  9-1-dataset-hygiene-roles-and-the-component-skeleton: in-progress
+  9-2-trace-characterization-report: backlog
+  9-3-family-vocabulary-and-the-split-axis: backlog
+  9-4-window-admission-criteria-and-the-diversity-score: backlog
+  9-5-scenario-file-schema-and-golden-vectors: backlog
+  9-6-real-trace-window-extraction-into-scenario-files: backlog
+  9-7-synthetic-shape-generator-fitted-to-the-measurements: backlog
+  9-8-split-assignment-with-leakage-refusals: backlog
+  9-9-scenario-to-profile-compiler-with-floor-accounting: backlog
+  9-10-replay-fidelity-check-on-a-live-cluster: backlog
+  9-11-corpus-discriminability-check: backlog
+  9-12-freeze-the-first-three-sets: backlog
+  epic-9-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
     epic: 2
@@ -557,9 +567,9 @@ action_items:
       row and group on it, judge every recovered round boundary including empty ones,
       and compute sustained only from the stamped interval (F-9, F-11). All three
       clauses implemented (a88ac25 for the stamped cadence, spec-retro-59-round-recovery
-      for the index and the empty rounds). NOTE: this closes F-11 and F-9 mechanisms 1
-      and 2 only -- F-9 mechanism 3, the 8 archived runs whose warmed rows predate the
-      sustained rule, stays disclosure-only and is ledgered in deferred-work.md"
+      for the index and the empty rounds). NOTE: this closes F-11 and F-9 mechanisms
+      1 and 2 only -- F-9 mechanism 3, the 8 archived runs whose warmed rows predate
+      the sustained rule, stays disclosure-only and is ledgered in deferred-work.md"
     owner: "dev"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
@@ -583,7 +593,8 @@ action_items:
     epic: 8
     action: "Pin all three served-load floors by value and add a boundary-straddling
       behavioural case per implementation; two of the three survive any value today
-      (F-20) All three floors now pinned by value with a boundary case either side, each verified by mutation at 0.45 and 0.54 (PR #30)."
+      (F-20) All three floors now pinned by value with a boundary case either side,
+      each verified by mutation at 0.45 and 0.54 (PR #30)."
     owner: "dev"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
@@ -591,7 +602,10 @@ action_items:
     epic: 8
     action: "State the statistic each served-load site computes and correct reset.gos
       claim that it is check-run.pys rule 6 and its measured floor; the floor was
-      calibrated on whole-run averages and is applied to one windowed round (F-14) Each site now states the statistic it computes and reset.go's false claim is corrected; re-measuring the floor per statistic, or widening the Go reading to a multi-round mean, remains open architect work (PR #30)."
+      calibrated on whole-run averages and is applied to one windowed round (F-14)
+      Each site now states the statistic it computes and reset.go's false claim is
+      corrected; re-measuring the floor per statistic, or widening the Go reading
+      to a multi-round mean, remains open architect work (PR #30)."
     owner: "dev/architect"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
@@ -672,3 +686,12 @@ action_items:
     owner: "process"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-8-retro-2026-10-31.md"
+  - id: "epic-9-plan-item-74-story-9-12-is-gated-on-ad-29-steps-4-6-7"
+    epic: 9
+    action: "Story 9.12 cannot start until AD-29 steps 4, 6 and 7 exist as hashed
+      calibration records -- the capacity ladder, a G3 percentile and the timebase.
+      All three are outside spec-load-profiles. Stories 9.6 and 9.7 emit provisional
+      scenarios until 9.12 runs, so 9.12 is blocked, not merely last"
+    owner: "human/architect"
+    status: open
+    ref: "_bmad-output/specs/spec-load-profiles/epics.md"
