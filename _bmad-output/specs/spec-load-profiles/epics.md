@@ -1,0 +1,82 @@
+---
+inputDocuments: [_bmad-output/specs/spec-load-profiles/SPEC.md, _bmad-output/specs/spec-load-profiles/stories.yaml]
+---
+
+# Load Profiles - Epic Breakdown
+
+Derived view of `stories.yaml`, which stays the source of truth for this spec's
+stories. It exists so `bmad-sprint-planning` can fold this spec into
+`sprint-status.yaml`: that file's key grammar is epic-numbered
+(`epic-N`, `N-M-slug`), so each follow-up spec is tracked as one epic continuing
+the Reference Benchmark's 1-6. Spec story `N` is sprint-status story `9.N`;
+commit subjects for this spec say `(Story N, spec-load-profiles)`.
+Regenerate `sprint-status.yaml` by passing this file alongside
+`_bmad-output/planning-artifacts/epics.md`; keep this file in step with
+`stories.yaml` whenever stories are added, renamed or renumbered.
+
+## Epic 9: Load Profiles
+
+Turn the 31 GB of held public workload traces into a library of declared load
+profiles the Reference Benchmark can carry: a measured characterization of what
+each trace contains, a declared family vocabulary and split axis, per-family
+window-admission criteria, a versioned scenario-file schema, real-trace window
+extraction and a synthetic generator whose parameters are fitted to the
+characterization, a tuning/selection/held-out split with leakage rules enforced
+as refusals, a compiler down to the profile format `cmd/profile-runner` already
+accepts, and a check that the assembled corpus separates obviously bad
+behaviour from reasonable behaviour before anything is frozen. Tracked as a follow-up spec
+(`_bmad-output/specs/spec-load-profiles/SPEC.md`), not part of the Reference
+Benchmark's original six epics.
+
+Stories 9.1-9.11 need none of AD-29's missing calibration records and can run
+now, in order. Story 9.12 is deliberately gated on the capacity ladder, a G3
+percentile and the timebase; Stories 9.6 and 9.7 emit provisional scenarios
+until it runs.
+
+### Story 9.1: Dataset hygiene, roles and the component skeleton
+
+Keeps the 31 GB of source archives out of version control, brings PROVENANCE.md and raw_data_dictionary.md into agreement on every trace's role, and creates Benchmark/profiles/ with its README contract and the check-profiles make target (SPEC.md CAP-8, part). Blocks nothing but should land first: Datasets/ is untracked and un-ignored, so one `git add .` commits 31 GB.
+
+### Story 9.2: Trace characterization report
+
+One tool that reads Datasets/ and emits a committed characterization report per trace -- resolution, dynamic range, excursion structure, bucket-to-bucket volatility, burst duration, periodicity, idle duration, per-day tables -- and assigns each trace its role from the measurement (SPEC.md CAP-1, and the role half of CAP-8). Blocks Stories 3, 4 and 7. Story 5 is independent and may run in parallel. This is the analytics pass the whole spec cites.
+
+### Story 9.3: Family vocabulary and the split axis
+
+Declares the workload family vocabulary and the leakage-split axis as one registered, content-hashed artifact, fixed before any window is cut or any shape generated (SPEC.md CAP-4's family clause and CAP-6's axis clause). Depends on Story 2. Blocks Stories 4, 6, 7 and 8.
+
+### Story 9.4: Window admission criteria and the diversity score
+
+The registered, content-hashed artifact carrying AD-27's four window criteria with numeric thresholds, the minimum-traffic floor, the trackability floor, and the diversity score's terms and weights -- each threshold naming its source measurement, and each criterion scoped to the family it governs (SPEC.md CAP-2). Depends on Stories 2 and 3. Blocks Story 6.
+
+### Story 9.5: Scenario file schema and golden vectors
+
+The versioned schema for the committed, self-contained scenario file -- series in replica-capacity units, annotations, band occupancy, longest static run, segment labels, replica bounds, provenance block, content hash -- plus golden vectors and a validator that refuses an unknown schema version (SPEC.md CAP-3, DRAKE AD-23 contract 6). Independent of Story 2; blocks Stories 6, 7, 8 and 9.
+
+### Story 9.6: Real-trace window extraction into scenario files
+
+The tool that classifies candidate windows by measured behaviour, applies each family's own criteria, ranks the survivors by the diversity score and cuts them into annotated scenario files -- resolution alignment, amplitude anchoring, plateau and change-point annotation, band occupancy, segment labels (SPEC.md CAP-4). Depends on Stories 3, 4 and 5. Emits provisional scenarios until the capacity ladder and a G3 percentile exist.
+
+### Story 9.7: Synthetic shape generator fitted to the measurements
+
+The seeded, deterministic generator over the declared family vocabulary, whose every parameter range names the Story 2 statistic it was fitted to, refusing a range with no source (SPEC.md CAP-5). Depends on Stories 2, 3 and 5.
+
+### Story 9.8: Split assignment with leakage refusals
+
+The tool that assigns scenarios to the tuning, selection and held-out sets, refusing any assignment that breaks temporal, event-structure, statistic or source disjointness or that admits a near-duplicate across sets, and freezing each set by content hash with the held-out set requested explicitly by name (SPEC.md CAP-6). Depends on Stories 3, 6 and 7.
+
+### Story 9.9: Scenario-to-profile compiler with floor accounting
+
+The pure-function compiler from a scenario file to a stages profile cmd/profile-runner accepts unchanged, recording per stage which measured pacing floor it sits below and refusing a scenario whose measurement-carrying stages fall below one (SPEC.md CAP-7). Depends on Story 5.
+
+### Story 9.10: Replay fidelity check on a live cluster
+
+The one tool in this component that contacts a cluster: replays a compiled profile through cmd/profile-runner and reports configured-against-achieved rate per stage, so a scenario is admitted as replayable on evidence rather than assumption (SPEC.md CAP-7, live half). Depends on Story 9.
+
+### Story 9.11: Corpus discriminability check
+
+Replays each scenario's own annotated series against trivial declared policies and reports, per family, whether the corpus separates obviously bad behaviour from reasonable behaviour; a non-discriminating report blocks the freeze (SPEC.md CAP-9). Depends on Story 9, gates Story 12.
+
+### Story 9.12: Freeze the first three sets
+
+Re-derives every scenario against the real calibration records once the capacity ladder, a G3 percentile and the timebase exist, reclassifies and reselects where the corrected band edges change the answer, revalidates, and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half). Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7, which are outside this spec.
