@@ -33,3 +33,26 @@ paper/references/
 # the Lifecycle interface (which is a CLI, not an HTTP route). Build output,
 # not evidence.
 Benchmark/conformance/bin/
+
+# Public workload trace archives, and the dense demand series derived from
+# them (Datasets/). 31 GB as retrieved: WorldCup98 alone is 8.2 GB and the
+# Alibaba microservices-v2021 MSRTQps shards are 22 GB. DRAKE AD-27 is
+# explicit that "the real-trace source archive is not committed and is an
+# audit path only": scenario files are committed and self-contained, and
+# carry the provenance needed to re-cut them from a re-retrieved archive.
+# Several of these licences make that the right outcome anyway -- WorldCup
+# non-commercial, Alibaba and Bitbrains research-use-only, ClarkNet's hosts
+# identifiable. Same convention as the paper/references/ rule above.
+#
+# The data is ignored; the audit path is not. PROVENANCE.md (source URLs,
+# licences, attribution and notification duties), raw_data_dictionary.md
+# (field layouts) and the fetch/derive scripts stay in git, because an
+# ignored archive with neither is unreproducible and its licence duties go
+# unrecorded. git cannot re-include a file whose parent directory is
+# excluded, so each kept subdirectory is re-included by name.
+Datasets/*
+!Datasets/*.md
+!Datasets/scripts/
+!Datasets/Alibaba-microservices-v2021/
+Datasets/Alibaba-microservices-v2021/*
+!Datasets/Alibaba-microservices-v2021/scripts/
