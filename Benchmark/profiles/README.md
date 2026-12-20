@@ -217,9 +217,14 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `characterization/<trace-key>.json` | one committed record per trace — the only thing a figure quoted from this component may be traced to. An undecoded trace is a record with a reason, never a blank |
 | `CHARACTERIZATION.md` | the generated report. Regenerate it; never edit it |
 | `test_profiles.py` | the hygiene half of `check-profiles` — roles, the audit path, and the benchmark-facing wording rule |
+| `vocabulary.py` | declares the family vocabulary and derives the split axis from the committed records, then registers both under one content hash. **Is** run by `make verify`, unlike `characterize.py`: its input is the records, not the archive |
+| `vocabulary.json` | the registered artifact — both declarations, one hash. The file a later tool reads |
+| `VOCABULARY.md` | the generated document. Regenerate it; never edit it |
 | `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
+| `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
 
-Run from `Benchmark/` as `make check-profiles`, which runs both suites. It
+Run from `Benchmark/` as `make check-profiles`, which runs all three suites
+and fails if any of them did. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
 four sibling targets use. All five skip for real; the four siblings printed the
 notice and then failed with error 127 until that was fixed on 2026-12-20. See
@@ -239,6 +244,44 @@ so a second run over the same archive reproduces them byte for byte; `git diff`
 after a run is the check. No timing is quoted here on purpose: `make verify`
 never runs this tool, so a duration stated here is a figure the gate cannot
 falsify.
+
+## Declared family vocabulary and split axis
+
+`vocabulary.json` is the second declaration this component carries, after the
+role vocabulary above. It holds two halves under **one** content hash, because
+a consumer that reads the vocabulary must know which version of the axis it was
+fixed against:
+
+- **The ten families** — `static`, `step-up`, `step-down`, `ramp`, `burst`,
+  `periodic`, `fluctuation`, `idle-to-active`, `saturation`, `mixed-real` —
+  each naming the behaviour it is scored on, **the committed record field that
+  behaviour is read from**, and the behaviour that would make it degenerate.
+  Naming a field is what lets a later criterion attach a threshold to something
+  that demonstrably exists; a family whose behaviour has no field yet is a
+  declared gap carrying what would have to exist, never prose alone. Two are
+  gaps today: `saturation` needs a measured capacity ceiling, and `mixed-real`
+  needs segment labels a later story produces.
+- **The split axis** — which unit each source's windows are drawn on, with a
+  guard band of at least one diurnal period expressed in units of that axis.
+  The axis exists to make an overlapping pair of windows *unproducible* rather
+  than detectable: two windows that share source data are different files with
+  honest hashes, so no content hash reveals the overlap.
+
+**The declaration sets no threshold.** It says which measurement a behaviour is
+read from, never what that measurement must clear. A numeric bound written into
+it fails `check-profiles`, with the named exceptions of counts the records
+already measured and the guard-band rule's own arithmetic.
+
+**An entity axis does not provide temporal disjointness.** Where a source's
+span is shorter than two guard bands, no temporal axis is possible at all and
+the axis is the entity; two windows then share that source's wall-clock
+interval and are disjoint on the entity axis and on no other. The artifact
+says so in those words for every such source, so a later story records a stated
+limitation instead of assuming a property that does not hold.
+
+Regenerate with `python3 -I profiles/vocabulary.py` from `Benchmark/`, or check
+without writing with `--check`. Unlike `characterize.py` this reads only the
+committed records, so `make verify` runs it.
 
 ## Measurement conventions
 

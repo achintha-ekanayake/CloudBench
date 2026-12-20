@@ -102,7 +102,7 @@ development_status:
   epic-9: in-progress
   9-1-dataset-hygiene-roles-and-the-component-skeleton: done
   9-2-trace-characterization-report: review
-  9-3-family-vocabulary-and-the-split-axis: backlog
+  9-3-family-vocabulary-and-the-split-axis: in-progress
   9-4-window-admission-criteria-and-the-diversity-score: backlog
   9-5-scenario-file-schema-and-golden-vectors: backlog
   9-6-real-trace-window-extraction-into-scenario-files: backlog

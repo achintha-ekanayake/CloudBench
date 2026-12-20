@@ -3,7 +3,8 @@
 
 This tool measures and classifies. It touches no cluster, judges no consumer,
 admits nothing and ranks nothing: window-admission criteria belong to a later
-story and the family vocabulary to another, and neither is read or written
+story, and the family vocabulary now lives in `vocabulary.py` -- which reads
+this tool's records, never the other way round. Neither is read or written
 here. A role is a *classification* -- which family of demand a trace is
 evidence for -- and never a verdict against one standard.
 

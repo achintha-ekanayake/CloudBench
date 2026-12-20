@@ -2,10 +2,10 @@
 title: 'Family vocabulary and the split axis'
 type: 'feature'
 created: '2026-12-20'
-status: 'draft' # draft | ready-for-dev | in-progress | in-review | done
+status: 'in-progress' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
-baseline_commit: 'TBD'
+baseline_commit: '9b1607295a8b47be561f207d8976eb32517ce7c7'
 context: ['_bmad-output/implementation-artifacts/epic-9-context.md']
 ---
 
@@ -87,16 +87,16 @@ Read as a lookup table, not prose.
 
 ## Tasks & Acceptance
 
-- [ ] Declare the ten families in a new registered artifact under `Benchmark/profiles/`, each carrying its scored behaviour, the record field that behaviour is read from, and its degenerate end — the vocabulary is what Stories 9.4, 9.6 and 9.7 are all blocked on.
-- [ ] Record the declared gaps for `saturation` and `mixed-real`, naming what would have to exist — a family with no field today must say so rather than appear complete.
-- [ ] Derive the per-trace split-axis table from the committed records, each row naming the field that chose its axis, including `none` rows for the two undecoded traces.
-- [ ] State Alibaba's entity axis and its non-claim of temporal disjointness in words, per Decisions — a limitation a later story must record cannot be left implicit.
-- [ ] Content-hash the whole artifact and check the hash on every `check-profiles` run.
-- [ ] Add the third suite: the ten names against CAP-4, every declared field resolving in a committed record, the axis table against the records, the hash, and teeth cases for a leaked threshold and an autoscaler term.
-- [ ] Extend `test_profiles.py`'s wording-check surface list to the new artifact.
-- [ ] Wire the suite into `check-profiles` keeping the `; \` guard and the both-suites-run behaviour.
-- [ ] Update `AGENTS.md`'s `Benchmark/profiles/` entry and the `check-profiles` description, and `epic-9-context.md` where it describes 9.3 as pending.
-- [ ] Run `make verify` and confirm it stays well under a minute with no dependency on `Datasets/`.
+- [x] Declare the ten families in a new registered artifact under `Benchmark/profiles/`, each carrying its scored behaviour, the record field that behaviour is read from, and its degenerate end — the vocabulary is what Stories 9.4, 9.6 and 9.7 are all blocked on.
+- [x] Record the declared gaps for `saturation` and `mixed-real`, naming what would have to exist — a family with no field today must say so rather than appear complete.
+- [x] Derive the per-trace split-axis table from the committed records, each row naming the field that chose its axis, including `none` rows for the two undecoded traces.
+- [x] State Alibaba's entity axis and its non-claim of temporal disjointness in words, per Decisions — a limitation a later story must record cannot be left implicit.
+- [x] Content-hash the whole artifact and check the hash on every `check-profiles` run.
+- [x] Add the third suite: the ten names against CAP-4, every declared field resolving in a committed record, the axis table against the records, the hash, and teeth cases for a leaked threshold and an autoscaler term.
+- [x] Extend `test_profiles.py`'s wording-check surface list to the new artifact.
+- [x] Wire the suite into `check-profiles` keeping the `; \` guard and the both-suites-run behaviour.
+- [x] Update `AGENTS.md`'s `Benchmark/profiles/` entry and the `check-profiles` description, and `epic-9-context.md` where it describes 9.3 as pending.
+- [x] Run `make verify` and confirm it stays well under a minute and depends on no archive, derived series or trace data — `test_profiles.py` does read the two committed `Datasets/` documents, which a clean checkout always carries, so "no dependency on `Datasets/`" would be the same overstatement Story 9.2's review caught in its own AC 1.
 
 **Acceptance criteria:**
 
@@ -106,17 +106,104 @@ Read as a lookup table, not prose.
 - Given Alibaba's row, when a reader asks whether its windows are temporally disjoint, then the artifact says they are not and why, in words, rather than leaving it to be inferred.
 - Given the artifact and its recorded hash, when the artifact is edited without re-registering, then `check-profiles` fails naming both hashes.
 - Given the artifact, when it is searched for a numeric threshold or an autoscaler term, then there are none and `check-profiles` fails if one returns.
-- Given a clean checkout with no `Datasets/`, when `make verify` runs, then it passes.
+- Given a checkout with no source archive and no derived series, when `make verify` runs, then it passes: `vocabulary.py`'s only input is the committed records under `characterization/`, which is why this tool — unlike `characterize.py` — runs inside the gate.
 
 ## Implementation Notes
 
-_To be filled during implementation._
+Implemented 2026-12-20 on `feature/family-vocabulary-and-split-axis` off
+`9b16072`. `make verify` green in 14.2 s, now eight suites (the third profiles
+suite adds 47 tests, for 37 + 84 + 47 under `check-profiles`).
+
+**The artifact runs inside the gate, and that is the design difference from
+Story 9.2.** `characterize.py` is kept out of `make verify` because its input
+is the 31 GB audit path. `vocabulary.py`'s input is the *committed records*, so
+the gate can rebuild the whole artifact and compare it byte for byte — which is
+why `test_vocabulary.py` can hold `vocabulary.json` to "this is what the tool
+builds from the records" rather than to a weaker structural check. The axis
+table is derived here for the same reason: a restated table would drift from
+the records, and nothing could catch it.
+
+**Three refusals carried the work, and one of them decided Alibaba.**
+
+1. *A family may not name a field that resolves nowhere.* This fired four times
+   during implementation on paths I had guessed — `runs_above.p50...` where the
+   record carries `runs_above.above_p50...`. Every corrected path was then
+   checked against a real record rather than against my memory of the schema.
+   The refusal is the reason the vocabulary can promise a later criterion a
+   source measurement that exists.
+2. *A span shorter than two guard bands cannot carry a temporal axis.* This is
+   what selects Alibaba's entity axis — the arithmetic rules the temporal axis
+   out and the entity axis is what remains, rather than being preferred. A
+   short span with no entities is refused outright rather than given some
+   fallback: a source that can supply only one window is a decision for the
+   split-assignment story, not something this tool may invent an axis for.
+3. *No threshold may appear in the declaration.* This fired three times on
+   **derived prose**, not on anything I wrote by hand: the axis rows rendered
+   sentences like "the span is 43200000 s, under the 172800 s that two guard
+   bands require", and "under the N" matches a numeric bound stated in words.
+   Rather than loosen the check, the figures moved into their own row fields
+   (`span_seconds`, `two_guard_bands_seconds`) and the prose now refers to them
+   without quoting a digit. Same resolution Story 9.2 reached for the report's
+   disputed-tail note, and for the same reason: the guard is worth more than
+   the convenience.
+
+**What the derivation found.** Five traces are decoded and all five get an
+axis; the two undecoded ones are `none` rows with their reason. Three carry a
+day axis (`worldcup98` and `azure-functions-2019` from their own day structure,
+`clarknet-http` and `wikipedia-pageviews` from their epoch — four, counting the
+day-file case separately). Only Alibaba fails the span test. So of five usable
+sources, **four claim temporal disjointness and one does not**, which is a
+better position than `SPEC.md`'s Open Question on source disjointness
+anticipated, and the non-claim is stated in words in that row rather than left
+to inference.
+
+`idle-to-active`'s field resolves in only **two** traces (`worldcup98`,
+`clarknet-http`) against seven for most families, and that is correct rather
+than a gap: `idle_runs.longest_run_buckets` only exists where a series has
+empty buckets at all, and Wikipedia, Azure and Alibaba never reach zero. The
+document reports the count per family, so a reader can see which sources could
+supply which family without this story classifying anything.
+
+**Two declared gaps, and they are different kinds.** `saturation` needs a
+measured capacity ceiling, which is an *external* record this spec consumes and
+nobody has built. `mixed-real` needs segment labels, which is a *later story in
+this spec* producing its own output. Both are declared rather than dropped —
+the spec's family clause says no scenario is required to exercise every
+behaviour — and each carries what would have to exist. The suite names both by
+name, so a third gap appearing is a prompt rather than a silence.
+
+**A name collision nearly broke four unrelated tests.** `test_profiles.py`
+already had `cls.vocabulary`, holding the *role* vocabulary parsed out of
+`README.md`. Adding the family vocabulary under the same attribute silently
+replaced it and two role tests failed with a confusing message about
+`VOCABULARY.md` not containing a role. Renamed to
+`cls.family_vocabulary_doc` / `cls.family_vocabulary_artifact`, with a comment
+at the assignment saying why. Worth noting because this component now carries
+*two* declarations called a vocabulary, and the next one to touch either will
+meet the same trap.
+
+**One test of mine was wrong about this story's own boundary.** I first
+asserted that no family entry may name a trace key at all, which failed on
+`field_resolves_in`. That key is *field provenance* — "this measurement is
+carried in these records", which is the point of naming a field — and not a
+classification. The test now excludes the two provenance keys and a second
+case asserts the provenance is actually populated, so narrowing the check
+cannot pass by those keys being empty.
+
+**Scope held.** No threshold, no classification, no role touched, no window
+cut, no cluster. ClarkNet keeps `context only` and this story does not mention
+its role; the companion-project naming cleanup was not touched. The axis
+*checker* is deliberately not here — `vocabulary.json` says so in its own
+`enforcement` field, so Story 9.6 is told where the enforcement belongs rather
+than having to infer it.
 
 ## Spec Change Log
 
 | What | Why |
 |---|---|
 | Initial draft, 2026-12-20 | Written after Story 9.2 was accepted, with the two blocking design questions answered by the human and recorded in Decisions. |
+| Acceptance criterion on a clean checkout corrected | It read "a clean checkout with no `Datasets/`", repeating the overstatement Story 9.2's review caught in its own AC 1: `test_profiles.py` reads the two committed `Datasets/` documents, which every checkout carries. The criterion is now "no source archive and no derived series", which is the real invariant and the reason this tool can run inside the gate. |
+| Every task marked `[x]`; Implementation Notes, Design Notes and Verification filled | All ten landed. |
 
 ## Review Triage Log
 
@@ -124,8 +211,112 @@ _No review pass yet._
 
 ## Design Notes
 
-_To be filled during implementation._
+**One hash over both halves, and the hash excludes its own block.** The
+registration block is stripped, what remains is serialized with sorted keys and
+no insignificant whitespace, and that is what is hashed. Two properties follow
+and both are tested: the hash is a function of content rather than of
+serialization (re-ordering keys does not move it), and it is recomputable from
+the artifact alone by any reader who strips the block. A change to the axis
+half moves the hash the vocabulary half is read under, which is the skew the
+registration exists to prevent and is asserted directly.
+
+**The no-threshold check reads the artifact, not the source.** A number can
+reach the declaration two ways: written into a family's prose by hand, or
+rendered in from a record field. Checking `vocabulary.py` would catch only the
+first. The check walks the built artifact's own strings, which is why it caught
+the derived axis prose — a case no review of the source would have found.
+Exemptions are **by key, never by pattern**: `units_available`, `entities`,
+`span_seconds` and the guard-band arithmetic are measured counts rather than
+chosen bounds, each listed with why, and a case asserts the same digits in
+prose under any other key still fail.
+
+**`{width}` keeps the vocabulary out of the resolution question.** A family
+names a statistic, not a resolution; which width a window is cut at is the
+extraction story's decision and the observation interval is still unsettled. So
+a declared field path carries `{width}` and resolves against every width a
+record holds, reporting each. This also makes the resolution count informative
+— seven resolutions across five traces means two traces carry two widths — at
+no cost to the declaration.
+
+**Every family states its degenerate end, and the suite requires it.** Not as
+prose discipline but as a structural check: each family must carry
+`degenerate_when` and `two_sided_because`, and the former must be substantial
+enough to be a bound a later story can write against. The epic's own evidence
+is why — a predecessor corpus ranked by three terms that all reward movement
+selected a window with 0 of 240 buckets inside a trackable run. `burst` carries
+the sharpest version of this: it is scored on `peak_shape` rather than on
+`peak_to_mean` precisely because Story 9.2 measured a peak-to-mean of 14.2 on a
+series where one bucket of 721 carried it.
+
+**The axis prevents rather than detects, and the artifact says which tool
+enforces.** Two windows sharing source data are different files with honest
+content hashes, so no hash reveals the overlap; the axis has to make the pair
+unproducible. But declaring an axis is not enforcing one, and conflating the
+two would have pulled the checker into this story. The artifact carries an
+`enforcement` field naming extraction and split assignment as its owners, so
+the separation is in the artifact a later story reads rather than only in this
+record.
+
+**The coverage convention is named in the axis half deliberately.** "A missing
+observation is never an observed zero" governs where a window may be cut: a
+window spanning a coverage gap is refused or cut elsewhere, never interpolated
+across. It is restated in `coverage_gaps_bind_the_axis` rather than left in the
+README, because the extraction story reads the artifact and may not read the
+README, and `idle-to-active` is the family most exposed to a filled gap being
+mistaken for its subject.
 
 ## Verification
 
-_To be filled during implementation._
+**Commands, as run on 2026-12-20:**
+- `cd Benchmark && make verify` -- green in 14.2 s, eight suites OK. Under
+  `check-profiles`: `Ran 37` (`test_profiles.py`), `Ran 84`
+  (`test_characterize.py`), `Ran 47` (`test_vocabulary.py`).
+- `python3 -I profiles/vocabulary.py` -- writes `vocabulary.json` and
+  `VOCABULARY.md` and prints the registered hash
+  `b94c239df1793076a7a3b6b7b1436247c29048221a59dec8c50d124797f8dca6`.
+- `python3 -I profiles/vocabulary.py --check` -- exits 0 against the committed
+  pair, and the suite calls it too (`TheToolRunsAsACommand`), so check mode is
+  exercised rather than merely available. A missing artifact exits 1.
+- `env -i PATH=<no python3> make check-profiles` -- prints the SKIPPED notice,
+  now naming all three suites, and exits 0.
+- `grep -rniE '<the forbidden terms>' profiles/vocabulary.json
+  profiles/VOCABULARY.md profiles/vocabulary.py` -- no hits. The wording check
+  in `test_profiles.py` now covers the artifact **and** its document: the
+  artifact is what a later tool reads, so a term reaching it reaches every
+  consumer of the vocabulary and not only a human.
+- `git grep -niE 'story 9\.3|family vocabulary|split axis|whoever implements'`
+  -- one live forward-pointing reference found and fixed:
+  `characterize.py`'s module docstring said the family vocabulary "belongs to
+  another story", which was true when written and is not now. It now names
+  `vocabulary.py` and states the direction of the dependency (the vocabulary
+  reads the records, never the reverse). `cmd/catalog/main.go:279`'s marker is
+  the usual unrelated instance and is left; it belongs to a Go package this
+  story's Never-list forbids touching.
+
+**Checks against the matrix, each by a case that ran:**
+- Ten names declared, a name outside them refused, one missing refused, a
+  duplicate refused -- four cases.
+- A family naming a field that resolves nowhere refuses the build, with the
+  message naming the path.
+- The two declared gaps are asserted by name, so a third is a prompt.
+- Each axis branch has its own case over a synthetic record: own day structure,
+  file structure without a wall clock, wall clock without a day table, span too
+  short, undecoded, decoded-with-no-series, and no-axis-at-all. The last three
+  are refusals or `none` rows rather than guesses.
+- A long span with entities present still takes the temporal axis -- order
+  matters, and the case pins it, because the temporal axis is the one carrying
+  the disjointness guarantee.
+- The hash: content-not-serialization, any change moves it, the block is
+  excluded from its own hash, an edited artifact reports **both** hashes, and a
+  change to one half moves the hash the other is read under.
+- A leaked threshold is caught in four spellings; a behaviour described without
+  a number passes; an exempt key is skipped while the same digits under any
+  other key still fail.
+
+**Manual checks:**
+- Read `VOCABULARY.md` end to end for sentence capitalisation after replacing
+  `str.capitalize()` (which lower-cases the tail of every stored clause) with
+  the same `sentence()` helper `characterize.py` uses.
+- Confirmed the axis table against the records by hand: five decoded traces,
+  four claiming temporal disjointness, one (Alibaba, 43,200 s against 172,800 s)
+  not, and two `none` rows.
