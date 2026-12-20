@@ -456,3 +456,23 @@ so no loopback was triggered.
 | 12 | The fixture's numbers do appear outside `golden/`, contradicting the claim | `low` → patch | Partially confirmed. `test_the_fixtures_numbers_are_quoted_in_neither_document` sweeps three files; the README and artifact claim the numbers are "quoted nowhere outside that directory". The full edge list appears in this story spec's (human-owned, frozen) Design Notes. The claim should name the surfaces actually swept rather than be widened to cover a planning artifact. |
 | 13 | Several refusals are raised under keys whose declared meaning does not fit | `medium` → patch | Confirmed by reading. `missing_required_field` ("a field the schema declares mandatory is absent") is raised for a missing `characterization/` directory, for a set name outside the declared set directories, for the declaration's own self-check failures, and for a `replica_bands.interval` string that disagrees with the convention; `derived_from_claims_a_record_that_does_not_exist` is raised for a non-positive anchor. Since the manifest grades *which* key fired, an out-of-meaning key makes the row it lands in untrue. |
 | 14 | The scenario↔schema pairing check is off by default for module callers | `medium` → patch | Confirmed: `validate(..., schema_content_sha256=None)` skips `scenario_schema_content_hash_mismatch` entirely unless a caller passes a hash, and only the CLI's `_validate_path()` does. The same function deliberately makes `path` mandatory so a caller cannot admit a fixture by omission; the schema hash is the same class of check, and 9.6/9.8 are directed to import this validator. |
+
+**Outcome (verified 2026-12-21, after `4818295`).** All thirteen `patch`
+entries were applied and each was re-verified at its cited location rather than
+taken from the implementer's report. The three substantive ones were re-probed
+by execution: `--stamp` on a hand-edited file now exits 1 with
+`content_hash_mismatch` and the file still fails `--validate` afterwards; a
+scenario carrying a fixture table from a decoy `golden/` directory outside this
+component is refused; and a file declaring `round_half_up` or a rewritten
+anchoring rule over a floor series is refused under the two new keys. The
+pairing check now fires for a module caller that passes no hash, and a window
+declaring an interpolation limit where its record declares none is refused.
+`make verify` exits 0; `test_scenario_schema.py` grew 80 → 93 cases and
+`golden/` 46 → 49 vectors. The three accepted vectors' own content hashes are
+unchanged across the schema revision, which is the schema-hash-outside-the-
+hashed-body design behaving as designed. The band-lookup discrimination
+property and the omission attack were both re-probed from scratch and still
+hold. Finding 6's two agent-context surfaces (`AGENTS.md`,
+`epic-9-context.md`) were corrected by the reviewing session, not the
+implementer, so the `--audit` stub is no longer asserted as a working archive
+read anywhere.
