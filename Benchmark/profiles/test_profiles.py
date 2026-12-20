@@ -40,6 +40,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 
 README = os.path.join(HERE, "README.md")
 CHARACTERIZATION = os.path.join(HERE, "CHARACTERIZATION.md")
+FAMILY_VOCABULARY_DOC = os.path.join(HERE, "VOCABULARY.md")
+FAMILY_VOCABULARY_ARTIFACT = os.path.join(HERE, "vocabulary.json")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
 GITIGNORE = os.path.join(REPO_ROOT, ".gitignore")
@@ -429,9 +431,37 @@ def check_must_stay_ignored(entries, tracked=None):
     return errors
 
 
+# Every suite file check-profiles must actually invoke. A suite wired into
+# nothing is green and unrun, which this repo has shipped before: four sibling
+# targets printed a skip notice and then failed with error 127 for months.
+PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
+                   "test_vocabulary.py")
+
+
 def check_make_wiring(makefile_text):
-    """check-profiles is still in `verify` and in a `.PHONY` line."""
+    """check-profiles is still in `verify`, in `.PHONY`, and runs every suite."""
     errors = []
+    recipe = []
+    inside = False
+    for line in makefile_text.splitlines():
+        if line.startswith("check-profiles:"):
+            inside = True
+            continue
+        if inside:
+            if line.startswith("\t") or line.startswith(" "):
+                recipe.append(line)
+                continue
+            if not line.strip():
+                continue
+            break
+    recipe_text = "\n".join(recipe)
+    if not recipe_text:
+        errors.append("../Makefile has no check-profiles recipe")
+    for suite in PROFILES_SUITES:
+        if suite not in recipe_text:
+            errors.append(
+                "../Makefile's check-profiles recipe never runs %s, so that "
+                "suite is green and unrun" % suite)
     verify = [l for l in makefile_text.splitlines() if l.startswith("verify:")]
     if not verify:
         errors.append("../Makefile has no `verify:` target")
@@ -504,6 +534,14 @@ class RepositoryState(unittest.TestCase):
         cls.makefile = read(os.path.join(os.path.dirname(HERE), "Makefile"))
         cls.characterization = (read(CHARACTERIZATION)
                                 if os.path.exists(CHARACTERIZATION) else None)
+        # NOT `cls.vocabulary`: that name already holds the *role* vocabulary
+        # parsed out of README.md, which four role tests read. These two are
+        # the *family* vocabulary, a different declaration entirely.
+        cls.family_vocabulary_doc = (read(FAMILY_VOCABULARY_DOC)
+                                     if os.path.exists(FAMILY_VOCABULARY_DOC) else None)
+        cls.family_vocabulary_artifact = (
+            read(FAMILY_VOCABULARY_ARTIFACT)
+            if os.path.exists(FAMILY_VOCABULARY_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -680,6 +718,22 @@ class RepositoryState(unittest.TestCase):
         errors = check_no_autoscaler_terms(self.characterization,
                                            label="CHARACTERIZATION.md")
         self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_declared_vocabulary_never_names_an_autoscaler(self):
+        """Both halves of it: the registered artifact and its document.
+
+        The artifact is the one a later tool reads, so a term that reaches it
+        reaches every consumer of the vocabulary, not just a human reader.
+        """
+        for label, text in (("VOCABULARY.md", self.family_vocabulary_doc),
+                            ("vocabulary.json",
+                             self.family_vocabulary_artifact)):
+            self.assertIsNotNone(
+                text,
+                "%s is not committed, so the declared vocabulary is held to "
+                "nothing. Generate it with profiles/vocabulary.py" % label)
+            errors = check_no_autoscaler_terms(text, label=label)
+            self.assertEqual([], errors, "\n".join(errors))
 
     def test_the_dataset_documents_never_name_an_autoscaler(self):
         errors = []

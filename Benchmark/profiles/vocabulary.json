@@ -1,0 +1,642 @@
+{
+ "declares_no_thresholds": "no number in this artifact is a threshold. The counts and spans here are properties the committed records already measured, and the one arithmetic constant -- two guard bands to a temporal axis -- follows from the guard-band rule rather than being chosen. What a behaviour must clear is the window-admission story's to set",
+ "family_vocabulary": {
+  "every_family_names_a_field": "each family names the committed record field its behaviour is read from, so a later criterion can attach a threshold to something that demonstrably exists. A family whose behaviour has no field yet is a declared gap carrying what would have to exist, never a prose-only family",
+  "extends": [
+   "step",
+   "ramp",
+   "periodic cycle",
+   "plateau",
+   "bounded random walk"
+  ],
+  "families": [
+   {
+    "degenerate_when": "the window is static because it is empty. A stretch of zero demand holds still perfectly and tests nothing about holding a level; that case belongs to idle-to-active, which declares the quiet stretch as the question",
+    "extends_shape": "plateau",
+    "field": "series.{width}.runs_above.above_p50.longest_run_buckets",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "static",
+    "scored_on": "how little the required replica count moves across the window: a long run at one level, with bucket-to-bucket movement small enough that the level does not change",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.relative_change.p50",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_to_mean",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "a static family scored only on low movement ranks an idle window top. The floor is a level to hold, not only an absence of change"
+   },
+   {
+    "degenerate_when": "the transition is faster than provisioning can follow, which measures the provisioning delay rather than responsiveness to a step, or the level either side is not held long enough for the response to settle",
+    "extends_shape": "step",
+    "field": "series.{width}.relative_change.p99",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.relative_change.p99",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p99",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "step-up",
+    "scored_on": "a single upward transition between two levels, each held either side of it, read from the bucket-to-bucket relative-change distribution's upper tail against a body that is otherwise quiet",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.relative_change.p50",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_shape.buckets_above_p99",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "scored only on the size of the jump, the family selects for instantaneous spikes; scored only on the settle, it selects for ramps"
+   },
+   {
+    "degenerate_when": "the step down lands at zero, making the window an idle-to-active case in reverse rather than a recovery to a lower level",
+    "extends_shape": "step",
+    "field": "series.{width}.relative_change.p99",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.relative_change.p99",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p99",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p99",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "step-down",
+    "scored_on": "a single downward transition between two held levels, read the same way as step-up and reported separately because recovery is not the mirror of response",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.relative_change.p50",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.minimum",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "a recovery family that permits a landing at zero scores an orderly shutdown as its best case, which tests nothing about settling at a new level"
+   },
+   {
+    "degenerate_when": "the ramp is so gradual that the required replica count never changes -- a static window with a slope -- or so steep that it is a step wearing a ramp's name",
+    "extends_shape": "ramp",
+    "field": "series.{width}.relative_change.p50",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.relative_change.p50",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p50",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p50",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p50",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.relative_change.p50",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p50",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p50",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "ramp",
+    "scored_on": "sustained movement in one direction across many buckets, each step small, read from a relative-change body that is consistently non-zero without an excursion-sized tail",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.relative_change.p90",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_to_mean",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "both ends collapse the family into a neighbouring one, and only the pair of bounds distinguishes gradual adaptation from either"
+   },
+   {
+    "degenerate_when": "the excursion is one bucket, which is a sample rather than a burst and cannot be followed at any provisioning speed, or it is long enough to be the window's new level, which makes it a step-up",
+    "extends_shape": "step",
+    "field": "series.{width}.peak_shape.peak_over_p99",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.peak_shape.peak_over_p99",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.peak_shape.peak_over_p99",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.peak_shape.peak_over_p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.peak_shape.peak_over_p99",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.peak_shape.peak_over_p99",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.peak_shape.peak_over_p99",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.peak_shape.peak_over_p99",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "burst",
+    "scored_on": "a short excursion far above the window's own body that returns to it, read from the peak against the high percentile together with how many buckets carry the excursion",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.peak_shape.buckets_above_p99",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_shape.peak_share_of_total",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_to_mean",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "peak-to-mean alone cannot tell a one-bucket spike from a sustained busy period: the characterization measured 14.2 peak-to-mean on a series where one bucket of 721 carried it, which is why `peak_shape` exists and why this family is scored on it rather than on the ratio"
+   },
+   {
+    "degenerate_when": "the period is shorter than provisioning can follow, so the cycle is a fluctuation case, or the window covers too few whole periods for the repetition to be exploitable at all",
+    "extends_shape": "periodic cycle",
+    "field": "series.{width}.periodicity.lags",
+    "field_resolves_in": [
+     {
+      "detail": {
+       "not_tested": [
+        86400,
+        604800
+       ],
+       "tested": [
+        3600
+       ],
+       "what_this_means": "this trace carries the field, and some of what the field can report was not measurable on it. A criterion written against the untested part would be reading a recorded refusal, not a measurement"
+      },
+      "resolved_as": "series.60s.periodicity.lags",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.periodicity.lags",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "detail": {
+       "not_tested": [
+        604800
+       ],
+       "tested": [
+        3600,
+        86400
+       ],
+       "what_this_means": "this trace carries the field, and some of what the field can report was not measurable on it. A criterion written against the untested part would be reading a recorded refusal, not a measurement"
+      },
+      "resolved_as": "series.1s.periodicity.lags",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.periodicity.lags",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.periodicity.lags",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.periodicity.lags",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.periodicity.lags",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "periodic",
+    "note": "a lag the series cannot carry is reported as not tested with its reason, never as absent. The record's `lags` rows carry `tested` so a consumer can tell 'no periodicity' from 'not asked'",
+    "scored_on": "autocorrelation at a named calendar lag -- hourly, daily or weekly -- where the series is long enough for that lag to be tested at all",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.periodicity.periods_tested_seconds",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.periodicity.strongest_named_period_seconds",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "a family that rewards any detected periodicity admits a sub-delay oscillation as its strongest example, which is the fluctuation family's question and not this one's"
+   },
+   {
+    "degenerate_when": "the movement crosses a band edge repeatedly, making the window a thrash test rather than a resistance test, or it is small enough that the required replica count never moves and the family is indistinguishable from static",
+    "extends_shape": "bounded random walk",
+    "field": "series.{width}.relative_change.p90",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.60s.relative_change.p90",
+      "trace_key": "alibaba-microservices-v2021"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p90",
+      "trace_key": "azure-functions-2019"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p90",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p90",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.3600s.relative_change.p90",
+      "trace_key": "wikipedia-pageviews"
+     },
+     {
+      "resolved_as": "series.1s.relative_change.p90",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.relative_change.p90",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "fluctuation",
+    "note": "the bucket-to-bucket statistic this family is scored on is the one carrying an unexplained disagreement between the measurement and the figure the spec's Assumptions state. That disagreement blocks fitting a volatility parameter to the distribution; it does not block naming the distribution as what this family is read from, which is all this artifact does. Any later work that turns this field into a number must clear the dependency first",
+    "scored_on": "movement that is continual and bounded -- a relative-change body that is substantial while the window's overall range stays narrow -- so the demand moves without going anywhere",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.relative_change.transitions_excluded_zero_previous",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.peak_to_mean",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "this family requires untrackable segments by construction, so it is the one family a window refused by the tracking gate is re-offered to; scoring it only on movement would make every such refusal an automatic admission here"
+   },
+   {
+    "degenerate_when": "the quiet stretch is unobserved rather than measured. A coverage gap is absence of measurement and a covered bucket recording no demand is measured zero demand; a window built from the first manufactures an idle period the trace never showed",
+    "extends_shape": "plateau",
+    "field": "series.{width}.idle_runs.longest_run_buckets",
+    "field_resolves_in": [
+     {
+      "resolved_as": "series.1s.idle_runs.longest_run_buckets",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.60s.idle_runs.longest_run_buckets",
+      "trace_key": "clarknet-http"
+     },
+     {
+      "resolved_as": "series.1s.idle_runs.longest_run_buckets",
+      "trace_key": "worldcup98"
+     },
+     {
+      "resolved_as": "series.60s.idle_runs.longest_run_buckets",
+      "trace_key": "worldcup98"
+     }
+    ],
+    "name": "idle-to-active",
+    "scored_on": "a genuinely quiet stretch followed by a return to demand, read from the length of the runs of empty buckets together with the fraction of the window they cover",
+    "supporting_fields": [
+     {
+      "field": "series.{width}.zero_bucket_fraction",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.zero_buckets",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     },
+     {
+      "field": "series.{width}.relative_change.transitions_excluded_zero_previous",
+      "resolves_in_traces": [
+       "alibaba-microservices-v2021",
+       "azure-functions-2019",
+       "clarknet-http",
+       "wikipedia-pageviews",
+       "worldcup98"
+      ]
+     }
+    ],
+    "two_sided_because": "this is the only family under which a quiet stretch is the declared question rather than filler, so it is the family most exposed to a filled gap being mistaken for its subject. The component's 'a missing observation is never an observed zero' convention is load-bearing here rather than incidental"
+   },
+   {
+    "declared_gap": {
+     "consequence": "declared and unfillable from real traces today. No scenario is required to exercise every behaviour, so the family stays in the vocabulary rather than being dropped and re-invented later",
+     "needs": "the capacity ladder as a hashed calibration record, which is outside this spec. Until it exists, a window cannot be scored for this family from the records alone",
+     "why": "the ceiling is a measured capacity figure and no capacity ladder exists. The characterization records carry demand, not demand against capacity, so no field in them can express 'above the ceiling'"
+    },
+    "degenerate_when": "the ceiling is assumed rather than measured, which turns the family into a statement about the assumption",
+    "extends_shape": "plateau",
+    "field": null,
+    "name": "saturation",
+    "scored_on": "demand above the replica ceiling, which is the point at which added replicas stop reducing the shortfall",
+    "two_sided_because": "a saturation window that never reaches the ceiling tests nothing, and one that never leaves it tests only the ceiling; both bounds are needed and neither can be written down before the ladder exists"
+   },
+   {
+    "declared_gap": {
+     "consequence": "declared and unfillable from the records alone today. Unlike saturation this needs no external measurement, only a later story's own output",
+     "needs": "the per-bucket segment labels and change-point annotation the scenario schema carries, which the extraction story produces",
+     "why": "composition is a property of a sequence of segments, and no segment labelling exists yet. The records describe each series as a whole, so no single field can say 'these behaviours, in this order'"
+    },
+    "degenerate_when": "the composition is a concatenation of unrelated segments with no transition between them, which is several scenarios in one file rather than a production-like one",
+    "extends_shape": "bounded random walk",
+    "field": null,
+    "name": "mixed-real",
+    "scored_on": "production-like composition: more than one of the behaviours above occurring in sequence within one window, as a real trace presents them",
+    "two_sided_because": "scored only on how many behaviours appear, the family rewards stitching; scored only on smoothness, it rewards a single behaviour wearing a composite label"
+   }
+  ],
+  "no_scenario_exercises_every_behaviour": "declared by the spec's family clause, and the reason a family unfillable from today's records stays in the vocabulary rather than being dropped and re-invented",
+  "source": "the spec's CAP-4 family clause; the ten names are fixed there and this artifact refuses any departure from them",
+  "width_placeholder": "a field path containing {width} stands for whichever series width the record holds: the vocabulary names a statistic, not a resolution, and the resolution a window is cut at is the extraction story's to pick"
+ },
+ "registration": {
+  "content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
+  "covers": "both declarations. They are fixed together because a consumer that reads the vocabulary must know which version of the axis it was fixed against; two independently versioned halves would allow exactly the skew registration exists to prevent",
+  "derived_from": "the committed characterization records under characterization/, which is why check-profiles can rebuild and compare this artifact without the source archives",
+  "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
+ },
+ "schema_version": 1,
+ "split_axis": {
+  "coverage_gaps_bind_the_axis": "a missing observation is never an observed zero, so a window spanning a coverage gap is refused or cut elsewhere and never interpolated across. The component README states the convention and every record carries its own coverage, so a later tool can check this rather than assume it",
+  "diurnal_period_seconds": 86400,
+  "enforcement": "this artifact declares the axis and derives the table. The checker that refuses a violating window pair belongs with the tools that produce the pairs -- extraction and split assignment -- not here",
+  "entity_axis_limitation": "An entity axis does not provide temporal disjointness. Two windows drawn on different entities of the same source share that source's wall-clock interval, so they are disjoint on the entity axis and on no other. Where a source's axis is the entity, temporal disjointness is **not claimed** for it, and the split-assignment story records that as a stated limitation rather than enforcing a property that does not hold.",
+  "guard_band": "Windows from one source are separated by a guard band of at least one diurnal period, because adjacent windows of an autocorrelated trace are near-duplicates. The band is expressed in units of the axis itself: for a day axis, whole days; for a day-file axis, whole files, and one file is one diurnal period. A source with no wall clock has no hours to express a band in, which is why the unit is the axis and not the clock.",
+  "minimum_guard_bands_for_a_temporal_axis": 2,
+  "per_trace": [
+   {
+    "axis": "entity",
+    "chosen_by": "series.60s.span_seconds",
+    "entities": 1303,
+    "guard_band_unit": "entity",
+    "span_seconds": 43260,
+    "temporal_disjointness": "not claimed",
+    "trace_key": "alibaba-microservices-v2021",
+    "two_guard_bands_seconds": 172800,
+    "why": "the span is shorter than two guard bands of one diurnal period -- both figures are fields of this row -- so no temporal axis is possible at all: the arithmetic rules one out rather than a preference between axes. The axis is therefore the entity. An entity axis does not provide temporal disjointness. Two windows drawn on different entities of the same source share that source's wall-clock interval, so they are disjoint on the entity axis and on no other. Where a source's axis is the entity, temporal disjointness is **not claimed** for it, and the split-assignment story records that as a stated limitation rather than enforcing a property that does not hold."
+   },
+   {
+    "axis": "day_file",
+    "chosen_by": "day_structure.minutes_per_day_file",
+    "guard_band_unit": "day file",
+    "has_wall_clock": false,
+    "temporal_disjointness": "claimed",
+    "trace_key": "azure-functions-2019",
+    "units_available": 14,
+    "why": "the record carries its own day-file structure, counted in this row's units field, which is the axis the provider itself cuts on. Each file covers one diurnal period -- read from the record, not assumed -- so a guard band of one file is a guard band of one diurnal period, which is what lets this source keep a temporal axis without a wall clock"
+   },
+   {
+    "axis": "none",
+    "chosen_by": "not_decoded.reason",
+    "guard_band_unit": null,
+    "temporal_disjointness": "not applicable",
+    "trace_key": "bitbrains-gwa-t-12",
+    "why": "the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Every column is a resource measurement, so there is no count of requests per bucket to characterize and no demand series to cut a window from."
+   },
+   {
+    "axis": "day",
+    "chosen_by": "series.1s.first_bucket_epoch_utc",
+    "guard_band_unit": "day",
+    "span_seconds": 1209511,
+    "temporal_disjointness": "claimed",
+    "trace_key": "clarknet-http",
+    "units_available": 13,
+    "why": "the record carries a wall clock and a span, both fields of this row, so the day is derived from the epoch rather than taken from a day table the record does not have"
+   },
+   {
+    "axis": "none",
+    "chosen_by": "not_decoded.reason",
+    "guard_band_unit": null,
+    "temporal_disjointness": "not applicable",
+    "trace_key": "google-borg",
+    "why": "the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Filtering submit events yields a job-arrival series, which is a different quantity from the request demand this component declares, and the retrieved subset carries no per-request record at all."
+   },
+   {
+    "axis": "day",
+    "chosen_by": "series.3600s.first_bucket_epoch_utc",
+    "guard_band_unit": "day",
+    "span_seconds": 7948800,
+    "temporal_disjointness": "claimed",
+    "trace_key": "wikipedia-pageviews",
+    "units_available": 92,
+    "why": "the record carries a wall clock and a span, both fields of this row, so the day is derived from the epoch rather than taken from a day table the record does not have"
+   },
+   {
+    "axis": "day",
+    "chosen_by": "day_structure.day_numbers",
+    "guard_band_unit": "day",
+    "has_wall_clock": true,
+    "temporal_disjointness": "claimed",
+    "trace_key": "worldcup98",
+    "units_available": 92,
+    "why": "the record carries its own day structure, counted in this row's units field, which is the axis the provider itself cuts on"
+   }
+  ],
+  "rule": "Windows from one source are drawn on that source's declared axis -- a day, a day file, or an entity -- and never on the bucket, so two windows sharing source data cannot be produced in the first place. The axis is chosen per source from what its committed record supports, in this order: a record carrying its own day structure uses the day; a record carrying a wall clock uses the day derived from its epoch and span; a record carrying file structure but no wall clock uses the file; a record whose span is shorter than two guard bands cannot carry a temporal axis at all and uses the entity, if it has entities. Each row names the record field that chose it.",
+  "the_table_is_not_a_candidate_list": "every held record gets a row, whatever role it carries. An axis says how this source would be split if it were split; it does not say the source supplies windows. Role is read from characterization/<trace-key>.json and is deliberately absent here, because carrying it would make this artifact a second place a role is stated. A consumer selecting sources reads the role there and the axis here",
+  "why_before_extraction": "assigning splits after windows are cut lets two windows be extracted and only then found to overlap. A 09:00-10:00 tuning window and a 09:15-10:15 held-out window are different files sharing 45 minutes of the same data: both content hashes are honest and neither reveals the overlap. The axis makes the overlapping pair unproducible, not detectable"
+ },
+ "what_this_is": "the workload family vocabulary and the leakage-split axis, declared as one artifact and fixed before any window is cut or any shape generated. It declares and derives; it sets no threshold, classifies nothing, and admits nothing"
+}
