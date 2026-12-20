@@ -41,6 +41,13 @@ import sys
 
 SCHEMA_VERSION = 1
 
+# Every state a threshold may be in. `lower_bound_only` is a real third state
+# rather than a variant of provisional: the evidence EXISTS and bounds the
+# value from one side, which is neither "read from a record" nor "waiting for
+# one". Declaring the set means a fourth state cannot arrive unnoticed, and
+# check_thresholds_have_sources branches on all three.
+THRESHOLD_STATES = ("resolved", "provisional", "lower_bound_only")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDS_DIR = os.path.join(HERE, "characterization")
 VOCABULARY = os.path.join(HERE, "vocabulary.json")
@@ -128,20 +135,21 @@ G3_DIAGNOSTIC_DISCLAIMER = (
 )
 
 
-def load_records():
+def load_records(directory=None):
     """The committed characterization records, by trace key."""
-    if not os.path.isdir(RECORDS_DIR):
+    directory = directory or RECORDS_DIR
+    if not os.path.isdir(directory):
         raise Refusal("%s does not exist; Story 9.2's records are this "
-                      "tool's only measured input" % RECORDS_DIR)
+                      "tool's only measured input" % directory)
     records = {}
-    for name in sorted(os.listdir(RECORDS_DIR)):
+    for name in sorted(os.listdir(directory)):
         if not name.endswith(".json"):
             continue
-        with open(os.path.join(RECORDS_DIR, name), encoding="utf-8") as handle:
+        with open(os.path.join(directory, name), encoding="utf-8") as handle:
             record = json.load(handle)
         records[record["trace_key"]] = record
     if not records:
-        raise Refusal("%s holds no records" % RECORDS_DIR)
+        raise Refusal("%s holds no records" % directory)
     return records
 
 
@@ -163,6 +171,43 @@ def dig(node, path):
             return None
         node = node[part]
     return node
+
+
+def usable(value):
+    """Whether a resolved field carries something a threshold could read.
+
+    The same rule Story 9.3 applies, restated rather than imported so the two
+    tools stay independently runnable: a present key is not a measurement. An
+    empty list, or a list of rows that all record `tested: false`, resolves in
+    the sense that the key is there and in no sense a threshold can use.
+    """
+    if value is None:
+        return False
+    if isinstance(value, list):
+        if not value:
+            return False
+        rows = [v for v in value if isinstance(v, dict) and "tested" in v]
+        if rows and not any(row["tested"] for row in rows):
+            return False
+    return True
+
+
+def widths(record):
+    """A record's series widths, finest first.
+
+    A key that is not `<digits>s` is a malformed record rather than a
+    programming error, so it is refused rather than raising ValueError out of
+    an int() call several frames down.
+    """
+    out = []
+    for key in (record.get("series") or {}):
+        if not re.fullmatch(r"\d+s", key):
+            raise Refusal(
+                "record %r carries series width %r, which is not <digits>s. "
+                "Widths are parsed, not guessed"
+                % (record.get("trace_key"), key))
+        out.append(key)
+    return sorted(out, key=lambda n: int(n[:-1]))
 
 
 # ---------------------------------------------------------------------------
@@ -219,22 +264,25 @@ def threshold(name, evidence_class, record, field, statistic, why,
         values = {}
         missing = []
         for key in sorted(records):
-            record = records[key]
+            trace_record = records[key]
             if "{width}" in field:
-                # A threshold names a statistic, not a resolution; resolve at
-                # the record's finest width, as the vocabulary does.
-                widths = sorted((w for w in (record.get("series") or {})),
-                                key=lambda n: int(n[:-1]))
+                # A threshold names a statistic, not a resolution. Resolve at
+                # EVERY width the record holds, so a floor is never applied at
+                # a width it was not drawn at -- see width_rule below.
                 value = None
-                for width in widths:
-                    found = dig(record, field.replace("{width}", width))
-                    if found is not None:
-                        value = {"value": found, "width": width}
-                        break
+                per_width = {}
+                for width in widths(trace_record):
+                    found = dig(trace_record, field.replace("{width}", width))
+                    if usable(found):
+                        per_width[width] = found
+                if per_width:
+                    at = min(per_width, key=lambda n: int(n[:-1]))
+                    value = {"value": per_width[at], "width": at,
+                             "per_width": per_width}
             else:
-                found = dig(record, field)
+                found = dig(trace_record, field)
                 value = {"value": found, "width": None} \
-                    if found is not None else None
+                    if usable(found) else None
             if value is None:
                 missing.append(key)
             else:
@@ -249,20 +297,60 @@ def threshold(name, evidence_class, record, field, statistic, why,
         # outcome of a self-referential floor on a sparse source -- ClarkNet's
         # p05 at 1 s is a measured zero, not a missing observation -- and it
         # is reported rather than quietly treated as a gate that works.
-        non_binding = sorted(k for k, v in values.items() if v["value"] == 0)
+        # Non-binding is a property of a (trace, width) pair, not of a
+        # trace: ClarkNet's p05 is 0 at 1 s and 54 at 60 s, so the floor
+        # gates nothing at the finer width and does gate at the coarser one.
+        non_binding = {}
+        for key, value in values.items():
+            zeroes = sorted(w for w, v in (value.get("per_width") or {}).items()
+                            if v == 0)
+            if zeroes:
+                non_binding[key] = zeroes
         if non_binding:
-            out["non_binding_for"] = non_binding
+            out["non_binding_at"] = non_binding
             out["non_binding_because"] = (
-                "the threshold resolves to zero for these sources, so every "
-                "window clears it and the floor gates nothing there. This is "
-                "the self-referential weakness of a source-relative floor "
-                "shown on real data, and it is exactly what the "
-                "capacity-relative floor exists to cover -- which is why "
-                "neither may substitute for the other. The zeroes are "
-                "measured zero demand, not missing observations")
+                "at these (source, width) pairs the threshold resolves to "
+                "zero, so every window clears it and the floor gates nothing "
+                "THERE. Two distinct causes, and they should not be "
+                "conflated. First, a width artifact: a sparse source has "
+                "zero-demand buckets at a fine width that disappear when "
+                "buckets are summed to a coarser one, which is why the floor "
+                "is resolved at every width and why a floor may not be "
+                "applied across widths. Second, and only where a source is "
+                "zero at EVERY width, the self-referential weakness of a "
+                "source-relative floor -- a floor drawn from a distribution "
+                "cannot bound that distribution from below. The "
+                "capacity-relative floor covers the second and is the reason "
+                "neither substitutes for the other. In both cases the zeroes "
+                "are measured zero demand, never missing observations")
+            out["non_binding_at_every_width"] = sorted(
+                k for k, ws in non_binding.items()
+                if set(ws) == set((values[k].get("per_width") or {})))
         out["per_trace_because"] = (
             "demand units differ by orders of magnitude across these "
             "sources, so a single cross-trace value would compare nothing")
+        out["statistic_disjointness_limitation"] = (
+            "this threshold is resolved over the WHOLE trace, because Story "
+            "9.2's records are whole-trace. If the trace later supplies both "
+            "a tuning and a held-out window, a floor drawn from the whole "
+            "trace encodes the held-out half's values, which is a "
+            "statistic-disjointness breach -- the one kind this artifact can "
+            "commit and no later tool can repair. It is not committed yet: "
+            "no window has been cut and no set assigned, so there is no "
+            "held-out half to leak from. The obligation is Story 9.6's and "
+            "Story 9.8's: before a floor judges a window, re-resolve it over "
+            "the TUNING units of that source's axis alone, and record the "
+            "re-resolved figure beside the window. A consumer that applies "
+            "the whole-trace figure to a held-out window has broken the "
+            "split, and this field is where it was told not to")
+        out["width_rule"] = (
+            "a floor resolved at one bucket width may NOT judge a window cut "
+            "at another: per-bucket demand scales with the width, so a 1 s "
+            "floor against a 60 s window compares quantities about 60x "
+            "apart. Every width the record holds is resolved and reported in "
+            "`per_width`, and a consumer reads the entry matching the "
+            "window's own width. `value` is the finest width's figure, "
+            "carried for reference and NOT the figure to apply")
         return out
     raise Refusal("threshold %r is characterization-scoped but not "
                   "trace-scoped; a single value drawn from per-trace records "
@@ -278,8 +366,10 @@ def criterion(key, title, applies_to, refuses_low, refuses_high, thresholds,
     end, which is the predecessor failure this spec exists to not repeat.
     """
     if not applies_to:
-        raise Refusal("criterion %r governs no family. No criterion in this "
-                      "artifact is corpus-wide" % key)
+        raise Refusal(
+            "criterion %r governs no family. Every criterion names the "
+            "families it governs explicitly -- some name all ten, which is "
+            "scoping to all of them and not an absence of scope" % key)
     if not refuses_low or not refuses_high:
         raise Refusal(
             "criterion %r declares only one degenerate end (low=%r high=%r). "
@@ -372,6 +462,11 @@ def build_criteria(records):
             "for")
     trackability["diagnostic"] = {
         "gaps_seconds": list(G3_DIAGNOSTIC_GAPS_SECONDS),
+        "gaps_rendered": [("%.2f" % g) for g in G3_DIAGNOSTIC_GAPS_SECONDS],
+        "measured_in": "Benchmark/probe/, as the Ready-to-warmed gap under "
+                       "two warm-up presets, 3 repeats each. Read "
+                       "probe/README.md before quoting either figure: each "
+                       "carries a stated limit there",
         "status": G3_DIAGNOSTIC_DISCLAIMER,
         "what_it_shows": "how this gate would move across a plausible span, "
                          "so the sensitivity of the corpus to the missing "
@@ -391,7 +486,18 @@ def build_criteria(records):
         why="a window whose peak the harness cannot emit is not a scenario "
             "this benchmark can run. The evidence is a lower bound, so it "
             "admits in one direction and refuses in neither")
+    # threshold() returns the provisional boilerplate because the record name
+    # is not `characterization`; this evidence DOES exist and bounds the value
+    # from one side, so the state and the explanation are both replaced rather
+    # than the state alone. Leaving no_value_because in place would have the
+    # artifact say the bounds do not exist two fields from where it says they
+    # do.
     generator_ceiling["state"] = "lower_bound_only"
+    generator_ceiling.pop("no_value_because", None)
+    generator_ceiling["why_no_single_value"] = (
+        "the evidence is a bound rather than a measurement, so there is no "
+        "one number to carry. What exists is a rate the harness provably "
+        "sustains; what does not exist is the rate at which it stops")
     generator_ceiling["resolves_how"] = (
         "a peak at or below the proven sustained rate SATISFIES this "
         "criterion on evidence. A peak above it is UNDECIDABLE, because a "
@@ -607,35 +713,76 @@ def admission_state_table():
 
 DIVERSITY_TERMS = [
     {
-        "term": "band_occupancy",
-        "reads": "series.{width}.runs_above",
-        "measures": "how much of the required-replica band structure the "
-                    "window visits",
+        "term": "demand_band_occupancy",
+        "reads": "series.{width}.runs_above.above_p90."
+                 "buckets_inside_runs_fraction",
+        "reduces_to": "already a scalar, and already a fraction of the "
+                      "window's own buckets. The parent `runs_above` block is "
+                      "a dict of three percentile bands, so a term naming the "
+                      "parent would not be normalisable at all",
+        "measures": "how much of the window's time is spent in its own upper "
+                    "demand band",
+        "measures_note": "DEMAND percentile bands, not required-replica "
+                         "bands. Replica bands are definable only against the "
+                         "capacity ladder, which is application evidence and "
+                         "does not exist; naming them here would claim a "
+                         "measurement this term does not have",
         "evidence_class": "measurement",
+        "bounds": {"low": 0.0, "high": 1.0,
+                   "source": "the field is already a fraction, so the bounds "
+                             "are exact rather than declared -- structural, "
+                             "and in no way drawn from the candidate pool"},
     },
     {
         "term": "longest_static_run",
         "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+        "reduces_to": "already a scalar",
         "measures": "the longest stretch the window holds still for",
         "evidence_class": "measurement",
+        "bounds": {"low": 0.0, "high": 1.0,
+                   "as_a_fraction_of": "series.{width}.buckets",
+                   "source": "a fraction of the window's own bucket count"},
     },
     {
         "term": "relative_change_spread",
-        "reads": "relative_change.p90",
+        "reads": "series.{width}.relative_change.p90",
+        "reduces_to": "already a scalar",
         "measures": "how much the window moves bucket to bucket",
         "evidence_class": "measurement",
+        "bounds": {"low": 0.0, "high": 1.0,
+                   "clamped_because": "the p90 of |relative change| is "
+                                      "unbounded above; a window above 1.0 "
+                                      "doubles bucket to bucket at its p90 "
+                                      "and clamps, which is the top of the "
+                                      "scale this term discriminates on",
+                   "source": "a declared clamp, not a pool maximum"},
     },
     {
         "term": "peak_shape",
         "reads": "series.{width}.peak_shape.peak_over_p99",
-        "measures": "whether the window's peak is a plateau or one bucket",
+        "reduces_to": "already a scalar",
+        "measures": "whether the window's peak is a plateau or a single "
+                    "bucket",
         "evidence_class": "measurement",
+        "bounds": {"low": 1.0, "high": 10.0,
+                   "source": "a declared range: 1.0 is a peak equal to the "
+                             "p99 (a plateau) and 10.0 a peak an order above "
+                             "it. Story 9.2 measured 12.49 on one trace, "
+                             "which clamps"},
     },
     {
         "term": "periodicity_strength",
         "reads": "series.{width}.periodicity.lags",
-        "measures": "how strongly the window repeats at a named calendar lag",
+        "reduces_to": "the highest `autocorrelation` among rows with "
+                      "`tested: true`. The field is a list of per-lag rows, "
+                      "some recording that the lag did not fit the series at "
+                      "all, so a term naming the list without this rule "
+                      "would be reading a refusal as a value",
+        "measures": "how strongly the window repeats at whichever named "
+                    "calendar lag its span could test",
         "evidence_class": "measurement",
+        "bounds": {"low": 0.0, "high": 1.0,
+                   "source": "autocorrelation is bounded by construction"},
     },
 ]
 
@@ -698,13 +845,26 @@ def normalise(value, low, high):
 
 
 def distance(a, b, weights):
-    """Weighted Euclidean distance between two normalised coordinate maps."""
-    shared = sorted(set(a) & set(b))
-    if not shared:
-        raise Refusal("two windows share no scored term, so no distance "
-                      "between them is defined")
+    """Weighted Euclidean distance between two normalised coordinate maps.
+
+    Both windows must carry the same terms. Intersecting the two key sets
+    would silently drop a term one of them lacks, making two windows that
+    differ on it read as identical -- a missing observation treated as an
+    observed zero, in the layer of the one artifact that declares that rule.
+    """
+    if set(a) != set(b):
+        missing = sorted(set(a) ^ set(b))
+        raise Refusal(
+            "two windows carry different scored terms (%s differ), so no "
+            "distance between them is defined. A term absent from one window "
+            "is a missing measurement, and scoring it as zero would make two "
+            "windows that differ on it read as identical"
+            % ", ".join(missing))
+    if not a:
+        raise Refusal("two windows carry no scored term at all, so no "
+                      "distance between them is defined")
     total = 0.0
-    for term in shared:
+    for term in sorted(a):
         w = weights.get(term, 1.0)
         total += w * (a[term] - b[term]) ** 2
     return total ** 0.5
@@ -732,20 +892,25 @@ def select_diverse(candidates, count, weights=None):
     terms = sorted({t for k in keys for t in candidates[k]})
     centre = {t: sum(candidates[k].get(t, 0.0) for k in keys) / len(keys)
               for t in terms}
-    chosen = [max(keys, key=lambda k: (distance(candidates[k], centre,
-                                                weights), k))]
-    while len(chosen) < count:
+    # One direction for both the seed and the loop: on a tie the
+    # lexicographically FIRST key wins. The seed previously used
+    # `max(..., key=(distance, k))`, which breaks ties toward the LAST key,
+    # so the two disagreed and a test asserting only repeatability passed.
+    def first_of_the_best(scored):
         best = None
-        for key in keys:
-            if key in chosen:
-                continue
-            nearest = min(distance(candidates[key], candidates[c], weights)
-                          for c in chosen)
-            # Tie-break lexicographically by key, deterministically.
-            if best is None or (nearest, ) > (best[0], ) or (
-                    nearest == best[0] and key < best[1]):
-                best = (nearest, key)
-        chosen.append(best[1])
+        for value, key in scored:
+            if best is None or value > best[0] or (
+                    value == best[0] and key < best[1]):
+                best = (value, key)
+        return best[1]
+
+    chosen = [first_of_the_best(
+        [(distance(candidates[k], centre, weights), k) for k in keys])]
+    while len(chosen) < count:
+        remaining = [k for k in keys if k not in chosen]
+        chosen.append(first_of_the_best(
+            [(min(distance(candidates[k], candidates[c], weights)
+                  for c in chosen), k) for k in remaining]))
     return chosen
 
 
@@ -783,9 +948,10 @@ def weight_sensitivity(candidates, count, perturbation=0.25):
         "selected_set_is_stable": stable,
         "runs": runs,
         "what_instability_means":
-            "a set that changes under a 25% perturbation of one weight is an "
-            "artifact of the weighting rather than of the data, and the "
-            "selection should be read as one of several defensible sets",
+            "a set that changes when one weight moves by the perturbation "
+            "stated in this block is an artifact of the weighting rather "
+            "than of the data, and the selection should be read as one of "
+            "several defensible sets rather than the best one",
     }
 
 
@@ -887,9 +1053,33 @@ def check_no_substitution(criteria):
     return errors
 
 
-def check_evidence_classes(criteria):
-    """No criterion may draw on the wrong class of evidence (Decision F)."""
+def check_evidence_classes(criteria, terms=None):
+    """No criterion or term may draw on the wrong class of evidence.
+
+    The terms are graded as well as the criteria: a score term claiming to
+    measure something only the capacity ladder defines would smuggle
+    application evidence into a layer that has none.
+    """
     errors = []
+    for term in (terms if terms is not None else DIVERSITY_TERMS):
+        if term["evidence_class"] != "measurement":
+            errors.append(
+                "score term %r draws on %s evidence. Ranking reads the "
+                "characterization records only -- a term needing capacity or "
+                "delay would be a gate in disguise, and gates live in layer 2"
+                % (term["term"], term["evidence_class"]))
+        if not term.get("bounds"):
+            errors.append(
+                "score term %r declares no normalisation bounds. The "
+                "artifact states every term is normalised against declared "
+                "bounds, so a term without them makes that claim false"
+                % term["term"])
+        if not term.get("reduces_to"):
+            errors.append(
+                "score term %r does not say what its field reduces to. A "
+                "term naming a dict or a list is not normalisable, and a "
+                "consumer cannot implement it from the declaration"
+                % term["term"])
     for crit in criteria:
         for thresh in crit["thresholds"]:
             cls = thresh["evidence_class"]
@@ -1031,6 +1221,34 @@ def check_thresholds_have_sources(registered):
 # Build and registration. One content hash over both halves, as Story 9.3.
 # ---------------------------------------------------------------------------
 
+def sensitivity_report():
+    """Decision A requires the ARTIFACT to report weight sensitivity.
+
+    A function only the suite calls does not satisfy that, so the report is
+    computed here and published. It runs over a declared probe lattice rather
+    than over real windows -- this story ranks nothing real -- which is stated
+    in the block, because a reader must not take it for a result about the
+    corpus.
+    """
+    terms = [t["term"] for t in DIVERSITY_TERMS]
+    # A deterministic lattice spanning the normalised space: enough spread
+    # that a weight change can reorder it, and fixed so the report is stable.
+    probe = {}
+    for i in range(8):
+        probe[("probe", i)] = {
+            term: ((i * (j + 1)) % 7) / 6.0
+            for j, term in enumerate(terms)
+        }
+    report = weight_sensitivity(probe, 3)
+    report["computed_over"] = (
+        "a declared probe lattice of 8 synthetic coordinate sets, NOT over "
+        "real windows: this story ranks nothing real. It reports whether the "
+        "SELECTION RULE is sensitive to the weights, which is a property of "
+        "the rule and is answerable without a corpus. Story 9.6 repeats it "
+        "over its own candidates")
+    return report
+
+
 def build(records, vocabulary):
     criteria = build_criteria(records)
     families = [f["name"] for f in
@@ -1056,6 +1274,7 @@ def build(records, vocabulary):
         "vocabulary_content_sha256":
             vocabulary.get("registration", {}).get("content_sha256"),
         "evidence_classes": EVIDENCE_CLASSES,
+        "the_record_every_delay_rule_awaits": DELAY_RECORD,
         "validity": {
             "layer": 1,
             "is_never_provisional":
@@ -1082,7 +1301,11 @@ def build(records, vocabulary):
                 "example: a window too untrackable for `step-up` is the "
                 "`fluctuation` family's subject",
             "criteria": criteria,
-            "families_with_no_criterion_of_their_own": ungoverned,
+            "families_governed_only_by_the_all_family_criteria": sorted(
+            f for f in families
+            if not any(f in c["applies_to_families"] for c in criteria
+                       if len(c["applies_to_families"]) < len(families))),
+        "families_reached_by_no_criterion_at_all": ungoverned,
             "declared_gaps_carried_from_the_vocabulary": gaps,
         },
         "ranking": {
@@ -1100,6 +1323,27 @@ def build(records, vocabulary):
             "ranks_only": "ADMITTED windows. A provisionally admitted window "
                           "is not ranked, because ranking it would imply it "
                           "could be selected",
+            "weight_sensitivity": sensitivity_report(),
+        },
+        "obligations_on_the_consumer": {
+            "what_this_artifact_cannot_enforce":
+                "four rules here are DECLARATIONS the applying tool must "
+                "honour, not refusals this tool performs. Listing them is "
+                "the difference between a guarantee and a hope, and an "
+                "earlier draft of this story's own matrix claimed all four "
+                "as refusals this tool made",
+            "rules": [
+                "a provisionally admitted window is never ranked -- this "
+                "tool ranks coordinates and never sees an admission state",
+                "a window refused by one family is re-offered to the others, "
+                "and one refused by every family is counted and reported",
+                "a floor is re-resolved over the tuning units before it "
+                "judges a window, per statistic_disjointness_limitation",
+                "a floor resolved at one width judges only windows at that "
+                "width, per width_rule",
+            ],
+            "enforced_by": "Story 9.6's extraction, and Story 9.8's freeze "
+                           "for the provisional refusal",
         },
         "enforcement":
             "this artifact declares the criteria and the score. The tool that "
@@ -1199,6 +1443,12 @@ def render(registered):
         "",
         "Registered under content hash `%s`." % hashed,
         "",
+        "Built against vocabulary `%s`. The criteria are read against a "
+        "specific family vocabulary; without that hash a consumer could pair "
+        "these criteria with a later vocabulary whose families had moved, "
+        "and nothing would object."
+        % registered["vocabulary_content_sha256"],
+        "",
         sentence(registered["declares"]) + ".",
         "",
         "Three layers, separate because they answer different questions and "
@@ -1282,25 +1532,58 @@ def render(registered):
             if state_of(thresh) == "provisional":
                 lines += ["  - Awaits **%s**, field: %s."
                           % (thresh["awaits_record"], thresh["awaits_field"])]
+            if thresh.get("resolves_how"):
+                lines += ["  - Resolves: %s." % sentence(
+                    thresh["resolves_how"])]
+            if thresh.get("why_no_single_value"):
+                lines += ["  - No single value because %s."
+                          % thresh["why_no_single_value"]]
+            if thresh.get("must_not_be_read_as"):
+                lines += ["  - **Must not be read as** %s."
+                          % thresh["must_not_be_read_as"]]
             if thresh.get("diagnostic"):
+                diag = thresh["diagnostic"]
                 lines += ["  - Diagnostic over %s s: %s."
-                          % (" and ".join(
-                              str(g) for g in
-                              thresh["diagnostic"]["gaps_seconds"]),
-                             thresh["diagnostic"]["status"])]
+                          % (" and ".join(diag["gaps_rendered"]),
+                             diag["status"]),
+                          "  - Measured in %s" % diag["measured_in"] + "."]
             if thresh.get("resolved_per_trace"):
-                pairs = ", ".join(
-                    "`%s` = `%s` at `%s`" % (k, v["value"], v["width"])
-                    for k, v in sorted(thresh["resolved_per_trace"].items()))
-                lines += ["  - Resolved per trace: %s." % pairs]
+                for key, value in sorted(
+                        thresh["resolved_per_trace"].items()):
+                    widths_text = ", ".join(
+                        "`%s` at `%s`" % (v, w) for w, v in
+                        sorted((value.get("per_width") or {}).items(),
+                               key=lambda kv: int(kv[0][:-1])))
+                    lines += ["  - `%s`: %s." % (key, widths_text or
+                                                 "`%s`" % value["value"])]
+                if thresh.get("not_resolved_for"):
+                    lines += ["  - **Does not resolve for %s**, so this floor "
+                              "gates nothing on those sources at all."
+                              % ", ".join("`%s`" % k for k in
+                                          thresh["not_resolved_for"])]
+                if thresh.get("non_binding_at"):
+                    pairs = ", ".join(
+                        "`%s` at %s" % (k, ", ".join("`%s`" % w for w in ws))
+                        for k, ws in sorted(
+                            thresh["non_binding_at"].items()))
+                    lines += ["  - **Resolves to zero, so gates nothing, at: "
+                              "%s.**" % pairs,
+                              "  - %s" % sentence(
+                                  thresh["non_binding_because"]) + "."]
+                if thresh.get("width_rule"):
+                    lines += ["  - %s." % sentence(thresh["width_rule"])]
         lines += [""]
-    if adm["families_with_no_criterion_of_their_own"]:
-        lines += ["Families governed by no criterion of their own: %s. They "
-                  "are still governed by the criteria scoped to every "
-                  "family."
-                  % ", ".join("`%s`" % f for f in
-                              adm["families_with_no_criterion_of_their_own"]),
-                  ""]
+    only_all = adm["families_governed_only_by_the_all_family_criteria"]
+    if only_all:
+        lines += ["Governed only by the criteria scoped to every family, with "
+                  "no criterion of their own: %s."
+                  % ", ".join("`%s`" % f for f in only_all), ""]
+    if adm["families_reached_by_no_criterion_at_all"]:
+        lines += ["**Reached by no criterion at all: %s.** A family no "
+                  "criterion governs cannot admit or refuse anything."
+                  % ", ".join(
+                      "`%s`" % f for f in
+                      adm["families_reached_by_no_criterion_at_all"]), ""]
     lines += ["Declared gaps carried from the vocabulary: %s."
               % ", ".join("`%s`" % g for g in
                           adm["declared_gaps_carried_from_the_vocabulary"]),
@@ -1317,7 +1600,23 @@ def render(registered):
                    [[("`%s`" % t["term"]), sentence(t["measures"]),
                      "`%s`" % rank["weights"][t["term"]]]
                     for t in rank["terms"]])
+    sens = rank["weight_sensitivity"]
     lines += ["", "Ranks only %s." % rank["ranks_only"], "",
+              "### Weight sensitivity", "",
+              "Computed over %s." % sens["computed_over"], "",
+              "Under a %g perturbation of one weight at a time, the selected "
+              "set is **%s**. %s."
+              % (sens["perturbation"],
+                 "stable" if sens["selected_set_is_stable"]
+                 else "NOT stable",
+                 sentence(sens["what_instability_means"])), "",
+              "## What this artifact cannot enforce", "",
+              sentence(registered["obligations_on_the_consumer"][
+                  "what_this_artifact_cannot_enforce"]) + ".", ""]
+    lines += ["- %s" % sentence(r) + "."
+              for r in registered["obligations_on_the_consumer"]["rules"]]
+    lines += ["", "Enforced by %s."
+              % registered["obligations_on_the_consumer"]["enforced_by"], "",
               "## Enforcement", "",
               sentence(registered["enforcement"]) + ".", ""]
     return "\n".join(lines) + "\n"
@@ -1333,7 +1632,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        records = load_records()
+        records = load_records(args.records)
         vocabulary = load_vocabulary()
         registered = register(build(records, vocabulary))
         problems = []

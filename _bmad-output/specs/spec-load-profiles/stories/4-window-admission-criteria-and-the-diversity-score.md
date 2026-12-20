@@ -2,7 +2,7 @@
 title: 'Window admission criteria and the diversity score'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '22380b7'
@@ -65,9 +65,9 @@ The three layers are separate because they answer different questions, fail for 
 | A window whose peak is above that lower bound | `UNDECIDABLE` — a lower bound cannot refuse, only admit |
 | A criterion declaring only one degenerate end | **Refused at load** — two-sidedness is structural |
 | A justification naming a consumer class | Refused — algorithm independence is graded, not trusted |
-| Ranking attempted over a provisionally admitted window | Refused — the score ranks finally admitted windows only |
-| A score term that is itself a gate (can refuse a window) | Refused — gates run before ranking, by construction |
-| A threshold derived from a held-out window's statistics | Refused — statistic disjointness |
+| Ranking attempted over a provisionally admitted window | **Declared, not refused here** — this tool ranks coordinates and never sees an admission state. Listed in the artifact's `obligations_on_the_consumer` for Story 9.6 |
+| A score term that is itself a gate (can refuse a window) | Refused at load — a term must draw on `measurement` evidence, declare bounds and declare its reduction; a term needing capacity or delay is a gate in disguise |
+| A threshold derived from a held-out window's statistics | **Declared, not refused here** — the one resolved threshold *is* drawn trace-wide, which `statistic_disjointness_limitation` states, with the re-resolution obligation placed on 9.6 and 9.8 |
 | The artifact edited by hand after registration | Both hashes reported, as Story 9.3 |
 
 ## Decisions
@@ -117,8 +117,11 @@ CAP-7/CAP-8's lower-bound throughput assertions are evidence about **the load ge
 | `Benchmark/profiles/test_criteria.py` | **New.** stdlib `unittest`: every refusal, the three-valued logic, two-sidedness, the no-consumer-justification check, hash recomputation |
 | `Benchmark/Makefile` | `check-profiles` runs a fourth suite; `; \` guard intact |
 | `Benchmark/profiles/README.md` | New section; Files table row |
-| `AGENTS.md` | `check-profiles` description to four suites |
-| `_bmad-output/.../sprint-status.yaml` | 9-4 to `in-progress` |
+| `AGENTS.md` | `check-profiles` description to four suites, and the `Benchmark/profiles/` entry to name the third declaration |
+| `_bmad-output/.../sprint-status.yaml` | 9-4 to `review` |
+| `_bmad-output/.../epic-9-context.md` | the four consequences 9.4 binds on the stories it blocks |
+| `_bmad-output/.../deferred-work.md` | correct the ClarkNet entry, which told this story to settle a role it cannot |
+| `.gitignore` | a `.~lock.*#` rule |
 
 ## Tasks & Acceptance
 
@@ -221,11 +224,52 @@ The entry now says so, and carries the two findings that move the question to
 | Change | Why |
 |---|---|
 | Initial draft, 2026-12-20 | Drafted after Stories 9.2 and 9.3 merged to `development` (`22380b7`). Four design decisions left open for the human rather than settled by me. |
+| Review pass, 2026-12-20 | Eighteen findings, all eighteen real. Four changed the artifact's substance: a score term read a path resolving in **zero** records, the ranking layer scored a missing term as zero, tie-breaking ran in two opposite directions, and the "non-binding floor" finding was substantially a bucket-width artifact rather than the self-referential weakness it was reported as. Three things the frozen decisions required were written but never published (the sensitivity report, the per-term bounds, the delay record's reason). |
 | Open decisions resolved and frozen, 2026-12-20 | A(i), B(iii) and D approved with added constraints; C permitted strictly as a diagnostic. Two further requirements arrived with them and reshaped the design: diversity is a property of the selected **set**, not a per-window ranking (A), and generator throughput evidence is kept separate from application capacity evidence (F). Admission-state precedence added explicitly (E). |
 
 ## Review Triage Log
 
-_No review pass yet._
+Blind-hunter pass, 2026-12-20. **Eighteen findings, all eighteen verified
+real**, all patched. No loopback; `review_loop_iteration` stays 0. The suite
+went 73 to 94 — most findings were things the suite could not reach, which is
+the more useful half of this review.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| C1 | `git add -A` committed a live LibreOffice lock file and two of the user's `.docx` documents | high | `git log --diff-filter=A` attributes all three to `8d7263c`, this story's own commit. The lock file names the user and host and exists only while a document is open. None appear in the Code Map | patch: all three `git rm --cached` (kept on disk, untouched), a `.~lock.*#` rule added to `.gitignore`. Whether the two `.docx` belong in the repo is the user's call and is surfaced, not decided |
+| C2 | A score term read a field path resolving in **zero** records | high | `relative_change_spread` read `relative_change.p90`; the field is `series.{width}.relative_change.p90`. The other four carried the prefix. `test_vocabulary.py` has a field-resolution check and this suite had none, so nothing looked | patch: path corrected, and `ScoreTermsResolve` added — every term's field must resolve in a committed record, plus cases for bounds, reduction and evidence class. A second term (`demand_band_occupancy`) was then caught by the new test reading `runs_above.above_p90.buckets`, which is `buckets_inside_runs_fraction` |
+| C3 | Two terms named non-scalar subtrees with no reduction declared | medium | `runs_above` is a dict of three bands; `periodicity.lags` is a list whose rows may say `tested: false`. Neither is normalisable, so Story 9.6 could not implement them | patch: `reduces_to` declared per term and required by the checker. `periodicity_strength` reduces to the highest autocorrelation among **tested** rows, so it cannot read a recorded refusal as a value |
+| C4 | Story 9.3's `usable()` rule was in this story's own matrix and unimplemented | medium | `dig()` checked `is not None` only, so an empty list or an all-untested row set resolved | patch: `usable()` and `widths()` restated here (deliberately not imported — the two tools stay independently runnable) and applied at every resolution point |
+| C5 | `NORMALISATION_RULE` asserted per-term bounds the artifact did not carry | medium | No term had a bounds field and `normalise()` was called only by the suite, so the published rule was inapplicable by any reader | patch: `bounds` declared per term with its source, and a term without them now fails the gate |
+| C6 | The weight sensitivity analysis frozen Decision A requires was written and never published | high | `weight_sensitivity()` existed; `build()` never called it, so neither artifact nor document carried a sensitivity statement. A function only the suite calls does not satisfy "the artifact reports" | patch: `sensitivity_report()` computes it over a declared probe lattice and publishes it, labelled as not being about real windows. **It reports `selected_set_is_stable: false`** — the rule is weight-sensitive, which is the finding the requirement existed to surface. The hardcoded "25%" in a parameterised function was fixed too |
+| C7 | `lower_bound_only` was an undeclared third state carrying a stale refusal string | medium | The threshold was built through `threshold()` and mutated, keeping `no_value_because: "…read from CAP-7 and CAP-8…, which does not exist"` two fields from `holds_today` saying they do exist | patch: `THRESHOLD_STATES` declared, the stale key dropped, replaced by `why_no_single_value` ("the evidence is a bound rather than a measurement") |
+| C8 | The document dropped the five most consequential fields | high | `resolves_how`, `must_not_be_read_as`, `not_resolved_for`, `non_binding_*` and `width_rule` existed only in JSON — so the Decision F warning and the two traces the floor cannot resolve for were invisible to a human reader | patch: all five rendered, with a case naming each and what its absence hid |
+| C9 | Tie-breaking ran in two opposite directions | medium | The seed's `max(..., key=(distance, k))` breaks toward the **last** key; the loop toward the **first**. Probed: `[('z',1), ('a',1)]`. `test_ties_break_lexicographically` asserted only that two calls agree, so it passed on the disagreement | patch: one helper for both, first-key-wins, and the test now asserts **which** key wins |
+| C10 | The ranking layer scored a missing term as zero | high | `distance()` intersected the key sets, so `distance({x:.9,y:.9},{x:.9})` returned **0.0** — two windows differing on `y` judged identical. A missing observation read as an observed zero, in the one artifact that declares that rule, three layers from where it declares it | patch: differing term sets are refused, with the message naming why zero would be wrong |
+| C11 | The one resolved threshold is drawn over the whole trace, held-out half included | medium | A trace-wide p05 encodes values from windows that may later be held out — the breach this artifact can commit and no later tool can repair. The artifact said nothing | patch: `statistic_disjointness_limitation` states it, notes it is not yet *committed* (no window cut, no set assigned), and places the re-resolution obligation on 9.6 and 9.8 |
+| C12 | The "non-binding floor" finding was substantially a width artifact | high | ClarkNet's p05 is `0` at 1 s and **`54` at 60 s**. I reported it as the self-referential weakness of a source-relative floor, and `deferred-work.md` was rewritten to rest on that reading | patch: the floor resolves at **every** width, applying one across widths is forbidden by `width_rule`, `non_binding_at` is keyed by (trace, width), and the prose separates the two causes. The claim was corrected in `deferred-work.md`, `epic-9-context.md` and `README.md`, and a case asserts no source is zero at every width |
+| C13 | `--records` was accepted and ignored | low | `main()` parsed it; `load_records()` took no argument | patch: wired through; verified refusing a bad path |
+| C14 | Three matrix rows and two ticked tasks had no implementation | medium | "Ranking over a provisional window → Refused" and "a held-out-derived threshold → Refused" were prose; re-offering and the discard count are declarations | patch: `obligations_on_the_consumer` lists the four rules this tool **cannot** enforce and names 9.6/9.8 as enforcers; the matrix rows now say "declared, not refused here"; one row became a genuine load-time refusal via the term checker |
+| C15 | Score terms' evidence classes were ungraded, and one overstated its field | medium | `check_evidence_classes` walked criteria only. `band_occupancy` claimed "required-replica band structure" while reading demand-percentile bands — replica bands need the ladder | patch: terms graded too; term renamed `demand_band_occupancy` with a `measures_note` saying which bands, and a case asserting no term claims replica bands |
+| C16 | An undefined published field, and a self-contradicting refusal message | low | `families_with_no_criterion_of_their_own` was `[]` on an undefined meaning; `criterion()` refused an empty scope with "No criterion in this artifact is corpus-wide" while three criteria scope to all ten families, and a test asserted that wording | patch: split into two defined fields, message reworded, test asserts the new wording **and** that the old one is gone |
+| C17 | The diagnostic's provenance and the delay record's reason never reached the artifact | medium | `DELAY_RECORD["why_not"]` — the clearest statement of why nothing resolves — was set in code and never emitted; the two gaps were unciteable from the artifact alone, and rendered `6.3` rather than `6.30` | patch: `DELAY_RECORD` published, `measured_in` names `probe/` and its README, and the figures render at two decimals |
+| C18 | Stale counts, inverted section order, and style drift in the docs | low | README said "three suites" under a four-row table; the **third** declaration was documented before the second; the four new Files rows split the vocabulary group and used capitals where every other row is lowercase; AGENTS.md's "Where things are" entry still stopped at Story 9.3; `CRITERIA.md` never stated the vocabulary hash its own Design Notes argue matters | patch: all six corrected, including moving the section and regrouping the rows |
+
+**Smaller items, all patched:** the `record` parameter shadowed inside its own
+loop (renamed), `int(n[:-1])` raising `ValueError` instead of `Refusal` on a
+malformed width, nothing recomputing the **committed** artifact's own hash
+(added — every other hash case ran on a freshly built object), and
+`sprint-status.yaml` left at `in-progress` while the story read `in-review`.
+The Code Map omitted three files the diff edits; now listed.
+
+**Net effect.** Four findings changed what the artifact means rather than how
+it reads: a term that measured nothing (C2), a layer that read absence as zero
+(C10), a selection rule that broke ties two ways (C9), and a headline finding
+I had attributed to the wrong cause (C12). Three more were requirements of the
+frozen decisions that were implemented and never published (C5, C6, C17) —
+the gap between writing a function and the artifact carrying its result. One
+was mine and nothing to do with this story's logic (C1).
+
 
 ## Design Notes
 

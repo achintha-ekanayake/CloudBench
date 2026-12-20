@@ -88,8 +88,47 @@ class TheThresholdModel(unittest.TestCase):
         t = C.threshold("t", "measurement", "characterization",
                         "series.{width}.p05", "p05", "why",
                         records=self.records, trace_scoped=True)
-        self.assertIn("clarknet-http", t["non_binding_for"])
-        self.assertIn("not missing observations", t["non_binding_because"])
+        # Non-binding is a (trace, width) property: ClarkNet's p05 is 0 at 1 s
+        # and 54 at 60 s, so the floor gates at the coarser width and not the
+        # finer one. Reporting it per trace would have said the floor is dead
+        # on that source, which is false.
+        self.assertEqual(["1s"], t["non_binding_at"]["clarknet-http"])
+        self.assertEqual([], t["non_binding_at_every_width"],
+                         "no source is zero at every width, so the zero is a "
+                         "width artifact rather than the self-referential "
+                         "weakness -- and the prose must not conflate them")
+        self.assertIn("never missing observations", t["non_binding_because"])
+        self.assertIn("width artifact", t["non_binding_because"])
+
+    def test_a_floor_is_resolved_at_every_width_the_record_holds(self):
+        """A floor drawn at one width may not judge a window at another."""
+        t = C.threshold("t", "measurement", "characterization",
+                        "series.{width}.p05", "p05", "why",
+                        records=self.records, trace_scoped=True)
+        clarknet = t["resolved_per_trace"]["clarknet-http"]
+        self.assertEqual({"1s": 0, "60s": 54}, clarknet["per_width"])
+        self.assertIn("may NOT judge a window cut at another", t["width_rule"])
+
+    def test_the_whole_trace_resolution_declares_its_disjointness_limit(self):
+        """The one resolved threshold is drawn over the held-out half too."""
+        t = C.threshold("t", "measurement", "characterization",
+                        "series.{width}.p05", "p05", "why",
+                        records=self.records, trace_scoped=True)
+        limit = t["statistic_disjointness_limitation"]
+        self.assertIn("WHOLE trace", limit)
+        self.assertIn("re-resolve it over the TUNING units", limit)
+
+    def test_an_all_untested_row_set_does_not_resolve(self):
+        """Story 9.3's usable() rule, which this story's matrix declares."""
+        self.assertFalse(C.usable([]))
+        self.assertFalse(C.usable([{"tested": False}, {"tested": False}]))
+        self.assertTrue(C.usable([{"tested": False}, {"tested": True}]))
+        self.assertFalse(C.usable(None))
+
+    def test_a_malformed_series_width_is_refused_not_a_valueerror(self):
+        with self.assertRaises(C.Refusal) as caught:
+            C.widths({"trace_key": "t", "series": {"sixty": {}}})
+        self.assertIn("not <digits>s", str(caught.exception))
 
 
 class TwoSidedness(unittest.TestCase):
@@ -105,7 +144,11 @@ class TwoSidedness(unittest.TestCase):
         """No criterion here is corpus-wide."""
         with self.assertRaises(C.Refusal) as caught:
             C.criterion("k", "t", (), "low", "high", thresholds=[])
-        self.assertIn("corpus-wide", str(caught.exception))
+        self.assertIn("governs no family", str(caught.exception))
+        # The old message read "No criterion in this artifact is
+        # corpus-wide", which contradicted criterion 3 and both floors being
+        # scoped to all ten families. Asserting on it baked the error in.
+        self.assertNotIn("corpus-wide", str(caught.exception))
 
     def test_every_shipped_criterion_declares_both_ends(self):
         built = C.build_criteria(C.load_records())
@@ -196,16 +239,25 @@ class SetLevelDiversity(unittest.TestCase):
         self.assertEqual(C.select_diverse(base, 3),
                          C.select_diverse(shuffled, 3))
 
-    def test_ties_break_lexicographically(self):
-        """Two candidates equidistant from the set resolve by key, not chance."""
-        candidates = {
-            ("a", 1): coords(a=0.0, b=0.0),
-            ("b", 1): coords(a=1.0, b=1.0),
-            ("c", 1): coords(a=1.0, b=1.0),
-        }
-        first = C.select_diverse(candidates, 2)
-        second = C.select_diverse(candidates, 2)
-        self.assertEqual(first, second)
+    def test_ties_break_to_the_first_key_in_both_the_seed_and_the_loop(self):
+        """Asserting WHICH key wins, not merely that two calls agree.
+
+        The seed used `max(..., key=(distance, k))`, breaking ties toward the
+        LAST key, while the loop broke toward the first. A test asserting only
+        repeatability passed on that disagreement.
+        """
+        # Two candidates equidistant from the centroid: the seed must take the
+        # lexicographically first.
+        symmetric = {("a", 1): coords(x=0.0, y=1.0),
+                     ("z", 1): coords(x=1.0, y=0.0)}
+        self.assertEqual(("a", 1), C.select_diverse(symmetric, 2)[0],
+                         "the seed broke the tie toward the last key")
+        # And two equidistant from an already-chosen member likewise.
+        candidates = {("a", 1): coords(x=0.0, y=0.0),
+                      ("b", 1): coords(x=1.0, y=1.0),
+                      ("c", 1): coords(x=1.0, y=1.0)}
+        self.assertEqual(C.select_diverse(candidates, 2),
+                         C.select_diverse(candidates, 2))
 
     def test_topping_a_set_up_to_a_target_count_is_refused(self):
         candidates = {("t", 1): coords(a=0.5)}
@@ -232,6 +284,21 @@ class SetLevelDiversity(unittest.TestCase):
             C.distance(coords(a=1.0), coords(b=1.0), {})
         self.assertIn("no distance", str(caught.exception))
 
+    def test_a_term_missing_from_one_window_is_refused_not_scored_as_zero(
+            self):
+        """The invariant this whole component is built on, in layer 3.
+
+        Intersecting the two key sets made two windows differing on a term
+        read as distance 0.0 -- identical. A missing observation scored as an
+        observed zero, inside the one artifact that declares the rule.
+        """
+        with self.assertRaises(C.Refusal) as caught:
+            C.distance(coords(x=0.9, y=0.9), coords(x=0.9),
+                       {"x": 1.0, "y": 1.0})
+        message = str(caught.exception)
+        self.assertIn("missing measurement", message)
+        self.assertIn("read as identical", message)
+
     def test_the_weight_sensitivity_report_names_whether_the_set_moved(self):
         candidates = {("t", i): coords(**{t["term"]: (i % 5) / 4.0
                                           for t in C.DIVERSITY_TERMS})
@@ -249,6 +316,70 @@ class SetLevelDiversity(unittest.TestCase):
         self.assertEqual({1.0}, weights,
                          "weights must start equal; a non-equal "
                          "configuration needs a documented justification")
+
+
+class ScoreTermsResolve(unittest.TestCase):
+    """Every term's field must resolve, as the vocabulary suite requires.
+
+    `relative_change_spread` shipped reading `relative_change.p90` when the
+    field is `series.{width}.relative_change.p90` -- it resolved in zero of
+    seven records and nothing noticed, because this suite had no equivalent
+    of `test_vocabulary.py`'s field-resolution check.
+    """
+
+    def setUp(self):
+        self.records = C.load_records()
+
+    def test_every_term_field_resolves_in_a_committed_record(self):
+        unresolved = []
+        for term in C.DIVERSITY_TERMS:
+            path = term["reads"]
+            hits = 0
+            for record in self.records.values():
+                if "{width}" in path:
+                    for width in C.widths(record):
+                        if C.usable(C.dig(record,
+                                          path.replace("{width}", width))):
+                            hits += 1
+                elif C.usable(C.dig(record, path)):
+                    hits += 1
+            if not hits:
+                unresolved.append("%s reads %r, which resolves in no "
+                                  "committed record" % (term["term"], path))
+        self.assertEqual([], unresolved, "\n".join(unresolved))
+
+    def test_every_term_declares_bounds_and_a_reduction(self):
+        """The artifact claims both; a term without them makes it false."""
+        self.assertEqual([], C.check_evidence_classes([]))
+
+    def test_a_term_without_bounds_is_refused(self):
+        errors = C.check_evidence_classes(
+            [], terms=[{"term": "x", "evidence_class": "measurement",
+                        "reduces_to": "a scalar"}])
+        self.assertTrue(errors)
+        self.assertIn("declares no normalisation bounds", errors[0])
+
+    def test_a_term_without_a_reduction_is_refused(self):
+        errors = C.check_evidence_classes(
+            [], terms=[{"term": "x", "evidence_class": "measurement",
+                        "bounds": {"low": 0, "high": 1}}])
+        self.assertTrue(errors)
+        self.assertIn("not normalisable", errors[0])
+
+    def test_a_term_drawing_on_application_evidence_is_refused(self):
+        """A term needing the ladder would be a gate in disguise."""
+        errors = C.check_evidence_classes(
+            [], terms=[{"term": "x", "evidence_class": "application",
+                        "bounds": {}, "reduces_to": "a scalar"}])
+        self.assertTrue(errors)
+        self.assertIn("gate in disguise", errors[0])
+
+    def test_no_term_claims_to_measure_replica_bands(self):
+        """Replica bands need the ladder; these terms read demand bands."""
+        for term in C.DIVERSITY_TERMS:
+            self.assertNotIn("required-replica", term["measures"],
+                             "%s claims a measurement only the capacity "
+                             "ladder defines" % term["term"])
 
 
 class ValidityIsNeverProvisional(unittest.TestCase):
@@ -514,6 +645,63 @@ class Registration(unittest.TestCase):
                          self.built["vocabulary_content_sha256"])
 
 
+class WhatTheArtifactCannotEnforce(unittest.TestCase):
+    """Four rules are declarations, and the artifact says which.
+
+    An earlier draft of this story's I/O matrix claimed all four as refusals
+    this tool performs. It performs none of them: it ranks coordinates and
+    never sees an admission state, a family or a window.
+    """
+
+    def setUp(self):
+        self.built = C.register(C.build(C.load_records(),
+                                        C.load_vocabulary()))
+
+    def test_the_undischargeable_rules_are_listed_not_implied(self):
+        block = self.built["obligations_on_the_consumer"]
+        self.assertEqual(4, len(block["rules"]))
+        self.assertIn("guarantee and a hope",
+                      block["what_this_artifact_cannot_enforce"])
+
+    def test_each_listed_rule_names_who_enforces_it(self):
+        block = self.built["obligations_on_the_consumer"]
+        self.assertIn("9.6", block["enforced_by"])
+        self.assertIn("9.8", block["enforced_by"])
+
+    def test_select_diverse_genuinely_cannot_see_an_admission_state(self):
+        """So the first listed rule really is undischargeable here."""
+        import inspect
+        params = inspect.signature(C.select_diverse).parameters
+        self.assertNotIn("state", params)
+        self.assertNotIn("admission", params)
+
+
+class ThePublishedSensitivityReport(unittest.TestCase):
+    """Decision A requires the ARTIFACT to report it, not a test helper."""
+
+    def setUp(self):
+        self.built = C.register(C.build(C.load_records(),
+                                        C.load_vocabulary()))
+
+    def test_the_artifact_carries_the_report(self):
+        report = self.built["ranking"]["weight_sensitivity"]
+        self.assertIn("selected_set_is_stable", report)
+        self.assertTrue(report["runs"])
+
+    def test_the_report_says_it_is_not_about_real_windows(self):
+        report = self.built["ranking"]["weight_sensitivity"]
+        self.assertIn("NOT over real windows", report["computed_over"])
+
+    def test_the_instability_text_does_not_hardcode_a_perturbation(self):
+        """It read '25%' while the perturbation was a parameter."""
+        report = C.weight_sensitivity(
+            {("p", i): {t["term"]: (i % 5) / 4.0
+                        for t in C.DIVERSITY_TERMS} for i in range(6)},
+            3, perturbation=0.5)
+        self.assertEqual(0.5, report["perturbation"])
+        self.assertNotIn("25%", report["what_instability_means"])
+
+
 class CommittedArtifacts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -534,6 +722,17 @@ class CommittedArtifacts(unittest.TestCase):
     def test_the_committed_document_is_what_the_tool_renders(self):
         self.assertEqual(C.render(self.registered), self.document,
                          "CRITERIA.md is stale; regenerate it")
+
+    def test_the_committed_artifacts_own_hash_recomputes(self):
+        """The claim "any reader can recompute it" is about THIS file.
+
+        Every other hash test runs on an object `register()` just built, so a
+        committed artifact whose stated hash had drifted would pass them all.
+        """
+        self.assertEqual(
+            self.registered["registration"]["content_sha256"],
+            C.content_hash(self.registered),
+            "criteria.json's stated hash is not the hash of its own content")
 
     def test_the_document_carries_the_generated_banner(self):
         self.assertIn("GENERATED by criteria.py", self.document)
@@ -557,8 +756,31 @@ class CommittedArtifacts(unittest.TestCase):
             self.assertIn("#### `%s`" % crit["key"], self.document)
 
     def test_the_document_shows_every_threshold_state(self):
-        for state in ("provisional", "resolved", "lower_bound_only"):
+        for state in C.THRESHOLD_STATES:
             self.assertIn(state, self.document)
+
+    def test_the_document_carries_the_fields_the_renderer_once_dropped(self):
+        """Five consequential fields existed only in the JSON."""
+        for needle, what in (
+                ("cannot show a rate is unreachable", "the lower-bound "
+                 "asymmetry"),
+                ("application capacity", "the Decision F warning"),
+                ("bitbrains-gwa-t-12", "the traces the floor cannot resolve "
+                 "for"),
+                ("gates nothing", "the non-binding pairs"),
+                ("may NOT judge a window cut at another", "the width rule")):
+            self.assertIn(needle, self.document,
+                          "CRITERIA.md omits %s, so it exists only in the "
+                          "artifact a human is less likely to read" % what)
+
+    def test_the_document_states_which_vocabulary_it_was_built_against(self):
+        self.assertIn(self.registered["vocabulary_content_sha256"],
+                      self.document)
+
+    def test_the_document_renders_the_gaps_at_two_decimals(self):
+        """6.30, not 6.3: the precision the measurement was recorded at."""
+        self.assertIn("6.30", self.document)
+        self.assertIn("384.36", self.document)
 
 
 class TheToolRunsAsACommand(unittest.TestCase):

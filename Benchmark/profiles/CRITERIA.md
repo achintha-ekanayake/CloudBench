@@ -2,7 +2,9 @@
 
 # Window admission criteria and the diversity score
 
-Registered under content hash `536a0d687df36b75be77545fb4d67e2d4318e079c53953e9e6c0e143f2ab723a`.
+Registered under content hash `3069446676279d907de3b37b5d7e81367c00bb431558e3797c612e4e5c3803be`.
+
+Built against vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`. The criteria are read against a specific family vocabulary; without that hash a consumer could pair these criteria with a later vocabulary whose families had moved, and nothing would object.
 
 The criteria a real-trace window must satisfy to be admitted, and how an admitted set is chosen. It cuts no window and judges no consumer.
 
@@ -93,6 +95,9 @@ Two parts, resolving differently. Containment itself is structural and decidable
 The one criterion that governs every family, because every scenario must be emittable whatever its shape. Generator evidence only -- it is not a statement about the application.
 
 - `peak_within_generator_capacity` (`lower_bound_only`, generator evidence): A window whose peak the harness cannot emit is not a scenario this benchmark can run. The evidence is a lower bound, so it admits in one direction and refuses in neither.
+  - Resolves: A peak at or below the proven sustained rate SATISFIES this criterion on evidence. A peak above it is UNDECIDABLE, because a lower bound cannot show a rate is unreachable. This asymmetry is the honest reading of the evidence that exists.
+  - No single value because the evidence is a bound rather than a measurement, so there is no one number to carry. What exists is a rate the harness provably sustains; what does not exist is the rate at which it stops.
+  - **Must not be read as** application capacity. What the harness can emit says nothing about what one pod serves; those are separate evidence classes.
 
 #### `ad27_4_a_bucket_saturates_the_replica_ceiling`
 
@@ -114,7 +119,15 @@ Scoped to `saturation` alone, deliberately. Saturation is definable only against
 Resolvable today, and deliberately NOT a substitute for the capacity-relative floor. It is self-referential by construction: a uniformly idle trace passes its own floor, because the floor is drawn from the same distribution. That is exactly what the capacity-relative floor is for.
 
 - `source_relative_minimum_traffic` (`resolved`, measurement evidence): A window whose demand sits at the bottom of its own source's distribution is measuring that source's idle tail rather than its traffic. The reference is the source's own distribution because demand units are not comparable across sources.
-  - Resolved per trace: `alibaba-microservices-v2021` = `16429914.517862` at `60s`, `azure-functions-2019` = `118907` at `60s`, `clarknet-http` = `0` at `1s`, `wikipedia-pageviews` = `6562442` at `3600s`, `worldcup98` = `8` at `1s`.
+  - `alibaba-microservices-v2021`: `16429914.517862` at `60s`.
+  - `azure-functions-2019`: `118907` at `60s`.
+  - `clarknet-http`: `0` at `1s`, `54` at `60s`.
+  - `wikipedia-pageviews`: `6562442` at `3600s`.
+  - `worldcup98`: `8` at `1s`, `587` at `60s`.
+  - **Does not resolve for `bitbrains-gwa-t-12`, `google-borg`**, so this floor gates nothing on those sources at all.
+  - **Resolves to zero, so gates nothing, at: `clarknet-http` at `1s`.**
+  - At these (source, width) pairs the threshold resolves to zero, so every window clears it and the floor gates nothing THERE. Two distinct causes, and they should not be conflated. First, a width artifact: a sparse source has zero-demand buckets at a fine width that disappear when buckets are summed to a coarser one, which is why the floor is resolved at every width and why a floor may not be applied across widths. Second, and only where a source is zero at EVERY width, the self-referential weakness of a source-relative floor -- a floor drawn from a distribution cannot bound that distribution from below. The capacity-relative floor covers the second and is the reason neither substitutes for the other. In both cases the zeroes are measured zero demand, never missing observations.
+  - A floor resolved at one bucket width may NOT judge a window cut at another: per-bucket demand scales with the width, so a 1 s floor against a 60 s window compares quantities about 60x apart. Every width the record holds is resolved and reported in `per_width`, and a consumer reads the entry matching the window's own width. `value` is the finest width's figure, carried for reference and NOT the figure to apply.
 
 #### `minimum_traffic_capacity_relative`
 
@@ -137,7 +150,10 @@ A GATE, applied before ranking, never a term inside the score -- a density term 
 
 - `minimum_trackable_bucket_fraction` (`provisional`, application evidence): A run shorter than the actuation delay cannot be tracked by anything, so a window with too few buckets inside a trackable run cannot separate a good consumer from a do-nothing one. The predecessor corpus selected a window with 0 of 240 buckets inside a trackable run, which is the failure this gate exists for.
   - Awaits **the per-condition actuation-delay distribution (AD-29 step 7, the timebase)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
-  - Diagnostic over 6.3 and 384.36 s: a diagnostic, not a measurement: these are two Ready-to-warmed point gaps under two warm-up presets. They do not establish an actuation-delay distribution and do not establish calibrated bounds. A gate shown here across both figures is still UNDECIDABLE.
+  - Diagnostic over 6.30 and 384.36 s: a diagnostic, not a measurement: these are two Ready-to-warmed point gaps under two warm-up presets. They do not establish an actuation-delay distribution and do not establish calibrated bounds. A gate shown here across both figures is still UNDECIDABLE.
+  - Measured in Benchmark/probe/, as the Ready-to-warmed gap under two warm-up presets, 3 repeats each. Read probe/README.md before quoting either figure: each carries a stated limit there.
+
+Governed only by the criteria scoped to every family, with no criterion of their own: `fluctuation`, `mixed-real`.
 
 Declared gaps carried from the vocabulary: `saturation`, `mixed-real`.
 
@@ -155,13 +171,30 @@ Weights start EQUAL. A non-equal configuration requires a documented design just
 
 | Term | Measures | Weight |
 |---|---|---|
-| `band_occupancy` | How much of the required-replica band structure the window visits | `1.0` |
+| `demand_band_occupancy` | How much of the window's time is spent in its own upper demand band | `1.0` |
 | `longest_static_run` | The longest stretch the window holds still for | `1.0` |
 | `relative_change_spread` | How much the window moves bucket to bucket | `1.0` |
-| `peak_shape` | Whether the window's peak is a plateau or one bucket | `1.0` |
-| `periodicity_strength` | How strongly the window repeats at a named calendar lag | `1.0` |
+| `peak_shape` | Whether the window's peak is a plateau or a single bucket | `1.0` |
+| `periodicity_strength` | How strongly the window repeats at whichever named calendar lag its span could test | `1.0` |
 
 Ranks only ADMITTED windows. A provisionally admitted window is not ranked, because ranking it would imply it could be selected.
+
+### Weight sensitivity
+
+Computed over a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 repeats it over its own candidates.
+
+Under a 0.25 perturbation of one weight at a time, the selected set is **NOT stable**. A set that changes when one weight moves by the perturbation stated in this block is an artifact of the weighting rather than of the data, and the selection should be read as one of several defensible sets rather than the best one.
+
+## What this artifact cannot enforce
+
+Four rules here are DECLARATIONS the applying tool must honour, not refusals this tool performs. Listing them is the difference between a guarantee and a hope, and an earlier draft of this story's own matrix claimed all four as refusals this tool made.
+
+- A provisionally admitted window is never ranked -- this tool ranks coordinates and never sees an admission state.
+- A window refused by one family is re-offered to the others, and one refused by every family is counted and reported.
+- A floor is re-resolved over the tuning units before it judges a window, per statistic_disjointness_limitation.
+- A floor resolved at one width judges only windows at that width, per width_rule.
+
+Enforced by Story 9.6's extraction, and Story 9.8's freeze for the provisional refusal.
 
 ## Enforcement
 
