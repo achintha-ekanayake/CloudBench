@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `711b4d082a194060b788b0ba2071bd4504a497a1dffc096fce309ca10c1d3d73`.
+Registered under content hash `01c7f96bb2d2d00af2db53a4f27c3004200670c3992cd8a0fbc29884aa9175ec`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -43,17 +43,17 @@ A consumer that re-derives these has computed something else and may not report 
 
 - **What is checked:** The committed capacity-unit series is RECOMPUTED from the committed raw source counts, the re-aggregation factor and the anchoring parameters, and any disagreement is refused naming the first disagreeing bucket.
 - **Where it runs:** Inside the gate, on a checkout with no archive. This is the whole reason the raw counts are carried: a validator that can only check reconstruction when the 31 GB archive is present checks nothing in the gate.
-- **What the archive adds:** Only the first link of the chain -- that the carried raw counts really are the source's. `--audit` is the only path that reads it and the gate never passes it.
+- **What the archive adds:** Only the first link of the chain -- that the carried raw counts really are the source's. `--audit` is the only path that may read it and the gate never passes it. NOTE: `--audit` is a stub today -- it validates the file, resolves the source paths the record names and refuses when they are absent, then reports that the re-cut itself is not implemented and exits 1. No archive is read by anything in this component. The comparison the re-cut would feed is `audit_raw_counts`, which is pure and is graded directly.
 - **The cost:** A file carries roughly twice the series data. That duplication is the evidence, and it is accepted.
 - **Why not a digest:** A digest of the source window proves the recipe exists; it never proves the recipe was followed. That is the difference between a value computed and a value published.
 
 ### Re-aggregation
 
-The rule is `sum`, and never average. A coarser bucket is the sum of the finer ones it contains, aligned on absolute bucket boundaries so two cuts at the same width line up. The component README states this as a measurement convention and this schema does not restate it as a different one
+The rule is `sum`, and never average. A coarser bucket is the sum of the finer ones it contains, aligned on absolute bucket boundaries so two cuts at the same width line up. The component README states this as a measurement convention and this schema does not restate it as a different one.
 
-The factor is observation_interval_seconds / source_counts.bucket_seconds. It must be a positive whole number: a target width finer than the native one is refused outright rather than interpolated, and a width that is not a whole multiple of the native one is refused as misaligned
+The factor is observation_interval_seconds / source_counts.bucket_seconds. It must be a positive whole number: a target width finer than the native one is refused outright rather than interpolated, and a width that is not a whole multiple of the native one is refused as misaligned.
 
-A source whose native width is coarser than any candidate observation interval carries a declared interpolation limit in its own characterization record. A window cut from it must declare the same limit, or it is refused.
+A source whose native width is coarser than any candidate observation interval carries a declared interpolation limit in its own characterization record, written there as a sentence naming that source's native width. What the validator checks is therefore this, exactly: if the record carries a limit, the window must declare `interpolation_limit_seconds` equal to the source's NATIVE BUCKET WIDTH; if the record carries none, the window must declare none. The limit is read as presence plus the record's own native width, not parsed out of the sentence, and the suite asserts that every such sentence names that width -- so the two cannot drift apart silently.
 
 ### Anchoring
 
@@ -64,7 +64,9 @@ demand.values[i] = floor(aggregated[i] * demand.scale * anchoring.source_counts_
 The anchor is how many source counts in ONE target bucket equal one replica-capacity unit, as an exact rational so the arithmetic is integer arithmetic in any language.
 Rounding is **floor**: floor and round-half-up disagree on any bucket whose quotient is not exact, and a series that differs by one milli-unit is a different file with a different content hash. The rule is declared once here and pinned by a golden vector whose buckets disagree under the two.
 
-The capacity ladder. A scenario's anchoring block therefore structurally requires that record, whatever the file says about it.
+A scenario carries `anchoring.rule` and `anchoring.rounding` so a reader can apply the conversion without this artifact in hand. Both are compared against the declaration and a file stating either differently is refused, for the same reason `reaggregation.rule` is: a field carried for a second implementation to trust, and trusted by nothing here, is a field that can say anything.
+
+The anchor comes from the capacity ladder. A scenario's anchoring block therefore structurally requires that record, whatever the file says about it.
 
 ## Representation
 
@@ -100,7 +102,7 @@ required_replicas[i] = the number of edges that are <= demand.values[i]. Integer
 
 `saturated` takes precedence. A bucket at the replica ceiling is `saturated` whatever its run length, and a bucket below the ceiling is never `saturated`. Both directions are refused, because precedence that only forbids the first is a rule a file can satisfy by inventing the label somewhere else.
 
-**What the validator cannot check:** The `trackable` / `untrackable` split. Separating them needs a named percentile of the actuation-delay distribution, and that record does not exist. The validator checks that every label is in the vocabulary and that the `saturated` label sits exactly where the replica ceiling is; it cannot check the other two against anything. This is not a gap to be closed by a default -- it is the reason `segment_labels` structurally requires the delay record, and therefore the reason every scenario is provisional today..
+**What the validator cannot check:** The `trackable` / `untrackable` split. Separating them needs a named percentile of the actuation-delay distribution, and that record does not exist. The validator checks that every label is in the vocabulary and that the `saturated` label sits exactly where the replica ceiling is; it cannot check the other two against anything. This is not a gap to be closed by a default -- it is the reason `segment_labels` structurally requires the delay record, and therefore the reason every scenario is provisional today.
 
 ## Records a scenario depends on
 
@@ -160,7 +162,7 @@ A capacity table carried inside a golden vector so that band lookup, band occupa
 - Flagged: `fixture: true` with a `fixture_reason` that states what the table is NOT.
 - Refused everywhere else: a fixture table in any scenario outside the golden-vector directory is refused, and a table that is not flagged a fixture is refused too, because it claims a measurement that does not exist. Both the flag and the path are checked, so neither alone admits one.
 - A fixture resolves nothing: a fixture is a test vector, not a record. It does not resolve `capacity_ladder`, so a golden vector built on one is itself provisional and can never be mistaken for a corpus scenario.
-- Never quoted: the fixture's numbers are never quoted as capacity anywhere, including in this artifact and in SCHEMA.md. The suite asserts that neither document contains them.
+- Never quoted: the fixture's non-whole-unit edges appear in no benchmark-facing surface of this component: the suite asserts that this artifact, SCHEMA.md and the component README carry none of them. That is the scope of the check and it is deliberately not wider -- the story record that designed the fixture quotes the edge list, as a planning artifact may, and widening a sweep to reach planning documents would be a different rule than the one this states. Nothing published from this component quotes them as capacity.
 
 ## Where a scenario file lives
 
@@ -202,9 +204,12 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | Key | Raised when |
 |---|---|
 | `a_path_that_opens_is_not_a_record_that_resolves` | a dependency is offered a file path instead of a resolved record kind. Records resolve by kind against a closed registry |
+| `anchor_is_not_a_positive_rational` | `anchoring.source_counts_per_capacity_unit` is not a positive rational, so the conversion from source counts to capacity units is undefined |
+| `anchoring_rounding_is_not_floor` | the file declares a rounding other than `floor`. The two disagree on any bucket whose quotient is inexact, so a second implementation trusting the field computes a different series from the same file |
+| `anchoring_rule_is_not_the_declared_rule` | the file states an anchoring rule that is not the declared one. The rule is carried so a reader can apply it; a file that states a different one and carries a series built by this one is a file no second implementation can reproduce |
 | `annotations_disagree_with_the_series` | the recorded change points or plateaus are not the ones the required replica series holds |
-| `audit_raw_counts_disagree_with_the_source` | `--audit` re-cut the window from the archive and the carried raw counts differ. Names the first disagreeing bucket |
-| `audit_requires_the_archive` | `--audit` was asked for and the source the record names is not present. The gate never passes `--audit` |
+| `audit_raw_counts_disagree_with_the_source` | a window re-cut from the archive and the carried raw counts differ. Names the first disagreeing bucket. Raised by `audit_raw_counts`, which is pure; the `--audit` re-cut that would feed it is not implemented |
+| `audit_requires_the_archive` | `--audit` was asked for and a source the record names is not present. The gate never passes `--audit` |
 | `awaiting_names_a_record_that_resolves` | the carried list says the file is waiting for a record that exists |
 | `awaiting_required_by_does_not_require_it` | a carried entry says a field requires it when that field does not, or names a field the file does not carry |
 | `band_edge_is_not_an_integer_at_the_declared_scale` | a band edge is not an integer in the series' own fixed-point units, so `exactly on an edge` would be a float comparison |
@@ -214,7 +219,7 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | `band_occupancy_is_not_integer_counts` | occupancy is recorded as a fraction rather than as exact bucket counts. Occupancy is never floats summing to 1 |
 | `behaviour_label_outside_the_declared_vocabulary` | the behaviour label is not one of the ten declared families |
 | `characterization_record_hash_mismatch` | the recorded hash of the characterization record is not that record's hash |
-| `coarser_source_without_a_declared_interpolation_limit` | the source's record declares an interpolation limit and the window does not |
+| `coarser_source_without_a_declared_interpolation_limit` | the source's committed record declares an interpolation limit and the window declares something other than that source's own native bucket width -- including declaring nothing |
 | `content_hash_mismatch` | the file states one content hash and hashes to another, so it was edited after registration |
 | `dependency_list_omits_a_structurally_required_record` | the carried `awaiting` list omits a record the file's own fields require. The required set is derived from content; the carried list must be a superset and is never the source of truth |
 | `dependency_names_an_unknown_record_kind` | a dependency names a record kind outside the closed registry |
@@ -223,12 +228,13 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | `fixture_table_without_a_stated_reason` | a table flagged `fixture` carries no `fixture_reason` stating what it is not |
 | `incomparable_observation_intervals` | two scenarios whose observation intervals differ were offered to the comparison helper, which refuses to pool them |
 | `initial_replicas_outside_the_declared_bounds` | the initial replica count is outside the bounds the scenario gives a consumer |
+| `interpolation_limit_declared_for_a_source_that_needs_none` | the window declares an interpolation limit and its source's committed record declares none |
 | `longest_static_run_disagrees_with_the_series` | the recorded longest static run is not the longest run of constant required replica count in the series |
 | `malformed_scenario_file` | the file is not a JSON object |
 | `missing_discriminability_block` | one of `segment_labels`, `band_occupancy` or `longest_static_run` is absent. The block is mandatory, which is what stops a file shedding its dependency on the two missing records by shedding a field |
 | `missing_observation_interval_seconds` | the interval is data and nothing defaults it |
 | `missing_or_invalid_fixed_point_scale` | the capacity-unit series declares no scale, or one that is not a positive integer |
-| `missing_required_field` | a field the schema declares mandatory is absent |
+| `missing_required_field` | a field the schema declares mandatory is absent, or carries a value of a shape the schema does not declare -- a window bound that is not an integer, a series that is not a list, a band interval that is not the declared convention. Also raised where this tool cannot assemble its own declaration at all: a committed upstream artifact it reads is missing, or one of its self-checks on the declaration failed. It is the generic shape refusal and deliberately not a diagnosis |
 | `missing_scenario_schema_version` | the file carries no `scenario_schema_version` at all |
 | `non_integer_value_in_a_series` | a value in the raw counts or the capacity-unit series is not an integer. Nothing rounds |
 | `provenance_contradicts_the_committed_record` | a provenance field copied from the characterization record does not match that record |

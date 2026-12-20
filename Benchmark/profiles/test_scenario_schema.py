@@ -34,7 +34,9 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import scenario_schema as ss
@@ -261,8 +263,10 @@ class Reconstruction(unittest.TestCase):
     def test_the_anchor_is_an_exact_rational(self):
         self.assertEqual([2500], ss.anchor_to_capacity_units([500], 1000, 200, 1))
         self.assertEqual([5000], ss.anchor_to_capacity_units([500], 1000, 200, 2))
-        with self.assertRaises(ss.Refusal):
+        with self.assertRaises(ss.Refusal) as caught:
             ss.anchor_to_capacity_units([1], 1000, 0, 1)
+        self.assertEqual("anchor_is_not_a_positive_rational",
+                         caught.exception.key)
 
     def test_a_committed_series_is_rebuilt_byte_identically_from_the_file(self):
         """Delete the committed series and recompute it from the raw counts."""
@@ -703,6 +707,39 @@ class GoldenVectors(unittest.TestCase):
             "fixture_capacity_table_outside_the_golden_vector_directory",
             caught.exception.key)
 
+    def test_a_directory_merely_named_golden_does_not_admit_a_fixture(self):
+        """The path half binds to THIS component's directory, not to a name.
+
+        A name test would admit a fixture table from any `golden/` anywhere on
+        the filesystem, which is not Decision C's path half at all.
+        """
+        name = "refuse-fixture-table-outside-golden.json"
+        impostor = os.path.join(tempfile.mkdtemp(), "golden")
+        os.makedirs(impostor)
+        self.addCleanup(shutil.rmtree, os.path.dirname(impostor))
+        self.assertTrue(ss.under_golden_directory(os.path.join(GOLDEN, name)))
+        self.assertFalse(ss.under_golden_directory(
+            os.path.join(impostor, name)))
+        with self.assertRaises(ss.Refusal) as caught:
+            validate(golden(name), os.path.join(impostor, name))
+        self.assertEqual(
+            "fixture_capacity_table_outside_the_golden_vector_directory",
+            caught.exception.key)
+
+    def test_the_pairing_check_is_on_without_a_caller_asking_for_it(self):
+        """A check a caller must remember to switch on is a check 9.6 imports without."""
+        doc = golden("refuse-schema-hash-mismatch.json")
+        state = Fixtures.state()
+        with self.assertRaises(ss.Refusal) as caught:
+            ss.validate(doc,
+                        os.path.join(GOLDEN,
+                                     "refuse-schema-hash-mismatch.json"),
+                        records=state["records"],
+                        vocabulary=state["vocabulary"])
+        self.assertEqual("scenario_schema_content_hash_mismatch",
+                         caught.exception.key)
+        self.assertEqual(state["schema_hash"], ss.committed_schema_hash())
+
     def test_every_golden_vector_carries_its_own_correct_hash(self):
         for name in os.listdir(GOLDEN):
             if not name.endswith(".json") or name == "expected.json":
@@ -773,6 +810,10 @@ class GoldenVectors(unittest.TestCase):
             "resolves",
             "audit_requires_the_archive",
         }
+        self.assertEqual(11, len(structural_only),
+                         "the exemption list changed size; the story record "
+                         "states how many refusals have no vector of their "
+                         "own and must be corrected with it")
         missing = set(ss.REFUSAL_KEYS) - exercised - structural_only
         self.assertEqual(set(), missing,
                          "declared refusals no vector exercises: %s"
@@ -935,6 +976,33 @@ class UpstreamArtifacts(unittest.TestCase):
                         "no committed record carries a non-null interpolation "
                         "limit, so the coarser-source refusal is unreachable")
 
+    def test_every_coarse_records_limit_sentence_names_its_own_native_width(self):
+        """The validator substitutes the native width for the record's prose.
+
+        The record carries its interpolation limit as a SENTENCE; the
+        validator reads presence and then requires the window to declare that
+        source's native bucket width. That substitution is only sound while
+        every such sentence really names that width, and nothing but this
+        asserts it. A record whose sentence named a different width would make
+        the refusal message say something the record does not.
+        """
+        coarse = []
+        for key, record in self.state["records"].items():
+            limit = ss.dig(record, "resolution.interpolation_limit")
+            if limit is None:
+                continue
+            coarse.append(key)
+            native = ss.dig(record, "resolution.native_bucket_seconds")
+            self.assertIsNotNone(native, key)
+            self.assertIn("%d s" % native, limit,
+                          "%s's interpolation-limit sentence does not name "
+                          "its own native width of %d s, which is the figure "
+                          "the validator substitutes for it: %r"
+                          % (key, native, limit))
+        self.assertTrue(coarse,
+                        "no committed record declares an interpolation limit, "
+                        "so this assertion covers nothing")
+
     def test_the_declared_behaviour_labels_are_the_vocabularys_ten(self):
         declared = load(ss.ARTIFACT)["behaviour_labels"]
         self.assertEqual(10, len(declared))
@@ -1006,6 +1074,47 @@ class HelpersAndConventions(unittest.TestCase):
         self.assertIn("raw bucket 7", str(caught.exception))
         self.assertNotIn("raw bucket 19", str(caught.exception))
 
+    def test_the_archive_check_refuses_when_a_named_source_is_absent(self):
+        """`audit_requires_the_archive` graded, not merely exempted.
+
+        Split out as a pure helper for the same reason `audit_raw_counts` was:
+        the refusal has to be gradeable on a checkout with no archive, and on
+        one that happens to have it.
+        """
+        state = Fixtures.state()
+        record = state["records"]["worldcup98"]
+        self.assertTrue(ss.dig(record, "source.read"),
+                        "this record names no source, so the case below "
+                        "cannot distinguish absent from unnamed")
+        with self.assertRaises(ss.Refusal) as caught:
+            ss.require_archive(record, "/nonexistent-archive-root")
+        self.assertEqual("audit_requires_the_archive", caught.exception.key)
+        self.assertIn(ss.dig(record, "source.read")[0],
+                      str(caught.exception))
+
+    def test_a_record_naming_no_source_is_reported_as_missing_not_present(self):
+        """The branch that would otherwise pass as `nothing missing`."""
+        state = Fixtures.state()
+        record = state["records"]["google-borg"]
+        self.assertEqual([], ss.dig(record, "source.read"))
+        missing = ss.missing_archive_sources(record, REPO_ROOT)
+        self.assertEqual(1, len(missing))
+        self.assertIn("names no source", missing[0])
+        with self.assertRaises(ss.Refusal) as caught:
+            ss.require_archive(record, REPO_ROOT)
+        self.assertEqual("audit_requires_the_archive", caught.exception.key)
+
+    def test_the_archive_check_passes_when_the_sources_are_present(self):
+        """A check that refuses everything is not a check."""
+        state = Fixtures.state()
+        record = state["records"]["worldcup98"]
+        present = [s for s in ss.dig(record, "source.read")
+                   if os.path.exists(os.path.join(REPO_ROOT, s))]
+        if len(present) != len(ss.dig(record, "source.read")):
+            self.skipTest("this checkout does not hold the archive, so the "
+                          "passing direction cannot be shown here")
+        self.assertTrue(ss.require_archive(record, REPO_ROOT))
+
     def test_the_audit_comparison_refuses_a_different_length(self):
         doc = golden(_accepted_names()[0])
         with self.assertRaises(ss.Refusal) as caught:
@@ -1046,6 +1155,72 @@ class HelpersAndConventions(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Independence from the runner, and from any generator of the manifest
 # ---------------------------------------------------------------------------
+
+class TheCommandLine(unittest.TestCase):
+    """One smoke case per flag, asserting the exit code.
+
+    `main()` was reachable only by hand before these: every flag rested on a
+    command somebody typed once.
+    """
+
+    def test_check_exits_zero_against_the_committed_pair(self):
+        self.assertEqual(0, ss.main(["--check"]))
+
+    def test_check_exits_one_on_a_missing_artifact(self):
+        self.assertEqual(1, ss.main(
+            ["--check", "--artifact", "/nonexistent/scenario-schema.json"]))
+
+    def test_validate_exits_zero_on_an_accepted_vector(self):
+        self.assertEqual(0, ss.main(
+            ["--validate", os.path.join(GOLDEN, _accepted_names()[0])]))
+
+    def test_validate_exits_one_on_a_refusal_vector(self):
+        self.assertEqual(1, ss.main(
+            ["--validate",
+             os.path.join(GOLDEN, "refuse-unknown-schema-version.json")]))
+
+    def test_audit_exits_one_and_reads_no_archive(self):
+        self.assertEqual(1, ss.main(
+            ["--audit", os.path.join(GOLDEN, _accepted_names()[0])]))
+
+    def test_stamp_rewrites_an_intact_file_and_leaves_it_valid(self):
+        name = _accepted_names()[0]
+        target = os.path.join(self.tmp, name)
+        shutil.copyfile(os.path.join(GOLDEN, name), target)
+        before = load(target)["registration"]["content_sha256"]
+        self.assertEqual(0, ss.main(["--stamp", target]))
+        after = load(target)
+        self.assertEqual(before, after["registration"]["content_sha256"])
+        self.assertEqual(Fixtures.state()["schema_hash"],
+                         after["registration"][
+                             "scenario_schema_content_sha256"])
+
+    def test_stamp_refuses_to_bless_a_hand_edited_file(self):
+        """--stamp must not be a one-command clearance for content_hash_mismatch.
+
+        The file is edited exactly as `refuse-edited-after-registration.json`
+        is, then stamped. If the stamp rewrote the content hash the file would
+        validate clean afterwards, and the refusal that vector pins would be
+        unreachable in practice.
+        """
+        name = _accepted_names()[0]
+        target = os.path.join(self.tmp, "edited.json")
+        doc = golden(name)
+        doc["initial_replicas"] = doc["replica_bounds"]["maximum"]
+        with open(target, "w", encoding="utf-8") as handle:
+            json.dump(doc, handle)
+        self.assertEqual(1, ss.main(["--stamp", target]))
+        self.assertEqual(doc["registration"]["content_sha256"],
+                         load(target)["registration"]["content_sha256"],
+                         "--stamp rewrote the hash of an edited file")
+        with self.assertRaises(ss.Refusal) as caught:
+            validate(load(target), os.path.join(GOLDEN, name))
+        self.assertEqual("content_hash_mismatch", caught.exception.key)
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
 
 class Independence(unittest.TestCase):
 

@@ -67,7 +67,11 @@ any disagreement naming the first disagreeing bucket. That check runs inside
 that could only check reconstruction with the 31 GB present would check nothing
 in the gate. The archive supplies only the first link of the chain — that the
 carried counts really are the source's — and `--audit` is the only path that
-reads it.
+may read it. **`--audit` is a stub today:** it validates the file, resolves the
+source paths the record names and refuses when they are absent, then reports
+that the re-cut itself is not implemented and exits 1. Nothing in this
+component reads the archive; the comparison the re-cut would feed is pure and
+is graded directly. Recorded in `deferred-work.md`.
 
 Demand is carried in **replica-capacity units** — one unit is one pod's
 measured *sustainable* capacity under the declared SLO, never its maximum
@@ -254,7 +258,7 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
 | `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
 | `scenario_schema.py` | declares the scenario file's shape, validates one, recomputes its series from the chain it carries, and derives whether it is provisional from its own content. Module API plus CLI (`--check`, `--validate`, `--stamp`, `--audit`). **Is** run by `make verify`, for the same reason the two above are |
-| `scenario-schema.json` | the registered declaration — the schema and its document, one hash. The file Stories that write or read a scenario record alongside the version |
+| `scenario-schema.json` | the registered declaration — the schema and its document, one hash. The hash Stories that write or read a scenario record alongside the version |
 | `SCHEMA.md` | the generated document. Regenerate it; never edit it |
 | `golden/*.json` | the golden vectors: accepted scenarios and one file per refusal. Inputs, not expectations |
 | `golden/expected.json` | the **hand-written** manifest: every vector's expected outcome with the arithmetic beside it. No tool in this repository writes it |
@@ -415,8 +419,11 @@ The capacity table inside the vectors is a **declared fixture**: invented
 numbers, flagged `fixture: true` with a reason stating what they are not,
 chosen so that a lookup and a multiplication disagree. A fixture is not a
 record, so it resolves nothing and every accepted vector is itself provisional.
-Its numbers are quoted nowhere outside that directory, including here and in
-`SCHEMA.md`, and `check-profiles` asserts both documents are clean of them.
+Its non-whole-unit edges appear in no benchmark-facing surface of this
+component: `check-profiles` asserts that this README, `SCHEMA.md` and
+`scenario-schema.json` carry none of them. That is the scope of the check, and
+deliberately not wider — the story record that designed the fixture quotes the
+edge list, as a planning artifact may.
 
 Regenerate the declaration with `python3 -I profiles/scenario_schema.py` from
 `Benchmark/`, or check without writing with `--check`. Validate a file with

@@ -273,7 +273,7 @@ WHAT_THE_VALIDATOR_CANNOT_CHECK = (
     "cannot check the other two against anything. This is not a gap to be "
     "closed by a default -- it is the reason `segment_labels` structurally "
     "requires the delay record, and therefore the reason every scenario is "
-    "provisional today."
+    "provisional today"
 )
 
 # The fixed-point representation rule (Decision B).
@@ -340,8 +340,17 @@ REAGGREGATION_RULE = {
     "a_coarser_source": "a source whose native width is coarser than any "
                         "candidate observation interval carries a declared "
                         "interpolation limit in its own characterization "
-                        "record. A window cut from it must declare the same "
-                        "limit, or it is refused",
+                        "record, written there as a sentence naming that "
+                        "source's native width. What the validator checks is "
+                        "therefore this, exactly: if the record carries a "
+                        "limit, the window must declare "
+                        "`interpolation_limit_seconds` equal to the source's "
+                        "NATIVE BUCKET WIDTH; if the record carries none, the "
+                        "window must declare none. The limit is read as "
+                        "presence plus the record's own native width, not "
+                        "parsed out of the sentence, and the suite asserts "
+                        "that every such sentence names that width -- so the "
+                        "two cannot drift apart silently",
 }
 
 ANCHORING_RULE = {
@@ -352,6 +361,13 @@ ANCHORING_RULE = {
                      "replica-capacity unit, as an exact rational so the "
                      "arithmetic is integer arithmetic in any language",
     "rounding": "floor",
+    "the_file_repeats_the_rule_and_the_rounding_and_both_are_checked":
+        "a scenario carries `anchoring.rule` and `anchoring.rounding` so a "
+        "reader can apply the conversion without this artifact in hand. Both "
+        "are compared against the declaration and a file stating either "
+        "differently is refused, for the same reason `reaggregation.rule` is: "
+        "a field carried for a second implementation to trust, and trusted by "
+        "nothing here, is a field that can say anything",
     "why_floor_is_declared": "floor and round-half-up disagree on any bucket "
                              "whose quotient is not exact, and a series that "
                              "differs by one milli-unit is a different file "
@@ -377,8 +393,16 @@ SELF_CONTAINMENT_RULE = {
                      "31 GB archive is present checks nothing in the gate",
     "what_the_archive_adds": "only the first link of the chain -- that the "
                              "carried raw counts really are the source's. "
-                             "`--audit` is the only path that reads it and "
-                             "the gate never passes it",
+                             "`--audit` is the only path that may read it and "
+                             "the gate never passes it. NOTE: `--audit` is a "
+                             "stub today -- it validates the file, resolves "
+                             "the source paths the record names and refuses "
+                             "when they are absent, then reports that the "
+                             "re-cut itself is not implemented and exits 1. "
+                             "No archive is read by anything in this "
+                             "component. The comparison the re-cut would feed "
+                             "is `audit_raw_counts`, which is pure and is "
+                             "graded directly",
     "the_cost": "a file carries roughly twice the series data. That "
                 "duplication is the evidence, and it is accepted",
     "why_not_a_digest": "a digest of the source window proves the recipe "
@@ -407,9 +431,16 @@ FIXTURE_RULE = {
                                   "a golden vector built on one is itself "
                                   "provisional and can never be mistaken for "
                                   "a corpus scenario",
-    "never_quoted": "the fixture's numbers are never quoted as capacity "
-                    "anywhere, including in this artifact and in SCHEMA.md. "
-                    "The suite asserts that neither document contains them",
+    "never_quoted": "the fixture's non-whole-unit edges appear in no "
+                    "benchmark-facing surface of this component: the suite "
+                    "asserts that this artifact, SCHEMA.md and the component "
+                    "README carry none of them. That is the scope of the "
+                    "check and it is deliberately not wider -- the story "
+                    "record that designed the fixture quotes the edge list, "
+                    "as a planning artifact may, and widening a sweep to "
+                    "reach planning documents would be a different rule than "
+                    "the one this states. Nothing published from this "
+                    "component quotes them as capacity",
 }
 
 # The directory and file-naming convention, fixed here so the three stories
@@ -499,7 +530,14 @@ REFUSAL_KEYS = {
     "scenario_schema_content_hash_mismatch":
         "the file records a schema hash that is not the committed schema "
         "artifact's, so the scenario and the schema are a mismatched pair",
-    "missing_required_field": "a field the schema declares mandatory is absent",
+    "missing_required_field":
+        "a field the schema declares mandatory is absent, or carries a value "
+        "of a shape the schema does not declare -- a window bound that is not "
+        "an integer, a series that is not a list, a band interval that is not "
+        "the declared convention. Also raised where this tool cannot assemble "
+        "its own declaration at all: a committed upstream artifact it reads "
+        "is missing, or one of its self-checks on the declaration failed. It "
+        "is the generic shape refusal and deliberately not a diagnosis",
     "missing_discriminability_block":
         "one of `segment_labels`, `band_occupancy` or `longest_static_run` is "
         "absent. The block is mandatory, which is what stops a file shedding "
@@ -550,8 +588,9 @@ REFUSAL_KEYS = {
         "the re-aggregation factor is not a whole number, so the buckets do "
         "not align",
     "coarser_source_without_a_declared_interpolation_limit":
-        "the source's record declares an interpolation limit and the window "
-        "does not",
+        "the source's committed record declares an interpolation limit and "
+        "the window declares something other than that source's own native "
+        "bucket width -- including declaring nothing",
     "recomputed_series_disagrees_with_the_committed_series":
         "the capacity-unit series recomputed from the carried raw counts and "
         "parameters is not the committed one. This is the self-containment "
@@ -575,6 +614,22 @@ REFUSAL_KEYS = {
     "derived_from_claims_a_record_that_does_not_exist":
         "a block claims to derive from a record that does not resolve and is "
         "not flagged a fixture",
+    "anchor_is_not_a_positive_rational":
+        "`anchoring.source_counts_per_capacity_unit` is not a positive "
+        "rational, so the conversion from source counts to capacity units is "
+        "undefined",
+    "anchoring_rounding_is_not_floor":
+        "the file declares a rounding other than `floor`. The two disagree on "
+        "any bucket whose quotient is inexact, so a second implementation "
+        "trusting the field computes a different series from the same file",
+    "anchoring_rule_is_not_the_declared_rule":
+        "the file states an anchoring rule that is not the declared one. The "
+        "rule is carried so a reader can apply it; a file that states a "
+        "different one and carries a series built by this one is a file no "
+        "second implementation can reproduce",
+    "interpolation_limit_declared_for_a_source_that_needs_none":
+        "the window declares an interpolation limit and its source's "
+        "committed record declares none",
     "a_path_that_opens_is_not_a_record_that_resolves":
         "a dependency is offered a file path instead of a resolved record "
         "kind. Records resolve by kind against a closed registry",
@@ -633,10 +688,12 @@ REFUSAL_KEYS = {
         "two scenarios whose observation intervals differ were offered to the "
         "comparison helper, which refuses to pool them",
     "audit_raw_counts_disagree_with_the_source":
-        "`--audit` re-cut the window from the archive and the carried raw "
-        "counts differ. Names the first disagreeing bucket",
+        "a window re-cut from the archive and the carried raw counts differ. "
+        "Names the first disagreeing bucket. Raised by `audit_raw_counts`, "
+        "which is pure; the `--audit` re-cut that would feed it is not "
+        "implemented",
     "audit_requires_the_archive":
-        "`--audit` was asked for and the source the record names is not "
+        "`--audit` was asked for and a source the record names is not "
         "present. The gate never passes `--audit`",
     "malformed_scenario_file": "the file is not a JSON object",
 }
@@ -759,10 +816,12 @@ def anchor_to_capacity_units(aggregated, scale, numerator, denominator):
     any bucket whose quotient is inexact, and a series differing by one
     milli-unit is a different file with a different hash.
     """
-    if numerator <= 0 or denominator <= 0:
-        raise Refusal("derived_from_claims_a_record_that_does_not_exist",
-                      "the anchor %r/%r is not a positive rational"
-                      % (numerator, denominator))
+    if not is_int(numerator) or not is_int(denominator) \
+            or numerator <= 0 or denominator <= 0:
+        raise Refusal("anchor_is_not_a_positive_rational",
+                      "the anchor %r/%r is not a positive rational, so the "
+                      "conversion from source counts to capacity units is "
+                      "undefined" % (numerator, denominator))
     return [(count * scale * denominator) // numerator for count in aggregated]
 
 
@@ -793,12 +852,59 @@ def recompute_series(doc):
                       "the re-aggregation factor %r is not a whole number"
                       % (factor,))
 
+    # The file repeats the anchoring rule and its rounding so a reader can
+    # apply the conversion without the artifact in hand. Both are checked
+    # here, exactly as `reaggregation.rule` is above: a field carried for a
+    # second implementation to trust, and trusted by nothing, can say
+    # anything -- and a file declaring round-half-up while carrying a floor
+    # series makes two implementations disagree on the same bytes.
+    rounding = anchoring.get("rounding")
+    if rounding != ANCHORING_RULE["rounding"]:
+        raise Refusal("anchoring_rounding_is_not_floor",
+                      "the file declares rounding %r and the declared rule is "
+                      "%r. The two disagree on any bucket whose quotient is "
+                      "inexact, so a reader trusting this field computes a "
+                      "different series from the same file"
+                      % (rounding, ANCHORING_RULE["rounding"]))
+    stated_rule = anchoring.get("rule")
+    if stated_rule != ANCHORING_RULE["rule"]:
+        raise Refusal("anchoring_rule_is_not_the_declared_rule",
+                      "the file states anchoring rule %r; the declared rule "
+                      "is %r" % (stated_rule, ANCHORING_RULE["rule"]))
+
     scale = demand.get("scale")
     anchor = anchoring.get("source_counts_per_capacity_unit") or {}
     aggregated = reaggregate(counts["values"], factor)
     return anchor_to_capacity_units(aggregated, scale,
                                    anchor.get("numerator"),
                                    anchor.get("denominator"))
+
+
+def missing_archive_sources(record, repo_root):
+    """Which of a record's named sources are absent from this checkout.
+
+    Pure, and split out for the same reason `audit_raw_counts` is: `--audit`'s
+    refusals have to be gradeable without the 31 GB archive. A record naming
+    no source at all is reported as the one missing thing it is, rather than
+    passing as "nothing missing".
+    """
+    sources = dig(record, "source.read") or []
+    if not sources:
+        return ["<the record names no source to re-cut from>"]
+    return [s for s in sources
+            if not os.path.exists(os.path.join(repo_root, s))]
+
+
+def require_archive(record, repo_root):
+    """Refuse unless every source the record names is present."""
+    missing = missing_archive_sources(record, repo_root)
+    if missing:
+        raise Refusal("audit_requires_the_archive",
+                      "the source(s) the record names are not present (%s). "
+                      "The archive is an audit path and is not in this "
+                      "repository; the gate never passes `--audit`"
+                      % ", ".join(missing))
+    return True
 
 
 def audit_raw_counts(doc, recut_values):
@@ -986,17 +1092,45 @@ def is_int(value):
 
 
 def under_golden_directory(path):
-    parts = os.path.abspath(path).replace(os.sep, "/").split("/")
-    return "golden" in parts and parts[-2:-1] == ["golden"]
+    """Whether a path sits directly in THIS component's golden directory.
+
+    Anchored to the module's own GOLDEN_DIR through realpath, not to a
+    directory *named* `golden`: a name test admits a fixture from any
+    `golden/` anywhere on the filesystem, which is not the path half of the
+    rule and would let a corpus scenario carry a fixture table by sitting in a
+    directory someone chose the name of.
+    """
+    return (os.path.dirname(os.path.realpath(path))
+            == os.path.realpath(GOLDEN_DIR))
+
+
+#: Sentinel for `validate`'s schema-hash argument. The scenario-to-schema
+#: pairing check is ON by default: omitting the argument reads the committed
+#: schema's own hash, for the same reason `path` is mandatory -- a check a
+#: caller has to remember to switch on is a check Stories 9.6 and 9.8 will
+#: import without. Passing None is the explicit, documented opt-out.
+COMMITTED_SCHEMA = object()
+
+
+def committed_schema_hash(artifact=None):
+    """The registered hash of the committed schema artifact."""
+    registered = load_json(artifact or ARTIFACT, "the registered schema")
+    digest = (registered.get("registration") or {}).get("content_sha256")
+    if not digest:
+        raise Refusal("missing_required_field",
+                      "%s carries no registration hash" % (artifact or ARTIFACT))
+    return digest
 
 
 def validate(doc, path, records=None, vocabulary=None,
-             schema_content_sha256=None):
+             schema_content_sha256=COMMITTED_SCHEMA):
     """Validate one scenario file. Returns a result dict or raises Refusal.
 
     `path` is mandatory, not optional: the fixture rule is checked on the flag
     AND on the path, so a caller with no path cannot be allowed to admit a
-    fixture by omission.
+    fixture by omission. `schema_content_sha256` defaults to the committed
+    schema's hash for the same reason -- pass None only to skip the pairing
+    check deliberately.
     """
     if not isinstance(doc, dict):
         raise Refusal("malformed_scenario_file",
@@ -1019,6 +1153,8 @@ def validate(doc, path, records=None, vocabulary=None,
 
     records = records if records is not None else load_records()
     vocabulary = vocabulary if vocabulary is not None else load_vocabulary()
+    if schema_content_sha256 is COMMITTED_SCHEMA:
+        schema_content_sha256 = committed_schema_hash()
 
     # --- 2. the file has not been edited since it was registered -----------
     registration = doc.get("registration")
@@ -1187,14 +1323,28 @@ def validate(doc, path, records=None, vocabulary=None,
                       % (coverage.get("observed_buckets"),
                          len(doc["source_counts"]["values"])))
 
+    # The record carries its limit as a SENTENCE naming the source's own
+    # native width, so what is read here is its presence plus that width --
+    # the sentence is never parsed. `test_scenario_schema.py` asserts every
+    # such sentence names the width this check substitutes for it, so the two
+    # cannot drift apart silently.
     declared_limit = provenance.get("interpolation_limit_seconds")
     record_limit = dig(record, "resolution.interpolation_limit")
-    if record_limit is not None and declared_limit != native:
+    if record_limit is None:
+        if declared_limit is not None:
+            raise Refusal(
+                "interpolation_limit_declared_for_a_source_that_needs_none",
+                "this window declares an interpolation limit of %r and %s's "
+                "committed record declares none. A limit nothing requires is "
+                "a parameter with no source"
+                % (declared_limit, trace_key))
+    elif declared_limit != native:
         raise Refusal("coarser_source_without_a_declared_interpolation_limit",
                       "%s's committed record declares an interpolation limit "
                       "and this window declares %r. A window cut from a "
-                      "coarser source carries the same limit (%r s) or is "
-                      "refused" % (trace_key, declared_limit, native))
+                      "coarser source declares that source's own native "
+                      "bucket width (%r s) or is refused"
+                      % (trace_key, declared_limit, native))
 
     # --- 7. geometry: interval, span and series length against each other --
     values = demand["values"]
@@ -1996,9 +2146,9 @@ def render(registered):
               "",
               "### Re-aggregation", ""]
     ra = registered["reaggregation"]
-    lines += ["The rule is `%s`, and never %s" % (ra["rule"], ra["never"]),
+    lines += ["The rule is `%s`, and never %s." % (ra["rule"], ra["never"]),
               "",
-              "The factor is %s" % ra["factor"],
+              "The factor is %s." % ra["factor"],
               "",
               sentence(ra["a_coarser_source"]) + ".",
               "",
@@ -2009,8 +2159,12 @@ def render(registered):
               % (registered["anchoring"]["rounding"],
                  registered["anchoring"]["why_floor_is_declared"]),
               "",
-              "%s." % sentence(
-                  registered["anchoring"]["where_the_anchor_comes_from"]),
+              sentence(registered["anchoring"][
+                  "the_file_repeats_the_rule_and_the_rounding_and_both_are_"
+                  "checked"]) + ".",
+              "",
+              "The anchor comes from %s."
+              % registered["anchoring"]["where_the_anchor_comes_from"],
               "",
               "## Representation", ""]
     rep = registered["representation"]
@@ -2211,18 +2365,33 @@ def main(argv=None):
         return 1
 
     if args.stamp:
+        # --stamp exists so a schema revision does not mean hand-editing hex
+        # in every vector. It must NOT become a way to bless an edit: a file
+        # whose stated content hash no longer matches its body is refused
+        # here, exactly as `validate` refuses it, or `content_hash_mismatch`
+        # would be a refusal anyone could clear with one command.
+        rc = 0
         for target in args.stamp:
             with open(target, encoding="utf-8") as handle:
                 doc = json.load(handle)
-            doc.setdefault("registration", {})
-            doc["registration"]["scenario_schema_content_sha256"] = schema_hash
-            doc["registration"]["content_sha256"] = scenario_content_hash(doc)
+            registration = doc.setdefault("registration", {})
+            stated = registration.get("content_sha256")
+            actual = scenario_content_hash(doc)
+            if stated is not None and stated != actual:
+                print("REFUSED %s: content_hash_mismatch: it states %s and "
+                      "hashes to %s. --stamp rewrites the schema hash of an "
+                      "INTACT file; it does not bless an edit. Rebuild the "
+                      "file rather than editing it" % (target, stated, actual),
+                      file=sys.stderr)
+                rc = 1
+                continue
+            registration["scenario_schema_content_sha256"] = schema_hash
+            registration["content_sha256"] = actual
             with open(target, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(doc, indent=2, sort_keys=True,
                                         ensure_ascii=False) + "\n")
-            print("stamped %s -> %s"
-                  % (target, doc["registration"]["content_sha256"]))
-        return 0
+            print("stamped %s -> %s" % (target, actual))
+        return rc
 
     if args.validate:
         failed = False
@@ -2243,22 +2412,16 @@ def main(argv=None):
         return 1 if failed else 0
 
     if args.audit:
-        print("AUDIT is the only path that reads the source archive, and "
-              "`make verify` never passes it.", file=sys.stderr)
+        print("AUDIT is the only path that may read the source archive, and "
+              "`make verify` never passes it. It is a STUB: it validates the "
+              "file and resolves the sources the record names, then reports "
+              "that the re-cut itself is not implemented. Nothing in this "
+              "component reads the archive today.", file=sys.stderr)
         try:
             doc = json.load(open(args.audit, encoding="utf-8"))
             _validate_path(args.audit, records, vocabulary, schema_hash)
             record = records[doc["provenance"]["trace_key"]]
-            sources = dig(record, "source.read") or []
-            repo = os.path.dirname(os.path.dirname(HERE))
-            missing = [s for s in sources
-                       if not os.path.exists(os.path.join(repo, s))]
-            if missing or not sources:
-                raise Refusal("audit_requires_the_archive",
-                              "the source(s) the record names are not present "
-                              "(%s). The archive is an audit path and is not "
-                              "in this repository"
-                              % ", ".join(missing or ["none named"]))
+            require_archive(record, os.path.dirname(os.path.dirname(HERE)))
             print("REFUSED: re-cutting a window from the archive is not "
                   "implemented in this story; the comparison it would feed is "
                   "`audit_raw_counts`, which the suite grades directly.",

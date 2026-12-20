@@ -2,7 +2,7 @@
 title: 'Scenario file schema and golden vectors'
 type: 'feature'
 created: '2026-12-20'
-status: 'review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'b2206e8'
@@ -230,16 +230,31 @@ a later vector is covered without anyone remembering).
   every demand value, replica count, occupancy count, run length and refusal
   key — was derived by hand from the stated rule before the validator was run
   against it, and all of them matched on the first comparison.
-- *Three refusals are reachable only through the CLI or a malformed call and
-  have no vector file*, each named in the manifest's
-  `rows_with_no_file_of_their_own` or in the suite's `structural_only` list
-  with a reason: the comparison helper's pooling refusal (a property of a pair,
-  not a file), `--audit`'s disagreement refusal (needs the 31 GB archive, so
-  the comparison was split out as the pure `audit_raw_counts` and graded
-  directly, including that it names the *first* disagreeing bucket and not a
-  later one), and `audit_requires_the_archive`. The suite asserts the
-  exemption list names only refusals the tool still declares, so a key that
-  disappears cannot leave a silent exemption behind.
+- *Eleven of the 58 declared refusals have no vector file of their own*, each
+  listed in the suite's `structural_only` set with the reason it is there, and
+  each still exercised by a case: `malformed_scenario_file`,
+  `missing_required_field`, `band_edges_are_not_ascending_from_zero`,
+  `replica_bounds_disagree_with_the_band_table`,
+  `initial_replicas_outside_the_declared_bounds`,
+  `segment_labels_length_disagrees_with_the_series`,
+  `source_counts_length_disagrees_with_the_window`,
+  `target_bucket_width_is_not_a_whole_multiple_of_the_native_width`,
+  `split_axis_contradicts_the_vocabulary`,
+  `provisional_flag_claims_provisional_while_every_required_record_resolves`
+  and `audit_requires_the_archive`. The first ten are reachable only from a
+  malformed call rather than from a file a window-cutting tool could produce,
+  and `test_the_structurally_exempt_refusals_are_still_reachable` plus the
+  surrounding cases drive every one of them; `audit_requires_the_archive` is
+  graded through the pure `require_archive` helper, in both directions. Two
+  further matrix rows have no file because they are not about a file at all —
+  the comparison helper's pooling refusal (a property of a pair) and
+  `--audit`'s disagreement refusal (needs the 31 GB archive, so the comparison
+  was split out as the pure `audit_raw_counts` and graded directly, including
+  that it names the *first* disagreeing bucket and not a later one) — and both
+  are named in the manifest's `rows_with_no_file_of_their_own`. The suite
+  asserts the exemption list names only refusals the tool still declares and
+  that it still holds exactly eleven, so neither a key that disappears nor one
+  that is quietly added can leave a silent exemption behind.
 - *Two distinct "integer" rules on band edges, deliberately named apart.*
   `band_edge_is_not_an_integer_at_the_declared_scale` is about the series'
   fixed-point units; `band_edges_assumed_to_be_whole_capacity_units` is about
@@ -415,3 +430,29 @@ nothing object. The schema is the same kind of dependency. Without a hash,
 
 **Manual checks:**
 - Re-read `Benchmark/profiles/README.md`'s "What a scenario file is" and "Refusals" sections against the shipped validator: every refusal the README already promises must exist in the tool, or the README must change in the same commit.
+
+## Review Triage Log
+
+One review layer ran (blind-hunter, context-free, over the unified diff since
+`b2206e8`). It filed 14 findings. Each was verified at its cited location
+before a verdict was rendered; four were confirmed by executing the shipped CLI
+against scratchpad copies rather than by reading. Thirteen are real and route
+to `patch`; one is rejected. No finding routed to `intent_gap` or `bad_spec`,
+so no loopback was triggered.
+
+| # | Finding | Verdict | Evidence |
+|---|---|---|---|
+| 1 | `--stamp` re-blesses a hand-edited scenario with no validation | `high` → patch | Confirmed by execution. Edited `initial_replicas` 1→2 on a copy of the lookup-gap vector: `--validate` refused `content_hash_mismatch`; after `--stamp`, `--validate` accepted it (rc=0) with the edit intact. This defeats the exact refusal `refuse-edited-after-registration.json` pins, and Story 9.8's freeze rests on it. |
+| 2 | `under_golden_directory()` matches any directory named `golden` anywhere | `medium` → patch | Confirmed. `parts[-2:-1] == ["golden"]` tests a directory *name*, not the module's own `GOLDEN`. The finding-1 probe ran from a scratchpad `golden/` and was accepted with the fixture table intact, so Decision C's "path half" does not bind to `profiles/golden/`. |
+| 3 | `anchoring.rounding` and `anchoring.rule` are carried and validated by nothing | `high` → patch | Confirmed by execution. Set `rounding: "round_half_up"` and `rule: "demand = whatever I say it is"` on a copy of the floor-rounding vector, re-stamped, `--validate` → rc=0 while the committed series is still a floor series. `reaggregation.rule` has its own refusal key; anchoring has none. A second implementation trusting the field produces a different series from the same file — the divergence AD-23's vectors exist to prevent. |
+| 4 | The naming convention is declared but never enforced | `low` → **rejected** | Verified against the artifact and the document: `naming_convention` is in `scenario-schema.json` and published as SCHEMA.md's "Where a scenario file lives", with no claim of enforcement. The story's task says *declare* the convention, and cutting or filing a corpus scenario is explicitly in this story's "Never" list. Enforcement belongs to 9.6/9.7/9.8, which write those paths. Fix would add a refusal key — more than a direct correction. |
+| 5 | The interpolation-limit check never reads the record's declared limit | `medium` → patch | Confirmed. `validate()` tests `record_limit is not None` for presence only, then requires the window's limit to equal `native`. The records carry the limit as *prose* (`wikipedia-pageviews`: "...interpolation limit of 3600 s"), so the declared rule "must declare the same limit" is not what runs; and for a null-limit record (`clarknet-http`, `worldcup98`) a window may declare anything, unchecked. |
+| 6 | `--audit` reads no archive and four surfaces say it does | `medium` → patch | Confirmed. The branch validates, checks the source paths exist, then prints "not implemented in this story" and exits 1. `deferred-work.md` is honest, but `README.md`, `SCHEMA.md`, `AGENTS.md` and `epic-9-context.md` all assert the audit path reads the archive with no caveat. The repo's own rule requires updating a directing artifact that asserts something false. |
+| 7 | The story record undercounts the vector-less refusals as three; it is eleven | `low` → patch | Confirmed by count: 54 declared keys, 43 named in `expected.json`, 11 with no vector. The suite's `structural_only` set holds exactly those eleven and is tested for staleness; only the story's own Implementation Notes sentence is wrong. |
+| 8 | `audit_requires_the_archive` is exercised by nothing | `medium` → patch | Confirmed. The key appears in `test_scenario_schema.py` only inside the exemption list (line 774); the branch raising it (`scenario_schema.py:2257`) has no test. The suite's own docstring says "An exemption from the vector set is not an exemption from testing" — this key escapes that rule. |
+| 9 | `main()` is untested in its entirety | `medium` → patch | Confirmed: no test calls `ss.main()` or runs the module as a subprocess. `--check`, `--validate`, `--stamp` and `--audit` rest on the manual commands alone, in a repo whose pitfall list records four targets that printed a skip notice and failed with 127 for months. Finding 1 is precisely the class a per-flag smoke case catches. |
+| 10 | A README Files-table row is garbled mid-sentence | `low` → patch | Confirmed at `profiles/README.md:257`: "the schema and its document, one hash. The file Stories that write or read a scenario record alongside the version" — a noun was dropped; it should read "the hash Stories that write or read a scenario record alongside the version". |
+| 11 | Four prose defects in the generated `SCHEMA.md`, fixable only in the generator | `low` → patch | All four confirmed in the committed document. (a) line 67 renders as the bare fragment "The capacity ladder. A scenario's anchoring block therefore structurally requires that record", so the Anchoring section never states where the anchor comes from; (b) line 52 and (c) line 54 end with no full stop, where every neighbouring rendered line gets one; (d) line 103 ends "provisional today.." — the source string carries its own period and `render()` appends another. |
+| 12 | The fixture's numbers do appear outside `golden/`, contradicting the claim | `low` → patch | Partially confirmed. `test_the_fixtures_numbers_are_quoted_in_neither_document` sweeps three files; the README and artifact claim the numbers are "quoted nowhere outside that directory". The full edge list appears in this story spec's (human-owned, frozen) Design Notes. The claim should name the surfaces actually swept rather than be widened to cover a planning artifact. |
+| 13 | Several refusals are raised under keys whose declared meaning does not fit | `medium` → patch | Confirmed by reading. `missing_required_field` ("a field the schema declares mandatory is absent") is raised for a missing `characterization/` directory, for a set name outside the declared set directories, for the declaration's own self-check failures, and for a `replica_bands.interval` string that disagrees with the convention; `derived_from_claims_a_record_that_does_not_exist` is raised for a non-positive anchor. Since the manifest grades *which* key fired, an out-of-meaning key makes the row it lands in untrue. |
+| 14 | The scenario↔schema pairing check is off by default for module callers | `medium` → patch | Confirmed: `validate(..., schema_content_sha256=None)` skips `scenario_schema_content_hash_mismatch` entirely unless a caller passes a hash, and only the CLI's `_validate_path()` does. The same function deliberately makes `path` mandatory so a caller cannot admit a fixture by omission; the schema hash is the same class of check, and 9.6/9.8 are directed to import this validator. |

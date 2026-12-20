@@ -361,6 +361,30 @@
       "why": "the recorded vocabulary hash is sixty-four zeroes."
     },
     {
+      "file": "refuse-interpolation-limit-for-a-source-that-needs-none.json",
+      "refusal_key": "interpolation_limit_declared_for_a_source_that_needs_none",
+      "matrix_row": "the other direction of the coarser-source row: a limit nothing requires is a parameter with no source.",
+      "why": "the window declares a 60 s interpolation limit over a source whose committed record declares none. Until this check existed a window over a 1 s source could declare any limit it liked, unread -- which is the same defect as the limit going unchecked on a coarse source, one direction over."
+    },
+    {
+      "file": "refuse-anchor-is-not-a-positive-rational.json",
+      "refusal_key": "anchor_is_not_a_positive_rational",
+      "matrix_row": "No invented numbers: every parameter in a scenario names the record it came from, and the arithmetic it feeds has to be defined.",
+      "why": "the anchor is 0/1, so the conversion from source counts to capacity units divides by zero. Carries its own key rather than being reported as a record-resolution failure, which is what it said before and is a different fault entirely."
+    },
+    {
+      "file": "refuse-anchoring-rounding-is-not-floor.json",
+      "refusal_key": "anchoring_rounding_is_not_floor",
+      "matrix_row": "a scenario repeats the anchoring rule and its rounding so a reader can apply the conversion without the artifact in hand; a field carried for a second implementation to trust and trusted by nothing here can say anything.",
+      "why": "the file declares `round_half_up` and carries a series built by `floor`. Nothing else about it is wrong, so it validated clean until this check existed -- and a second implementation trusting the field would have computed [935, 1900, 3400] where the committed series carries [900, 1900, 3400] on any bucket whose quotient is inexact. The same defect as `reaggregation.rule` stating `mean`, and it gets the same treatment."
+    },
+    {
+      "file": "refuse-anchoring-rule-is-not-the-declared-rule.json",
+      "refusal_key": "anchoring_rule_is_not_the_declared_rule",
+      "matrix_row": "the other half of the same row.",
+      "why": "the file states an anchoring rule that rounds and drops the denominator. The rule string is the thing a reader without this artifact applies, so a file stating one rule and carrying a series built by another is a file no second implementation can reproduce."
+    },
+    {
       "file": "refuse-reaggregation-rule-is-not-sum.json",
       "refusal_key": "reaggregation_rule_is_not_sum",
       "matrix_row": "The carried raw counts at the source's native width re-aggregate to the target width by summing.",
