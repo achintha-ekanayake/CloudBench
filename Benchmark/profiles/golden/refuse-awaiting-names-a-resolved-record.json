@@ -1,0 +1,205 @@
+{
+  "anchoring": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "rounding": "floor",
+    "rule": "demand.values[i] = floor(aggregated[i] * demand.scale * anchoring.source_counts_per_capacity_unit.denominator / anchoring.source_counts_per_capacity_unit.numerator)",
+    "source_counts_per_capacity_unit": {
+      "denominator": 1,
+      "numerator": 200
+    }
+  },
+  "annotations": {
+    "change_point_bucket_indices": [
+      1,
+      2
+    ],
+    "plateaus": [
+      {
+        "first_bucket_index": 0,
+        "last_bucket_index": 0,
+        "required_replicas": 1
+      },
+      {
+        "first_bucket_index": 1,
+        "last_bucket_index": 1,
+        "required_replicas": 3
+      },
+      {
+        "first_bucket_index": 2,
+        "last_bucket_index": 2,
+        "required_replicas": 5
+      }
+    ]
+  },
+  "awaiting": [
+    {
+      "exists": false,
+      "kind": "capacity_ladder",
+      "required_by": [
+        "anchoring",
+        "band_occupancy",
+        "longest_static_run",
+        "replica_bands",
+        "required_replicas",
+        "segment_labels"
+      ]
+    },
+    {
+      "exists": false,
+      "kind": "delay_distribution",
+      "required_by": [
+        "longest_static_run",
+        "segment_labels"
+      ]
+    },
+    {
+      "exists": false,
+      "kind": "characterization",
+      "required_by": [
+        "provenance.trace_key"
+      ]
+    }
+  ],
+  "band_occupancy": {
+    "buckets_by_required_replicas": {
+      "1": 1,
+      "3": 1,
+      "5": 1
+    },
+    "saturated_buckets": 1,
+    "total_buckets": 3
+  },
+  "behaviour_label": "burst",
+  "demand": {
+    "scale": 1000,
+    "unit": "replica-capacity units",
+    "values": [
+      900,
+      1900,
+      3400
+    ]
+  },
+  "initial_replicas": 1,
+  "longest_static_run": {
+    "buckets": 1,
+    "fraction": {
+      "denominator": 3,
+      "numerator": 1
+    }
+  },
+  "observation_interval_seconds": 10,
+  "provenance": {
+    "characterization_record": "characterization/worldcup98.json",
+    "characterization_record_sha256": "114a010f1c1858c481ca9bfbefbfcf25f9fa2360f92b5a7a40f977f58ebfe5d5",
+    "coverage": {
+      "declared_dense": true,
+      "gap_buckets": 0,
+      "observed_buckets": 30
+    },
+    "interpolation_limit_seconds": null,
+    "native_bucket_seconds": 1,
+    "source_read": [
+      "Datasets/WorldCup/derived/worldcup98_requests_1s.csv",
+      "Datasets/WorldCup/worldcup-readme.txt"
+    ],
+    "source_regenerated_by": "Datasets/scripts/extract_series.py",
+    "split_axis": {
+      "form": "day",
+      "unit_index": 10360,
+      "unit_label": "day 10360"
+    },
+    "trace_key": "worldcup98",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
+    "window": {
+      "first_bucket_epoch_utc": 895104000,
+      "last_bucket_epoch_utc": 895104020,
+      "span_seconds": 30
+    }
+  },
+  "provisional": true,
+  "reaggregation": {
+    "factor": 10,
+    "native_bucket_seconds": 1,
+    "rule": "sum",
+    "target_bucket_seconds": 10
+  },
+  "registration": {
+    "content_sha256": "9e1eb16dfc6dc55be288c49a0ddcd13ceb16acfa670a30de35db4bdfbebb5fc6",
+    "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
+    "scenario_schema_content_sha256": "01c7f96bb2d2d00af2db53a4f27c3004200670c3992cd8a0fbc29884aa9175ec"
+  },
+  "replica_bands": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "edges": [
+      0,
+      1000,
+      1870,
+      2640,
+      3350
+    ],
+    "interval": "[lower, upper)",
+    "maximum_replicas": 5
+  },
+  "replica_bounds": {
+    "maximum": 5,
+    "minimum": 1
+  },
+  "required_replicas": [
+    1,
+    3,
+    5
+  ],
+  "scenario_id": "refusal-base",
+  "scenario_schema_version": 1,
+  "segment_labels": [
+    "untrackable",
+    "trackable",
+    "saturated"
+  ],
+  "source_counts": {
+    "bucket_seconds": 1,
+    "first_bucket_epoch_utc": 895104000,
+    "unit": "requests",
+    "values": [
+      20,
+      18,
+      17,
+      19,
+      18,
+      18,
+      17,
+      19,
+      16,
+      18,
+      40,
+      38,
+      37,
+      39,
+      38,
+      38,
+      37,
+      39,
+      36,
+      38,
+      70,
+      68,
+      67,
+      69,
+      68,
+      68,
+      67,
+      69,
+      66,
+      68
+    ]
+  },
+  "window_span_seconds": 30
+}

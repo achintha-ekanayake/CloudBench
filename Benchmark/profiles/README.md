@@ -50,11 +50,28 @@ role vocabulary, the audit path, and the measurement conventions below.
 ## What a scenario file is
 
 A scenario file is a **committed, self-contained, versioned description of one
-demand series over time**, plus the provenance needed to re-cut it from a
-re-retrieved source archive, plus the statistics that describe its own shape.
-It is not a profile: the profile the runner consumes is *generated* from a
-scenario file and never authored, so a change to the runner's profile schema
-cannot invalidate a frozen scenario.
+demand series over time**, plus the raw source counts of its own window, plus
+the provenance needed to re-cut it from a re-retrieved source archive, plus the
+statistics that describe its own shape. It is not a profile: the profile the
+runner consumes is *generated* from a scenario file and never authored, so a
+change to the runner's profile schema cannot invalidate a frozen scenario.
+
+`scenario-schema.json` and the generated `SCHEMA.md` are the declaration, and
+`scenario_schema.py` is both the validator a later tool imports and a CLI.
+**Self-containment is recomputed, not re-read:** a scenario carries the raw
+counts at its source's native bucket width alongside the derived
+capacity-unit series, and the validator rebuilds the committed series from them
+— re-aggregate by summing, divide by the recorded anchor, compare — and refuses
+any disagreement naming the first disagreeing bucket. That check runs inside
+`make verify` on a checkout with no archive, which is the point: a validator
+that could only check reconstruction with the 31 GB present would check nothing
+in the gate. The archive supplies only the first link of the chain — that the
+carried counts really are the source's — and `--audit` is the only path that
+may read it. **`--audit` is a stub today:** it validates the file, resolves the
+source paths the record names and refuses when they are absent, then reports
+that the re-cut itself is not implemented and exits 1. Nothing in this
+component reads the archive; the comparison the re-cut would feed is pure and
+is graded directly. Recorded in `deferred-work.md`.
 
 Demand is carried in **replica-capacity units** — one unit is one pod's
 measured *sustainable* capacity under the declared SLO, never its maximum
@@ -95,8 +112,22 @@ component will refuse:
 
 - a threshold, range or factor with no named measurement or calibration record;
 - an unknown schema version — it is refused, not best-effort parsed;
-- a scenario whose series cannot be reconstructed from its own provenance block
-  plus the named source, so self-containment is validated rather than asserted;
+- a scenario whose capacity-unit series does not recompute from the raw counts,
+  re-aggregation factor and anchoring parameters the file itself carries, so
+  self-containment is validated rather than asserted — and validated with no
+  archive present;
+- a required replica series that is not reproducible by lookup against the
+  scenario's own band table, including the series a multiplication of units by
+  a per-pod rate would have produced;
+- a band table whose edges are all whole capacity units with no record saying
+  the measurement found them so, and one whose edges are not integers at the
+  series' own fixed-point scale;
+- a scenario carrying a *fixture* capacity table outside the golden-vector
+  directory, checked on the flag and on the path, and a table not flagged a
+  fixture at all, which claims a measurement that does not exist;
+- a scenario whose own fields require a record its dependency list does not
+  name, or whose `provisional` flag disagrees with what those fields imply;
+- a dependency offered a file path instead of a resolved record kind;
 - a source series coarser than the declared observation interval, unless an
   interpolation limit is declared in the file;
 - a measurement-carrying stage paced below the floors `trace-replay/` already
@@ -226,8 +257,14 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `test_criteria.py` | grades the criteria: the threshold model, state precedence, non-substitution, evidence separation, that every score term's field resolves, and that set-level selection reaches a window a per-window ranking would miss |
 | `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
 | `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
+| `scenario_schema.py` | declares the scenario file's shape, validates one, recomputes its series from the chain it carries, and derives whether it is provisional from its own content. Module API plus CLI (`--check`, `--validate`, `--stamp`, `--audit`). **Is** run by `make verify`, for the same reason the two above are |
+| `scenario-schema.json` | the registered declaration — the schema and its document, one hash. The hash Stories that write or read a scenario record alongside the version |
+| `SCHEMA.md` | the generated document. Regenerate it; never edit it |
+| `golden/*.json` | the golden vectors: accepted scenarios and one file per refusal. Inputs, not expectations |
+| `golden/expected.json` | the **hand-written** manifest: every vector's expected outcome with the arithmetic beside it. No tool in this repository writes it |
+| `test_scenario_schema.py` | the schema half of `check-profiles` — the reconstruction arithmetic against hand-computed series, every refusal by key against the manifest, that the vector set discriminates a lookup from a multiplication, the omission attack, and independence from the runner |
 
-Run from `Benchmark/` as `make check-profiles`, which runs all four suites
+Run from `Benchmark/` as `make check-profiles`, which runs all five suites
 and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
 four sibling targets use. All five skip for real; the four siblings printed the
@@ -314,6 +351,90 @@ evidence is never a statement about what one pod of the application serves.
 Admission states are ordered `INVALID > REFUSED > UNDECIDABLE > ADMITTED`, so a
 window failing on measured evidence is not held open pending a record that
 cannot change the failure.
+
+## The scenario file schema and the golden vectors
+
+`scenario-schema.json` is the fourth declaration this component carries, after
+the role vocabulary, the family vocabulary and the admission criteria. It fixes
+the scenario file's shape **before** the four stories that write or read one
+exist, so none of them invents its own and the first frozen hash does not pin
+whichever shape landed first. Like the two declarations before it, the artifact
+and its generated `SCHEMA.md` register under one content hash, and a scenario
+records that hash as well as the schema version — so a scenario paired with a
+later schema is detectable by anyone holding both files.
+
+Three properties are worth knowing before reading a scenario:
+
+- **Both series are fixed-point integers at a scale the file declares**
+  (milli-units unless it says otherwise). The scale is a *representation*
+  choice and the artifact says so in those words: it is three decimal places of
+  notation, not a claim that demand is known to a thousandth of a replica's
+  capacity. A non-integer value in either series is refused, not rounded.
+- **Units to replicas is a lookup, not a multiplication.** The band edges are
+  rows of the measured capacity table and are not the integers; the interval
+  convention is `[lower, upper)`, so a demand value exactly on an edge takes the
+  *higher* replica count, and a closed-upper reading of the same table answers
+  one replica less. A table whose edges are all whole capacity units is refused
+  unless its own record says the measurement found them so — which no record can
+  say today, because the capacity table is another effort's work and does not
+  exist.
+- **Provisionality is derived from the file's content, never read from its own
+  dependency list.** The validator works out which records the file's fields
+  structurally require, resolves each by *kind* against a closed registry, and
+  then checks the carried list and the `provisional` flag against that
+  derivation. A file that simply omits a required record from its list is
+  refused naming the field that required it. Because the discriminability block
+  — segment labels, band occupancy, longest static run — is mandatory, and it
+  requires both the capacity table and a delay percentile, **no non-provisional
+  scenario can be written today, not even by omission.** Any later tool that
+  reads the carried list to decide whether a scenario is final has reintroduced
+  the hole this closes.
+
+**A path that opens is not a record that resolves.** Records resolve by kind,
+not by pointing at a file. `calibration/thresholds/*.yaml` exists and opens;
+`criteria.json` already records that those are warmed-judgement baselines
+measured at one offered rate and not a capacity ceiling, so offering one as the
+capacity table is refused with that reason quoted back.
+
+### The golden vectors
+
+`golden/` holds the vectors and `golden/expected.json` holds their expected
+outcomes. The manifest is **hand-written** and nothing in this repository
+produces it: a manifest regenerated by the validator has exactly the shape of a
+test that asserts self-consistency, and the point of a golden vector is that a
+*second* implementation can be graded against it. Every expected derived
+quantity carries the arithmetic it came from; the one value that is transcribed
+rather than hand-computed is each accepted vector's SHA-256, and the manifest
+says so and states the recipe instead.
+
+Covering every refusal is not enough on its own. If every vector's demand sat
+where a band lookup and a `ceil(units)` multiplication agree, both
+implementations would pass the whole set and the check meant to prove a lookup
+happened would be an existence test. So the vectors carry demand in the gap
+between a band edge and the integer, demand exactly on an edge, and demand whose
+anchoring quotient is inexact — and the manifest records what the wrong
+implementation would have answered beside the right answer.
+
+The capacity table inside the vectors is a **declared fixture**: invented
+numbers, flagged `fixture: true` with a reason stating what they are not,
+chosen so that a lookup and a multiplication disagree. A fixture is not a
+record, so it resolves nothing and every accepted vector is itself provisional.
+Its non-whole-unit edges appear in no benchmark-facing surface of this
+component: `check-profiles` asserts that this README, `SCHEMA.md` and
+`scenario-schema.json` carry none of them. That is the scope of the check, and
+deliberately not wider — the story record that designed the fixture quotes the
+edge list, as a planning artifact may.
+
+Regenerate the declaration with `python3 -I profiles/scenario_schema.py` from
+`Benchmark/`, or check without writing with `--check`. Validate a file with
+`--validate <file>`. Revising the schema moves its hash, so every vector's
+recorded schema hash has to move with it: `--stamp <file>` rewrites a scenario
+file's own registration hashes in place, and the transcribed digests in
+`expected.json` are then updated by hand in the same change. `--stamp` never
+touches the manifest.
+
+**This story commits no scenario file except the golden vectors.** The corpus is
+a later story's output.
 
 ## Measurement conventions
 

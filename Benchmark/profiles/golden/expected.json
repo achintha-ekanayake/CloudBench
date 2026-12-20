@@ -1,0 +1,413 @@
+{
+  "what_this_is": "The hand-written expected outcome of every golden vector in this directory. Each accepted vector records the derived quantities the validator must produce and the arithmetic they were computed from; each refusal vector records the refusal key the validator must raise and the matrix row it stands for.",
+  "no_tool_writes_this_file": "Nothing in this repository generates this manifest. A manifest produced by the validator has the shape of a test that asserts self-consistency: it cannot see an error inside the thing it grades. The expected values below were worked out by hand from the band table and the anchoring rule, which is also what makes them usable to grade a SECOND implementation.",
+  "what_is_transcribed_rather_than_hand_computed": "One value per accepted vector is not hand arithmetic and says so: `content_sha256`. A SHA-256 digest cannot be computed by hand, so what is authored here is the RECIPE (`sha256 of the file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace`) and the digest is transcribed once from a run of that recipe. Every other expected value below -- every demand value, every replica count, every occupancy count, every run length, every refusal key -- was derived by hand from the stated rule and is independent of the validator.",
+  "the_set_must_discriminate": "Covering every matrix row is not enough on its own. If every vector's demand sat where a band lookup and a `ceil(units)` multiplication agree, both implementations would pass the whole set and the band-lookup row would be the existence test this project has already named insufficient. So each accepted vector records `a_multiplication_would_have_answered` beside the lookup's answer and the buckets at which the two differ, and the suite asserts that list is non-empty for at least one vector.",
+  "the_fixture_table": {
+    "edges_are_a_fixture": "Every vector here carries a capacity table flagged `fixture: true`. It is a TEST FIXTURE: invented numbers chosen so that lookup and multiplication disagree over a stated range. It is not a capacity measurement of anything, and its numbers are quoted nowhere outside this directory.",
+    "why_the_edges_are_not_whole_units": "If the edges were whole multiples of the scale, a lookup and `ceil(units)` would agree on every value and the vectors would grade nothing. The table deliberately places three of its five edges between whole units.",
+    "a_fixture_resolves_nothing": "A fixture is not a record, so it does not resolve `capacity_ladder`. Every accepted vector below is therefore itself `provisional: true` and can never be mistaken for a corpus scenario."
+  },
+  "accepted": [
+    {
+      "file": "accept-worldcup98-day10360-lookup-gap.json",
+      "pins": "the band lookup, in the gap between an edge and the integer. This is the vector a validator that multiplies instead of looking up fails.",
+      "trace_key": "worldcup98",
+      "observation_interval_seconds": 10,
+      "native_bucket_seconds": 1,
+      "reaggregation_factor": 10,
+      "aggregated_source_counts": [180, 380, 380, 400, 520, 540, 540, 680, 680, 400, 180, 180],
+      "aggregated_source_counts_arithmetic": "each target bucket is the SUM of its ten raw 1 s buckets, which are written as [b+2, b, b-1, b+1, b, b, b-1, b+1, b-2, b] for b = agg/10 -- the offsets cancel to zero, so the ten sum to 10b. Bucket 0: 20+18+17+19+18+18+17+19+16+18 = 180.",
+      "demand_capacity_units": [900, 1900, 1900, 2000, 2600, 2700, 2700, 3400, 3400, 2000, 900, 900],
+      "demand_arithmetic": "demand[i] = floor(aggregated[i] * scale * denominator / numerator) = floor(aggregated[i] * 1000 * 1 / 200) = aggregated[i] * 5. 180 x 5 = 900; 380 x 5 = 1900; 680 x 5 = 3400. Every quotient here is exact, so floor changes nothing in this vector -- the floor rule is pinned by accept-clarknet-day9375-floor-rounding.json instead.",
+      "band_edges": [0, 1000, 1870, 2640, 3350],
+      "required_replicas": [1, 3, 3, 3, 3, 4, 4, 5, 5, 3, 1, 1],
+      "required_replicas_arithmetic": "required[i] = how many edges are <= demand[i], intervals [lower, upper). 900: only 0 -> 1. 1900: 0, 1000, 1870 -> 3. 2000: 0, 1000, 1870 -> 3. 2600: 0, 1000, 1870 -> 3. 2700: 0, 1000, 1870, 2640 -> 4. 3400: all five -> 5.",
+      "a_multiplication_would_have_answered": [1, 2, 2, 2, 3, 3, 3, 4, 4, 2, 1, 1],
+      "a_multiplication_would_have_answered_arithmetic": "ceil(demand/scale): ceil(0.900)=1, ceil(1.900)=2, ceil(2.000)=2, ceil(2.600)=3, ceil(2.700)=3, ceil(3.400)=4.",
+      "the_two_differ_at_buckets": [1, 2, 3, 5, 6, 7, 8, 9],
+      "and_they_must_differ": "eight of the twelve buckets. A validator implementing ceil(units) rather than a band lookup fails this vector, which is the property the whole set exists to have.",
+      "band_occupancy": {
+        "buckets_by_required_replicas": {"1": 3, "3": 5, "4": 2, "5": 2},
+        "saturated_buckets": 2,
+        "total_buckets": 12
+      },
+      "band_occupancy_arithmetic": "counted off the required series by hand: 1 at buckets 0, 10, 11 -> 3; 3 at buckets 1, 2, 3, 4, 9 -> 5; 4 at buckets 5, 6 -> 2; 5 at buckets 7, 8 -> 2. 3+5+2+2 = 12, which is every bucket. The ceiling is 5 replicas (five edges), so the saturated count is the count of 5s: 2.",
+      "longest_static_run_buckets": 4,
+      "longest_static_run_arithmetic": "runs of constant required count, in order: [1] x1, [3] x4, [4] x2, [5] x2, [3] x1, [1] x2. The longest is 4, at buckets 1..4. Fraction 4/12, carried as an exact pair and never as a float.",
+      "change_point_bucket_indices": [1, 5, 7, 9, 10],
+      "change_point_arithmetic": "the indices at which the required count differs from the previous bucket: 1 (1->3), 5 (3->4), 7 (4->5), 9 (5->3), 10 (3->1).",
+      "segment_labels_the_validator_can_check": "buckets 7 and 8 are at the replica ceiling and must be labelled `saturated`; no other bucket may carry that label. The `trackable` / `untrackable` split of the remaining ten is NOT checkable and is not asserted here -- separating them needs a percentile of a delay distribution that does not exist, which is exactly why this file is provisional.",
+      "provisional": true,
+      "awaiting": ["capacity_ladder", "delay_distribution"],
+      "provisional_arithmetic": "the file carries `replica_bands`, `required_replicas`, `anchoring` and `band_occupancy`, each of which requires `capacity_ladder`; and `segment_labels` and `longest_static_run`, which require `capacity_ladder` AND `delay_distribution`. Neither record exists, so the derived set is {capacity_ladder, delay_distribution} and the derived state is provisional. The flag agrees, so it is accepted; `false` here would be refused.",
+      "content_sha256": "9eaacb3bc9889bf10780e4886f0b42eaa8c5ad33f4c2febcf129a15a74b7480a",
+      "content_sha256_is": "transcribed, not hand-computed. The recipe is sha256 over this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace."
+    },
+    {
+      "file": "accept-worldcup98-day10362-on-the-edge.json",
+      "pins": "the half-open interval convention. Every bucket of this vector sits EXACTLY on a band edge, which is where two implementations of `[lower, upper)` versus `(lower, upper]` differ by one replica.",
+      "trace_key": "worldcup98",
+      "observation_interval_seconds": 10,
+      "native_bucket_seconds": 1,
+      "reaggregation_factor": 10,
+      "aggregated_source_counts": [0, 200, 374, 374, 528, 670],
+      "demand_capacity_units": [0, 1000, 1870, 1870, 2640, 3350],
+      "demand_arithmetic": "aggregated x 1000 / 200 = aggregated x 5: 0, 200x5=1000, 374x5=1870, 528x5=2640, 670x5=3350. Each of the five non-zero values is exactly one of the five band edges, which is the point of this vector.",
+      "bucket_zero_is_measured_zero_demand": "the ten raw counts of bucket 0 are all 0, coverage declares the window dense and `gap_buckets` is 0. That is measured zero demand, not a missing observation, and the two are different facts this component never converts into one another.",
+      "band_edges": [0, 1000, 1870, 2640, 3350],
+      "required_replicas": [1, 2, 3, 3, 4, 5],
+      "required_replicas_arithmetic": "with [lower, upper) an edge belongs to the band ABOVE it, so a value exactly on an edge takes the HIGHER replica count. 0: edges <= 0 is {0} -> 1. 1000: {0, 1000} -> 2. 1870: {0, 1000, 1870} -> 3. 2640: four edges -> 4. 3350: five edges -> 5.",
+      "a_closed_upper_reading_would_have_answered": [1, 1, 2, 2, 3, 4],
+      "a_closed_upper_reading_arithmetic": "under (lower, upper] each of these values would fall in the band BELOW: 1000 in (0, 1000] -> 1, 1870 in (1000, 1870] -> 2, 2640 -> 3, 3350 -> 4. Every bucket but the first differs by one replica, which is why the convention is declared once and pinned here rather than left to a reader.",
+      "a_multiplication_would_have_answered": [0, 1, 2, 2, 3, 4],
+      "a_multiplication_would_have_answered_arithmetic": "ceil(demand/scale): ceil(0)=0, ceil(1.000)=1, ceil(1.870)=2, ceil(2.640)=3, ceil(3.350)=4. Note bucket 0: a multiplication answers ZERO replicas for zero demand, where the lookup answers 1, because the lowest band starts at 0 and a scenario still gives a consumer a replica floor.",
+      "the_two_differ_at_buckets": [0, 1, 2, 3, 4, 5],
+      "band_occupancy": {
+        "buckets_by_required_replicas": {"1": 1, "2": 1, "3": 2, "4": 1, "5": 1},
+        "saturated_buckets": 1,
+        "total_buckets": 6
+      },
+      "band_occupancy_arithmetic": "one bucket at each of 1, 2, 4 and 5, two at 3 (buckets 2 and 3 both sit on 1870). 1+1+2+1+1 = 6. The ceiling is 5, so one saturated bucket: bucket 5.",
+      "longest_static_run_buckets": 2,
+      "longest_static_run_arithmetic": "runs: [1], [2], [3] x2, [4], [5]. The longest is the pair at 3 replicas, buckets 2..3. Fraction 2/6.",
+      "change_point_bucket_indices": [1, 2, 4, 5],
+      "provisional": true,
+      "awaiting": ["capacity_ladder", "delay_distribution"],
+      "content_sha256": "2d313a53e49a4441ee289daa945c670eaa8eccabbf650f8ae9994b2b8415d417",
+      "content_sha256_is": "transcribed, not hand-computed; recipe as above."
+    },
+    {
+      "file": "accept-clarknet-day9375-floor-rounding.json",
+      "pins": "the anchoring rule's declared rounding. Three of its eight buckets have an inexact quotient, so floor and round-half-up produce DIFFERENT committed series and therefore different content hashes. It also exercises a second trace and a re-aggregation factor that is not 10.",
+      "trace_key": "clarknet-http",
+      "observation_interval_seconds": 5,
+      "native_bucket_seconds": 1,
+      "reaggregation_factor": 5,
+      "aggregated_source_counts": [100, 280, 380, 380, 561, 800, 1005, 200],
+      "aggregated_source_counts_arithmetic": "each target bucket is the sum of five raw 1 s buckets written as [b+2, b, b-1, b+1, b-2] for b = agg/5, offsets cancelling to zero, with any remainder added to the last. Bucket 4: 114+112+111+113+111 = 561.",
+      "demand_capacity_units": [333, 933, 1266, 1266, 1870, 2666, 3350, 666],
+      "demand_arithmetic": "demand[i] = floor(aggregated[i] * 1000 / 300). 100000/300 = 333.33 -> 333. 280000/300 = 933.33 -> 933. 380000/300 = 1266.67 -> 1266. 561000/300 = 1870 exactly. 800000/300 = 2666.67 -> 2666. 1005000/300 = 3350 exactly. 200000/300 = 666.67 -> 666.",
+      "round_half_up_would_have_produced": [333, 933, 1267, 1267, 1870, 2667, 3350, 667],
+      "and_it_differs_at_buckets": [2, 3, 5, 7],
+      "why_that_matters": "four of eight committed values move under the other rounding rule, so the file's own content hash moves with them. That is why the rule is declared in the artifact and pinned by a vector, rather than left to whichever rounding a language's division happens to do.",
+      "band_edges": [0, 1000, 1870, 2640, 3350],
+      "required_replicas": [1, 1, 2, 2, 3, 4, 5, 1],
+      "required_replicas_arithmetic": "333 and 933: edges <= them is {0} -> 1. 1266: {0, 1000} -> 2. 1870: {0, 1000, 1870} -> 3 (exactly on an edge, so the higher count). 2666: {0, 1000, 1870, 2640} -> 4. 3350: all five -> 5. 666: {0} -> 1.",
+      "a_multiplication_would_have_answered": [1, 1, 2, 2, 2, 3, 4, 1],
+      "a_multiplication_would_have_answered_arithmetic": "ceil(0.333)=1, ceil(0.933)=1, ceil(1.266)=2, ceil(1.870)=2, ceil(2.666)=3, ceil(3.350)=4, ceil(0.666)=1.",
+      "the_two_differ_at_buckets": [4, 5, 6],
+      "band_occupancy": {
+        "buckets_by_required_replicas": {"1": 3, "2": 2, "3": 1, "4": 1, "5": 1},
+        "saturated_buckets": 1,
+        "total_buckets": 8
+      },
+      "band_occupancy_arithmetic": "1 at buckets 0, 1, 7 -> 3; 2 at buckets 2, 3 -> 2; 3 at bucket 4; 4 at bucket 5; 5 at bucket 6. 3+2+1+1+1 = 8. One bucket at the ceiling of 5.",
+      "longest_static_run_buckets": 2,
+      "longest_static_run_arithmetic": "runs: [1] x2, [2] x2, [3], [4], [5], [1]. Two runs tie at 2 buckets; the longest is 2. Fraction 2/8.",
+      "change_point_bucket_indices": [2, 4, 5, 6, 7],
+      "provisional": true,
+      "awaiting": ["capacity_ladder", "delay_distribution"],
+      "content_sha256": "1e6f9f24ecd46d84eb954fce0a860a770d89fe407ff7ba3c780e4324f82d2f37",
+      "content_sha256_is": "transcribed, not hand-computed; recipe as above."
+    }
+  ],
+  "refused": [
+    {
+      "file": "refuse-unknown-schema-version.json",
+      "refusal_key": "unknown_scenario_schema_version",
+      "matrix_row": "A file carrying an unknown version -- refused, never best-effort parsed, and never partially validated first.",
+      "why": "the file declares version 2. Everything else in it is well formed, so a validator that parsed first and checked the version afterwards would accept it."
+    },
+    {
+      "file": "refuse-missing-schema-version.json",
+      "refusal_key": "missing_scenario_schema_version",
+      "matrix_row": "A file carrying no version field at all -- refused, distinctly from \"unknown version\".",
+      "why": "two different facts for whoever gets the message: this is not a scenario file, versus this is one I cannot read. The keys are different so a caller can tell them apart."
+    },
+    {
+      "file": "refuse-missing-observation-interval.json",
+      "refusal_key": "missing_observation_interval_seconds",
+      "matrix_row": "A file with no `observation_interval_seconds` -- refused, nothing defaults the interval.",
+      "why": "the interval is unsettled: a 1 s series is finer than both the metric window and the scrape interval, and the record that would settle it does not exist. So it is carried as data and its absence has its own refusal key rather than the generic missing-field one."
+    },
+    {
+      "file": "refuse-span-disagrees-with-series-length.json",
+      "refusal_key": "span_interval_and_series_length_disagree",
+      "matrix_row": "Series length x interval != declared span -- refused; the three are checked against each other, not trusted.",
+      "why": "`window_span_seconds` says 40 s while the window block says 30 s and 3 buckets at 10 s is 30 s. Two of the three agree and the third does not, which is the only way this is caught."
+    },
+    {
+      "file": "refuse-recomputed-series-disagrees.json",
+      "refusal_key": "recomputed_series_disagrees_with_the_committed_series",
+      "matrix_row": "`demand_capacity_units` recomputed from the carried raw counts disagrees with the committed series -- refused. This is the self-containment check, and it runs with no archive present.",
+      "why": "one raw 1 s count in target bucket 0 is 7 higher than the series it was summed from, so the bucket re-aggregates to 187 and anchors to 935 against a committed 900. The refusal names bucket 0."
+    },
+    {
+      "file": "refuse-target-width-finer-than-native.json",
+      "refusal_key": "target_bucket_width_finer_than_the_native_width",
+      "matrix_row": "A target width finer than native is refused.",
+      "why": "the window declares a 60 s observation interval over a source whose committed record carries a 3600 s native bucket. Nothing here interpolates, so the finer target is refused outright rather than filled. The interpolation limit IS declared in this vector, which is what makes the refusal about the width rather than about the limit."
+    },
+    {
+      "file": "refuse-coarser-source-without-interpolation-limit.json",
+      "refusal_key": "coarser_source_without_a_declared_interpolation_limit",
+      "matrix_row": "A coarser source with no declared interpolation limit -- refused.",
+      "why": "the source's own committed record declares an interpolation limit and this window declares none. The two rows above and here are not the same check: a coarser source is admissible WITH the declared limit at a width no finer than its own, and inadmissible without it at any width."
+    },
+    {
+      "file": "refuse-required-replicas-is-the-ceiling-series.json",
+      "refusal_key": "required_replicas_is_not_a_band_lookup",
+      "matrix_row": "`required_replicas` not reproducible by band lookup from `demand_capacity_units` and the carried band table -- refused. This is what proves a lookup happened rather than a multiplication.",
+      "why": "the required series carried is exactly ceil(demand/scale) -- [1, 2, 4] for demand [900, 1900, 3400] -- which is the file a multiplication by a per-pod rate would have produced. Its occupancy, annotations and labels are all internally consistent WITH that wrong series, so nothing but the lookup check catches it. The refusal names bucket 1 (2 carried, 3 by lookup) and says the series is ceil(demand/scale)."
+    },
+    {
+      "file": "refuse-band-edges-assumed-whole-units.json",
+      "refusal_key": "band_edges_assumed_to_be_whole_capacity_units",
+      "matrix_row": "A band table whose edges are exactly the integers, with a source that does not say so -- refused; the edges are data from the capacity record, never assumed.",
+      "why": "edges [0, 1000, 2000, 3000, 4000] at scale 1000 are the integers. Co-located replicas do not serve N times one pod's rate, so a table that says they do is making the assumption this schema exists to forbid. No record can license it today, because no capacity record exists."
+    },
+    {
+      "file": "refuse-band-edge-not-an-integer.json",
+      "refusal_key": "band_edge_is_not_an_integer_at_the_declared_scale",
+      "matrix_row": "A band table whose edges are not integers at the series' own declared fixed-point scale -- refused; otherwise \"exactly on an edge\" is a float comparison and two implementations can differ by one replica.",
+      "why": "edge 2 is 1870.5. Note this is a DIFFERENT rule from the row above and the two are easily confused: this one says each edge must be a whole number of the series' fixed-point units; that one says the edges must not all be whole CAPACITY units."
+    },
+    {
+      "file": "refuse-unknown-behaviour-label.json",
+      "refusal_key": "behaviour_label_outside_the_declared_vocabulary",
+      "matrix_row": "A behaviour label outside `vocabulary.json`'s ten families -- refused, naming the vocabulary's content hash it was checked against.",
+      "why": "the label is `spiky`. The refusal message lists the ten declared families and names the registered vocabulary hash the check was made under."
+    },
+    {
+      "file": "refuse-unknown-segment-label.json",
+      "refusal_key": "segment_label_outside_the_declared_vocabulary",
+      "matrix_row": "A segment label outside `trackable` / `untrackable` / `saturated` -- refused.",
+      "why": "bucket 0 is labelled `tracking`."
+    },
+    {
+      "file": "refuse-ceiling-bucket-not-saturated.json",
+      "refusal_key": "saturated_label_missing_at_the_replica_ceiling",
+      "matrix_row": "A bucket at the replica ceiling labelled anything but `saturated` is refused, since `saturated` takes precedence.",
+      "why": "bucket 2 requires 5 of 5 replicas and is labelled `untrackable`."
+    },
+    {
+      "file": "refuse-saturated-label-below-the-ceiling.json",
+      "refusal_key": "saturated_label_below_the_replica_ceiling",
+      "matrix_row": "the other direction of the same precedence rule.",
+      "why": "bucket 0 requires 1 of 5 replicas and is labelled `saturated`. Precedence decides which label wins AT the ceiling; it does not licence the label below it. A rule that only refused the first direction could be satisfied by inventing the label somewhere else."
+    },
+    {
+      "file": "refuse-band-occupancy-incomplete.json",
+      "refusal_key": "band_occupancy_does_not_account_for_every_bucket",
+      "matrix_row": "Band occupancy fractions that do not account for every bucket -- refused; occupancy is checked as exact bucket counts, never as floats summing to 1.",
+      "why": "the entry for 5 replicas is deleted, so the counts sum to 2 for a 3-bucket series."
+    },
+    {
+      "file": "refuse-band-occupancy-as-fractions.json",
+      "refusal_key": "band_occupancy_is_not_integer_counts",
+      "matrix_row": "the same row, from the other side: occupancy offered as fractions rather than as counts.",
+      "why": "the occupancy is {0.3333, 0.3333, 0.3334}, which sums to 1.0 and accounts for nothing. Floats summing to 1 are exactly what this rule refuses, and a checker that only verified the sum would pass this file."
+    },
+    {
+      "file": "refuse-longest-static-run-disagrees.json",
+      "refusal_key": "longest_static_run_disagrees_with_the_series",
+      "matrix_row": "the carried discriminability statistics checked as exact bucket counts.",
+      "why": "the file records a longest static run of 2 buckets; the required series [1, 3, 5] has no two adjacent equal values, so its longest run is 1."
+    },
+    {
+      "file": "refuse-annotations-disagree.json",
+      "refusal_key": "annotations_disagree_with_the_series",
+      "matrix_row": "annotations for change points and plateaus, checked against the series rather than believed.",
+      "why": "the file records change points [1]; the required series [1, 3, 5] changes at buckets 1 AND 2."
+    },
+    {
+      "file": "refuse-missing-discriminability-block.json",
+      "refusal_key": "missing_discriminability_block",
+      "matrix_row": "A file carrying no discriminability block (segment labels, band occupancy, longest static run) -- refused; the block is mandatory, which is what makes every scenario structurally depend on the two missing records.",
+      "why": "`segment_labels` is absent. This is the other half of closing the omission attack: if the block were optional, a file could shed its dependency on the delay record by shedding the field rather than by editing the list."
+    },
+    {
+      "file": "refuse-dependency-list-omits-the-delay-record.json",
+      "refusal_key": "dependency_list_omits_a_structurally_required_record",
+      "matrix_row": "A dependency list omitting a record the file's own fields structurally require -- refused, naming the field that requires it.",
+      "why": "THE OMISSION ATTACK. The `delay_distribution` entry is simply deleted from `awaiting`; nothing else changes and the file still says `provisional: true`. The required set is derived from the fields the file carries, so the refusal names `longest_static_run` and `segment_labels` as the fields that require the record, and does not depend on the list having mentioned it."
+    },
+    {
+      "file": "refuse-provisional-false.json",
+      "refusal_key": "provisional_flag_claims_final_while_a_required_record_is_absent",
+      "matrix_row": "`provisional: false` while any structurally required record is absent -- refused, whether or not the file's own list names it. Also: a golden vector built on the fixture table claiming `provisional: false` -- refused, because a fixture is not a record and resolves nothing.",
+      "why": "only the flag lies here: the carried list is left intact and honest, naming both missing records. The refusal must not depend on the list having omitted anything, so the flag is compared against the derivation BEFORE the list is read."
+    },
+    {
+      "file": "refuse-provisional-true-with-no-dependency.json",
+      "refusal_key": "provisional_without_a_named_dependency",
+      "matrix_row": "`provisional: true` with an empty or unnamed dependency list -- refused; a marked state must say what it is waiting for.",
+      "why": "`awaiting` is empty. A marked state that says nothing about what it awaits is a flag nobody can act on."
+    },
+    {
+      "file": "refuse-unknown-record-kind.json",
+      "refusal_key": "dependency_names_an_unknown_record_kind",
+      "matrix_row": "A dependency naming a record of an unknown kind -- refused; records resolve by kind against a closed registry.",
+      "why": "the list names `per_pod_rate`, which is not in the registry. The registry is closed precisely so a new kind cannot arrive unnoticed and resolve by default."
+    },
+    {
+      "file": "refuse-thresholds-yaml-as-the-capacity-ladder.json",
+      "refusal_key": "a_path_that_opens_is_not_a_record_that_resolves",
+      "matrix_row": "A dependency resolved by pointing at a file that exists but is the wrong record -- e.g. `calibration/thresholds/*.yaml` offered as the capacity ladder -- refused.",
+      "why": "the `capacity_ladder` entry offers `calibration/thresholds/go.yaml`. That file exists and opens. It carries a warmed-judgement baseline measured at ONE offered rate, which the registered criteria already record as a warm-detection signal and not a capacity ceiling. The refusal quotes that reason back. Existence of a path is not resolution of a record, and this vector is what makes that a refusal rather than an argument."
+    },
+    {
+      "file": "refuse-awaiting-names-a-resolved-record.json",
+      "refusal_key": "awaiting_names_a_record_that_resolves",
+      "matrix_row": "the carried list is checked in both directions, not only for omissions.",
+      "why": "the list claims to be waiting for `characterization`, which resolves as profiles/characterization/<trace-key>.json. A list that may name anything is a list that describes nothing."
+    },
+    {
+      "file": "refuse-awaiting-required-by-does-not-require-it.json",
+      "refusal_key": "awaiting_required_by_does_not_require_it",
+      "matrix_row": "the same, for the per-entry justification.",
+      "why": "the `delay_distribution` entry claims `replica_bands` requires it. `replica_bands` requires only the capacity ladder, so the claim is false and the entry's `required_by` would otherwise be decorative text nothing grades."
+    },
+    {
+      "file": "refuse-non-integer-series-value.json",
+      "refusal_key": "non_integer_value_in_a_series",
+      "matrix_row": "A non-integer value in either series -- refused; the series are fixed-point integers at the declared scale, and nothing rounds.",
+      "why": "demand bucket 0 is 900.0. It is numerically equal to 900 and serializes differently, so a validator that compared values rather than types would accept a file whose content hash no second implementation reproduces."
+    },
+    {
+      "file": "refuse-missing-scale.json",
+      "refusal_key": "missing_or_invalid_fixed_point_scale",
+      "matrix_row": "A unit series with no declared scale -- refused; the scale is data, like the interval.",
+      "why": "`demand.scale` is absent, so no reader can say whether 1900 is 1.9 units or 1900."
+    },
+    {
+      "file": "refuse-scale-not-a-positive-integer.json",
+      "refusal_key": "missing_or_invalid_fixed_point_scale",
+      "matrix_row": "the other half of the same row: a scale that is not a positive integer.",
+      "why": "`demand.scale` is 0, which would make every band comparison a division by zero or a meaningless one."
+    },
+    {
+      "file": "refuse-fixture-table-outside-golden.json",
+      "refusal_key": "fixture_capacity_table_outside_the_golden_vector_directory",
+      "validate_as_path": "profiles/scenarios/tuning/worldcup98--day-10360--895104000.json",
+      "matrix_row": "A scenario carrying a *fixture* capacity table outside the golden-vector directory -- refused; checked on the flag AND on the path, so neither alone admits one.",
+      "why": "this vector is a well-formed, otherwise acceptable scenario. Validated at its own path inside profiles/golden/ it is ACCEPTED; validated at the corpus path above it is refused. The file is the same file -- what differs is only where it sits, which is what makes the path half of the rule real rather than decorative. The suite validates it both ways."
+    },
+    {
+      "file": "refuse-band-table-not-flagged-fixture.json",
+      "refusal_key": "derived_from_claims_a_record_that_does_not_exist",
+      "matrix_row": "the other half of the fixture rule: dropping the flag must not admit a table either.",
+      "why": "the table claims to derive from `capacity_ladder` with `fixture: false`. That is a claim to a measurement that does not exist, so it is refused wherever it sits. Between this and the row above, neither the flag alone nor the path alone can admit a fixture, and nor can dropping the flag admit an unmeasured table."
+    },
+    {
+      "file": "refuse-fixture-table-without-a-reason.json",
+      "refusal_key": "fixture_table_without_a_stated_reason",
+      "matrix_row": "a fixture is flagged AND reasoned, stating what it is not.",
+      "why": "`fixture: true` with no `fixture_reason`. A flag with no reason beside it is a number that will be quoted as capacity the first time someone reads the file without reading this manifest."
+    },
+    {
+      "file": "refuse-edited-after-registration.json",
+      "refusal_key": "content_hash_mismatch",
+      "matrix_row": "A file edited by hand after registration -- refused, both hashes reported.",
+      "why": "the file was registered and then `initial_replicas` was changed from 1 to 2. The refusal reports the stated hash and the actual one, as the vocabulary and criteria artifacts already do."
+    },
+    {
+      "file": "refuse-schema-hash-mismatch.json",
+      "refusal_key": "scenario_schema_content_hash_mismatch",
+      "matrix_row": "a scenario records the schema hash as well as the schema version, so a scenario paired with a later schema is detectable by anyone holding both files.",
+      "why": "the recorded schema hash is sixty-four zeroes. The file's own content hash is still correct, because the schema hash sits inside the `registration` block the content hash excludes -- which is deliberate, so revising the schema does not rewrite every frozen scenario hash. The freeze pins the PAIR."
+    },
+    {
+      "file": "refuse-window-spans-a-coverage-gap.json",
+      "refusal_key": "window_spans_a_coverage_gap",
+      "matrix_row": "A window spanning a coverage gap in its source -- refused at validation, before any annotation is read.",
+      "why": "coverage declares 4 unobserved buckets. A missing observation is never an observed zero: filling them would manufacture idle the trace never showed. Refused in the coverage stage, which runs before the discriminability stage, so no annotation computed over filled buckets is ever interpreted."
+    },
+    {
+      "file": "refuse-window-straddles-two-axis-units.json",
+      "refusal_key": "window_straddles_two_units_of_the_declared_split_axis",
+      "matrix_row": "A window straddling two units of its source's declared split axis -- refused, citing the axis form (`day` / `day_file` / `entity`) from `vocabulary.json`.",
+      "why": "the window starts at epoch 895103990, 10 s before the start of day 10360, and runs 30 s. Its first bucket falls in day 10359 and its last in day 10360. The registered axis form for this source is `day`, so two windows sharing source data must not be producible -- and a window that straddles two days is the first way they would be."
+    },
+    {
+      "file": "refuse-source-has-no-split-axis.json",
+      "refusal_key": "source_has_no_declared_split_axis",
+      "matrix_row": "the same rule where the registered axis form is `none`.",
+      "why": "the source is one of the two undecoded traces, whose registered axis form is `none`. No window can be drawn on it at all, so the refusal comes before anything about its series -- which it has to, because that record carries no native bucket width either."
+    },
+    {
+      "file": "refuse-trace-key-not-in-any-record.json",
+      "refusal_key": "trace_key_resolves_in_no_committed_characterization_record",
+      "matrix_row": "a scenario naming a trace key resolves to a committed characterization record -- the declared paths are asserted to resolve, not merely refused when unresolvable.",
+      "why": "the key is `worldcup2026`. The refusal lists the keys that do resolve."
+    },
+    {
+      "file": "refuse-characterization-record-hash-mismatch.json",
+      "refusal_key": "characterization_record_hash_mismatch",
+      "matrix_row": "the same row's second half: the recorded record hash matches the record.",
+      "why": "the recorded hash is sixty-four zeroes. Without this check a scenario could cite a record it was never built from."
+    },
+    {
+      "file": "refuse-provenance-contradicts-the-record.json",
+      "refusal_key": "provenance_contradicts_the_committed_record",
+      "matrix_row": "the provenance block's copied fields are checked against the record, not trusted.",
+      "why": "`source_regenerated_by` says Datasets/scripts/other.py and the committed record says something else. A copied field nothing compares is a field that drifts."
+    },
+    {
+      "file": "refuse-vocabulary-hash-mismatch.json",
+      "refusal_key": "vocabulary_content_hash_mismatch",
+      "matrix_row": "a scenario records the vocabulary hash, so nobody can pair one version of a declaration with another version of a consumer and have nothing object.",
+      "why": "the recorded vocabulary hash is sixty-four zeroes."
+    },
+    {
+      "file": "refuse-interpolation-limit-for-a-source-that-needs-none.json",
+      "refusal_key": "interpolation_limit_declared_for_a_source_that_needs_none",
+      "matrix_row": "the other direction of the coarser-source row: a limit nothing requires is a parameter with no source.",
+      "why": "the window declares a 60 s interpolation limit over a source whose committed record declares none. Until this check existed a window over a 1 s source could declare any limit it liked, unread -- which is the same defect as the limit going unchecked on a coarse source, one direction over."
+    },
+    {
+      "file": "refuse-anchor-is-not-a-positive-rational.json",
+      "refusal_key": "anchor_is_not_a_positive_rational",
+      "matrix_row": "No invented numbers: every parameter in a scenario names the record it came from, and the arithmetic it feeds has to be defined.",
+      "why": "the anchor is 0/1, so the conversion from source counts to capacity units divides by zero. Carries its own key rather than being reported as a record-resolution failure, which is what it said before and is a different fault entirely."
+    },
+    {
+      "file": "refuse-anchoring-rounding-is-not-floor.json",
+      "refusal_key": "anchoring_rounding_is_not_floor",
+      "matrix_row": "a scenario repeats the anchoring rule and its rounding so a reader can apply the conversion without the artifact in hand; a field carried for a second implementation to trust and trusted by nothing here can say anything.",
+      "why": "the file declares `round_half_up` and carries a series built by `floor`. Nothing else about it is wrong, so it validated clean until this check existed -- and a second implementation trusting the field would have computed [935, 1900, 3400] where the committed series carries [900, 1900, 3400] on any bucket whose quotient is inexact. The same defect as `reaggregation.rule` stating `mean`, and it gets the same treatment."
+    },
+    {
+      "file": "refuse-anchoring-rule-is-not-the-declared-rule.json",
+      "refusal_key": "anchoring_rule_is_not_the_declared_rule",
+      "matrix_row": "the other half of the same row.",
+      "why": "the file states an anchoring rule that rounds and drops the denominator. The rule string is the thing a reader without this artifact applies, so a file stating one rule and carrying a series built by another is a file no second implementation can reproduce."
+    },
+    {
+      "file": "refuse-reaggregation-rule-is-not-sum.json",
+      "refusal_key": "reaggregation_rule_is_not_sum",
+      "matrix_row": "The carried raw counts at the source's native width re-aggregate to the target width by summing.",
+      "why": "the file declares `mean`. Averaging would make a coarser bucket a rate rather than a count, and this component declares exactly one re-aggregation rule."
+    }
+  ],
+  "rows_with_no_file_of_their_own": [
+    {
+      "matrix_row": "Two scenarios whose observation intervals differ -- the comparison helper refuses to pool them.",
+      "refusal_key": "incomparable_observation_intervals",
+      "graded_by": "the suite offers accept-worldcup98-day10360-lookup-gap.json (10 s) and accept-clarknet-day9375-floor-rounding.json (5 s) to the comparison helper and asserts it refuses, and offers the two worldcup vectors (both 10 s) and asserts it does not. A refusal that fires on every pair would be indistinguishable from a helper that refuses everything.",
+      "why_no_file": "the row is about a pair, not about a file."
+    },
+    {
+      "matrix_row": "The archive is absent -- every check above still runs. Only `--audit` needs it, and `make verify` never passes it.",
+      "graded_by": "every accepted vector above is validated inside the gate, on a checkout with no archive, and the self-containment check is one of the stages that runs. The suite also asserts the gate's own recipe does not pass --audit.",
+      "why_no_file": "the row is about the environment, not about a file."
+    },
+    {
+      "matrix_row": "`--audit` with the archive present, raw counts disagreeing with a re-cut -- refused, naming the first disagreeing bucket.",
+      "refusal_key": "audit_raw_counts_disagree_with_the_source",
+      "graded_by": "the suite calls `audit_raw_counts` -- the pure comparison --audit would feed -- against a synthetic re-cut that differs at a known bucket, and asserts the refusal names that bucket and not an earlier or later one.",
+      "why_no_file": "a vector for this row would need the 31 GB archive, which is an audit path and is not in this repository. Splitting the comparison out as a pure function is what makes the row gradeable without it."
+    }
+  ]
+}

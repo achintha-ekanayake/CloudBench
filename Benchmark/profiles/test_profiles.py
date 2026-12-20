@@ -22,8 +22,13 @@ own files rather than against fixtures copied in here:
   * the benchmark-facing documents stay benchmark-facing: they never name an
     autoscaler, an autoscaler product, or a specific scaling policy (SPEC.md,
     Constraint "Benchmark-facing documentation never names an autoscaler").
-    Four surfaces are held to it -- README.md, CHARACTERIZATION.md, and the
-    two dataset documents, plus the Datasets/ comment block of .gitignore.
+    Eleven surfaces are held to it -- README.md, CHARACTERIZATION.md,
+    VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
+    SCHEMA.md and scenario-schema.json, the golden vectors, the two dataset
+    documents, and the Datasets/ comment block of .gitignore. The registered
+    artifacts and the vectors are checked as well as the documents, because a
+    term that reaches one of those reaches every consumer of the declaration
+    and not only a human reader.
 
 The failure branches are exercised by taking the repository's real parsed
 state and mutating exactly one thing in it, so the teeth are proved without
@@ -44,6 +49,9 @@ FAMILY_VOCABULARY_DOC = os.path.join(HERE, "VOCABULARY.md")
 FAMILY_VOCABULARY_ARTIFACT = os.path.join(HERE, "vocabulary.json")
 ADMISSION_CRITERIA_DOC = os.path.join(HERE, "CRITERIA.md")
 ADMISSION_CRITERIA_ARTIFACT = os.path.join(HERE, "criteria.json")
+SCENARIO_SCHEMA_DOC = os.path.join(HERE, "SCHEMA.md")
+SCENARIO_SCHEMA_ARTIFACT = os.path.join(HERE, "scenario-schema.json")
+GOLDEN_DIR = os.path.join(HERE, "golden")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
 GITIGNORE = os.path.join(REPO_ROOT, ".gitignore")
@@ -437,7 +445,8 @@ def check_must_stay_ignored(entries, tracked=None):
 # nothing is green and unrun, which this repo has shipped before: four sibling
 # targets printed a skip notice and then failed with error 127 for months.
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
-                   "test_vocabulary.py", "test_criteria.py")
+                   "test_vocabulary.py", "test_criteria.py",
+                   "test_scenario_schema.py")
 
 
 def check_make_wiring(makefile_text):
@@ -550,6 +559,12 @@ class RepositoryState(unittest.TestCase):
         cls.admission_criteria_artifact = (
             read(ADMISSION_CRITERIA_ARTIFACT)
             if os.path.exists(ADMISSION_CRITERIA_ARTIFACT) else None)
+        cls.scenario_schema_doc = (read(SCENARIO_SCHEMA_DOC)
+                                   if os.path.exists(SCENARIO_SCHEMA_DOC)
+                                   else None)
+        cls.scenario_schema_artifact = (
+            read(SCENARIO_SCHEMA_ARTIFACT)
+            if os.path.exists(SCENARIO_SCHEMA_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -740,13 +755,41 @@ class RepositoryState(unittest.TestCase):
                  "vocabulary.py"),
                 ("CRITERIA.md", self.admission_criteria_doc, "criteria.py"),
                 ("criteria.json", self.admission_criteria_artifact,
-                 "criteria.py")):
+                 "criteria.py"),
+                ("SCHEMA.md", self.scenario_schema_doc,
+                 "scenario_schema.py"),
+                ("scenario-schema.json", self.scenario_schema_artifact,
+                 "scenario_schema.py")):
             self.assertIsNotNone(
                 text,
                 "%s is not committed, so that declaration is held to "
                 "nothing. Generate it with profiles/%s" % (label, tool))
             errors = check_no_autoscaler_terms(text, label=label)
             self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_golden_vectors_never_name_an_autoscaler(self):
+        """The vectors are benchmark-facing too, and there are many of them.
+
+        They are committed data a later story's tooling reads, so a term that
+        reaches one reaches every consumer of the schema. The directory is
+        swept rather than a named list, so a vector added later is covered
+        without anyone remembering to add it here.
+        """
+        self.assertTrue(os.path.isdir(GOLDEN_DIR),
+                        "profiles/golden/ does not exist, so the golden "
+                        "vectors are held to nothing. Build them with "
+                        "profiles/scenario_schema.py's story")
+        names = sorted(n for n in os.listdir(GOLDEN_DIR)
+                       if n.endswith(".json"))
+        self.assertTrue(names, "profiles/golden/ holds no vectors")
+        self.assertIn("expected.json", names,
+                      "the hand-written manifest is not committed")
+        errors = []
+        for name in names:
+            errors += check_no_autoscaler_terms(
+                read(os.path.join(GOLDEN_DIR, name)),
+                label="golden/%s" % name)
+        self.assertEqual([], errors, "\n".join(errors))
 
     def test_the_dataset_documents_never_name_an_autoscaler(self):
         errors = []

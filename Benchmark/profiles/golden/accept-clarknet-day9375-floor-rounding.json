@@ -1,0 +1,242 @@
+{
+  "anchoring": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "rounding": "floor",
+    "rule": "demand.values[i] = floor(aggregated[i] * demand.scale * anchoring.source_counts_per_capacity_unit.denominator / anchoring.source_counts_per_capacity_unit.numerator)",
+    "source_counts_per_capacity_unit": {
+      "denominator": 1,
+      "numerator": 300
+    }
+  },
+  "annotations": {
+    "change_point_bucket_indices": [
+      2,
+      4,
+      5,
+      6,
+      7
+    ],
+    "plateaus": [
+      {
+        "first_bucket_index": 0,
+        "last_bucket_index": 1,
+        "required_replicas": 1
+      },
+      {
+        "first_bucket_index": 2,
+        "last_bucket_index": 3,
+        "required_replicas": 2
+      },
+      {
+        "first_bucket_index": 4,
+        "last_bucket_index": 4,
+        "required_replicas": 3
+      },
+      {
+        "first_bucket_index": 5,
+        "last_bucket_index": 5,
+        "required_replicas": 4
+      },
+      {
+        "first_bucket_index": 6,
+        "last_bucket_index": 6,
+        "required_replicas": 5
+      },
+      {
+        "first_bucket_index": 7,
+        "last_bucket_index": 7,
+        "required_replicas": 1
+      }
+    ]
+  },
+  "awaiting": [
+    {
+      "exists": false,
+      "kind": "capacity_ladder",
+      "required_by": [
+        "anchoring",
+        "band_occupancy",
+        "longest_static_run",
+        "replica_bands",
+        "required_replicas",
+        "segment_labels"
+      ]
+    },
+    {
+      "exists": false,
+      "kind": "delay_distribution",
+      "required_by": [
+        "longest_static_run",
+        "segment_labels"
+      ]
+    }
+  ],
+  "band_occupancy": {
+    "buckets_by_required_replicas": {
+      "1": 3,
+      "2": 2,
+      "3": 1,
+      "4": 1,
+      "5": 1
+    },
+    "saturated_buckets": 1,
+    "total_buckets": 8
+  },
+  "behaviour_label": "ramp",
+  "demand": {
+    "scale": 1000,
+    "unit": "replica-capacity units",
+    "values": [
+      333,
+      933,
+      1266,
+      1266,
+      1870,
+      2666,
+      3350,
+      666
+    ]
+  },
+  "initial_replicas": 1,
+  "longest_static_run": {
+    "buckets": 2,
+    "fraction": {
+      "denominator": 8,
+      "numerator": 2
+    }
+  },
+  "observation_interval_seconds": 5,
+  "provenance": {
+    "characterization_record": "characterization/clarknet-http.json",
+    "characterization_record_sha256": "0470e520aca53478b4d24a34c05d7cca4413616787c0f9e24926aab0d54f973c",
+    "coverage": {
+      "declared_dense": true,
+      "gap_buckets": 0,
+      "observed_buckets": 40
+    },
+    "interpolation_limit_seconds": null,
+    "native_bucket_seconds": 1,
+    "source_read": [
+      "Datasets/ClarkNet/derived/clarknet_requests_1s.csv"
+    ],
+    "source_regenerated_by": "Datasets/scripts/extract_series.py",
+    "split_axis": {
+      "form": "day",
+      "unit_index": 9375,
+      "unit_label": "day 9375"
+    },
+    "trace_key": "clarknet-http",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
+    "window": {
+      "first_bucket_epoch_utc": 810000000,
+      "last_bucket_epoch_utc": 810000035,
+      "span_seconds": 40
+    }
+  },
+  "provisional": true,
+  "reaggregation": {
+    "factor": 5,
+    "native_bucket_seconds": 1,
+    "rule": "sum",
+    "target_bucket_seconds": 5
+  },
+  "registration": {
+    "content_sha256": "1e6f9f24ecd46d84eb954fce0a860a770d89fe407ff7ba3c780e4324f82d2f37",
+    "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
+    "scenario_schema_content_sha256": "01c7f96bb2d2d00af2db53a4f27c3004200670c3992cd8a0fbc29884aa9175ec"
+  },
+  "replica_bands": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "edges": [
+      0,
+      1000,
+      1870,
+      2640,
+      3350
+    ],
+    "interval": "[lower, upper)",
+    "maximum_replicas": 5
+  },
+  "replica_bounds": {
+    "maximum": 5,
+    "minimum": 1
+  },
+  "required_replicas": [
+    1,
+    1,
+    2,
+    2,
+    3,
+    4,
+    5,
+    1
+  ],
+  "scenario_id": "accept-clarknet-day9375-floor-rounding",
+  "scenario_schema_version": 1,
+  "segment_labels": [
+    "untrackable",
+    "untrackable",
+    "trackable",
+    "trackable",
+    "untrackable",
+    "untrackable",
+    "saturated",
+    "untrackable"
+  ],
+  "source_counts": {
+    "bucket_seconds": 1,
+    "first_bucket_epoch_utc": 810000000,
+    "unit": "requests",
+    "values": [
+      22,
+      20,
+      19,
+      21,
+      18,
+      58,
+      56,
+      55,
+      57,
+      54,
+      78,
+      76,
+      75,
+      77,
+      74,
+      78,
+      76,
+      75,
+      77,
+      74,
+      114,
+      112,
+      111,
+      113,
+      111,
+      162,
+      160,
+      159,
+      161,
+      158,
+      203,
+      201,
+      200,
+      202,
+      199,
+      42,
+      40,
+      39,
+      41,
+      38
+    ]
+  },
+  "window_span_seconds": 40
+}
