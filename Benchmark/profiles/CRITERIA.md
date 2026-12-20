@@ -2,7 +2,7 @@
 
 # Window admission criteria and the diversity score
 
-Registered under content hash `3069446676279d907de3b37b5d7e81367c00bb431558e3797c612e4e5c3803be`.
+Registered under content hash `2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab`.
 
 Built against vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`. The criteria are read against a specific family vocabulary; without that hash a consumer could pair these criteria with a later vocabulary whose families had moved, and nothing would object.
 
@@ -177,6 +177,21 @@ Weights start EQUAL. A non-equal configuration requires a documented design just
 | `peak_shape` | Whether the window's peak is a plateau or a single bucket | `1.0` |
 | `periodicity_strength` | How strongly the window repeats at whichever named calendar lag its span could test | `1.0` |
 
+### Score inputs that are not terms here
+
+Every input the spec names is either a term above or an exclusion below with its cause. Five terms alone would be indistinguishable from an oversight.
+
+| Input | Status | Handled at | Because |
+|---|---|---|---|
+| coverage | **inapplicable as a score term** | layer 1, as the `coverage_is_complete` validity rule | Coverage is a precondition, not a preference: a window spanning a gap is not a worse candidate, it is not a measurement. Scoring it would also repeat the predecessor's exact error -- its score multiplied coverage, change density and steadiness, each of which increases with movement, and selected a window with 0 of 240 buckets inside a trackable run |
+| steadiness | **carried under another name** | the `longest_static_run` term | The longest stretch a window holds still for is what steadiness was measuring. Declaring both would weight the same property twice under equal weights, which is a silent non-equal weighting |
+| change density | **carried under another name** | the `relative_change_spread` term | The p90 of \|relative change\| is a density of movement, measured from the committed records rather than recomputed |
+| plateaus as segments of constant required replica count | **inapplicable until an external record exists** | nothing yet | A plateau is defined by REQUIRED REPLICA COUNT, which only the capacity ladder supplies -- application evidence, and it does not exist. A term reading demand plateaus instead would be a different measurement under the same name, which is the error `demand_band_occupancy` was renamed to avoid |
+| change points | **inapplicable until a later story produces its input** | nothing yet | Change points are per-bucket segment labels, which Story 9.6's extraction produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed |
+
+Required inputs with no term and no stated reason: **none**. Empty after an audit of every score input SPEC.md names against the terms declared here. A non-empty list means a required input has no term and no stated reason -- a gap, not a decision -- and the gate fails on one. The distinction matters because five terms plus five reasons is a complete account, while five terms alone is indistinguishable from an oversight.
+
+
 Ranks only ADMITTED windows. A provisionally admitted window is not ranked, because ranking it would imply it could be selected.
 
 ### Weight sensitivity
@@ -184,6 +199,8 @@ Ranks only ADMITTED windows. A provisionally admitted window is not ranked, beca
 Computed over a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 repeats it over its own candidates.
 
 Under a 0.25 perturbation of one weight at a time, the selected set is **NOT stable**. A set that changes when one weight moves by the perturbation stated in this block is an artifact of the weighting rather than of the data, and the selection should be read as one of several defensible sets rather than the best one.
+
+The sensitivity report below says the selected set is not stable under a 25% perturbation of one weight. Weights stay EQUAL anyway. Searching for a weighting that reports stable would be fitting the instrument to the reading: the instability is a property of the candidate geometry, and reporting it is the finding. A weighting chosen because it looked stable would also be a non-equal configuration with no design justification, which this artifact forbids.
 
 ## What this artifact cannot enforce
 

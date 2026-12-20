@@ -329,6 +329,40 @@
     "layer": 3,
     "normalisation_rule": "Every term is normalised to [0, 1] against bounds declared per term and sourced from the characterization records -- never against the candidate pool. Pool-relative normalisation would make one window's coordinates depend on which other windows happened to be offered, which is non-deterministic across runs and becomes a statistic-disjointness breach the moment a held-out window joins the pool. Declared bounds mean adding or removing a candidate cannot move another candidate's position.",
     "ranks_only": "ADMITTED windows. A provisionally admitted window is not ranked, because ranking it would imply it could be selected",
+    "required_inputs_with_no_term_and_no_reason": [],
+    "required_inputs_with_no_term_and_no_reason_note": "empty after an audit of every score input SPEC.md names against the terms declared here. A non-empty list means a required input has no term and no stated reason -- a gap, not a decision -- and the gate fails on one. The distinction matters because five terms plus five reasons is a complete account, while five terms alone is indistinguishable from an oversight.",
+    "score_inputs_not_declared_as_terms": [
+      {
+        "because": "coverage is a precondition, not a preference: a window spanning a gap is not a worse candidate, it is not a measurement. Scoring it would also repeat the predecessor's exact error -- its score multiplied coverage, change density and steadiness, each of which increases with movement, and selected a window with 0 of 240 buckets inside a trackable run",
+        "handled_at": "layer 1, as the `coverage_is_complete` validity rule",
+        "input": "coverage",
+        "status": "inapplicable as a score term"
+      },
+      {
+        "because": "the longest stretch a window holds still for is what steadiness was measuring. Declaring both would weight the same property twice under equal weights, which is a silent non-equal weighting",
+        "handled_at": "the `longest_static_run` term",
+        "input": "steadiness",
+        "status": "carried under another name"
+      },
+      {
+        "because": "the p90 of |relative change| is a density of movement, measured from the committed records rather than recomputed",
+        "handled_at": "the `relative_change_spread` term",
+        "input": "change density",
+        "status": "carried under another name"
+      },
+      {
+        "because": "a plateau is defined by REQUIRED REPLICA COUNT, which only the capacity ladder supplies -- application evidence, and it does not exist. A term reading demand plateaus instead would be a different measurement under the same name, which is the error `demand_band_occupancy` was renamed to avoid",
+        "handled_at": "nothing yet",
+        "input": "plateaus as segments of constant required replica count",
+        "status": "inapplicable until an external record exists"
+      },
+      {
+        "because": "change points are per-bucket segment labels, which Story 9.6's extraction produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed",
+        "handled_at": "nothing yet",
+        "input": "change points",
+        "status": "inapplicable until a later story produces its input"
+      }
+    ],
     "terms": [
       {
         "bounds": {
@@ -460,11 +494,12 @@
       "peak_shape": 1.0,
       "periodicity_strength": 1.0,
       "relative_change_spread": 1.0
-    }
+    },
+    "weights_are_not_tuned_for_stability": "the sensitivity report below says the selected set is not stable under a 25% perturbation of one weight. Weights stay EQUAL anyway. Searching for a weighting that reports stable would be fitting the instrument to the reading: the instability is a property of the candidate geometry, and reporting it is the finding. A weighting chosen because it looked stable would also be a non-equal configuration with no design justification, which this artifact forbids"
   },
   "reads_the_vocabulary_from": "vocabulary.json",
   "registration": {
-    "content_sha256": "3069446676279d907de3b37b5d7e81367c00bb431558e3797c612e4e5c3803be",
+    "content_sha256": "2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab",
     "fixed_before": "any window is cut from any trace, per CAP-2 -- the criteria predate the cutting, so no window can be admitted by criteria written to fit it",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the criteria and the score register together. A change to a threshold moves the hash the score is read under and vice versa, so no consumer can pair one version of the gates with another version of the ranking"

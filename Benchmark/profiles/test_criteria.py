@@ -382,6 +382,84 @@ class ScoreTermsResolve(unittest.TestCase):
                              "ladder defines" % term["term"])
 
 
+class MissingIsDistinguishedFromInapplicable(unittest.TestCase):
+    """Five terms alone cannot be told apart from an oversight.
+
+    Every score input SPEC.md names is either a declared term or a declared
+    exclusion carrying its cause, and the two kinds of absence are different
+    facts: `coverage` is handled in another layer, while `plateaus` awaits a
+    record nobody has built.
+    """
+
+    def setUp(self):
+        self.built = C.register(C.build(C.load_records(),
+                                        C.load_vocabulary()))
+        self.rank = self.built["ranking"]
+
+    def test_nothing_required_is_absent_without_a_reason(self):
+        self.assertEqual(
+            [], self.rank["required_inputs_with_no_term_and_no_reason"])
+
+    def test_a_required_input_with_no_reason_fails_the_gate(self):
+        """Teeth: the empty list must not be passing vacuously."""
+        saved = C.MISSING_TERMS[:]
+        try:
+            C.MISSING_TERMS.append("plateau density")
+            errors = C.check_evidence_classes([])
+            self.assertTrue(errors)
+            self.assertIn("a decision from an oversight", errors[0])
+        finally:
+            C.MISSING_TERMS[:] = saved
+
+    def test_each_absence_states_which_kind_it_is(self):
+        kinds = set()
+        for inp in self.rank["score_inputs_not_declared_as_terms"]:
+            self.assertTrue(inp["because"])
+            self.assertTrue(inp["handled_at"])
+            kinds.add(inp["status"])
+        # Both kinds must actually occur, or the distinction is decorative.
+        self.assertIn("inapplicable as a score term", kinds)
+        self.assertIn("carried under another name", kinds)
+        self.assertTrue(any("awaits" in k or "until" in k for k in kinds))
+
+    def test_coverage_is_a_validity_rule_and_not_a_score_term(self):
+        """Scoring it would repeat the predecessor's exact error."""
+        self.assertNotIn("coverage", [t["term"] for t in C.DIVERSITY_TERMS])
+        rules = [r["rule"] for r in C.VALIDITY_RULES]
+        self.assertIn("coverage_is_complete", rules)
+
+    def test_no_property_is_weighted_twice_under_another_name(self):
+        """`steadiness` folded into longest_static_run rather than added.
+
+        Declaring both would weight one property twice while the artifact
+        claims equal weights -- a silent non-equal weighting.
+        """
+        carried = [i["input"] for i in
+                   self.rank["score_inputs_not_declared_as_terms"]
+                   if i["status"] == "carried under another name"]
+        self.assertIn("steadiness", carried)
+        self.assertEqual(len(C.DIVERSITY_TERMS),
+                         len({t["term"] for t in C.DIVERSITY_TERMS}))
+
+
+class WeightsAreNotTunedForStability(unittest.TestCase):
+    """The instability is the finding; it is not tuned away."""
+
+    def setUp(self):
+        self.built = C.register(C.build(C.load_records(),
+                                        C.load_vocabulary()))
+
+    def test_the_weights_are_still_equal_despite_the_report(self):
+        rank = self.built["ranking"]
+        self.assertEqual({1.0}, set(rank["weights"].values()))
+        self.assertFalse(rank["weight_sensitivity"]["selected_set_is_stable"])
+
+    def test_the_artifact_says_why_it_did_not_tune_them(self):
+        note = self.built["ranking"]["weights_are_not_tuned_for_stability"]
+        self.assertIn("fitting the instrument to the reading", note)
+        self.assertIn("no design justification", note)
+
+
 class ValidityIsNeverProvisional(unittest.TestCase):
     def test_every_validity_rule_is_decidable_today(self):
         self.assertEqual([], C.check_validity_is_never_provisional(

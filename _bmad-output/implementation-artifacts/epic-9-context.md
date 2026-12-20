@@ -55,6 +55,63 @@ Spec story `N` is sprint-status story `9.N`; commit subjects for this spec read 
 - **The freeze is a reclassification pass, not a re-render.** A corrected capacity table moves band edges → required replica counts → occupancy, run lengths, trackability → family classification → which windows are admitted at all. Parameterizing the tools buys that no tool needs editing, not that no scenario changes.
 - **Component home:** `Benchmark/profiles/`, sibling to `calibration/`, `probe/`, `trace-replay/` and `conformance/`, following their README-plus-tools-plus-`test_*.py` shape.
 
+## Verification Requirements (every remaining story in this epic)
+
+Four failure modes have now recurred across Stories 9.2, 9.3 and 9.4 and were
+each caught by review rather than by a gate. Every remaining story in this epic
+carries these as acceptance criteria, not as advice.
+
+1. **Upstream artifact compatibility, asserted against the real artifact.**
+   Any field path, record key or schema assumption a tool declares must be
+   resolved against the *committed* upstream artifact in a test, not against
+   the author's memory of its shape. Evidence this is needed: 9.3's axis
+   derivation read `undecoded.reason` where the records carry
+   `not_decoded.reason`, and both published rows shipped a fallback string;
+   9.4's `relative_change_spread` read a path that resolved in **zero of
+   seven** records and shipped. Both tools had a refusal for an unresolvable
+   path; neither had a *test* that the declared paths resolve.
+   **The criterion:** for every declared path, a case asserting it resolves in
+   at least one committed record, and failing if it resolves in none.
+
+2. **Published-output completeness.** A value a frozen decision requires the
+   artifact to report must be *in* the artifact, not merely computable by a
+   function the suite calls. Evidence: 9.4 wrote `weight_sensitivity()`, the
+   per-term normalisation bounds and the delay record's stated reason, and
+   published none of them — the artifact asserted a normalisation rule a
+   reader could not apply, and the document dropped five fields including the
+   one warning that keeps generator evidence from being read as application
+   capacity.
+   **The criterion:** for each thing a decision says the artifact reports, a
+   case reading it out of the *committed artifact and its rendered document*,
+   and a case naming what its absence would hide.
+
+3. **Independent semantic assertions.** A test must assert *what* the result
+   is, not that the code is self-consistent or repeatable. Evidence: 9.4's
+   tie-break test asserted only that two calls agree, and passed while the
+   seed broke ties toward the last key and the loop toward the first; 9.3's
+   undecoded-row test built its fixture with a key the records do not use, so
+   the suite confirmed the bug it existed to catch; and render-equality
+   checks cannot see an error inside the renderer, which is how a column
+   headed "Traces" counting trace-and-width pairs survived.
+   **The criterion:** where a rule picks among alternatives, assert which one
+   wins. Where a document is checked against its generator, add at least one
+   assertion tying a figure to its source record. Where a fixture mirrors a
+   committed artifact's shape, build it from that artifact or assert the shape
+   matches.
+
+4. **Explicit git staging.** Never `git add -A` or `git add .` in this
+   repository. Evidence: it committed a live LibreOffice lock file naming the
+   user and host, plus two of the user's `.docx` documents, into Story 9.4's
+   first commit — and then swept in a third while staging the fix. The branch
+   history had to be rewritten.
+   **The criterion:** stage by explicit path, and run `git status --short`
+   before committing, treating every `??` entry as deliberately excluded until
+   shown otherwise.
+
+A fifth, carried from 9.2 and still binding: **a measurement that cannot
+explain a disagreement with the figure it was meant to check is not thereby
+the answer** — see the volatility dependency below.
+
 ## Cross-Story Dependencies
 
 - **9.2 is the analytics pass the whole epic cites** and blocks 9.3, 9.4 and 9.7. 9.5 (schema) is independent of it and may run in parallel; 9.5 blocks 9.6, 9.7, 9.8 and 9.9.

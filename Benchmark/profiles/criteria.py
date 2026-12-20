@@ -786,6 +786,73 @@ DIVERSITY_TERMS = [
     },
 ]
 
+# Every score input the spec names, and for each one either the term that
+# carries it or the reason it is not a term here. The distinction this makes
+# is the point: an input absent because it belongs to another layer or awaits
+# another story is NOT the same as one absent because nobody noticed, and a
+# reader cannot tell the two apart from a list of five terms.
+TERMS_NOT_DECLARED = [
+    {
+        "input": "coverage",
+        "status": "inapplicable as a score term",
+        "handled_at": "layer 1, as the `coverage_is_complete` validity rule",
+        "because": "coverage is a precondition, not a preference: a window "
+                   "spanning a gap is not a worse candidate, it is not a "
+                   "measurement. Scoring it would also repeat the "
+                   "predecessor's exact error -- its score multiplied "
+                   "coverage, change density and steadiness, each of which "
+                   "increases with movement, and selected a window with 0 of "
+                   "240 buckets inside a trackable run",
+    },
+    {
+        "input": "steadiness",
+        "status": "carried under another name",
+        "handled_at": "the `longest_static_run` term",
+        "because": "the longest stretch a window holds still for is what "
+                   "steadiness was measuring. Declaring both would weight "
+                   "the same property twice under equal weights, which is a "
+                   "silent non-equal weighting",
+    },
+    {
+        "input": "change density",
+        "status": "carried under another name",
+        "handled_at": "the `relative_change_spread` term",
+        "because": "the p90 of |relative change| is a density of movement, "
+                   "measured from the committed records rather than "
+                   "recomputed",
+    },
+    {
+        "input": "plateaus as segments of constant required replica count",
+        "status": "inapplicable until an external record exists",
+        "handled_at": "nothing yet",
+        "because": "a plateau is defined by REQUIRED REPLICA COUNT, which "
+                   "only the capacity ladder supplies -- application "
+                   "evidence, and it does not exist. A term reading demand "
+                   "plateaus instead would be a different measurement under "
+                   "the same name, which is the error `demand_band_occupancy` "
+                   "was renamed to avoid",
+    },
+    {
+        "input": "change points",
+        "status": "inapplicable until a later story produces its input",
+        "handled_at": "nothing yet",
+        "because": "change points are per-bucket segment labels, which "
+                   "Story 9.6's extraction produces as output. This artifact "
+                   "is fixed before extraction runs, so it cannot score "
+                   "something extraction has not yet computed",
+    },
+]
+
+MISSING_TERMS = []
+MISSING_TERMS_NOTE = (
+    "empty after an audit of every score input SPEC.md names against the "
+    "terms declared here. A non-empty list means a required input has no "
+    "term and no stated reason -- a gap, not a decision -- and the gate "
+    "fails on one. The distinction matters because five terms plus five "
+    "reasons is a complete account, while five terms alone is "
+    "indistinguishable from an oversight."
+)
+
 EQUAL_WEIGHT_RULE = (
     "Weights start EQUAL. A non-equal configuration requires a documented "
     "design justification recorded beside the weight, because no measurement "
@@ -1061,6 +1128,12 @@ def check_evidence_classes(criteria, terms=None):
     application evidence into a layer that has none.
     """
     errors = []
+    for gap in MISSING_TERMS:
+        errors.append(
+            "score input %r has no term and no stated reason. Every input "
+            "SPEC.md names must be either a declared term or a declared "
+            "exclusion with its cause -- otherwise a reader cannot tell a "
+            "decision from an oversight" % gap)
     for term in (terms if terms is not None else DIVERSITY_TERMS):
         if term["evidence_class"] != "measurement":
             errors.append(
@@ -1318,6 +1391,19 @@ def build(records, vocabulary):
             "terms": DIVERSITY_TERMS,
             "weights": {t["term"]: 1.0 for t in DIVERSITY_TERMS},
             "equal_weight_rule": EQUAL_WEIGHT_RULE,
+            "score_inputs_not_declared_as_terms": TERMS_NOT_DECLARED,
+            "required_inputs_with_no_term_and_no_reason": MISSING_TERMS,
+            "required_inputs_with_no_term_and_no_reason_note":
+                MISSING_TERMS_NOTE,
+            "weights_are_not_tuned_for_stability":
+                "the sensitivity report below says the selected set is not "
+                "stable under a 25% perturbation of one weight. Weights stay "
+                "EQUAL anyway. Searching for a weighting that reports stable "
+                "would be fitting the instrument to the reading: the "
+                "instability is a property of the candidate geometry, and "
+                "reporting it is the finding. A weighting chosen because it "
+                "looked stable would also be a non-equal configuration with "
+                "no design justification, which this artifact forbids",
             "normalisation_rule": NORMALISATION_RULE,
             "tie_break_rule": TIE_BREAK_RULE,
             "ranks_only": "ADMITTED windows. A provisionally admitted window "
@@ -1600,6 +1686,21 @@ def render(registered):
                    [[("`%s`" % t["term"]), sentence(t["measures"]),
                      "`%s`" % rank["weights"][t["term"]]]
                     for t in rank["terms"]])
+    lines += ["", "### Score inputs that are not terms here", "",
+              "Every input the spec names is either a term above or an "
+              "exclusion below with its cause. Five terms alone would be "
+              "indistinguishable from an oversight.", ""]
+    lines += table(["Input", "Status", "Handled at", "Because"],
+                   [[inp["input"], "**%s**" % inp["status"],
+                     inp["handled_at"], sentence(inp["because"])]
+                    for inp in rank["score_inputs_not_declared_as_terms"]])
+    gaps = rank["required_inputs_with_no_term_and_no_reason"]
+    lines += ["",
+              ("**Required inputs with no term and no reason: %s.**"
+               % ", ".join("`%s`" % g for g in gaps)) if gaps else
+              "Required inputs with no term and no stated reason: **none**. "
+              + sentence(rank[
+                  "required_inputs_with_no_term_and_no_reason_note"]), ""]
     sens = rank["weight_sensitivity"]
     lines += ["", "Ranks only %s." % rank["ranks_only"], "",
               "### Weight sensitivity", "",
@@ -1610,6 +1711,7 @@ def render(registered):
                  "stable" if sens["selected_set_is_stable"]
                  else "NOT stable",
                  sentence(sens["what_instability_means"])), "",
+              sentence(rank["weights_are_not_tuned_for_stability"]) + ".", "",
               "## What this artifact cannot enforce", "",
               sentence(registered["obligations_on_the_consumer"][
                   "what_this_artifact_cannot_enforce"]) + ".", ""]

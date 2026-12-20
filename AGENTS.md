@@ -38,6 +38,11 @@ A Standard, Evaluator, and Reference Benchmark for Kubernetes benchmark applicat
 
 ## Known pitfalls
 
+- **Never `git add -A` or `git add .` in this repo.** The working tree carries the user's own `.docx` documents at the root, and LibreOffice writes a `.~lock.<name>#` file naming the user and host while one is open. A blanket add committed all of those into a feature branch twice in one session, and the history had to be rewritten. Stage by explicit path and read `git status --short` before committing.
+- **A refusal for an unresolvable field path is not a test that the paths resolve.** Two stories shipped a declared path that resolved in no committed record — one defaulting to a fallback string in published output, one in a score term that therefore measured nothing — because each tool refused *unknown* paths while nothing asserted the *declared* ones were known. For every path a tool declares, assert it resolves against the committed upstream artifact.
+- **A test that asserts repeatability or self-consistency asserts almost nothing.** "Two calls agree" passed while a tie-break ran in two opposite directions; "the document equals what the renderer renders" cannot see an error inside the renderer; a fixture built from a key the real records do not use made a suite confirm the bug it was written to catch. Assert which alternative wins, and tie at least one figure back to its source record.
+- **Computing a value is not publishing it.** A frozen decision requiring "the artifact reports X" is not satisfied by a function only the test suite calls. Read X out of the committed artifact and its rendered document.
+
 - Grep the whole codebase for "whoever implements Story X"-style markers/comments before closing a story, not just the files that story's own spec touches — a prior story's comment can point forward to a later story that never checks for it.
 - Read architecture docs (`ARCHITECTURE-SPINE.md`, `epics.md`) directly before citing their current state in a new spec — do not rely on recollection from a prior story's summary of them.
 - When a directing artifact (an epic-context file, a code comment) tells a later story to cover something, and that story correctly determines it's not required, update the directing artifact too — not just the story's own spec — so it stops asserting something false.
