@@ -37,11 +37,15 @@ Three rules, and they are the reason the suite exists.
 
 ## Status
 
-Skeleton. Only this README, `test_profiles.py` and the `check-profiles` target
-exist today. The schema, the tools and the scenario files arrive in the stories
-that follow, and each lands under the gate this README is graded by. What is
-already binding is everything in this file: the role vocabulary, the recorded
-disagreements, and the audit path.
+The measured characterization of the held traces is here: `characterize.py`,
+one committed record per trace under `characterization/`, and the generated
+report `CHARACTERIZATION.md`. Every trace now carries a terminal role, so the
+recorded-disagreements table below is empty.
+
+The schema, the criteria file, the window and shape tools, the split and the
+compiler arrive in the stories that follow, and each lands under the gate this
+README is graded by. What is already binding is everything in this file: the
+role vocabulary, the audit path, and the measurement conventions below.
 
 ## What a scenario file is
 
@@ -141,7 +145,7 @@ the retrieval and integrity claims those two documents make, and
 | `Datasets/GoogleBorg/clusterdata-2011-2/_expected.sha256` | the 503 digests `_verify.txt` was produced against |
 | `Datasets/GoogleBorg/clusterdata-2011-2/SHA256SUM` | the provider's manifest (2004 entries) `_expected.sha256` was cut from |
 
-The declared audit path totals **461,770 bytes** across the files listed above
+The declared audit path totals **464,798 bytes** across the files listed above
 (of which the 11 added when this table was created are 415,275 bytes).
 `check-profiles` recomputes that total and fails if this figure drifts, so a
 later story that adds evidence has to update it here. None of these files
@@ -170,9 +174,11 @@ role and the document it was found in.
 | `disputed` | the two dataset documents do not agree, and the role is assigned later from measurement. Every disputed trace is a row in the table below |
 
 Roles are **recorded here, never assigned here.** Assignment is a measurement
-result and belongs to the trace characterization story. A trace whose role the
-two documents state differently is written down as an open item; it is not
-silently reconciled by editing whichever document was opened first.
+result and lives in `CHARACTERIZATION.md`, where each trace's role sits beside
+the measurement that assigns it and the record field that measurement came
+from. A trace whose role the two documents state differently is written down as
+an open item; it is not silently reconciled by editing whichever document was
+opened first.
 
 ## Recorded disagreements
 
@@ -189,27 +195,81 @@ recorded `disputed` in one document and something else in the other fails too:
 a dispute is spelled `disputed` in both documents, or in neither.
 
 The two claim columns record what each document said **before** the
-reconciliation that opened the row (both now read `disputed`); they are the
-history of the question, not current state.
+reconciliation that opened a row; they are the history of a question, not
+current state.
 
 | Trace key | `PROVENANCE.md` claimed, pre-reconciliation | `raw_data_dictionary.md` claimed, pre-reconciliation | Resolved by |
 |---|---|---|---|
-| `alibaba-microservices-v2021` | a retrieval state and no role at all | `context only` | Story 9.2, trace characterization, from measurement |
 
-The evidence that makes this a real question rather than an oversight is in
-`PROVENANCE.md`'s own description of `aggregated/msrtqps_by_service.csv`: its
-`instance_count` column is the replica count the production platform held,
-sampled every 60 s, which is a per-service demand series with a companion
-capacity series rather than background context. Neither document resolves it.
+**The table is empty, and that is the current state.** The one row it carried
+was `alibaba-microservices-v2021`, which both documents recorded as `disputed`
+while neither resolved it. The trace characterization measured the aggregate
+and assigned the role from that measurement, both documents now state it, and
+the row was removed in the same change — which is what the stale-row rule above
+requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 
 ## Files
 
 | File | What it does |
 |---|---|
 | `README.md` | this contract |
-| `test_profiles.py` | the `check-profiles` suite — stdlib `unittest`, run from `Benchmark/` as `make check-profiles` |
+| `characterize.py` | measures every decodable trace under `Datasets/` and generates the report from the records. Reads no cluster, judges no consumer, admits nothing. Not run by `make verify`: the gate must stay runnable on a checkout with no archive |
+| `characterization/<trace-key>.json` | one committed record per trace — the only thing a figure quoted from this component may be traced to. An undecoded trace is a record with a reason, never a blank |
+| `CHARACTERIZATION.md` | the generated report. Regenerate it; never edit it |
+| `test_profiles.py` | the hygiene half of `check-profiles` — roles, the audit path, and the benchmark-facing wording rule |
+| `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
 
-`make check-profiles` prints a notice and exits 0 when `python3` is absent, in
-the same wording the four sibling targets use. All five skip for real; the four
-siblings printed the notice and then failed with error 127 until that was fixed
-on 2026-12-20. See the comment above the targets in `../Makefile`.
+Run from `Benchmark/` as `make check-profiles`, which runs both suites. It
+prints a notice and exits 0 when `python3` is absent, in the same wording the
+four sibling targets use. All five skip for real; the four siblings printed the
+notice and then failed with error 127 until that was fixed on 2026-12-20. See
+the comment above the targets in `../Makefile`.
+
+To regenerate the characterization, from `Benchmark/`:
+
+```
+python3 -I profiles/characterize.py
+```
+
+It takes about a minute over the full 31 GB audit path and writes nothing but
+the records and the report. Both are a function of the input alone, so a second
+run over the same archive reproduces them byte for byte; `git diff` after a run
+is the check.
+
+## Measurement conventions
+
+`CHARACTERIZATION.md` cites this section, and every record repeats the
+convention it used beside the figures that used it, so a figure read out of one
+record carries its own definition.
+
+- **Percentiles are exact, by the nearest-rank rule.** The reported value for
+  `q` is the bucket value at rank `ceil(q/100 * n)` of the `n` buckets sorted
+  ascending, taken from a count histogram keyed by the exact bucket value.
+  Nothing is sampled and nothing is interpolated — a dense series of millions
+  of buckets holds only a few thousand distinct counts, so the histogram
+  summarises it losslessly and a full pass takes seconds. A percentile is
+  therefore always a value the series actually holds.
+- **Re-aggregation sums; it never averages.** A coarser bucket is the sum of
+  the finer ones it contains, aligned on absolute bucket boundaries so two cuts
+  at the same width line up. A bucket that is not a whole multiple of the
+  native one is refused, and a bucket *finer* than the native one is refused
+  outright rather than interpolated.
+- **A transition out of an empty bucket is excluded from the relative-change
+  distribution, and counted.** `x/0` is undefined, not infinite: excluding it
+  silently would understate a mostly-idle series' volatility, and calling it
+  infinite would make the upper percentiles meaningless. Both the distribution
+  and the excluded count are reported, so a figure from one series is only
+  comparable to a figure from another that states the same convention.
+- **Run lengths are reported above the series' own percentiles**, all three of
+  them, so no threshold enters from outside the series. They are descriptive:
+  they are not an excursion criterion and carry no admission meaning.
+- **Periodicity is tested at named calendar lags only** — hourly, daily,
+  weekly — and only where the lag is a whole multiple of the bucket width and
+  fits in half the series. No spectral analysis is performed, so the strongest
+  reported period is the strongest of those tested and not the strongest that
+  exists.
+- **Bucket coverage is labelled, never zero-filled.** For a per-entity trace, a
+  bucket an entity does not report in is a bucket with no observation, which is
+  not the same as an observed zero.
+- **Three replica counts stay distinct**, as above: a trace that carries one
+  carries the *observed* count, which is context and a plausibility check only.

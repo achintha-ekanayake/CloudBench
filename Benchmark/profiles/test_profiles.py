@@ -19,9 +19,11 @@ own files rather than against fixtures copied in here:
   * the audit path -- the provenance, URL-list and integrity evidence behind
     the retrieval claims those documents make -- stays out of .gitignore while
     every archive and derived series stays in it;
-  * README.md stays benchmark-facing: it never names an autoscaler, an
-    autoscaler product, or a specific scaling policy (SPEC.md, Constraint
-    "Benchmark-facing documentation never names an autoscaler").
+  * the benchmark-facing documents stay benchmark-facing: they never name an
+    autoscaler, an autoscaler product, or a specific scaling policy (SPEC.md,
+    Constraint "Benchmark-facing documentation never names an autoscaler").
+    Four surfaces are held to it -- README.md, CHARACTERIZATION.md, and the
+    two dataset documents, plus the Datasets/ comment block of .gitignore.
 
 The failure branches are exercised by taking the repository's real parsed
 state and mutating exactly one thing in it, so the teeth are proved without
@@ -37,8 +39,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 
 README = os.path.join(HERE, "README.md")
+CHARACTERIZATION = os.path.join(HERE, "CHARACTERIZATION.md")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
+GITIGNORE = os.path.join(REPO_ROOT, ".gitignore")
 
 # Relative names, used in failure messages so they read the way a reader would
 # cite them.
@@ -74,6 +78,29 @@ AUTOSCALER_TERMS = [
     (r"cluster autoscaler", "names an autoscaler product"),
     (r"scaling polic", "names a specific scaling policy"),
     (r"\bDRAKE\b", "names the autoscaler project by name"),
+]
+
+# The scrub this component's own documents are held to reaches the two dataset
+# documents and .gitignore's Datasets/ comment block as well as README.md and
+# CHARACTERIZATION.md. A scrub nothing grades comes back, and these four
+# surfaces are the ones a later story edits most often.
+#
+# .gitignore is checked a block at a time rather than whole, because line 21
+# legitimately contains `spec-autoscaler-readiness` -- a BMAD spec-folder name,
+# not a product -- which matches `autoscal`. The block is everything from the
+# Datasets/ comment's first line to the end of the file, which is where every
+# Datasets/ rule and comment lives. The folder name is also listed as an
+# explicit exception below, so the reason survives if the block ever moves.
+GITIGNORE_DATASETS_BLOCK_OPENS = "# Public workload trace archives"
+
+# Strings that match a forbidden pattern and are nonetheless correct content.
+# Each is masked before matching, naming why, so an exception is a decision on
+# the record rather than a pattern quietly loosened for everyone.
+ALLOWED_STRINGS = [
+    ("spec-autoscaler-readiness",
+     "the name of a BMAD spec folder in this repository, cited by .gitignore "
+     "as the provenance of a build-output rule. Not an autoscaler, not a "
+     "product, and not a scaling policy"),
 ]
 
 # Files under Datasets/ that are deliberately NOT in the audit path, each for a
@@ -420,16 +447,39 @@ def check_make_wiring(makefile_text):
     return errors
 
 
-def check_no_autoscaler_terms(text):
+def gitignore_datasets_block(text):
+    """.gitignore from the Datasets/ comment to the end of the file.
+
+    Returns (first line number, the block), so a failure quotes the line
+    number the reader will find in .gitignore rather than one counted from the
+    block.
+    """
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith(GITIGNORE_DATASETS_BLOCK_OPENS):
+            return index + 1, "\n".join(lines[index:])
+    raise AssertionError(
+        ".gitignore has no line starting %r, so the Datasets/ comment block "
+        "cannot be located. If the block was renamed, update "
+        "GITIGNORE_DATASETS_BLOCK_OPENS in the same change"
+        % GITIGNORE_DATASETS_BLOCK_OPENS)
+
+
+def check_no_autoscaler_terms(text, label="README.md", first_line=1):
     """SPEC.md: benchmark-facing documentation never names an autoscaler."""
     errors = []
-    for number, line in enumerate(text.splitlines(), start=1):
+    for offset, line in enumerate(text.splitlines()):
+        number = first_line + offset
+        masked = line
+        for allowed, _why in ALLOWED_STRINGS:
+            masked = masked.replace(allowed, "")
         for pattern, why in AUTOSCALER_TERMS:
-            if re.search(pattern, line, re.IGNORECASE):
+            if re.search(pattern, masked, re.IGNORECASE):
                 errors.append(
-                    "README.md line %d %s, which SPEC.md's Constraint "
+                    "%s line %d %s, which SPEC.md's Constraint "
                     "'Benchmark-facing documentation never names an "
-                    "autoscaler' forbids: %r" % (number, why, line.strip()))
+                    "autoscaler' forbids: %r"
+                    % (label, number, why, line.strip()))
                 break
     return errors
 
@@ -452,6 +502,9 @@ class RepositoryState(unittest.TestCase):
         cls.provenance_roles = document_roles(cls.provenance)
         cls.dictionary_roles = document_roles(cls.dictionary)
         cls.makefile = read(os.path.join(os.path.dirname(HERE), "Makefile"))
+        cls.characterization = (read(CHARACTERIZATION)
+                                if os.path.exists(CHARACTERIZATION) else None)
+        cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
         self.assertTrue(self.vocabulary,
@@ -464,8 +517,10 @@ class RepositoryState(unittest.TestCase):
     def test_both_documents_carry_the_expected_number_of_traces(self):
         """A count, so a section silently losing its trace key is caught.
 
-        Seven held traces today. If a trace is legitimately added or removed --
-        Story 9.2 onwards may well add one -- update EXPECTED_TRACES here in the
+        Seven held traces today, and still seven after the trace
+        characterization: that story decoded a trace both documents already
+        held rather than adding one, so this count did not move. If a trace is
+        legitimately added or removed, update the expected count here in the
         same change, and check the new section carries both **Role** and
         **Trace key**. A mismatch here is not itself the bug; it is a prompt to
         confirm the change was intended.
@@ -611,6 +666,52 @@ class RepositoryState(unittest.TestCase):
         errors = check_no_autoscaler_terms(self.readme)
         self.assertEqual([], errors, "\n".join(errors))
 
+    def test_the_characterization_report_never_names_an_autoscaler(self):
+        """The report is benchmark-facing and held to the same rule.
+
+        It cites the architecture decision it contradicts, so the temptation
+        to cite it by the path of a document that names the project it belongs
+        to is real -- and that path is what this catches.
+        """
+        self.assertIsNotNone(
+            self.characterization,
+            "CHARACTERIZATION.md is not committed, so the report is held to "
+            "nothing. Generate it with profiles/characterize.py")
+        errors = check_no_autoscaler_terms(self.characterization,
+                                           label="CHARACTERIZATION.md")
+        self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_dataset_documents_never_name_an_autoscaler(self):
+        errors = []
+        for path, text in ((PROVENANCE, self.provenance),
+                           (DICTIONARY, self.dictionary)):
+            errors += check_no_autoscaler_terms(text, label=DOC_NAMES[path])
+        self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_gitignore_datasets_block_never_names_an_autoscaler(self):
+        first, block = gitignore_datasets_block(self.gitignore)
+        errors = check_no_autoscaler_terms(block, label=".gitignore",
+                                           first_line=first)
+        self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_gitignore_exception_is_outside_the_block_and_still_declared(self):
+        """Why the check is block-scoped, asserted rather than commented.
+
+        `spec-autoscaler-readiness` is correct content and matches `autoscal`.
+        It lives above the Datasets/ block today, so scoping alone would pass;
+        the exception list is what keeps the reason true if the line ever moves
+        into the block.
+        """
+        self.assertIn("spec-autoscaler-readiness", self.gitignore)
+        _first, block = gitignore_datasets_block(self.gitignore)
+        self.assertNotIn("spec-autoscaler-readiness", block)
+        self.assertIn("spec-autoscaler-readiness",
+                      [allowed for allowed, _why in ALLOWED_STRINGS])
+        moved = block + "\n# see spec-autoscaler-readiness for the rule above\n"
+        self.assertEqual([], check_no_autoscaler_terms(moved),
+                         "the declared exception did not survive the line "
+                         "moving into the block")
+
 
 # ---------------------------------------------------------------------------
 # The same checks, against the real state with exactly one thing changed
@@ -625,14 +726,15 @@ class CheckersHaveTeeth(unittest.TestCase):
 
     They therefore build their own two-trace world rather than mutating the
     real parsed state. The earlier version mutated the real state, which
-    coupled them to the repository having an open disagreement today: the one
-    open row is Alibaba's, and resolving it is exactly what the trace
-    characterization story is for. A case asserting "a resolved row fails as
-    stale" that first asserts "a recorded disagreement exists" turns the
-    correct resolution into a gate failure, reported against the checker rather
-    than against any defect -- verified by simulating that resolution before
-    this refactor. `test_a_legitimate_resolution_leaves_the_gate_green` now
-    pins the opposite.
+    coupled them to the repository having an open disagreement: the one open
+    row was Alibaba's, and resolving it is exactly what the trace
+    characterization did. A case asserting "a resolved row fails as stale"
+    that first asserts "a recorded disagreement exists" turns the correct
+    resolution into a gate failure, reported against the checker rather than
+    against any defect -- verified by simulating that resolution before this
+    refactor, and now the live state: the table is empty and these cases still
+    have teeth. `test_a_legitimate_resolution_leaves_the_gate_green` pins the
+    opposite.
 
     The role *values* are still the real ones, read from README.md's declared
     vocabulary, so a vocabulary change is not silently absorbed here. Only the
@@ -677,13 +779,14 @@ class CheckersHaveTeeth(unittest.TestCase):
                                  self.vocabulary))
 
     def test_a_legitimate_resolution_leaves_the_gate_green(self):
-        """The trace characterization story's own closing move must pass.
+        """The trace characterization's own closing move must pass.
 
         It assigns the disputed trace a role from measurement, writes that role
         into both documents, and removes the row -- which is what README.md
         instructs ("A resolved row is removed, not left standing"). That has to
         be a green state, including when it empties the table, because the one
-        recorded disagreement is the only one there is.
+        recorded disagreement was the only one there was. It has now happened,
+        so this case pins the live state rather than a prediction about it.
         """
         prov, dct, rows = self.world()
         for resolved in ("context only", "selected — real-trace window candidate"):
@@ -853,6 +956,37 @@ class CheckersHaveTeeth(unittest.TestCase):
                              "%r was not caught: %s" % (term, errors))
             self.assertIn(term, errors[0])
             self.assertIn("SPEC.md's Constraint", errors[0])
+
+    def test_the_same_check_has_teeth_on_every_surface_it_now_covers(self):
+        """One check, four surfaces, and the message names the right one."""
+        for label, first in ((".gitignore", 37),
+                             ("CHARACTERIZATION.md", 1),
+                             ("Datasets/PROVENANCE.md", 1)):
+            errors = check_no_autoscaler_terms(
+                "fine line\n# DRAKE AD-27 is explicit that ...\n",
+                label=label, first_line=first)
+            self.assertEqual(1, len(errors), errors)
+            self.assertTrue(errors[0].startswith("%s line %d " % (label, first + 1)),
+                            errors[0])
+            self.assertIn("names the autoscaler project by name", errors[0])
+
+    def test_the_exception_list_masks_only_what_it_declares(self):
+        """An exception is not a loosened pattern.
+
+        The declared string is allowed; the same forbidden word in any other
+        spelling still fails, so masking cannot be mistaken for dropping the
+        term from the list.
+        """
+        self.assertEqual([], check_no_autoscaler_terms(
+            "see spec-autoscaler-readiness for the rule"))
+        errors = check_no_autoscaler_terms(
+            "see spec-autoscaler-readiness, and also the autoscaler itself")
+        self.assertEqual(1, len(errors), errors)
+
+    def test_locating_the_gitignore_block_fails_loudly_if_it_is_renamed(self):
+        with self.assertRaises(AssertionError) as caught:
+            gitignore_datasets_block("# something else entirely\n*.tmp\n")
+        self.assertIn("GITIGNORE_DATASETS_BLOCK_OPENS", str(caught.exception))
 
 
 if __name__ == "__main__":

@@ -209,6 +209,6 @@ check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }; \
 	cd conformance && python3 test_e1.py
 
-check-profiles: ## Test the load-profile hygiene invariants (roles, audit path, README wording)
-	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants are unverified in this run)"; exit 0; }; \
-	cd profiles && python3 test_profiles.py
+check-profiles: ## Test the load-profile invariants and the characterization tool
+	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants and the characterization tool are unverified in this run)"; exit 0; }; \
+	cd profiles && python3 test_profiles.py && python3 test_characterize.py

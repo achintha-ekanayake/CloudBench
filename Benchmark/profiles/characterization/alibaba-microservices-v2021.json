@@ -1,0 +1,472 @@
+{
+ "trace_key": "alibaba-microservices-v2021",
+ "title": "Alibaba cluster trace, microservices-v2021",
+ "decoded": true,
+ "series_kind": "calls per bucket, per service, from the single authoritative aggregate",
+ "source": {
+  "read": [
+   "Datasets/Alibaba-microservices-v2021/aggregated/msrtqps_by_service.csv"
+  ],
+  "regenerated_by": "Datasets/Alibaba-microservices-v2021/scripts/run_all.sh, which concatenates the 25 agg_*.csv shards under one header",
+  "committed": false,
+  "note": "the aggregate is not committed; this record is"
+ },
+ "metric_vocabulary": {
+  "rule": "a row whose metric is outside the eight the provenance documents is refused, not summed into something. The _MCR metrics carry the call rate and are demand; the _RT metrics are response times and are not",
+  "documented": [
+   "consumerRPC_MCR",
+   "consumerRPC_RT",
+   "providerRPC_MCR",
+   "providerRPC_RT",
+   "consumerMQ_MCR",
+   "consumerMQ_RT",
+   "HTTP_MCR",
+   "HTTP_RT"
+  ],
+  "demand_metrics": [
+   "consumerRPC_MCR",
+   "providerRPC_MCR",
+   "consumerMQ_MCR",
+   "HTTP_MCR"
+  ],
+  "rows_read": 5494860,
+  "totals_by_metric": {
+   "consumerRPC_MCR": 4976035914.534704,
+   "consumerRPC_RT": 1419795695.836058,
+   "providerRPC_MCR": 6136091925.317177,
+   "providerRPC_RT": 2273967198.775982,
+   "consumerMQ_MCR": 1552825769.509522,
+   "consumerMQ_RT": 1552825769.509522,
+   "HTTP_MCR": 852855087.193182,
+   "HTTP_RT": 852855087.193182
+  },
+  "pair_identity": {
+   "what_was_compared": "each family's _MCR and _RT series, bucket by bucket, over the buckets both report in",
+   "finding": "2 of the 4 families -- HTTP, consumerMQ -- carry identical values in every shared bucket, so for those one of the pair is not an independent measurement. Which of the two the value is cannot be told from the held data; the demand series uses the _MCR members either way, so it is unaffected, but a reader taking those _RT columns for response times would be reading a call rate",
+   "families": {
+    "HTTP": {
+     "buckets_compared": 721,
+     "buckets_identical": 721
+    },
+    "consumerMQ": {
+     "buckets_compared": 721,
+     "buckets_identical": 721
+    },
+    "consumerRPC": {
+     "buckets_compared": 721,
+     "buckets_identical": 0
+    },
+    "providerRPC": {
+     "buckets_compared": 721,
+     "buckets_identical": 0
+    }
+   },
+   "identical_families": [
+    "HTTP",
+    "consumerMQ"
+   ]
+  }
+ },
+ "resolution": {
+  "native_bucket_seconds": 60,
+  "candidates": [
+   {
+    "candidate_interval_seconds": 1,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 5,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 10,
+    "native_is": "coarser"
+   }
+  ],
+  "coarser_than_candidates": [
+   1,
+   5,
+   10
+  ],
+  "interpolation_limit": "no figure finer than 60 s is emitted for this trace, and nothing is interpolated: a window cut from it carries a declared interpolation limit of 60 s"
+ },
+ "series": {
+  "60s": {
+   "bucket_seconds": 60,
+   "unit": "calls per bucket, summed over every reporting service",
+   "buckets": 721,
+   "span_seconds": 43260,
+   "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+   "total": 13517808696.554577,
+   "mean": 18748694.447371,
+   "minimum": 15745015.559146,
+   "p05": 16429914.517862,
+   "p50": 18128729.234435,
+   "p90": 19706766.293756,
+   "p99": 21339513.915549,
+   "max": 266583753.845498,
+   "peak_to_mean": 14.21879,
+   "distinct_values": 721,
+   "zero_buckets": 0,
+   "zero_bucket_fraction": 0.0,
+   "relative_change": {
+    "definition": "abs(value - previous) / previous between consecutive buckets",
+    "zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+    "transitions_total": 720,
+    "transitions_included": 720,
+    "transitions_excluded_zero_previous": 0,
+    "p50": 0.015289,
+    "p90": 0.052845,
+    "p99": 0.418111,
+    "max": 4.581595,
+    "mean": 0.041326
+   },
+   "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
+   "runs_above": {
+    "above_p50": {
+     "level": 18128729.234435,
+     "runs": 64,
+     "buckets_inside_runs": 360,
+     "buckets_inside_runs_fraction": 0.499307,
+     "longest_run_buckets": 129,
+     "p50_run_buckets": 2,
+     "p90_run_buckets": 10,
+     "mean_run_buckets": 5.625
+    },
+    "above_p90": {
+     "level": 19706766.293756,
+     "runs": 30,
+     "buckets_inside_runs": 72,
+     "buckets_inside_runs_fraction": 0.099861,
+     "longest_run_buckets": 14,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 4,
+     "mean_run_buckets": 2.4
+    },
+    "above_p99": {
+     "level": 21339513.915549,
+     "runs": 6,
+     "buckets_inside_runs": 7,
+     "buckets_inside_runs_fraction": 0.009709,
+     "longest_run_buckets": 2,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 2,
+     "mean_run_buckets": 1.166667
+    }
+   },
+   "idle_runs": {
+    "runs": 0,
+    "buckets_inside_runs": 0,
+    "buckets_inside_runs_fraction": 0.0
+   },
+   "periodicity": {
+    "rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+    "lags": [
+     {
+      "period_seconds": 3600,
+      "lag_buckets": 60,
+      "autocorrelation": 0.00472
+     }
+    ],
+    "strongest_named_period_seconds": 3600
+   }
+  }
+ },
+ "span": {
+  "first_timestamp_ms": 0,
+  "last_timestamp_ms": 43200000,
+  "buckets": 721,
+  "note": "the timestamp is a relative offset in milliseconds from the start of the trace window, not a wall-clock epoch"
+ },
+ "per_entity": {
+  "entity": "service",
+  "selection_rule": "the all-entity aggregate, plus the top 10 entities by total demand over the span. The cut is presentational: it excludes nothing from the aggregate, and the count and demand share it leaves out are recorded beside it",
+  "entities_total": 1303,
+  "entities_reported": 10,
+  "demand_total": 13517808696.554585,
+  "demand_reported": 3539486810.440492,
+  "demand_reported_share": 0.261839,
+  "entities_excluded": 1293,
+  "demand_excluded_share": 0.738161,
+  "coverage_note": "bucket coverage is labelled, never zero-filled: a bucket a service does not report in is a bucket with no observation, which is not the same as an observed zero",
+  "rows": [
+   {
+    "rank": 1,
+    "msname": "648b2a0c2f0a2c60f552c18abbc9ac747657751fc8db49d0f18cc6c5f9f81fe0",
+    "msname_prefix": "648b2a0c2f0a",
+    "calls": 744647351.078989,
+    "share_of_demand": 0.055086,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 206,
+     "p50": 815,
+     "max": 815,
+     "mean": 814.288026
+    },
+    "calls_by_metric": {
+     "consumerMQ_MCR": 3377885.145643,
+     "consumerRPC_MCR": 185451459.700017,
+     "providerRPC_MCR": 555818006.233329
+    }
+   },
+   {
+    "rank": 2,
+    "msname": "d17f58c4324b523992e8f479804b65a5b965f94877139b05fde540daf148384f",
+    "msname_prefix": "d17f58c4324b",
+    "calls": 554350335.086971,
+    "share_of_demand": 0.041009,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 1,
+     "p50": 179,
+     "max": 179,
+     "mean": 152.819763
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 490636035.23698,
+     "consumerMQ_MCR": 11319.5,
+     "consumerRPC_MCR": 61685406.783333,
+     "providerRPC_MCR": 2017573.566658
+    }
+   },
+   {
+    "rank": 3,
+    "msname": "315f624d255fc7680cb985a3e0796397bc18baa89d4226331ebeae5a62de747f",
+    "msname_prefix": "315f624d255f",
+    "calls": 462983036.663876,
+    "share_of_demand": 0.03425,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 1,
+     "p50": 2716,
+     "max": 2717,
+     "mean": 2201.588805
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 119818555.873301,
+     "consumerMQ_MCR": 50005603.007244,
+     "consumerRPC_MCR": 158592582.283334,
+     "providerRPC_MCR": 134566295.499997
+    }
+   },
+   {
+    "rank": 4,
+    "msname": "a828cf949747f47b182e8269b324b8948f97330f6104f9d893e40a52dd62b26d",
+    "msname_prefix": "a828cf949747",
+    "calls": 296709028.527488,
+    "share_of_demand": 0.021949,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 541,
+     "p50": 542,
+     "max": 542,
+     "mean": 541.591308
+    },
+    "calls_by_metric": {
+     "consumerMQ_MCR": 3863326.627492,
+     "consumerRPC_MCR": 224445317.83334,
+     "providerRPC_MCR": 68400384.066656
+    }
+   },
+   {
+    "rank": 5,
+    "msname": "133d8fbf6e00d295d91177df5a893bd95857eb5142149bae057d5d57ec7d686b",
+    "msname_prefix": "133d8fbf6e00",
+    "calls": 273277507.717468,
+    "share_of_demand": 0.020216,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 7,
+     "p50": 527,
+     "max": 612,
+     "mean": 395.166089
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 3662.860763,
+     "consumerMQ_MCR": 10760791.173378,
+     "consumerRPC_MCR": 130262733.150003,
+     "providerRPC_MCR": 132250320.533324
+    }
+   },
+   {
+    "rank": 6,
+    "msname": "1a23c591e386e97230d7c04ea6acaa083ae226a4c68555255f72ab69838b902e",
+    "msname_prefix": "1a23c591e386",
+    "calls": 255908989.427131,
+    "share_of_demand": 0.018931,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 36,
+     "p50": 145,
+     "max": 145,
+     "mean": 139.710587
+    },
+    "calls_by_metric": {
+     "consumerMQ_MCR": 255670856.143782,
+     "consumerRPC_MCR": 2409.033346,
+     "providerRPC_MCR": 235724.250003
+    }
+   },
+   {
+    "rank": 7,
+    "msname": "6190227e8489cba622c6675f26dbf94a0407dc21594d0dcd6776c46975b7e225",
+    "msname_prefix": "6190227e8489",
+    "calls": 241681991.68686,
+    "share_of_demand": 0.017879,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 15,
+     "p50": 180,
+     "max": 180,
+     "mean": 125.0
+    },
+    "calls_by_metric": {
+     "consumerMQ_MCR": 65533.853534,
+     "consumerRPC_MCR": 5184663.083325,
+     "providerRPC_MCR": 236431794.750001
+    }
+   },
+   {
+    "rank": 8,
+    "msname": "2abd05990aa9eb81a3eaa333829ec355eaee57fbecc9e8d2e000dde5f4972378",
+    "msname_prefix": "2abd05990aa9",
+    "calls": 240466840.803063,
+    "share_of_demand": 0.017789,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 502,
+     "p50": 503,
+     "max": 503,
+     "mean": 502.996298
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 10909.56972,
+     "consumerRPC_MCR": 7550117.549999,
+     "providerRPC_MCR": 232905813.683344
+    }
+   },
+   {
+    "rank": 9,
+    "msname": "2be3b98bfce0e36bfa57f93d594bb1e183b434540c5bce38233a5dc2e9b80a1b",
+    "msname_prefix": "2be3b98bfce0",
+    "calls": 237629819.349513,
+    "share_of_demand": 0.017579,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 40,
+     "p50": 1630,
+     "max": 1691,
+     "mean": 1262.620319
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 3489906.004922,
+     "consumerMQ_MCR": 311225.577902,
+     "consumerRPC_MCR": 233828684.750004,
+     "providerRPC_MCR": 3.016685
+    }
+   },
+   {
+    "rank": 10,
+    "msname": "b3b7130eda7fa74cdb22efdbddf25c28f5dca36bc346bb97ea639644ed766376",
+    "msname_prefix": "b3b7130eda7f",
+    "calls": 231831910.099133,
+    "share_of_demand": 0.01715,
+    "buckets_reporting": 721,
+    "buckets_in_span": 721,
+    "bucket_coverage": 1.0,
+    "observed_instance_count": {
+     "what_it_is": "the number of rows the service reported in a bucket, i.e. the replica count the production platform was observed to hold. Context and a plausibility check only: it reflects that platform's own policy and is never a required or a correct count",
+     "min": 8,
+     "p50": 1185,
+     "max": 1185,
+     "mean": 889.961832
+    },
+    "calls_by_metric": {
+     "HTTP_MCR": 4399.337897,
+     "consumerMQ_MCR": 16177071.211244,
+     "consumerRPC_MCR": 155162310.900004,
+     "providerRPC_MCR": 60488128.649988
+    }
+   }
+  ]
+ },
+ "role": {
+  "assigned": "selected — real-trace window candidate",
+  "assigned_by": "assigned by this story, from the measurement; this is the role the two dataset documents recorded as disputed and deferred here",
+  "basis_fields": [
+   "per_entity.entities_total",
+   "span.buckets",
+   "series.60s.bucket_seconds",
+   "series.60s.peak_to_mean"
+  ],
+  "basis_values": [
+   1303,
+   721,
+   60,
+   14.21879
+  ],
+  "note": "The aggregate is a per-service call-rate series over time with a companion observed replica count, which is the evidence both documents already cited against `context only` and which the measurement confirms. The observed count is recorded as context, never as a required or correct count.",
+  "sentence": "`alibaba-microservices-v2021` carries the role `selected — real-trace window candidate`; assigned by this story, from the measurement; this is the role the two dataset documents recorded as disputed and deferred here; `per_entity.entities_total` = `1303`; `span.buckets` = `721`; `series.60s.bucket_seconds` = `60`; `series.60s.peak_to_mean` = `14.21879`."
+ },
+ "document_claims": [
+  {
+   "claim": "microservices in the trace",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "per_entity.entities_total",
+   "claimed": 1302,
+   "measured": 1303,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "buckets of 60 s",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "span.buckets",
+   "claimed": 721,
+   "measured": 721,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "first timestamp, ms",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "span.first_timestamp_ms",
+   "claimed": 0,
+   "measured": 0,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "last timestamp, ms",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "span.last_timestamp_ms",
+   "claimed": 43200000,
+   "measured": 43200000,
+   "verdict": "reproduced"
+  }
+ ]
+}

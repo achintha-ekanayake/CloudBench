@@ -1,0 +1,34 @@
+{
+ "trace_key": "bitbrains-gwa-t-12",
+ "title": "Bitbrains GWA-T-12",
+ "decoded": false,
+ "series_kind": "resource utilisation per virtual machine at five-minute samples: CPU, memory, disk and network",
+ "source": {
+  "read": [],
+  "on_disk": [
+   "Datasets/Bitbrains/gwa_t_12_fastStorage.zip",
+   "Datasets/Bitbrains/gwa_t_12_rnd.zip"
+  ],
+  "committed": false,
+  "note": "held under Datasets/ and not decoded here"
+ },
+ "not_decoded": {
+  "holds": "resource utilisation per virtual machine at five-minute samples: CPU, memory, disk and network",
+  "reason": "it is not a request-rate series. Every column is a resource measurement, so there is no count of requests per bucket to characterize and no demand series to cut a window from",
+  "what_decoding_would_take": "unzipping two archives of per-VM CSVs delimited by a semicolon followed by a tab, and then a stated mapping from CPU utilisation to an offered request rate. That mapping does not exist: it would need this benchmark's own measured per-pod capacity, which is an open item, and it would be an assumption rather than a measurement even then"
+ },
+ "resolution": null,
+ "series": {},
+ "role": {
+  "assigned": "context only",
+  "assigned_by": "carried forward from both dataset documents, which already agree on it; the measurement that would change it was not taken, because this trace is not a request-rate series",
+  "basis_fields": [
+   "not_decoded.reason"
+  ],
+  "basis_values": [
+   "not a request-rate series"
+  ],
+  "note": null,
+  "sentence": "`bitbrains-gwa-t-12` carries the role `context only`; carried forward from both dataset documents, which already agree on it; the measurement that would change it was not taken, because this trace is not a request-rate series; `not_decoded.reason` = `not a request-rate series`."
+ }
+}

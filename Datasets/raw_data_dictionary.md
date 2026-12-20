@@ -31,16 +31,19 @@ those two entries, under `<trace>/derived/`.
 
 ## Alibaba microservices v2021
 
-**Role:** disputed. **Trace key:** `alibaba-microservices-v2021`.
+**Role:** selected — real-trace window candidate. **Trace key:** `alibaba-microservices-v2021`.
 **Location:** `Datasets/Alibaba-microservices-v2021/`. **Size:** 22 GB.
 
-**Recorded disagreement.** This document previously read `context only`; `PROVENANCE.md` gave the
-trace a retrieval state and no role. The evidence against `context only` is `PROVENANCE.md`'s
-description of `aggregated/msrtqps_by_service.csv`: its `instance_count` is the replica count the
-production platform actually held, sampled every 60 s, so the aggregate carries a per-service
-demand series alongside a capacity series rather than background context. Not settled here —
-Story 9.2 (`spec-load-profiles`) assigns the role from measurement, and
-`../Benchmark/profiles/README.md` carries the open item until it does.
+**Role assigned from measurement**, 2026-12-20, closing the disagreement this document and
+`PROVENANCE.md` both recorded as `disputed`. The aggregate is a per-service call-rate series at
+60 s over 721 buckets, with the replica count that platform was *observed* to hold beside each
+value; the observed count is context and a plausibility check only. Figures and the role sentence
+are in `../Benchmark/profiles/CHARACTERIZATION.md` and in
+`../Benchmark/profiles/characterization/alibaba-microservices-v2021.json`. The same pass found
+**1,303** distinct `msname` values rather than the 1,302 stated below, and found that for the
+`consumerMQ` and `HTTP` families the `_MCR` and `_RT` rows carry identical values in all 721
+buckets — so for those two, one of the pair is not an independent measurement and the `_RT`
+column must not be read as a response time.
 
 Microservice runtime metrics (`MSRTQps`) from a production cluster, 12 hours. Held in three
 subdirectories: `raw/` (26 `MSRTQps_*.tar.gz`, each containing one CSV), `aggregated/` (26
@@ -83,12 +86,21 @@ an epoch places the trace in January 1970.
 
 ## Azure Functions 2019
 
-**Role:** context only. **Trace key:** `azure-functions-2019`.
+**Role:** selected — real-trace window candidate. **Trace key:** `azure-functions-2019`.
 **Location:** `Datasets/AzureFunctions2019/`.
 **Archive:** `azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz`, 40 CSVs, 137 MB.
 
 Per-function invocation counts from a production serverless platform, 14 days of July 2019.
 All identifiers are SHA-256 hashes. All three file families carry a header row.
+
+**Role assigned from measurement**, 2026-12-20, on the **`http` trigger group alone**: only
+`http` is offered request load in this benchmark's sense, so a total-invocations series would
+measure something else. Measured across the 14 day files, `http` is 2,812,026,070 of
+12,495,810,846 invocations, a share of 0.225, giving a 60 s series of 20,160 buckets. Figures
+and the role sentence are in `../Benchmark/profiles/CHARACTERIZATION.md` and in
+`../Benchmark/profiles/characterization/azure-functions-2019.json`. The archive is decodable
+with the standard library alone — `tarfile` reads the xz stream — and is read without
+extracting anything to disk.
 
 ### `invocations_per_function_md.anon.d[01-14].csv` — 14 files
 
@@ -97,7 +109,7 @@ All identifiers are SHA-256 hashes. All three file families carry a header row.
 | 1 | `HashOwner` | string (hashed) | Anonymised subscription or owner |
 | 2 | `HashApp` | string (hashed) | Anonymised application |
 | 3 | `HashFunction` | string (hashed) | Anonymised function |
-| 4 | `Trigger` | string | Trigger group, e.g. `http`, `timer`, `queue`, `event`, `orchestration` |
+| 4 | `Trigger` | string | Trigger group. Seven values present across the 14 day files, measured 2026-12-20: `http`, `timer`, `queue`, `event`, `orchestration`, `storage`, `others`. The first five are the ones this entry originally listed; `storage` and `others` were found by measurement |
 | 5–1444 | `1` … `1440` | integer | Invocation count in each **one-minute bucket** of the day; 1440 columns |
 
 This is wide format: one row per function, one column per minute. A demand series for a single
@@ -158,8 +170,10 @@ followed by a tab** (`;\t`). Samples are five minutes apart.
 **Two traps.** The `;\t` delimiter leaves leading whitespace on every field if parsed with
 `sep=';'` alone. And `Timestamp [ms]` is seconds — `1376314846` is 12 August 2013, not 1970.
 
-Five-minute resolution is coarser than DRAKE's actuation lag, which is why this trace is
-context only rather than a replay candidate.
+Every column here is a resource measurement — CPU, memory, disk, network — sampled every five
+minutes. There is no count of requests per bucket, so there is no demand series to cut a window
+from, which is why this trace is context only rather than a replay candidate. Recorded as an
+undecoded row in `../Benchmark/profiles/CHARACTERIZATION.md`, with what decoding would take.
 
 ---
 
@@ -326,10 +340,12 @@ excluded). Header row present. CC0, no restriction.
 - **Per-article series:** `/metrics/pageviews/per-article/{project}/{access}/{agent}/{article}/daily/{start}/{end}` — fields `project`, `article`, `granularity`, `timestamp`, `access`, `agent`, `views`. **Daily granularity only** through the API.
 - **Raw bulk dumps:** `pageviews-YYYYMMDD-HHMMSS.gz`, space-separated, no header, fields `domain_code`, `page_title`, `count_views`, `total_response_size` (the last deprecated and zero in current releases). All pages for one hour, ~62 MB gzipped per hour.
 
-**Resolution caveat.** One hour is far coarser than the per-second replay DRAKE's load generator
-consumes, and per-article hourly data exists only in the bulk dumps, not the API. This is the
-one substantive gap between the two selected traces: WorldCup98 carries genuine per-request
-timing, Wikipedia does not.
+**Resolution caveat.** One hour is far coarser than the per-second series this benchmark's load
+generator can replay, and per-article hourly data exists only in the bulk dumps, not the API. No
+finer source is held, so a window cut from this trace carries a **stated interpolation limit of
+3600 s** and nothing is interpolated; the limit, not the flatness, is what keeps it off the
+short-timescale path. WorldCup98 carries genuine per-request timing and this trace does not.
+Measured peak-to-mean at 3600 s is 1.60 — see `../Benchmark/profiles/CHARACTERIZATION.md`.
 
 ---
 

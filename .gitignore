@@ -36,10 +36,11 @@ Benchmark/conformance/bin/
 
 # Public workload trace archives, and the dense demand series derived from
 # them (Datasets/). 31 GB as retrieved: WorldCup98 alone is 8.2 GB and the
-# Alibaba microservices-v2021 MSRTQps shards are 22 GB. DRAKE AD-27 is
-# explicit that "the real-trace source archive is not committed and is an
-# audit path only": scenario files are committed and self-contained, and
-# carry the provenance needed to re-cut them from a re-retrieved archive.
+# Alibaba microservices-v2021 MSRTQps shards are 22 GB. The source archive is
+# an audit path only and is not committed, because a committed archive would
+# be the thing a scenario is checked against instead of the scenario file
+# itself: scenario files are committed and self-contained, and carry the
+# provenance needed to re-cut them from a re-retrieved archive.
 # Several of these licences make that the right outcome anyway -- WorldCup
 # non-commercial, Alibaba and Bitbrains research-use-only, ClarkNet's hosts
 # identifiable. Same convention as the paper/references/ rule above.
