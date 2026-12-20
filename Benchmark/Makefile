@@ -7,7 +7,7 @@
 .PHONY: build-calibration-images load-calibration-images-kind load-calibration-images-k3d
 .PHONY: setup install reset delete wait-metrics load-dependency-images
 .PHONY: verify build vet fmt-check test test-race
-.PHONY: check-calibration check-trace-replay check-probe check-conformance
+.PHONY: check-calibration check-trace-replay check-probe check-conformance check-profiles
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-28s %s\n", $$1, $$2}'
@@ -158,7 +158,7 @@ wait-metrics:
 
 GO_PKGS ?= ./...
 
-verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance ## Run the full gate: build, vet, fmt, go test and the Python suites
+verify: build vet fmt-check test check-calibration check-trace-replay check-probe check-conformance check-profiles ## Run the full gate: build, vet, fmt, go test and the Python suites
 
 build: ## Compile every package
 	go build $(GO_PKGS)
@@ -182,22 +182,33 @@ test: ## Run the Go tests (never -short)
 test-race: ## Run the Go tests under -race
 	go test -race $(GO_PKGS)
 
-# The four suites below test the Python tools that decide what may be quoted.
+# The five suites below test the Python tools that decide what may be quoted.
 # `go test` never sees them, and a grader that passes everything is
-# indistinguishable from no grader. Each is skipped, loudly, without python3.
+# indistinguishable from no grader.
+#
+# Each is skipped, for real, without python3: it prints the notice and exits 0.
+# The guard must stay joined to its run with `; \`. Split across two recipe
+# lines -- as four of the five were until 2026-12-20 -- `exit 0` ends only the
+# guard's own shell, so the suite runs anyway and fails with error 127, which
+# made `make verify` fail outright on a host without python3 instead of
+# degrading. Verified on all five after the fix.
 
 check-calibration: ## Test the calibration tools (which runs are measurements)
-	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }
+	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }; \
 	cd calibration && python3 test_calibration.py
 
 check-trace-replay: ## Test the trace-replay tools (which figures may be quoted)
-	@command -v python3 >/dev/null 2>&1 || { echo "check-trace-replay: python3 not found, SKIPPED (the trace-replay tools are unverified in this run)"; exit 0; }
+	@command -v python3 >/dev/null 2>&1 || { echo "check-trace-replay: python3 not found, SKIPPED (the trace-replay tools are unverified in this run)"; exit 0; }; \
 	cd trace-replay && python3 test_trace_replay.py
 
 check-probe: ## Test the probe tools (whether the two arms were comparable)
-	@command -v python3 >/dev/null 2>&1 || { echo "check-probe: python3 not found, SKIPPED (the probe tools are unverified in this run)"; exit 0; }
+	@command -v python3 >/dev/null 2>&1 || { echo "check-probe: python3 not found, SKIPPED (the probe tools are unverified in this run)"; exit 0; }; \
 	cd probe && python3 test_probe.py && python3 test_render_f4.py
 
 check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
-	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }
+	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }; \
 	cd conformance && python3 test_e1.py
+
+check-profiles: ## Test the load-profile hygiene invariants (roles, audit path, README wording)
+	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants are unverified in this run)"; exit 0; }; \
+	cd profiles && python3 test_profiles.py

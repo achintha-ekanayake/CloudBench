@@ -56,3 +56,71 @@ Datasets/*
 !Datasets/Alibaba-microservices-v2021/
 Datasets/Alibaba-microservices-v2021/*
 !Datasets/Alibaba-microservices-v2021/scripts/
+#
+# The remaining three traces' retrieval evidence, re-included the same way.
+# PROVENANCE.md asserts that all 249 WorldCup98 files arrived and passed
+# `gzip -t` and that 503 of the 506 retrieved Google Borg files are SHA-256
+# verified; the URL lists, download logs, the 503-line verification record and
+# the digests it was checked against are that assertion's proof, so they belong
+# in git beside the claim. About 410 KB in total -- no archive, no derived
+# series. Each file is re-included by name, and profiles/README.md's audit-path
+# table is the list; check-profiles fails if the two drift apart.
+!Datasets/WorldCup/
+Datasets/WorldCup/*
+# By name, not `*.txt`: a wildcard also commits the retrieval run's scratch
+# files (`_work.txt`, `_todo_urls.txt`, `_work_urls.txt`, the provider's
+# `robots.txt`) and would auto-commit any future .txt dropped in this
+# directory. These five are the ones profiles/README.md declares as the audit
+# path, and test_profiles.py holds the two lists to each other.
+!Datasets/WorldCup/urls.txt
+!Datasets/WorldCup/_all_files.txt
+!Datasets/WorldCup/_integrity_failures.txt
+!Datasets/WorldCup/_still_missing.txt
+!Datasets/WorldCup/worldcup-readme.txt
+# Never `*.log` here: WorldCup/_download.log records 198
+# absolute paths from the retrieval machine, which would publish the author's
+# local directory layout and de-anonymise an artifact mirror. Do not "complete"
+# the pattern by re-including it. Its one useful line -- the 249/249 integrity
+# result -- is quoted in PROVENANCE.md instead; re-include a scrubbed copy if
+# that proof ever needs to stand on its own. Bitbrains' and Borg's logs carry
+# no such paths, which is why theirs are re-included and this one is not.
+!Datasets/Bitbrains/
+Datasets/Bitbrains/*
+!Datasets/Bitbrains/_*.txt
+!Datasets/Bitbrains/_*.log
+!Datasets/GoogleBorg/
+Datasets/GoogleBorg/*
+!Datasets/GoogleBorg/_download.log
+!Datasets/GoogleBorg/clusterdata-2011-2/
+Datasets/GoogleBorg/clusterdata-2011-2/*
+!Datasets/GoogleBorg/clusterdata-2011-2/_verify.txt
+# The result of `sha256sum -c` is worth nothing without the digests it was
+# checked against: `_expected.sha256` is the 503-line list actually passed to
+# -c, and `SHA256SUM` (2004 entries, the whole trace) is the provider manifest
+# it was cut from. 264 KB of text, and the only way the "503 verified" claim
+# can be re-checked from git. The MD5SUM and SHA1SUM manifests stay out: the
+# verification was SHA-256.
+!Datasets/GoogleBorg/clusterdata-2011-2/_expected.sha256
+!Datasets/GoogleBorg/clusterdata-2011-2/SHA256SUM
+#
+# The remaining trace directories hold no retrieval evidence yet, so there is
+# nothing to re-include by name. The scaffold is here anyway: git cannot
+# re-include a file whose parent directory is excluded, so without these two
+# lines per directory a later `!Datasets/Wikipedia/_download.log` silently does
+# nothing. Adding evidence is then one line under the right heading, not a
+# puzzle. Contents stay ignored -- `Dir/*` immediately re-excludes everything --
+# so this changes nothing about what is tracked today.
+#
+# This is not the silent trap it was first filed as: a text file dropped under
+# any of these is caught by check-profiles' sweep the moment it is on disk
+# ("neither in README.md's audit-path table nor in MUST_STAY_IGNORED"), and
+# declaring it without a scaffold fails loudly too ("is ignored again"). The
+# scaffold removes a confusing two-step, not a hole.
+!Datasets/Wikipedia/
+Datasets/Wikipedia/*
+!Datasets/ClarkNet/
+Datasets/ClarkNet/*
+!Datasets/AzureFunctions2019/
+Datasets/AzureFunctions2019/*
+!Datasets/GoogleBorg/clusterdata_2019_a/
+Datasets/GoogleBorg/clusterdata_2019_a/*
