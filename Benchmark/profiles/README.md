@@ -220,10 +220,14 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `vocabulary.py` | declares the family vocabulary and derives the split axis from the committed records, then registers both under one content hash. **Is** run by `make verify`, unlike `characterize.py`: its input is the records, not the archive |
 | `vocabulary.json` | the registered artifact — both declarations, one hash. The file a later tool reads |
 | `VOCABULARY.md` | the generated document. Regenerate it; never edit it |
+| `criteria.py` | declares AD-27's four window criteria, both traffic floors, the trackability floor and the set-level diversity score, resolving each threshold against the committed records or declaring it provisional. **Is** run by `make verify`, for the same reason `vocabulary.py` is |
+| `criteria.json` | the registered artifact — criteria and score, one hash. The file Story 9.6 reads |
+| `CRITERIA.md` | the generated document. Regenerate it; never edit it |
+| `test_criteria.py` | grades the criteria: the threshold model, state precedence, non-substitution, evidence separation, that every score term's field resolves, and that set-level selection reaches a window a per-window ranking would miss |
 | `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
 | `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
 
-Run from `Benchmark/` as `make check-profiles`, which runs all three suites
+Run from `Benchmark/` as `make check-profiles`, which runs all four suites
 and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
 four sibling targets use. All five skip for real; the four siblings printed the
@@ -282,6 +286,34 @@ limitation instead of assuming a property that does not hold.
 Regenerate with `python3 -I profiles/vocabulary.py` from `Benchmark/`, or check
 without writing with `--check`. Unlike `characterize.py` this reads only the
 committed records, so `make verify` runs it.
+
+## Window admission criteria and the diversity score
+
+`criteria.py` declares the criteria a real-trace window must satisfy and how an
+admitted set is chosen, registering `criteria.json` and a generated
+`CRITERIA.md` under one content hash. Three layers, separate because they fail
+for different reasons: **validity** (well-formed measurement, never
+provisional), **admission** (per family, two-sided, the only provisional
+layer), **ranking** (set-level, never a gate).
+
+A threshold is **resolved** — read from a field of a committed record that
+exists — or **provisional**: it names the record, field and statistic it awaits
+and carries no value. There is no default. A criterion resting on a provisional
+threshold is `UNDECIDABLE`, and a family with any such criterion reaches
+provisional admission only, which Story 9.8's freeze refuses. **Final admission
+is therefore impossible until the capacity ladder and a delay percentile
+exist** — structurally, not by anyone's discipline.
+
+Read before quoting anything from it: today only the source-relative traffic
+floor resolves, it resolves **per bucket width**, and it may not be applied
+across widths — ClarkNet's p05 is 0 at 1 s and 54 at 60 s, so the floor gates
+at the coarser width and not the finer one. It does not resolve at all for the
+two undecoded traces. The generator-capacity criterion resolves in one direction
+only — a lower bound can admit a peak but never refuse one — and generator
+evidence is never a statement about what one pod of the application serves.
+Admission states are ordered `INVALID > REFUSED > UNDECIDABLE > ADMITTED`, so a
+window failing on measured evidence is not held open pending a record that
+cannot change the failure.
 
 ## Measurement conventions
 

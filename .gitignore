@@ -125,3 +125,7 @@ Datasets/ClarkNet/*
 Datasets/AzureFunctions2019/*
 !Datasets/GoogleBorg/clusterdata_2019_a/
 Datasets/GoogleBorg/clusterdata_2019_a/*
+
+# LibreOffice/OpenOffice lock files. These exist only while a document is open
+# and name the user and host that hold the lock, so they are never committed.
+.~lock.*#

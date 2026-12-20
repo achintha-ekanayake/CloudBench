@@ -42,6 +42,8 @@ README = os.path.join(HERE, "README.md")
 CHARACTERIZATION = os.path.join(HERE, "CHARACTERIZATION.md")
 FAMILY_VOCABULARY_DOC = os.path.join(HERE, "VOCABULARY.md")
 FAMILY_VOCABULARY_ARTIFACT = os.path.join(HERE, "vocabulary.json")
+ADMISSION_CRITERIA_DOC = os.path.join(HERE, "CRITERIA.md")
+ADMISSION_CRITERIA_ARTIFACT = os.path.join(HERE, "criteria.json")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
 GITIGNORE = os.path.join(REPO_ROOT, ".gitignore")
@@ -435,7 +437,7 @@ def check_must_stay_ignored(entries, tracked=None):
 # nothing is green and unrun, which this repo has shipped before: four sibling
 # targets printed a skip notice and then failed with error 127 for months.
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
-                   "test_vocabulary.py")
+                   "test_vocabulary.py", "test_criteria.py")
 
 
 def check_make_wiring(makefile_text):
@@ -542,6 +544,12 @@ class RepositoryState(unittest.TestCase):
         cls.family_vocabulary_artifact = (
             read(FAMILY_VOCABULARY_ARTIFACT)
             if os.path.exists(FAMILY_VOCABULARY_ARTIFACT) else None)
+        cls.admission_criteria_doc = (
+            read(ADMISSION_CRITERIA_DOC)
+            if os.path.exists(ADMISSION_CRITERIA_DOC) else None)
+        cls.admission_criteria_artifact = (
+            read(ADMISSION_CRITERIA_ARTIFACT)
+            if os.path.exists(ADMISSION_CRITERIA_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -725,13 +733,18 @@ class RepositoryState(unittest.TestCase):
         The artifact is the one a later tool reads, so a term that reaches it
         reaches every consumer of the vocabulary, not just a human reader.
         """
-        for label, text in (("VOCABULARY.md", self.family_vocabulary_doc),
-                            ("vocabulary.json",
-                             self.family_vocabulary_artifact)):
+        for label, text, tool in (
+                ("VOCABULARY.md", self.family_vocabulary_doc,
+                 "vocabulary.py"),
+                ("vocabulary.json", self.family_vocabulary_artifact,
+                 "vocabulary.py"),
+                ("CRITERIA.md", self.admission_criteria_doc, "criteria.py"),
+                ("criteria.json", self.admission_criteria_artifact,
+                 "criteria.py")):
             self.assertIsNotNone(
                 text,
-                "%s is not committed, so the declared vocabulary is held to "
-                "nothing. Generate it with profiles/vocabulary.py" % label)
+                "%s is not committed, so that declaration is held to "
+                "nothing. Generate it with profiles/%s" % (label, tool))
             errors = check_no_autoscaler_terms(text, label=label)
             self.assertEqual([], errors, "\n".join(errors))
 

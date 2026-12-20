@@ -55,11 +55,69 @@ Spec story `N` is sprint-status story `9.N`; commit subjects for this spec read 
 - **The freeze is a reclassification pass, not a re-render.** A corrected capacity table moves band edges → required replica counts → occupancy, run lengths, trackability → family classification → which windows are admitted at all. Parameterizing the tools buys that no tool needs editing, not that no scenario changes.
 - **Component home:** `Benchmark/profiles/`, sibling to `calibration/`, `probe/`, `trace-replay/` and `conformance/`, following their README-plus-tools-plus-`test_*.py` shape.
 
+## Verification Requirements (every remaining story in this epic)
+
+Four failure modes have now recurred across Stories 9.2, 9.3 and 9.4 and were
+each caught by review rather than by a gate. Every remaining story in this epic
+carries these as acceptance criteria, not as advice.
+
+1. **Upstream artifact compatibility, asserted against the real artifact.**
+   Any field path, record key or schema assumption a tool declares must be
+   resolved against the *committed* upstream artifact in a test, not against
+   the author's memory of its shape. Evidence this is needed: 9.3's axis
+   derivation read `undecoded.reason` where the records carry
+   `not_decoded.reason`, and both published rows shipped a fallback string;
+   9.4's `relative_change_spread` read a path that resolved in **zero of
+   seven** records and shipped. Both tools had a refusal for an unresolvable
+   path; neither had a *test* that the declared paths resolve.
+   **The criterion:** for every declared path, a case asserting it resolves in
+   at least one committed record, and failing if it resolves in none.
+
+2. **Published-output completeness.** A value a frozen decision requires the
+   artifact to report must be *in* the artifact, not merely computable by a
+   function the suite calls. Evidence: 9.4 wrote `weight_sensitivity()`, the
+   per-term normalisation bounds and the delay record's stated reason, and
+   published none of them — the artifact asserted a normalisation rule a
+   reader could not apply, and the document dropped five fields including the
+   one warning that keeps generator evidence from being read as application
+   capacity.
+   **The criterion:** for each thing a decision says the artifact reports, a
+   case reading it out of the *committed artifact and its rendered document*,
+   and a case naming what its absence would hide.
+
+3. **Independent semantic assertions.** A test must assert *what* the result
+   is, not that the code is self-consistent or repeatable. Evidence: 9.4's
+   tie-break test asserted only that two calls agree, and passed while the
+   seed broke ties toward the last key and the loop toward the first; 9.3's
+   undecoded-row test built its fixture with a key the records do not use, so
+   the suite confirmed the bug it existed to catch; and render-equality
+   checks cannot see an error inside the renderer, which is how a column
+   headed "Traces" counting trace-and-width pairs survived.
+   **The criterion:** where a rule picks among alternatives, assert which one
+   wins. Where a document is checked against its generator, add at least one
+   assertion tying a figure to its source record. Where a fixture mirrors a
+   committed artifact's shape, build it from that artifact or assert the shape
+   matches.
+
+4. **Explicit git staging.** Never `git add -A` or `git add .` in this
+   repository. Evidence: it committed a live LibreOffice lock file naming the
+   user and host, plus two of the user's `.docx` documents, into Story 9.4's
+   first commit — and then swept in a third while staging the fix. The branch
+   history had to be rewritten.
+   **The criterion:** stage by explicit path, and run `git status --short`
+   before committing, treating every `??` entry as deliberately excluded until
+   shown otherwise.
+
+A fifth, carried from 9.2 and still binding: **a measurement that cannot
+explain a disagreement with the figure it was meant to check is not thereby
+the answer** — see the volatility dependency below.
+
 ## Cross-Story Dependencies
 
 - **9.2 is the analytics pass the whole epic cites** and blocks 9.3, 9.4 and 9.7. 9.5 (schema) is independent of it and may run in parallel; 9.5 blocks 9.6, 9.7, 9.8 and 9.9.
 - **Declare before you cut:** 9.3 (family vocabulary + split axis) must be fixed before any window is extracted or any shape generated — assigning splits after cutting lets two overlapping windows be produced and only then found to overlap, which no content hash catches. 9.3 blocks 9.4, 9.6, 9.7 and 9.8. **Landed:** read `profiles/vocabulary.json` rather than re-deriving either half. Three consequences bind the stories it blocks: 9.4 attaches each threshold to the record field the family already names, rather than choosing both; 9.6 reads the per-trace axis table rather than picking an axis, and **owns the checker** that refuses a violating window pair — 9.3 declares the axis, it does not enforce it; and 9.8 must record Alibaba's non-claim of temporal disjointness as a stated limitation rather than enforcing it, since an entity axis cannot provide it.
 - **9.7's bucket-to-bucket volatility parameter is blocked on an unexplained discrepancy, and this is a hard dependency rather than a note.** SPEC.md's Assumptions state WorldCup98's `|relative change|` per 60 s bucket as p50 0.050 / p90 0.181 / p99 0.443 / max 12.467. Story 9.2 measured p50 0.050306 (reproduces), p90 0.182073 and p99 0.462217 (both contradicted at the third decimal) and a **maximum of 1713.0** — two orders of magnitude from 12.467 while the body of the distribution matches closely. That pattern says the two used different tail conventions, most likely over transitions out of very small buckets. **Neither figure is authoritative.** Story 9.2's is the only one computed by a tool whose arithmetic is graded, but a measurement that cannot explain a two-order-of-magnitude disagreement with the figure it was meant to check is not thereby the answer. Story 9.7 may not fit a volatility range to this distribution until one of two things is true: the discrepancy is **explained** — the pilot's convention identified and either reproduced or recorded as superseded — or the parameter range is **independently justified** from a source that does not depend on which figure is right, with that independence stated. Quoting Story 9.2's percentiles because they are the measured ones does not clear this; it moves an unexplained disagreement into a generated corpus. The three percentiles carry verdicts in `CHARACTERIZATION.md`; the maximum deliberately carries none.
+- **9.4 landed (2026-12-20).** Read `profiles/criteria.json` rather than restating any criterion. Four consequences bind the stories it blocks: **final admission is structurally impossible today** — three of AD-27's four criteria, the capacity-relative traffic floor and the whole trackability gate rest on records that do not exist, so 9.6 can only ever emit `provisional: true` scenarios until the capacity ladder and a delay percentile land, and 9.8's freeze must refuse them; a **definitive refusal outranks an undecidable**, so 9.6 must not reopen a window that failed a resolved criterion; the **two minimum-traffic floors do not substitute** for each other, and the source-relative one resolves at **every width the record holds** and may not be applied across widths (ClarkNet's p05 is 0 at 1 s and 54 at 60 s, so the floor gates at the coarser width and not the finer one); and **diversity is a property of the selected set**, so 9.6 selects by marginal contribution and never by a descending per-window score.
 - **9.4 → 9.6**; 9.6 and 9.7 both feed 9.8's split assignment. 9.9 depends on 9.5; 9.10 and 9.11 both depend on 9.9. 9.11 gates 9.12.
 - **9.1 blocks nothing but should land first** — its remaining half is the component skeleton and `check-profiles`, which everything later lands into.
 - **9.12 depends on 9.6, 9.7, 9.8, 9.10 and 9.11 and on three external calibration records** (capacity ladder, a G3 percentile, the timebase) that are another effort's work entirely. Stories 9.1–9.11 need none of them and can run now, in order.

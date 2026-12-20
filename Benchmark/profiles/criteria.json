@@ -1,0 +1,546 @@
+{
+  "admission": {
+    "classification_precedes_admission": "a window is classified by measured content, then tested only against its family's criteria. The family is never accepted as an argument. Where classification itself rests on a provisional threshold the window carries `family: undecidable` and is counted there -- it is not defaulted into `mixed-real`, which would quietly reshape the corpus",
+    "criteria": [
+      {
+        "applies_to_families": [
+          "step-up",
+          "step-down",
+          "ramp",
+          "burst",
+          "idle-to-active"
+        ],
+        "key": "ad27_1_excursion_contained",
+        "note": "Two parts, resolving differently. Containment itself is structural and decidable today: the excursion must not touch either edge. The LENGTH of the lead-in is delay-relative and is not. The structural half is applied now; the length half stays undecidable, and the criterion as a whole is therefore undecidable until the record lands. Partial resolution does not admit.",
+        "refuses_at_the_high_end": "a window that is almost entirely lead-in, where the excursion is a brief event in a long flat stretch and the scenario spends its wall-clock measuring the flat part",
+        "refuses_at_the_low_end": "an excursion that begins in the window's first bucket or ends in its last, so its start or end is an artifact of where the window was cut rather than a feature of the demand",
+        "thresholds": [
+          {
+            "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_statistic": "a named percentile",
+            "evidence_class": "application",
+            "name": "minimum_lead_in_and_lead_out",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "state": "provisional",
+            "why": "a lead-in shorter than one actuation delay gives a consumer no settled baseline to depart from, so the excursion's start cannot be attributed to the excursion"
+          }
+        ],
+        "title": "The excursion is fully contained, with lead-in and lead-out"
+      },
+      {
+        "applies_to_families": [
+          "step-up",
+          "step-down",
+          "ramp",
+          "burst",
+          "idle-to-active"
+        ],
+        "key": "ad27_2_excursion_outlasts_delay",
+        "note": null,
+        "refuses_at_the_high_end": "an excursion so long that the window holds one transition and then nothing, which measures the transition once at the cost of the whole run",
+        "refuses_at_the_low_end": "an excursion shorter than the time a replica takes to arrive, which asks for a response no consumer could physically deliver",
+        "thresholds": [
+          {
+            "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_statistic": "a named percentile, scale-up and scale-down separately",
+            "evidence_class": "application",
+            "name": "minimum_excursion_duration",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "state": "provisional",
+            "why": "an excursion shorter than the time a replica takes to arrive asks a consumer to respond to something no consumer could reach. Physical, and true for any consumer"
+          }
+        ],
+        "title": "The excursion lasts at least the actuation delay"
+      },
+      {
+        "applies_to_families": [
+          "static",
+          "step-up",
+          "step-down",
+          "ramp",
+          "burst",
+          "periodic",
+          "fluctuation",
+          "idle-to-active",
+          "saturation",
+          "mixed-real"
+        ],
+        "key": "ad27_3_peak_within_generator_capacity",
+        "note": "The one criterion that governs every family, because every scenario must be emittable whatever its shape. Generator evidence only -- it is not a statement about the application.",
+        "refuses_at_the_high_end": "a peak the harness cannot emit, which would make the offered load silently differ from the declared load",
+        "refuses_at_the_low_end": "a peak so low the harness's own pacing granularity dominates the signal, so the offered series differs from the declared one for reasons that are the harness's and not the demand's",
+        "thresholds": [
+          {
+            "awaits_field": "the asserted sustained offered rate",
+            "awaits_record": "CAP-7 and CAP-8's sustained-rate lower bounds in the Go suite",
+            "awaits_statistic": "a lower bound, not a ceiling",
+            "evidence_class": "generator",
+            "must_not_be_read_as": "application capacity. What the harness can emit says nothing about what one pod serves; those are separate evidence classes",
+            "name": "peak_within_generator_capacity",
+            "resolves_how": "a peak at or below the proven sustained rate SATISFIES this criterion on evidence. A peak above it is UNDECIDABLE, because a lower bound cannot show a rate is unreachable. This asymmetry is the honest reading of the evidence that exists",
+            "state": "lower_bound_only",
+            "why": "a window whose peak the harness cannot emit is not a scenario this benchmark can run. The evidence is a lower bound, so it admits in one direction and refuses in neither",
+            "why_no_single_value": "the evidence is a bound rather than a measurement, so there is no one number to carry. What exists is a rate the harness provably sustains; what does not exist is the rate at which it stops"
+          }
+        ],
+        "title": "The peak is within the generator's measured capacity"
+      },
+      {
+        "applies_to_families": [
+          "saturation"
+        ],
+        "key": "ad27_4_a_bucket_saturates_the_replica_ceiling",
+        "note": "Scoped to `saturation` alone, deliberately. Saturation is definable only against the ladder, so applying this criterion corpus-wide would make every family undecidable through a criterion most families' behaviour does not involve. `saturation` remains the declared gap Story 9.3 recorded; this story does not narrow it.",
+        "refuses_at_the_high_end": "a window that is saturated throughout, which holds no transition into or out of saturation and so measures a constant",
+        "refuses_at_the_low_end": "a window whose demand never reaches the ceiling, which cannot pose the question this family exists to pose",
+        "thresholds": [
+          {
+            "awaits_field": "required replica count at a given demand level",
+            "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+            "awaits_statistic": "the ladder's demand-to-replicas mapping",
+            "evidence_class": "application",
+            "name": "replica_ceiling_saturation",
+            "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "state": "provisional",
+            "why": "saturation is defined by required replica count, which only the capacity ladder supplies. There is no shape property that stands in for it"
+          }
+        ],
+        "title": "At least one bucket saturates the maximum replica count"
+      },
+      {
+        "applies_to_families": [
+          "static",
+          "step-up",
+          "step-down",
+          "ramp",
+          "burst",
+          "periodic",
+          "fluctuation",
+          "idle-to-active",
+          "saturation",
+          "mixed-real"
+        ],
+        "key": "minimum_traffic_source_relative",
+        "note": "Resolvable today, and deliberately NOT a substitute for the capacity-relative floor. It is self-referential by construction: a uniformly idle trace passes its own floor, because the floor is drawn from the same distribution. That is exactly what the capacity-relative floor is for.",
+        "refuses_at_the_high_end": "nothing at this end: being far above a source's own idle tail is not a defect. The high end is bounded by the capacity-relative floor and by criterion 3, which is why this criterion may not stand in for either",
+        "refuses_at_the_low_end": "a window scraped from the bottom of its source's own distribution, which measures that source's idle tail rather than its traffic",
+        "thresholds": [
+          {
+            "awaits_field": "series.{width}.p05",
+            "awaits_record": "characterization",
+            "awaits_statistic": "the source's own 5th percentile of per-bucket demand",
+            "evidence_class": "measurement",
+            "name": "source_relative_minimum_traffic",
+            "non_binding_at": {
+              "clarknet-http": [
+                "1s"
+              ]
+            },
+            "non_binding_at_every_width": [],
+            "non_binding_because": "at these (source, width) pairs the threshold resolves to zero, so every window clears it and the floor gates nothing THERE. Two distinct causes, and they should not be conflated. First, a width artifact: a sparse source has zero-demand buckets at a fine width that disappear when buckets are summed to a coarser one, which is why the floor is resolved at every width and why a floor may not be applied across widths. Second, and only where a source is zero at EVERY width, the self-referential weakness of a source-relative floor -- a floor drawn from a distribution cannot bound that distribution from below. The capacity-relative floor covers the second and is the reason neither substitutes for the other. In both cases the zeroes are measured zero demand, never missing observations",
+            "not_resolved_for": [
+              "bitbrains-gwa-t-12",
+              "google-borg"
+            ],
+            "per_trace_because": "demand units differ by orders of magnitude across these sources, so a single cross-trace value would compare nothing",
+            "resolved_per_trace": {
+              "alibaba-microservices-v2021": {
+                "per_width": {
+                  "60s": 16429914.517862
+                },
+                "value": 16429914.517862,
+                "width": "60s"
+              },
+              "azure-functions-2019": {
+                "per_width": {
+                  "60s": 118907
+                },
+                "value": 118907,
+                "width": "60s"
+              },
+              "clarknet-http": {
+                "per_width": {
+                  "1s": 0,
+                  "60s": 54
+                },
+                "value": 0,
+                "width": "1s"
+              },
+              "wikipedia-pageviews": {
+                "per_width": {
+                  "3600s": 6562442
+                },
+                "value": 6562442,
+                "width": "3600s"
+              },
+              "worldcup98": {
+                "per_width": {
+                  "1s": 8,
+                  "60s": 587
+                },
+                "value": 8,
+                "width": "1s"
+              }
+            },
+            "state": "resolved",
+            "statistic_disjointness_limitation": "this threshold is resolved over the WHOLE trace, because Story 9.2's records are whole-trace. If the trace later supplies both a tuning and a held-out window, a floor drawn from the whole trace encodes the held-out half's values, which is a statistic-disjointness breach -- the one kind this artifact can commit and no later tool can repair. It is not committed yet: no window has been cut and no set assigned, so there is no held-out half to leak from. The obligation is Story 9.6's and Story 9.8's: before a floor judges a window, re-resolve it over the TUNING units of that source's axis alone, and record the re-resolved figure beside the window. A consumer that applies the whole-trace figure to a held-out window has broken the split, and this field is where it was told not to",
+            "why": "a window whose demand sits at the bottom of its own source's distribution is measuring that source's idle tail rather than its traffic. The reference is the source's own distribution because demand units are not comparable across sources",
+            "width_rule": "a floor resolved at one bucket width may NOT judge a window cut at another: per-bucket demand scales with the width, so a 1 s floor against a 60 s window compares quantities about 60x apart. Every width the record holds is resolved and reported in `per_width`, and a consumer reads the entry matching the window's own width. `value` is the finest width's figure, carried for reference and NOT the figure to apply"
+          }
+        ],
+        "title": "Demand is above the source's own idle tail"
+      },
+      {
+        "applies_to_families": [
+          "static",
+          "step-up",
+          "step-down",
+          "ramp",
+          "burst",
+          "periodic",
+          "fluctuation",
+          "idle-to-active",
+          "saturation",
+          "mixed-real"
+        ],
+        "key": "minimum_traffic_capacity_relative",
+        "note": "The physically meaningful floor, and provisional. A resolved source-relative result does NOT satisfy this: the two answer different questions and neither substitutes for the other.",
+        "refuses_at_the_high_end": "a window whose demand exceeds the ceiling throughout, which is the saturation family's subject and not a general scenario",
+        "refuses_at_the_low_end": "a window whose peak never requires a second pod, which gives a consumer nothing to scale however interesting its shape",
+        "thresholds": [
+          {
+            "awaits_field": "requests per second one pod serves within the SLO",
+            "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+            "awaits_statistic": "the ladder's per-pod rate for the runtime under test",
+            "evidence_class": "application",
+            "name": "capacity_relative_minimum_traffic",
+            "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "state": "provisional",
+            "why": "a window whose peak demand never requires a second pod gives a consumer nothing to scale, whatever it looks like. This is the physically meaningful floor and it is the one that does not exist yet"
+          }
+        ],
+        "title": "Demand requires more than one replica"
+      },
+      {
+        "applies_to_families": [
+          "static",
+          "step-up",
+          "step-down",
+          "ramp",
+          "periodic"
+        ],
+        "key": "trackability_floor",
+        "note": "A GATE, applied before ranking, never a term inside the score -- a density term can be maximised by thrash. Deliberately not applied to `fluctuation`, which requires untrackable segments by construction: a window refused here is re-offered there rather than discarded. Predictability is recorded as a characteristic and is not folded in: no forecast makes a pod boot faster.",
+        "refuses_at_the_high_end": "a window entirely inside one trackable run, which is a constant and separates nothing either",
+        "refuses_at_the_low_end": "a window whose required replica count moves faster than a replica can be provisioned throughout, so no consumer can track it and the window cannot separate a good one from a do-nothing one",
+        "thresholds": [
+          {
+            "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_statistic": "a named percentile defining the minimum run length that counts as trackable",
+            "diagnostic": {
+              "gaps_rendered": [
+                "6.30",
+                "384.36"
+              ],
+              "gaps_seconds": [
+                6.3,
+                384.36
+              ],
+              "measured_in": "Benchmark/probe/, as the Ready-to-warmed gap under two warm-up presets, 3 repeats each. Read probe/README.md before quoting either figure: each carries a stated limit there",
+              "status": "a diagnostic, not a measurement: these are two Ready-to-warmed point gaps under two warm-up presets. They do not establish an actuation-delay distribution and do not establish calibrated bounds. A gate shown here across both figures is still UNDECIDABLE",
+              "what_it_does_not_establish": "an actuation-delay distribution, calibrated bounds, or a verdict. Final trackability admission stays UNDECIDABLE whatever this shows",
+              "what_it_shows": "how this gate would move across a plausible span, so the sensitivity of the corpus to the missing record is visible rather than unknown"
+            },
+            "evidence_class": "application",
+            "name": "minimum_trackable_bucket_fraction",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "state": "provisional",
+            "why": "a run shorter than the actuation delay cannot be tracked by anything, so a window with too few buckets inside a trackable run cannot separate a good consumer from a do-nothing one. The predecessor corpus selected a window with 0 of 240 buckets inside a trackable run, which is the failure this gate exists for"
+          }
+        ],
+        "title": "Enough of the window lies inside a trackable run"
+      }
+    ],
+    "declared_gaps_carried_from_the_vocabulary": [
+      "saturation",
+      "mixed-real"
+    ],
+    "families_governed_only_by_the_all_family_criteria": [
+      "fluctuation",
+      "mixed-real"
+    ],
+    "families_reached_by_no_criterion_at_all": [],
+    "layer": 2,
+    "refused_by_one_family_is_re_offered": "a window refused by one family is offered to the others; one refused by every family is counted and reported, never silently dropped. The trackability floor is the worked example: a window too untrackable for `step-up` is the `fluctuation` family's subject",
+    "states": {
+      "evaluation_is_not_short_circuited": "every criterion is evaluated and reported even once the verdict is settled, so a reader sees the refusal AND what remains undecided. Short-circuiting would hide the second",
+      "final_admission_requires": "ADMITTED. UNDECIDABLE is provisional admission and is refused by the freeze, which is what makes final admission impossible until the prerequisite records land",
+      "precedence": [
+        "INVALID",
+        "REFUSED",
+        "UNDECIDABLE",
+        "ADMITTED"
+      ],
+      "precedence_rule": "read left to right: the leftmost state present among a window's criterion results is its verdict. A REFUSED criterion therefore outranks an UNDECIDABLE one, so a window failing on measured evidence is not held open pending a record that cannot change the failure",
+      "states": {
+        "ADMITTED": "every criterion of its family resolved and was satisfied. The only state eligible for ranking",
+        "INVALID": "not a well-formed measurement: refused at the validity layer, before any family or criterion was considered",
+        "REFUSED": "fails at least one criterion that resolved against real evidence. Definitive, and not reopened by any undecidable criterion alongside it",
+        "UNDECIDABLE": "satisfies every resolved criterion, and at least one criterion rests on a record that does not exist. PROVISIONAL admission only: Story 9.6 marks it `provisional: true` and Story 9.8's freeze refuses it"
+      }
+    }
+  },
+  "declares": "the criteria a real-trace window must satisfy to be admitted, and how an admitted set is chosen. It cuts no window and judges no consumer",
+  "enforcement": "this artifact declares the criteria and the score. The tool that applies them to real windows is Story 9.6's extraction, and the freeze that refuses a provisional scenario is Story 9.8's. Declaring a criterion is not applying one",
+  "evidence_classes": {
+    "application": {
+      "about": "the service under test -- what one pod serves within the SLO, and therefore how many replicas a demand level requires",
+      "holds_today": "nothing. The capacity ladder, the SLO threshold and the timebase are another effort's work and do not exist. calibration/thresholds/*.yaml carry warmed-judgement baselines measured at ONE offered rate, which is a warm-detection signal and not a capacity ceiling",
+      "never_says": "whether the harness can emit the rate in question"
+    },
+    "generator": {
+      "about": "the load generator -- whether the harness can emit a given offered rate at all",
+      "holds_today": "CAP-7 and CAP-8 assert LOWER BOUNDS on sustained offered rate in the Go suite. A lower bound can show a rate is reachable; it cannot show a rate is unreachable",
+      "never_says": "what one pod of the application under test can serve. A generator that can emit a rate says nothing about whether the application survives it"
+    },
+    "measurement": {
+      "about": "the trace itself, as Story 9.2 measured it into the committed characterization records",
+      "holds_today": "every field of characterization/<trace-key>.json",
+      "never_says": "anything about capacity or delay, which are properties of the system under test and not of the demand"
+    }
+  },
+  "obligations_on_the_consumer": {
+    "enforced_by": "Story 9.6's extraction, and Story 9.8's freeze for the provisional refusal",
+    "rules": [
+      "a provisionally admitted window is never ranked -- this tool ranks coordinates and never sees an admission state",
+      "a window refused by one family is re-offered to the others, and one refused by every family is counted and reported",
+      "a floor is re-resolved over the tuning units before it judges a window, per statistic_disjointness_limitation",
+      "a floor resolved at one width judges only windows at that width, per width_rule"
+    ],
+    "what_this_artifact_cannot_enforce": "four rules here are DECLARATIONS the applying tool must honour, not refusals this tool performs. Listing them is the difference between a guarantee and a hope, and an earlier draft of this story's own matrix claimed all four as refusals this tool made"
+  },
+  "ranking": {
+    "diversity_is_a_property_of_the_set": "Selection is set-level. A window's value is its MARGINAL CONTRIBUTION to the behaviour space the already-selected set covers, measured as its distance from the nearest selected member in normalised coordinates, and the set is built greedily by taking the window whose nearest-selected distance is largest. A per-window scalar ranked descending would maximise individual interestingness and can return five near-identical windows, each individually excellent and the set collectively narrow. What the corpus needs is coverage of the space, so the objective is stated over pairs and not over windows.",
+    "equal_weight_rule": "Weights start EQUAL. A non-equal configuration requires a documented design justification recorded beside the weight, because no measurement anywhere says one of these terms should count for more than another. This is the one place in this artifact where a number is set by judgment rather than read from a record, and the no-source rule is narrowed accordingly: it binds THRESHOLDS, which decide admission, and not WEIGHTS, which only order windows that are already admitted. The narrowing is stated here rather than left to be inferred from the absence of a source field.",
+    "is_not_a_gate": "every gate ran in layer 2. A term here cannot refuse a window, which is why the trackability floor is a gate and not a term: a density term can be maximised by thrash",
+    "layer": 3,
+    "normalisation_rule": "Every term is normalised to [0, 1] against bounds declared per term and sourced from the characterization records -- never against the candidate pool. Pool-relative normalisation would make one window's coordinates depend on which other windows happened to be offered, which is non-deterministic across runs and becomes a statistic-disjointness breach the moment a held-out window joins the pool. Declared bounds mean adding or removing a candidate cannot move another candidate's position.",
+    "ranks_only": "ADMITTED windows. A provisionally admitted window is not ranked, because ranking it would imply it could be selected",
+    "required_inputs_with_no_term_and_no_reason": [],
+    "required_inputs_with_no_term_and_no_reason_note": "empty after an audit of every score input SPEC.md names against the terms declared here. A non-empty list means a required input has no term and no stated reason -- a gap, not a decision -- and the gate fails on one. The distinction matters because five terms plus five reasons is a complete account, while five terms alone is indistinguishable from an oversight.",
+    "score_inputs_not_declared_as_terms": [
+      {
+        "because": "coverage is a precondition, not a preference: a window spanning a gap is not a worse candidate, it is not a measurement. Scoring it would also repeat the predecessor's exact error -- its score multiplied coverage, change density and steadiness, each of which increases with movement, and selected a window with 0 of 240 buckets inside a trackable run",
+        "handled_at": "layer 1, as the `coverage_is_complete` validity rule",
+        "input": "coverage",
+        "status": "inapplicable as a score term"
+      },
+      {
+        "because": "the longest stretch a window holds still for is what steadiness was measuring. Declaring both would weight the same property twice under equal weights, which is a silent non-equal weighting",
+        "handled_at": "the `longest_static_run` term",
+        "input": "steadiness",
+        "status": "carried under another name"
+      },
+      {
+        "because": "the p90 of |relative change| is a density of movement, measured from the committed records rather than recomputed",
+        "handled_at": "the `relative_change_spread` term",
+        "input": "change density",
+        "status": "carried under another name"
+      },
+      {
+        "because": "a plateau is defined by REQUIRED REPLICA COUNT, which only the capacity ladder supplies -- application evidence, and it does not exist. A term reading demand plateaus instead would be a different measurement under the same name, which is the error `demand_band_occupancy` was renamed to avoid",
+        "handled_at": "nothing yet",
+        "input": "plateaus as segments of constant required replica count",
+        "status": "inapplicable until an external record exists"
+      },
+      {
+        "because": "change points are per-bucket segment labels, which Story 9.6's extraction produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed",
+        "handled_at": "nothing yet",
+        "input": "change points",
+        "status": "inapplicable until a later story produces its input"
+      }
+    ],
+    "terms": [
+      {
+        "bounds": {
+          "high": 1.0,
+          "low": 0.0,
+          "source": "the field is already a fraction, so the bounds are exact rather than declared -- structural, and in no way drawn from the candidate pool"
+        },
+        "evidence_class": "measurement",
+        "measures": "how much of the window's time is spent in its own upper demand band",
+        "measures_note": "DEMAND percentile bands, not required-replica bands. Replica bands are definable only against the capacity ladder, which is application evidence and does not exist; naming them here would claim a measurement this term does not have",
+        "reads": "series.{width}.runs_above.above_p90.buckets_inside_runs_fraction",
+        "reduces_to": "already a scalar, and already a fraction of the window's own buckets. The parent `runs_above` block is a dict of three percentile bands, so a term naming the parent would not be normalisable at all",
+        "term": "demand_band_occupancy"
+      },
+      {
+        "bounds": {
+          "as_a_fraction_of": "series.{width}.buckets",
+          "high": 1.0,
+          "low": 0.0,
+          "source": "a fraction of the window's own bucket count"
+        },
+        "evidence_class": "measurement",
+        "measures": "the longest stretch the window holds still for",
+        "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+        "reduces_to": "already a scalar",
+        "term": "longest_static_run"
+      },
+      {
+        "bounds": {
+          "clamped_because": "the p90 of |relative change| is unbounded above; a window above 1.0 doubles bucket to bucket at its p90 and clamps, which is the top of the scale this term discriminates on",
+          "high": 1.0,
+          "low": 0.0,
+          "source": "a declared clamp, not a pool maximum"
+        },
+        "evidence_class": "measurement",
+        "measures": "how much the window moves bucket to bucket",
+        "reads": "series.{width}.relative_change.p90",
+        "reduces_to": "already a scalar",
+        "term": "relative_change_spread"
+      },
+      {
+        "bounds": {
+          "high": 10.0,
+          "low": 1.0,
+          "source": "a declared range: 1.0 is a peak equal to the p99 (a plateau) and 10.0 a peak an order above it. Story 9.2 measured 12.49 on one trace, which clamps"
+        },
+        "evidence_class": "measurement",
+        "measures": "whether the window's peak is a plateau or a single bucket",
+        "reads": "series.{width}.peak_shape.peak_over_p99",
+        "reduces_to": "already a scalar",
+        "term": "peak_shape"
+      },
+      {
+        "bounds": {
+          "high": 1.0,
+          "low": 0.0,
+          "source": "autocorrelation is bounded by construction"
+        },
+        "evidence_class": "measurement",
+        "measures": "how strongly the window repeats at whichever named calendar lag its span could test",
+        "reads": "series.{width}.periodicity.lags",
+        "reduces_to": "the highest `autocorrelation` among rows with `tested: true`. The field is a list of per-lag rows, some recording that the lag did not fit the series at all, so a term naming the list without this rule would be reading a refusal as a value",
+        "term": "periodicity_strength"
+      }
+    ],
+    "tie_break_rule": "Equal marginal contributions resolve lexicographically by (trace_key, first_bucket). No randomness and no insertion-order dependence, so a selection is reproducible from the candidate set alone.",
+    "weight_sensitivity": {
+      "baseline_is_equal_weights": true,
+      "computed_over": "a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 repeats it over its own candidates",
+      "perturbation": 0.25,
+      "runs": [
+        {
+          "direction": "up",
+          "same_set": true,
+          "term": "demand_band_occupancy"
+        },
+        {
+          "direction": "down",
+          "same_set": true,
+          "term": "demand_band_occupancy"
+        },
+        {
+          "direction": "up",
+          "same_set": true,
+          "term": "longest_static_run"
+        },
+        {
+          "direction": "down",
+          "same_set": false,
+          "term": "longest_static_run"
+        },
+        {
+          "direction": "up",
+          "same_set": false,
+          "term": "peak_shape"
+        },
+        {
+          "direction": "down",
+          "same_set": true,
+          "term": "peak_shape"
+        },
+        {
+          "direction": "up",
+          "same_set": false,
+          "term": "periodicity_strength"
+        },
+        {
+          "direction": "down",
+          "same_set": true,
+          "term": "periodicity_strength"
+        },
+        {
+          "direction": "up",
+          "same_set": true,
+          "term": "relative_change_spread"
+        },
+        {
+          "direction": "down",
+          "same_set": false,
+          "term": "relative_change_spread"
+        }
+      ],
+      "selected_set_is_stable": false,
+      "what_instability_means": "a set that changes when one weight moves by the perturbation stated in this block is an artifact of the weighting rather than of the data, and the selection should be read as one of several defensible sets rather than the best one"
+    },
+    "weights": {
+      "demand_band_occupancy": 1.0,
+      "longest_static_run": 1.0,
+      "peak_shape": 1.0,
+      "periodicity_strength": 1.0,
+      "relative_change_spread": 1.0
+    },
+    "weights_are_not_tuned_for_stability": "the sensitivity report below says the selected set is not stable under a 25% perturbation of one weight. Weights stay EQUAL anyway. Searching for a weighting that reports stable would be fitting the instrument to the reading: the instability is a property of the candidate geometry, and reporting it is the finding. A weighting chosen because it looked stable would also be a non-equal configuration with no design justification, which this artifact forbids"
+  },
+  "reads_the_vocabulary_from": "vocabulary.json",
+  "registration": {
+    "content_sha256": "2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab",
+    "fixed_before": "any window is cut from any trace, per CAP-2 -- the criteria predate the cutting, so no window can be admitted by criteria written to fit it",
+    "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+    "why_one_hash": "the criteria and the score register together. A change to a threshold moves the hash the score is read under and vice versa, so no consumer can pair one version of the gates with another version of the ranking"
+  },
+  "schema_version": 1,
+  "the_record_every_delay_rule_awaits": {
+    "evidence_class": "application",
+    "exists": false,
+    "field": "the named percentile for the condition in question, scale-up and scale-down separately",
+    "record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+    "why_not": "G3 exists as two point gaps measured under two warm-up presets, 3 repeats each. Two points under two presets are not a per-condition distribution and carry no percentiles"
+  },
+  "validity": {
+    "is_never_provisional": "family-independent and calibration-independent: a malformed window is malformed whatever records exist, so no rule here waits on one",
+    "layer": 1,
+    "rules": [
+      {
+        "because": "a missing observation is never an observed zero. Interpolating across a gap would invent demand, and reading the gap as zero would invent idleness -- which `idle-to-active` could not then be distinguished from",
+        "decidable_today": true,
+        "refuses": "a window spanning a coverage gap in its source",
+        "rule": "coverage_is_complete"
+      },
+      {
+        "because": "Story 9.3 declares the axis so an overlapping tuning and held-out pair is UNPRODUCIBLE rather than detectable. A window crossing an axis unit could not be assigned to one set without breaking that guarantee, so it is refused here rather than at assignment",
+        "decidable_today": true,
+        "refuses": "a window straddling two units of its source's declared split axis",
+        "rule": "inside_one_axis_unit"
+      },
+      {
+        "because": "re-aggregation sums and refuses a finer bucket. A window at an unaligned width would have to be interpolated, and nothing in this component is interpolated",
+        "decidable_today": true,
+        "refuses": "a window whose bucket width is not a whole multiple of the source's native width",
+        "rule": "resolution_aligns"
+      },
+      {
+        "because": "a partial bucket at either edge carries less demand than a full one for reasons of where the cut fell, not of the demand",
+        "decidable_today": true,
+        "refuses": "a window whose span is not a whole number of buckets",
+        "rule": "whole_buckets"
+      }
+    ]
+  },
+  "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
+}
