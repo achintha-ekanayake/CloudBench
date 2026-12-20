@@ -2,7 +2,7 @@
 title: 'Trace characterization report'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '6b3d93be4f779c6c437962efdcdaecd267f365c9'
