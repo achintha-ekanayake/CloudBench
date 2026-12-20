@@ -67,7 +67,7 @@ The tool that classifies candidate windows by measured behaviour, applies each f
 
 ### Story 9.7: Synthetic shape generator fitted to the measurements
 
-The seeded, deterministic generator over the declared family vocabulary, whose every parameter range names the Story 2 statistic it was fitted to, refusing a range with no source (SPEC.md CAP-5). Depends on Stories 2, 3 and 5.
+The seeded, deterministic generator over the declared family vocabulary, whose every parameter range names the Story 2 statistic it was fitted to, refusing a range with no source (SPEC.md CAP-5). Depends on Stories 2, 3 and 5. **Additionally blocked, for its bucket-to-bucket volatility parameter only, on the unexplained relative-change discrepancy Story 2 recorded** — measured max 1713.0 against the Assumptions' 12.467, with the distribution's body matching closely. Neither figure is authoritative; this story may not fit a volatility range until the discrepancy is explained or the range is independently justified from a source that does not turn on which figure is right. Every other parameter is unaffected.
 
 ### Story 9.8: Split assignment with leakage refusals
 

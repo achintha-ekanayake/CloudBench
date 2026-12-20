@@ -180,7 +180,22 @@
     "p90": 0.182073,
     "p99": 0.462217,
     "max": 1713.0,
-    "mean": 0.11481
+    "mean": 0.11481,
+    "tail_dispute": {
+     "figure": "the maximum of the |relative change| distribution",
+     "claimed": 12.467,
+     "measured": 1713.0,
+     "verdict": "none: recorded as disputed, not judged",
+     "why_no_verdict": "the body of the distribution matches the claim closely and p50 reproduces outright, so a disagreement of two orders of magnitude in the tail alone says the two were computed under different conventions rather than that one is wrong. Which convention is a hypothesis, and this report does not render verdicts on hypotheses",
+     "likeliest_explanation": "the claim excluded or clipped transitions out of very small buckets; this report excludes only transitions out of empty ones, and counts them",
+     "authoritative": "neither. The measured figure comes from arithmetic the test suite grades, but a measurement that cannot account for a disagreement of this size with the figure it was computed to check is not thereby the answer",
+     "blocks": "any later work fitting a volatility or step-size parameter to this distribution",
+     "cleared_by": [
+      "explaining the disagreement: identify the other convention and either reproduce the claim under it or record the claim as superseded",
+      "justifying the parameter range from a source that does not depend on which figure is right, and stating that independence"
+     ],
+     "does_not_clear_it": "citing the measured percentiles because they are the measured ones. That carries the disagreement forward unexamined"
+    }
    },
    "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
    "runs_above": {

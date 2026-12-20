@@ -272,8 +272,26 @@ record carries its own definition.
   fits in half the series. No spectral analysis is performed, so the strongest
   reported period is the strongest of those tested and not the strongest that
   exists.
-- **Bucket coverage is labelled, never zero-filled.** For a per-entity trace, a
-  bucket an entity does not report in is a bucket with no observation, which is
-  not the same as an observed zero.
+- **A missing observation is never an observed zero, anywhere in this
+  component.** The two are different facts and no tool here may convert one
+  into the other. A bucket an entity does not report in, a day the trace
+  reaches for only part of, a gap in a series documented as dense — each is
+  *absence of measurement*; a bucket the trace covers and records no demand in
+  is *measured zero demand*. Coverage is therefore labelled rather than filled:
+  `read_dense_csv` refuses a gap outright instead of reading it as a zero, a
+  partly covered day is measured over the buckets it covers and carries the
+  count, and a transition out of an empty bucket is excluded from the
+  relative-change distribution *and counted*. The one place a zero is written
+  for an absence is a day the provider itself states holds no records, where
+  the absence is the provider's measurement and the row says so.
+
+  **This binds every story downstream of the characterization**, not just the
+  report. A window cut for a scenario file must not include unobserved buckets
+  as zero demand — that manufactures idle periods the trace never showed — and
+  a generated shape must not be fitted to a statistic computed over filled
+  buckets. Where a window would span a coverage gap, the gap is a reason to
+  refuse or to cut elsewhere, never something to interpolate across. Each
+  record states its own coverage so a later tool can check this rather than
+  assume it.
 - **Three replica counts stay distinct**, as above: a trace that carries one
   carries the *observed* count, which is context and a plausibility check only.

@@ -31,6 +31,14 @@ Each finding stated in the spec's own Assumptions, reproduced or contradicted by
 | `wikipedia-pageviews` | peak-to-mean ratio 1.6 at 3600 s buckets | `1.6` | `1.60475` | **reproduced** | `series.3600s.peak_to_mean` |
 | `clarknet-http` | 1 s mean 2.8 and max 45 req/s | `2.8`, `45` | `2.752048`, `45` | **reproduced** | `series.1s.{mean,max}` |
 
+**One disagreement above is unsettled, and anything fitting a parameter to this distribution is blocked on it.** The body of `worldcup98`'s 60 s `|relative change|` distribution matches the claim closely and its p50 reproduces outright, while the maximum disagrees by two orders of magnitude -- the figures are in the row below. A distribution cannot agree in its middle and disagree by that much in its tail unless the two were computed under different conventions, so the maximum carries no verdict in the table above while the three percentiles do: which convention the claim used is a hypothesis, and this report does not render verdicts on hypotheses. **Neither figure is authoritative.** Any later work that fits a volatility or step-size parameter to this distribution must first either explain the disagreement or justify its range from a source that does not turn on which figure is right. Citing the measured percentiles because they are the measured ones does not settle it.
+
+| Trace key | Figure | Claimed | Measured | Verdict | Blocks |
+|---|---|---|---|---|---|
+| `worldcup98` | the maximum of the \|relative change\| distribution | `12.467` | `1713.0` | none: recorded as disputed, not judged | any later work fitting a volatility or step-size parameter to this distribution |
+
+Likeliest explanation: the claim excluded or clipped transitions out of very small buckets; this report excludes only transitions out of empty ones, and counts them. Authoritative: neither. The measured figure comes from arithmetic the test suite grades, but a measurement that cannot account for a disagreement of this size with the figure it was computed to check is not thereby the answer. Cleared by explaining the disagreement: identify the other convention and either reproduce the claim under it or record the claim as superseded; or justifying the parameter range from a source that does not depend on which figure is right, and stating that independence. Does not clear it: citing the measured percentiles because they are the measured ones. That carries the disagreement forward unexamined.
+
 ## Resolution against each candidate observation interval
 
 The observation interval is unsettled: the metric window and the scrape interval put a floor under it while the derived series are finer than both, so each trace is compared against every candidate rather than against one chosen value. A trace coarser than a candidate carries a stated interpolation limit and nothing is interpolated.
