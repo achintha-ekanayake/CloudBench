@@ -2,7 +2,7 @@
 title: 'Scenario file schema and golden vectors'
 type: 'feature'
 created: '2026-12-20'
-status: 'ready-for-dev' # draft | ready-for-dev | in-progress | in-review | done
+status: 'review' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'b2206e8'
@@ -162,21 +162,21 @@ Story 9.8's freeze has something to pin. `check-profiles` grows to a fifth suite
 
 **Execution:**
 
-- [ ] `scenario_schema.py` — design the reconstruction check first and let it fix the field list: write `recompute_series()` before writing the schema declaration, then declare exactly the fields it needs.
-- [ ] `scenario_schema.py` — version handling: a known version parses, an unknown one is refused before any other validation runs, a missing one is refused distinctly.
-- [ ] `scenario_schema.py` — the interval, span and series length checked against each other; a coarser source needing an interpolation limit refused without one.
-- [ ] `scenario_schema.py` — band lookup: `required_replicas` reproduced from `demand_capacity_units` and the carried band table, with the integer-edge assumption refused. Declare the half-open interval convention once, and require band edges to be integers at the series' own fixed-point scale.
-- [ ] `scenario_schema.py` — the carried discriminability statistics checked as exact bucket counts: band occupancy including the saturated fraction, the longest static run, per-bucket segment labels with `saturated` taking precedence.
-- [ ] `scenario_schema.py` — derive the **required** dependency set structurally from the fields the file carries, resolve each required record by kind against a closed registry, refuse a carried list that omits one, and refuse a disagreeing `provisional` flag. Make the discriminability block mandatory, so the dependency cannot be dropped by omitting a field.
-- [ ] `test_scenario_schema.py` — the omission attack, as its own case: a file that simply does not name the capacity ladder is still refused as non-provisional, and the test names the field that forced the dependency. Also a case offering an existing-but-wrong record path and asserting it does not resolve.
-- [ ] `scenario_schema.py` — the provenance block: trace key resolving in a committed characterization record, that record's hash, the axis unit from `vocabulary.json`, window bounds, re-aggregation and anchoring parameters, and the behaviour label from the ten families.
-- [ ] `scenario_schema.py` — content hash over the file minus its hash block, canonical and recomputable; `--check` against the committed pair; `--audit` as the only archive-reading path.
-- [ ] `scenario_schema.py` — declare the file-naming and directory convention a scenario is written under, so Stories 9.6, 9.7 and 9.8 land into a layout this story fixed rather than three they each choose.
-- [ ] `golden/` — the vectors and the hand-written `expected.json`, covering every row of the matrix, with each expected derived quantity carrying the arithmetic that produced it.
-- [ ] `golden/` — the fixture capacity table: flagged, reasoned, stating what it is not, refused outside this directory by flag and by path, and never quoted as capacity in `SCHEMA.md` or the README. Give it **deliberately non-integer edges**, so lookup and multiplication disagree over a stated range.
-- [ ] `golden/` — the discriminating vectors: at least one accepted vector whose demand falls in the gap between a band edge and the integer, with the manifest recording both the lookup answer and the `ceil(units)` answer and asserting they differ; one whose demand sits exactly on an edge, pinning the interval convention; and one refusal vector whose `required_replicas` is exactly the ceiling series, i.e. a file a multiplication would have produced.
-- [ ] `test_scenario_schema.py` — the refusals, the vectors against the manifest, the golden files' own hashes, the declared field paths resolving in the committed upstream artifacts, and independence from the runner.
-- [ ] `Makefile`, `README.md`, `test_profiles.py`, `AGENTS.md` — wire the fifth suite and the three new surfaces.
+- [x] `scenario_schema.py` — design the reconstruction check first and let it fix the field list: write `recompute_series()` before writing the schema declaration, then declare exactly the fields it needs.
+- [x] `scenario_schema.py` — version handling: a known version parses, an unknown one is refused before any other validation runs, a missing one is refused distinctly.
+- [x] `scenario_schema.py` — the interval, span and series length checked against each other; a coarser source needing an interpolation limit refused without one.
+- [x] `scenario_schema.py` — band lookup: `required_replicas` reproduced from `demand_capacity_units` and the carried band table, with the integer-edge assumption refused. Declare the half-open interval convention once, and require band edges to be integers at the series' own fixed-point scale.
+- [x] `scenario_schema.py` — the carried discriminability statistics checked as exact bucket counts: band occupancy including the saturated fraction, the longest static run, per-bucket segment labels with `saturated` taking precedence.
+- [x] `scenario_schema.py` — derive the **required** dependency set structurally from the fields the file carries, resolve each required record by kind against a closed registry, refuse a carried list that omits one, and refuse a disagreeing `provisional` flag. Make the discriminability block mandatory, so the dependency cannot be dropped by omitting a field.
+- [x] `test_scenario_schema.py` — the omission attack, as its own case: a file that simply does not name the capacity ladder is still refused as non-provisional, and the test names the field that forced the dependency. Also a case offering an existing-but-wrong record path and asserting it does not resolve.
+- [x] `scenario_schema.py` — the provenance block: trace key resolving in a committed characterization record, that record's hash, the axis unit from `vocabulary.json`, window bounds, re-aggregation and anchoring parameters, and the behaviour label from the ten families.
+- [x] `scenario_schema.py` — content hash over the file minus its hash block, canonical and recomputable; `--check` against the committed pair; `--audit` as the only archive-reading path.
+- [x] `scenario_schema.py` — declare the file-naming and directory convention a scenario is written under, so Stories 9.6, 9.7 and 9.8 land into a layout this story fixed rather than three they each choose.
+- [x] `golden/` — the vectors and the hand-written `expected.json`, covering every row of the matrix, with each expected derived quantity carrying the arithmetic that produced it.
+- [x] `golden/` — the fixture capacity table: flagged, reasoned, stating what it is not, refused outside this directory by flag and by path, and never quoted as capacity in `SCHEMA.md` or the README. Give it **deliberately non-integer edges**, so lookup and multiplication disagree over a stated range.
+- [x] `golden/` — the discriminating vectors: at least one accepted vector whose demand falls in the gap between a band edge and the integer, with the manifest recording both the lookup answer and the `ceil(units)` answer and asserting they differ; one whose demand sits exactly on an edge, pinning the interval convention; and one refusal vector whose `required_replicas` is exactly the ceiling series, i.e. a file a multiplication would have produced.
+- [x] `test_scenario_schema.py` — the refusals, the vectors against the manifest, the golden files' own hashes, the declared field paths resolving in the committed upstream artifacts, and independence from the runner.
+- [x] `Makefile`, `README.md`, `test_profiles.py`, `AGENTS.md` — wire the fifth suite and the three new surfaces.
 
 **Acceptance Criteria:**
 
@@ -194,6 +194,99 @@ Story 9.8's freeze has something to pin. `check-profiles` grows to a fifth suite
 - Given a scenario naming a trace key, when it is validated, then that key resolves to a committed characterization record and the recorded record hash matches it — the declared paths are asserted to resolve, not merely refused when unresolvable.
 
 ## Implementation Notes
+
+**What landed.** `profiles/scenario_schema.py` (declaration + validator +
+module API + CLI), the registered pair `scenario-schema.json` / `SCHEMA.md`,
+45 golden vectors and the hand-written `golden/expected.json` under
+`profiles/golden/`, and `profiles/test_scenario_schema.py` (80 cases) wired in
+as `check-profiles`' fifth suite. `profiles/README.md` gained a section and six
+Files rows, and two of its existing promises were corrected in the same change:
+"reconstructed from its own provenance block plus the named source" became
+recomputation from the raw counts the file itself carries, and the refusal list
+gained the six refusals this story actually ships. `test_profiles.py`'s
+autoscaler sweep grew from eight surfaces to eleven (`SCHEMA.md`,
+`scenario-schema.json`, and every file under `golden/`, swept as a directory so
+a later vector is covered without anyone remembering).
+
+**Decisions taken inside the frozen envelope.**
+
+- *The schema hash sits inside the scenario's `registration` block, which the
+  scenario's own content hash excludes.* Decision D requires a scenario to
+  record the schema hash; it does not say where. Putting it inside the excluded
+  block keeps a scenario's content hash a function of the scenario's own
+  content, so revising the schema does not rewrite every frozen scenario hash.
+  The freeze pins the **pair**, and a mismatched pair is still refused
+  (`scenario_schema_content_hash_mismatch`, with its own vector). The artifact
+  states this and why.
+- *`--stamp` exists and `--check`-style regeneration of the manifest does not.*
+  Revising the schema moves its hash, so every vector's recorded schema hash
+  has to move with it. `--stamp <file>` rewrites a scenario file's own two
+  registration hashes in place; it never touches `expected.json`, whose
+  transcribed digests are updated by hand in the same change. The suite's
+  `test_every_vector_records_the_committed_schema_hash` is what names the work.
+- *One value per accepted vector is transcribed rather than hand-computed, and
+  the manifest says so.* A SHA-256 cannot be computed by hand. What is authored
+  is the recipe; the digest is transcribed once. Every other expected value —
+  every demand value, replica count, occupancy count, run length and refusal
+  key — was derived by hand from the stated rule before the validator was run
+  against it, and all of them matched on the first comparison.
+- *Three refusals are reachable only through the CLI or a malformed call and
+  have no vector file*, each named in the manifest's
+  `rows_with_no_file_of_their_own` or in the suite's `structural_only` list
+  with a reason: the comparison helper's pooling refusal (a property of a pair,
+  not a file), `--audit`'s disagreement refusal (needs the 31 GB archive, so
+  the comparison was split out as the pure `audit_raw_counts` and graded
+  directly, including that it names the *first* disagreeing bucket and not a
+  later one), and `audit_requires_the_archive`. The suite asserts the
+  exemption list names only refusals the tool still declares, so a key that
+  disappears cannot leave a silent exemption behind.
+- *Two distinct "integer" rules on band edges, deliberately named apart.*
+  `band_edge_is_not_an_integer_at_the_declared_scale` is about the series'
+  fixed-point units; `band_edges_assumed_to_be_whole_capacity_units` is about
+  the table claiming the edges are the integers. They are easy to conflate and
+  each has its own vector, with the manifest stating the difference.
+- *The `saturated` precedence rule is refused in both directions.* The matrix
+  names only "a bucket at the ceiling labelled anything else". A rule that only
+  forbade that direction can be satisfied by inventing the label somewhere
+  else, so a bucket below the ceiling carrying `saturated` is refused too, with
+  its own key and vector.
+
+**Verification run.** `make verify` green (nine suites; `check-profiles` runs
+five). `--check` exits 0 on the committed pair, 1 with `MISSING` on an absent
+artifact and 1 with `STALE` on an edited document. A second generation run is
+byte-identical. All three accepted vectors exit 0 and every refusal vector
+exits 1 with the key its hand-written expectation names.
+`env -i PATH=<make,sh,sed,grep,awk symlinks> make check-profiles` prints the
+skip notice naming all five suites and exits 0. The Makefile-teeth probe was
+run with the edit confirmed written (`grep -c` returned 0 before the probe):
+`test_profiles.py` then failed naming `test_scenario_schema.py`, and the
+Makefile was restored and re-verified green.
+
+**Known risks and limits.**
+
+1. *The `trackable` / `untrackable` split is unverifiable and deliberately
+   stays so.* The validator checks every label is in the vocabulary and that
+   `saturated` sits exactly at the replica ceiling, in both directions. It
+   cannot check the other two against anything, because that needs a percentile
+   of a distribution that does not exist. `segment_labels_of()` returns `None`
+   for those buckets rather than guessing one, the artifact states this in
+   `what_the_validator_cannot_check`, and a test asserts the function does not
+   guess. This is the reason the field requires the delay record, so the gap is
+   load-bearing rather than outstanding.
+2. *`--audit` reports that re-cutting from the archive is not implemented and
+   exits 1.* The story's Never list excludes reading the archive from the gate,
+   and no story-level task asked for the re-cut itself; the comparison the
+   re-cut would feed is implemented, pure and graded. Whoever implements 9.6's
+   extraction is the natural owner of the re-cut, because it is the same window
+   arithmetic. The CLI says so rather than appearing to have audited anything.
+3. *Maintenance coupling.* Any later change to `scenario_schema.py`'s
+   declaration moves the schema hash and therefore every vector's recorded
+   schema hash; the suite fails naming exactly that, and `--stamp` plus a
+   hand edit to `expected.json`'s transcribed digests is the documented fix.
+4. *No formal review pass was run as part of this session.* The story's route
+   is `dispatch` and `review_loop_iteration` is 0; this record names the skip
+   as a risk rather than leaving it for a retrospective to find, per the
+   repository's own pitfall list.
 
 ## Design Notes
 

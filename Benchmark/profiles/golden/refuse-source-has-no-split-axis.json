@@ -1,0 +1,195 @@
+{
+  "anchoring": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "rounding": "floor",
+    "rule": "demand.values[i] = floor(aggregated[i] * demand.scale * anchoring.source_counts_per_capacity_unit.denominator / anchoring.source_counts_per_capacity_unit.numerator)",
+    "source_counts_per_capacity_unit": {
+      "denominator": 1,
+      "numerator": 200
+    }
+  },
+  "annotations": {
+    "change_point_bucket_indices": [
+      1,
+      2
+    ],
+    "plateaus": [
+      {
+        "first_bucket_index": 0,
+        "last_bucket_index": 0,
+        "required_replicas": 1
+      },
+      {
+        "first_bucket_index": 1,
+        "last_bucket_index": 1,
+        "required_replicas": 3
+      },
+      {
+        "first_bucket_index": 2,
+        "last_bucket_index": 2,
+        "required_replicas": 5
+      }
+    ]
+  },
+  "awaiting": [
+    {
+      "exists": false,
+      "kind": "capacity_ladder",
+      "required_by": [
+        "anchoring",
+        "band_occupancy",
+        "longest_static_run",
+        "replica_bands",
+        "required_replicas",
+        "segment_labels"
+      ]
+    },
+    {
+      "exists": false,
+      "kind": "delay_distribution",
+      "required_by": [
+        "longest_static_run",
+        "segment_labels"
+      ]
+    }
+  ],
+  "band_occupancy": {
+    "buckets_by_required_replicas": {
+      "1": 1,
+      "3": 1,
+      "5": 1
+    },
+    "saturated_buckets": 1,
+    "total_buckets": 3
+  },
+  "behaviour_label": "burst",
+  "demand": {
+    "scale": 1000,
+    "unit": "replica-capacity units",
+    "values": [
+      900,
+      1900,
+      3400
+    ]
+  },
+  "initial_replicas": 1,
+  "longest_static_run": {
+    "buckets": 1,
+    "fraction": {
+      "denominator": 3,
+      "numerator": 1
+    }
+  },
+  "observation_interval_seconds": 10,
+  "provenance": {
+    "characterization_record": "characterization/google-borg.json",
+    "characterization_record_sha256": "e33c02166c7f5084f580c2d8178fb2b2b61b3da39e721cfc5bf54c12617447f9",
+    "coverage": {
+      "declared_dense": true,
+      "gap_buckets": 0,
+      "observed_buckets": 30
+    },
+    "interpolation_limit_seconds": null,
+    "native_bucket_seconds": 1,
+    "source_read": [],
+    "source_regenerated_by": null,
+    "split_axis": {
+      "form": "none",
+      "unit_index": 0,
+      "unit_label": "none 0"
+    },
+    "trace_key": "google-borg",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
+    "window": {
+      "first_bucket_epoch_utc": 895104000,
+      "last_bucket_epoch_utc": 895104020,
+      "span_seconds": 30
+    }
+  },
+  "provisional": true,
+  "reaggregation": {
+    "factor": 10,
+    "native_bucket_seconds": 1,
+    "rule": "sum",
+    "target_bucket_seconds": 10
+  },
+  "registration": {
+    "content_sha256": "ec587896fb8350f1cbbd97e7fcb669be3465ed5a768b5abffc3ba9dd203832e6",
+    "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
+    "scenario_schema_content_sha256": "711b4d082a194060b788b0ba2071bd4504a497a1dffc096fce309ca10c1d3d73"
+  },
+  "replica_bands": {
+    "derived_from": {
+      "fixture": true,
+      "fixture_reason": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere.",
+      "kind": "capacity_ladder"
+    },
+    "edges": [
+      0,
+      1000,
+      1870,
+      2640,
+      3350
+    ],
+    "interval": "[lower, upper)",
+    "maximum_replicas": 5
+  },
+  "replica_bounds": {
+    "maximum": 5,
+    "minimum": 1
+  },
+  "required_replicas": [
+    1,
+    3,
+    5
+  ],
+  "scenario_id": "refuse-source-has-no-split-axis",
+  "scenario_schema_version": 1,
+  "segment_labels": [
+    "untrackable",
+    "trackable",
+    "saturated"
+  ],
+  "source_counts": {
+    "bucket_seconds": 1,
+    "first_bucket_epoch_utc": 895104000,
+    "unit": "requests",
+    "values": [
+      20,
+      18,
+      17,
+      19,
+      18,
+      18,
+      17,
+      19,
+      16,
+      18,
+      40,
+      38,
+      37,
+      39,
+      38,
+      38,
+      37,
+      39,
+      36,
+      38,
+      70,
+      68,
+      67,
+      69,
+      68,
+      68,
+      67,
+      69,
+      66,
+      68
+    ]
+  },
+  "window_span_seconds": 30
+}
