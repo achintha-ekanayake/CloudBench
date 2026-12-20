@@ -51,6 +51,26 @@ def read(path):
         return handle.read()
 
 
+def spellings(value):
+    """The forms a document plausibly writes one figure in.
+
+    A document writes 1,303 or 1303; a share as 0.225038 or 0.225 or 22.5%.
+    Matching any one of them is enough to show the claim is still the
+    document's claim and not only the tool's.
+    """
+    forms = {str(value)}
+    if isinstance(value, int):
+        forms.add("{:,}".format(value))
+    if isinstance(value, float):
+        # Decimal forms only, rounded to each precision a document might
+        # state. A percent form (22.5 for 0.225) is deliberately not accepted:
+        # two digits of a percentage match far too much prose by coincidence,
+        # and this repo's documents write shares as decimals.
+        for places in (2, 3, 4, 5, 6):
+            forms.add("%.*f" % (places, value))
+    return forms
+
+
 def q_round(value):
     """The tool's own reported form, for comparing against a hand computation."""
     return C.q(value)
@@ -271,22 +291,58 @@ class Periodicity(unittest.TestCase):
         self.assertIsNone(series_of([5] * 100).autocorrelation(1))
 
     def test_only_named_calendar_periods_are_reported(self):
-        # Six buckets of 1800 s: the 3600 s period is a two-bucket lag and
-        # fits; the daily and weekly periods do not, and are left out rather
-        # than reported from too little series.
-        block = C.series_block(series_of([0, 10] * 3, bucket_seconds=1800))
-        periods = [row["period_seconds"] for row in block["periodicity"]["lags"]]
-        self.assertEqual([3600], periods)
-        self.assertEqual(3600,
-                         block["periodicity"]["strongest_named_period_seconds"])
-        self.assertIn("No spectral analysis", block["periodicity"]["rule"])
+        """Every named period gets a row; only some of them get a figure.
 
-    def test_a_period_that_is_not_a_whole_multiple_of_the_bucket_is_skipped(self):
-        # 7 s buckets divide none of the named periods.
+        Six buckets of 1800 s: the 3600 s period is a two-bucket lag and fits,
+        the daily and weekly periods do not. They are still rows, marked not
+        tested with the reason -- a silently dropped period would let two
+        widths of one trace each report "the strongest named period" over a
+        different candidate set with nothing saying so.
+        """
+        block = C.series_block(series_of([0, 10] * 3, bucket_seconds=1800))
+        period = block["periodicity"]
+        self.assertEqual(list(C.CALENDAR_PERIODS),
+                         [row["period_seconds"] for row in period["lags"]])
+        self.assertEqual([3600], period["periods_tested_seconds"])
+        self.assertEqual(3600, period["strongest_named_period_seconds"])
+        for row in period["lags"]:
+            if row["period_seconds"] == 3600:
+                self.assertTrue(row["tested"])
+                self.assertIn("autocorrelation", row)
+            else:
+                self.assertFalse(row["tested"])
+                self.assertIn("does not fit in half",
+                              row["not_tested_because"])
+                self.assertNotIn("autocorrelation", row)
+        self.assertIn("No spectral analysis", period["rule"])
+
+    def test_a_period_that_is_not_a_whole_multiple_of_the_bucket_says_so(self):
+        """7 s buckets divide none of the named periods, and the rows say why.
+
+        The reason differs from the too-short reason and the record carries
+        whichever applies: a reader must be able to tell "this series cannot
+        express that period" from "this series is not long enough to test it".
+        """
         block = C.series_block(series_of([1, 2] * 5000, bucket_seconds=7))
-        self.assertEqual([], block["periodicity"]["lags"])
-        self.assertIsNone(
-            block["periodicity"]["strongest_named_period_seconds"])
+        period = block["periodicity"]
+        self.assertEqual(list(C.CALENDAR_PERIODS),
+                         [row["period_seconds"] for row in period["lags"]])
+        self.assertEqual([], period["periods_tested_seconds"])
+        self.assertIsNone(period["strongest_named_period_seconds"])
+        reasons = {row["period_seconds"]: row for row in period["lags"]}
+        for seconds in (3600, 86400):
+            row = reasons[seconds]
+            self.assertFalse(row["tested"])
+            self.assertIn("not a whole multiple", row["not_tested_because"])
+            self.assertNotIn("lag_buckets", row)
+        # 604800 == 7 * 86400, so the weekly period divides a 7 s bucket
+        # exactly and fails for the other reason. The two reasons are not
+        # interchangeable: one says the series cannot express the period, the
+        # other that it is too short to be asked.
+        weekly = reasons[604800]
+        self.assertFalse(weekly["tested"])
+        self.assertEqual(86400, weekly["lag_buckets"])
+        self.assertIn("does not fit in half", weekly["not_tested_because"])
 
 
 class ResolutionComparison(unittest.TestCase):
@@ -469,7 +525,7 @@ class WorldCupDayStructure(unittest.TestCase):
         first = days["rows"][0]
         self.assertEqual(1, first["day"])
         self.assertEqual(0, first["total"])
-        self.assertEqual(0, first["buckets_with_data"])
+        self.assertEqual(0, first["buckets_covered"])
         self.assertEqual(86400, first["buckets"])
         self.assertEqual(1.0, first["zero_bucket_fraction"])
         self.assertEqual(91, days["days_empty_by_provider_statement"])
@@ -487,14 +543,34 @@ class WorldCupDayStructure(unittest.TestCase):
         self.assertEqual(3, by_day[6]["total"])
         self.assertEqual(0, by_day[7]["total"])
 
-    def test_every_day_is_86400_buckets_whatever_the_trace_reaches(self):
+    def test_a_partly_covered_day_is_labelled_and_never_zero_filled(self):
+        """README.md: bucket coverage is labelled, never zero-filled.
+
+        A day the trace reaches for 10 seconds is measured over those 10
+        seconds, not over 86400 of which 86390 were invented. Zero-filling it
+        produced a mean of 0.000116 and a peak-to-mean of 8640 -- arithmetic
+        on buckets nobody observed. The day the trace never reaches is the
+        opposite case and still reads zero across the full day, because the
+        provider states that day is empty: that absence is the measurement.
+        """
         start = self.day_one + 86400 - 10
         days = self.table(series_of([1] * 20, first_epoch=start))
         by_day = {row["day"]: row for row in days["rows"]}
-        self.assertEqual(10, by_day[1]["buckets_with_data"])
-        self.assertEqual(10, by_day[2]["buckets_with_data"])
-        for row in days["rows"]:
-            self.assertEqual(86400, row["buckets"])
+        for number in (1, 2):
+            row = by_day[number]
+            self.assertEqual(10, row["buckets_covered"])
+            self.assertEqual(10, row["buckets"],
+                             "day %d was zero-filled" % number)
+            self.assertTrue(row["partial_coverage"])
+            self.assertIn("partial", row["coverage"])
+            self.assertEqual(1.0, row["mean"])
+            self.assertEqual(1.0, row["peak_to_mean"])
+        self.assertEqual(2, days["days_partly_covered"])
+        untouched = by_day[50]
+        self.assertEqual(0, untouched["buckets_covered"])
+        self.assertEqual(86400, untouched["buckets"])
+        self.assertFalse(untouched["partial_coverage"])
+        self.assertEqual(0, untouched["total"])
 
     def test_every_day_row_carries_the_full_statistic_set_and_its_date(self):
         """The matrix row asks for peak, mean, p05, peak-to-mean and the date.
@@ -507,19 +583,26 @@ class WorldCupDayStructure(unittest.TestCase):
         days = self.table(series_of([10, 20, 30], first_epoch=start))
         for row in days["rows"]:
             for field in ("day", "provider_date", "buckets",
-                          "buckets_with_data", "total", "mean", "p05", "p50",
+                          "buckets_covered", "coverage", "partial_coverage",
+                          "total", "mean", "p05", "p50",
                           "peak", "zero_bucket_fraction"):
                 self.assertIn(field, row, "day %d" % row["day"])
             self.assertEqual(self.dates[row["day"]], row["provider_date"])
         by_day = {row["day"]: row for row in days["rows"]}
         busy = by_day[6]
-        # Three seconds of 10, 20, 30 and 86397 empty buckets.
+        # Three covered seconds of 10, 20, 30 -- measured over those three,
+        # not over 86400 with 86397 invented zeros.
+        self.assertEqual(3, busy["buckets_covered"])
+        self.assertEqual(3, busy["buckets"])
         self.assertEqual(60, busy["total"])
         self.assertEqual(30, busy["peak"])
-        self.assertEqual(0, busy["p05"])
-        self.assertEqual(q_round(60 / 86400), busy["mean"])
-        self.assertEqual(q_round(30 / (60 / 86400)), busy["peak_to_mean"])
-        # An empty day has no peak-to-mean at all rather than a zero one.
+        self.assertEqual(10, busy["p05"])
+        self.assertEqual(20.0, busy["mean"])
+        self.assertEqual(1.5, busy["peak_to_mean"])
+        # An empty day reads zero across the full day and has no peak-to-mean
+        # at all rather than a zero one.
+        self.assertEqual(86400, by_day[1]["buckets"])
+        self.assertEqual(0, by_day[1]["buckets_covered"])
         self.assertIsNone(by_day[1]["peak_to_mean"])
 
     def test_the_offset_and_its_reason_are_recorded(self):
@@ -1014,6 +1097,37 @@ class CommittedArtifacts(unittest.TestCase):
                              len(finding["measured"]))
             self.assertIn(C.escape_cell(finding["claim"]), self.report,
                           "%s is absent from the report" % identifier)
+
+    def test_every_claimed_figure_is_actually_stated_in_a_dataset_document(self):
+        """DOCUMENT_CLAIMS must track the documents, not drift from them.
+
+        Each claim is a Python literal transcribed by hand from
+        `PROVENANCE.md` or `raw_data_dictionary.md`. Nothing in the tool ties
+        the literal to the line it came from, so a document edit -- including
+        a correction this component itself writes -- could leave the table
+        reporting a claim no document makes any more, as a check that passes.
+        This is the tie: every claimed figure has to appear in one of the two
+        documents, in one of the spellings a document plausibly uses.
+        """
+        documents = read(PROVENANCE) + "\n" + read(DICTIONARY)
+        missing = []
+        for key, claims in sorted(C.DOCUMENT_CLAIMS.items()):
+            for label, field, claimed in claims:
+                if any(form in documents for form in spellings(claimed)):
+                    continue
+                missing.append("%s: %r (%s, field %s) is not stated in "
+                               "either dataset document in any of %s"
+                               % (key, claimed, label, field,
+                                  sorted(spellings(claimed))))
+        self.assertEqual([], missing, "\n".join(missing))
+
+    def test_the_tie_to_the_documents_has_teeth(self):
+        """A figure no document states must be caught, not assumed present."""
+        documents = read(PROVENANCE) + "\n" + read(DICTIONARY)
+        for absent in (987654321, 1304, 0.333333):
+            self.assertFalse(
+                any(form in documents for form in spellings(absent)),
+                "%r was supposed to be absent from both documents" % absent)
 
     def test_the_per_entity_cut_reports_what_it_left_out(self):
         """Matrix rows: the per-service and per-function tables.

@@ -46,6 +46,13 @@
    "p99": 11,
    "max": 45,
    "peak_to_mean": 16.351461,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 1.4e-05,
+    "peak_over_p99": 4.090909,
+    "buckets_above_p99": 7259
+   },
    "distinct_values": 41,
    "zero_buckets": 196824,
    "zero_bucket_fraction": 0.16273,
@@ -111,13 +118,25 @@
      {
       "period_seconds": 3600,
       "lag_buckets": 3600,
+      "tested": true,
       "autocorrelation": 0.189763
      },
      {
       "period_seconds": 86400,
       "lag_buckets": 86400,
+      "tested": true,
       "autocorrelation": 0.155127
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 604800,
+      "tested": false,
+      "not_tested_because": "a lag of 604800 buckets does not fit in half of this series' 1209511 buckets"
      }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400
     ],
     "strongest_named_period_seconds": 3600
    }
@@ -137,6 +156,13 @@
    "p99": 373,
    "max": 520,
    "peak_to_mean": 3.149402,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000156,
+    "peak_over_p99": 1.394102,
+    "buckets_above_p99": 201
+   },
    "distinct_values": 450,
    "zero_buckets": 122,
    "zero_bucket_fraction": 0.006052,
@@ -202,18 +228,26 @@
      {
       "period_seconds": 3600,
       "lag_buckets": 60,
+      "tested": true,
       "autocorrelation": 0.651616
      },
      {
       "period_seconds": 86400,
       "lag_buckets": 1440,
+      "tested": true,
       "autocorrelation": 0.531629
      },
      {
       "period_seconds": 604800,
       "lag_buckets": 10080,
+      "tested": true,
       "autocorrelation": 0.303499
      }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
     ],
     "strongest_named_period_seconds": 3600
    }

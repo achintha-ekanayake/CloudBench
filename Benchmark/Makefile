@@ -211,4 +211,7 @@ check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
 
 check-profiles: ## Test the load-profile invariants and the characterization tool
 	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants and the characterization tool are unverified in this run)"; exit 0; }; \
-	cd profiles && python3 test_profiles.py && python3 test_characterize.py
+	cd profiles || exit 1; rc=0; \
+	python3 test_profiles.py || rc=1; \
+	python3 test_characterize.py || rc=1; \
+	exit $$rc

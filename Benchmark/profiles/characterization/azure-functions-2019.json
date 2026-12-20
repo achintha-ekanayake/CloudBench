@@ -27,6 +27,7 @@
    "storage",
    "timer"
   ],
+  "groups_found_count": 7,
   "groups_documented": [
    "event",
    "http",
@@ -90,6 +91,13 @@
    "p99": 174416,
    "max": 772728,
    "peak_to_mean": 5.539848,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000275,
+    "peak_over_p99": 4.430373,
+    "buckets_above_p99": 201
+   },
    "distinct_values": 16579,
    "zero_buckets": 0,
    "zero_bucket_fraction": 0.0,
@@ -149,18 +157,26 @@
      {
       "period_seconds": 3600,
       "lag_buckets": 60,
+      "tested": true,
       "autocorrelation": 0.454405
      },
      {
       "period_seconds": 86400,
       "lag_buckets": 1440,
+      "tested": true,
       "autocorrelation": 0.312581
      },
      {
       "period_seconds": 604800,
       "lag_buckets": 10080,
+      "tested": true,
       "autocorrelation": 0.183049
      }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
     ],
     "strongest_named_period_seconds": 3600
    }
@@ -169,6 +185,7 @@
  "day_structure": {
   "day_boundary": "the provider's own day files, in name order; the identifiers are anonymised and the files carry no wall clock, so the series has no epoch",
   "row_label": "Day file",
+  "covered_column_means": "The **Covered** column equals **Buckets** for every row here: each day file carries all 1440 minutes, so no day is partly covered.",
   "day_numbers": 14,
   "minutes_per_day_file": 1440,
   "days_with_records": 14,
@@ -177,7 +194,8 @@
     "day": 1,
     "file": "invocations_per_function_md.anon.d01.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 195994220,
     "mean": 136107.097222,
     "p05": 115998,
@@ -190,7 +208,8 @@
     "day": 2,
     "file": "invocations_per_function_md.anon.d02.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 204036712,
     "mean": 141692.161111,
     "p05": 123270,
@@ -203,7 +222,8 @@
     "day": 3,
     "file": "invocations_per_function_md.anon.d03.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 211453256,
     "mean": 146842.538889,
     "p05": 125071,
@@ -216,7 +236,8 @@
     "day": 4,
     "file": "invocations_per_function_md.anon.d04.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 222145074,
     "mean": 154267.4125,
     "p05": 134684,
@@ -229,7 +250,8 @@
     "day": 5,
     "file": "invocations_per_function_md.anon.d05.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 209033653,
     "mean": 145162.259028,
     "p05": 120452,
@@ -242,7 +264,8 @@
     "day": 6,
     "file": "invocations_per_function_md.anon.d06.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 184041236,
     "mean": 127806.413889,
     "p05": 116727,
@@ -255,7 +278,8 @@
     "day": 7,
     "file": "invocations_per_function_md.anon.d07.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 183088199,
     "mean": 127144.582639,
     "p05": 113377,
@@ -268,7 +292,8 @@
     "day": 8,
     "file": "invocations_per_function_md.anon.d08.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 205267136,
     "mean": 142546.622222,
     "p05": 121178,
@@ -281,7 +306,8 @@
     "day": 9,
     "file": "invocations_per_function_md.anon.d09.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 219206915,
     "mean": 152227.024306,
     "p05": 123617,
@@ -294,7 +320,8 @@
     "day": 10,
     "file": "invocations_per_function_md.anon.d10.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 207852288,
     "mean": 144341.866667,
     "p05": 127884,
@@ -307,7 +334,8 @@
     "day": 11,
     "file": "invocations_per_function_md.anon.d11.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 200550213,
     "mean": 139270.98125,
     "p05": 120916,
@@ -320,7 +348,8 @@
     "day": 12,
     "file": "invocations_per_function_md.anon.d12.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 197659324,
     "mean": 137263.419444,
     "p05": 122168,
@@ -333,7 +362,8 @@
     "day": 13,
     "file": "invocations_per_function_md.anon.d13.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 184646644,
     "mean": 128226.836111,
     "p05": 117746,
@@ -346,7 +376,8 @@
     "day": 14,
     "file": "invocations_per_function_md.anon.d14.csv",
     "buckets": 1440,
-    "buckets_with_data": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
     "total": 187051200,
     "mean": 129896.666667,
     "p05": 115279,
@@ -358,7 +389,9 @@
   ]
  },
  "per_entity": {
-  "entity": "function",
+  "entity": "http-trigger function",
+  "entity_kind": "function",
+  "population_note": "the total counts the functions whose trigger is http, which is the demand series. The other six trigger groups' functions are not counted here and not in the aggregate above",
   "selection_rule": "the all-entity aggregate, plus the top 10 entities by total demand over the span. The cut is presentational: it excludes nothing from the aggregate, and the count and demand share it leaves out are recorded beside it",
   "entities_total": 30440,
   "entities_reported": 10,
@@ -473,6 +506,46 @@
    "field": "day_structure.minutes_per_day_file",
    "claimed": 1440,
    "measured": 1440,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "http invocations",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.demand_total",
+   "claimed": 2812026070,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "invocations across every trigger",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.all_triggers_total",
+   "claimed": 12495810846,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "http share of all invocations",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.demand_share",
+   "claimed": 0.225038,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "buckets in the 60 s http series",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.60s.buckets",
+   "claimed": 20160,
+   "measured": 20160,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "trigger values the archive carries",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.groups_found_count",
+   "claimed": 7,
+   "measured": 7,
    "verdict": "reproduced"
   }
  ]

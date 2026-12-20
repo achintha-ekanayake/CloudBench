@@ -50,6 +50,13 @@
    "p99": 11771950,
    "max": 14185709,
    "peak_to_mean": 1.60475,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000727,
+    "peak_over_p99": 1.205043,
+    "buckets_above_p99": 22
+   },
    "distinct_values": 2208,
    "zero_buckets": 0,
    "zero_bucket_fraction": 0.0,
@@ -111,18 +118,26 @@
      {
       "period_seconds": 3600,
       "lag_buckets": 1,
+      "tested": true,
       "autocorrelation": 0.929998
      },
      {
       "period_seconds": 86400,
       "lag_buckets": 24,
+      "tested": true,
       "autocorrelation": 0.925658
      },
      {
       "period_seconds": 604800,
       "lag_buckets": 168,
+      "tested": true,
       "autocorrelation": 0.870983
      }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
     ],
     "strongest_named_period_seconds": 3600
    }
@@ -167,6 +182,14 @@
    "field": "series.3600s.buckets",
    "claimed": 2208,
    "measured": 2208,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "peak-to-mean at 3600 s",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.3600s.peak_to_mean",
+   "claimed": 1.60475,
+   "measured": 1.60475,
    "verdict": "reproduced"
   }
  ]

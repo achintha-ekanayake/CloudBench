@@ -97,7 +97,7 @@
    "buckets": 721,
    "span_seconds": 43260,
    "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
-   "total": 13517808696.554577,
+   "total": 13517808696.554585,
    "mean": 18748694.447371,
    "minimum": 15745015.559146,
    "p05": 16429914.517862,
@@ -106,6 +106,13 @@
    "p99": 21339513.915549,
    "max": 266583753.845498,
    "peak_to_mean": 14.21879,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.019721,
+    "peak_over_p99": 12.492494,
+    "buckets_above_p99": 7
+   },
    "distinct_values": 721,
    "zero_buckets": 0,
    "zero_bucket_fraction": 0.0,
@@ -165,8 +172,24 @@
      {
       "period_seconds": 3600,
       "lag_buckets": 60,
+      "tested": true,
       "autocorrelation": 0.00472
+     },
+     {
+      "period_seconds": 86400,
+      "lag_buckets": 1440,
+      "tested": false,
+      "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 721 buckets"
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 10080,
+      "tested": false,
+      "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 721 buckets"
      }
+    ],
+    "periods_tested_seconds": [
+     3600
     ],
     "strongest_named_period_seconds": 3600
    }
@@ -180,6 +203,7 @@
  },
  "per_entity": {
   "entity": "service",
+  "entity_kind": "service",
   "selection_rule": "the all-entity aggregate, plus the top 10 entities by total demand over the span. The cut is presentational: it excludes nothing from the aggregate, and the count and demand share it leaves out are recorded beside it",
   "entities_total": 1303,
   "entities_reported": 10,
@@ -437,12 +461,20 @@
  },
  "document_claims": [
   {
-   "claim": "microservices in the trace",
+   "claim": "microservices, as the provider states",
    "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
    "field": "per_entity.entities_total",
    "claimed": 1302,
    "measured": 1303,
    "verdict": "contradicted"
+  },
+  {
+   "claim": "microservices, as this story's correction states",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "per_entity.entities_total",
+   "claimed": 1303,
+   "measured": 1303,
+   "verdict": "reproduced"
   },
   {
    "claim": "buckets of 60 s",
@@ -466,6 +498,30 @@
    "field": "span.last_timestamp_ms",
    "claimed": 43200000,
    "measured": 43200000,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "buckets compared per metric family",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "metric_vocabulary.pair_identity.families.HTTP.buckets_compared",
+   "claimed": 721,
+   "measured": 721,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "of them identical for HTTP",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "metric_vocabulary.pair_identity.families.HTTP.buckets_identical",
+   "claimed": 721,
+   "measured": 721,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "of them identical for consumerMQ",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "metric_vocabulary.pair_identity.families.consumerMQ.buckets_identical",
+   "claimed": 721,
+   "measured": 721,
    "verdict": "reproduced"
   }
  ]

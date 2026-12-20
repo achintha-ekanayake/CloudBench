@@ -231,10 +231,14 @@ To regenerate the characterization, from `Benchmark/`:
 python3 -I profiles/characterize.py
 ```
 
-It takes about a minute over the full 31 GB audit path and writes nothing but
-the records and the report. Both are a function of the input alone, so a second
-run over the same archive reproduces them byte for byte; `git diff` after a run
-is the check.
+It does not read the 31 GB. It opens six paths — the two committed dense 1 s
+series, the Wikipedia hourly series, WorldCup's provider readme, the Azure
+`.tar.xz` (streamed, never extracted) and the Alibaba aggregate — and writes
+nothing but the records and the report. Both are a function of the input alone,
+so a second run over the same archive reproduces them byte for byte; `git diff`
+after a run is the check. No timing is quoted here on purpose: `make verify`
+never runs this tool, so a duration stated here is a figure the gate cannot
+falsify.
 
 ## Measurement conventions
 

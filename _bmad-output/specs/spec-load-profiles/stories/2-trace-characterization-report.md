@@ -2,7 +2,7 @@
 title: 'Trace characterization report'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-progress' # draft | ready-for-dev | in-progress | in-review | done
+status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '6b3d93be4f779c6c437962efdcdaecd267f365c9'
@@ -255,6 +255,9 @@ is untouched.
 | `## Verification` gained the `.gitignore` rule-equivalence check as a concrete command | The stated expectation -- that `git check-ignore` returns the same answer for every path in the README's audit-path table -- had no command beside it; one is now written out. |
 | `## Verification` gained the record-reproducibility and skip-path commands in the form they were actually run | The spec named both; the exact invocations are recorded so a reader can repeat them. |
 | `## Implementation Notes` filled | Five measurement findings the spec did not anticipate, three implementation decisions, the one role question left open, and the scope-arithmetic correction. |
+| `## Review Triage Log` gained the blind-hunter pass's seventeen rows | Sixteen patches and one rejection, all applied to the diff; no loopback. |
+| Two day-table tests and two periodicity tests had their expectations updated | They pinned behaviour the review condemned (zero-filling a partly covered day; dropping an untestable period silently). The matrix was re-read first: it requires only that a day with *no* records read zero, which the fix preserves, and says nothing about periodicity rows -- so neither expectation came from the matrix. The reasoning is in each test's docstring. |
+| `## Verification` gained the post-review re-run and the `check-profiles` teeth check | The first attempt at that teeth check appended a failing case after `unittest.main()`, where it never registers, which made the Makefile fix look unnecessary. The invalid run and its correction are both recorded. |
 
 No change was needed to the I/O & Edge-Case Matrix: every row is covered by at
 least one test that ran and passed, including the two whose expected output is
@@ -300,6 +303,44 @@ is reported as a contradiction. Finding 2's narrowed scope is applied, with the
 re-grepped inventory in `deferred-work.md` because the frozen block's own figure
 is wrong. No review pass was skipped on this story; the formal pass follows this
 record.
+
+### Blind-hunter pass, 2026-12-20 (post-implementation)
+
+One layer ran against the full diff since the baseline. Fifteen findings plus
+two smaller notes; each verified at its cited location before a verdict. Nothing
+routed to intent_gap or bad_spec, so no loopback: all seventeen are patches to
+the diff or rejections. `review_loop_iteration` stays 0.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | The Alibaba record states two different values for the same total -- `series.60s.total` `…554577` against `per_entity.demand_total` `…554585` -- and the report publishes both | high | Confirmed by reading the record. `Histogram.add` summed the already-divided floats while the per-entity path summed the exact millionths and divided once; the four `_MCR` rows in the report's own table add to the second figure. This is the order-dependence `parse_fixed6` exists to remove, surviving on one of the two paths | patch: `series_block` takes `exact_total`, mean derives from it; percentiles and extrema are stored values and need no change. Both figures now read `13517808696.554585` |
+| B2 | "`47` clear the peak alone and `53` clear the floor alone" is false -- those count days clearing each test *at all* | high | Recomputed from the record's own rows: 47 and 53 clear each test, 40 clear both, and the exclusive counts are 7 and 13. The field names (`days_clearing_peak_only`) asserted the same falsehood | patch: fields renamed to what they count, the two exclusive counts added, and the sentence reworded. The report now reads 40 both, 47/53 separately, 7/13 exclusively |
+| B3 | The WorldCup day table zero-filled buckets the trace never reaches, which this component's own conventions forbid | medium | `README.md`: "Bucket coverage is labelled, never zero-filled", and `read_dense_csv` refuses a gap outright. Day 5 covered 1,783 of 86,400 buckets and carried 84,617 injected zeros, giving mean `0.00375` and peak-to-mean `1333.333333` -- arithmetic over buckets nobody observed. The matrix asks only that a day with *no* records read zero, which is a different case | patch: a day with no coverage is still 86,400 buckets reading zero (the provider states it is empty, so the absence is the measurement); a partly covered day is measured over the buckets covered and labelled. Day 5's peak-to-mean is now `27.515432` over its 1,783 buckets, and the two partial days are named under the table |
+| B4 | The "With data" column is never defined and means different things per trace | medium | For WorldCup it was buckets inside the covered span, not non-empty buckets -- an interior day read `86400` while holding empty seconds. For Azure it was `len(day)`, a tautology always equal to Buckets | patch: renamed **Covered**, defined in a sentence above the table in both traces, and Azure's row says why it always equals Buckets |
+| B5 | ClarkNet's 1 s periodicity block silently omits the weekly lag its own 60 s block reports | medium | Confirmed: lag 604,800 > 1,209,511 // 2, so `autocorrelation` returned None and the row vanished, while at 60 s it is reported as `0.303499`. The two blocks' "strongest named period" therefore ranged over different candidate sets with nothing saying so | patch: every named period is now a row, tested or not, carrying the reason it was not tested, and the strongest line states how many were actually tested |
+| B6 | "Functions in the trace: `30440`" counts http-trigger functions only | medium | `function_totals` is populated after `if trigger != AZURE_DEMAND_TRIGGER: continue`, so the figure is the http population while the sentence and the field name read as the whole archive. The other six groups carry 9.68 B of 12.5 B invocations | patch: the entity label is "http-trigger function", a `population_note` states what the total counts and does not count, and the renderer branches on a new `entity_kind` rather than on the reader-facing label |
+| B7 | The figures this change newly wrote into the two dataset documents are themselves ungraded | medium | Real, and against the report's own preamble ("a number in a committed document that nothing grades is the same failure mode as a grader that passes everything"). `DOCUMENT_CLAIMS` did not cover the http split, the 1,303 correction, the pair identity or the trigger-value count | patch: ten claims added, covering every figure this story wrote into either document. All ten reproduce |
+| B8 | `DOCUMENT_CLAIMS` is hand-transcribed and nothing ties a literal to the document line it came from | low | Confirmed: the values are Python literals. A document edit -- including a correction this component writes -- could leave the table reporting a claim no document makes, as a check that passes | patch, as a test rather than a parser: `test_every_claimed_figure_is_actually_stated_in_a_dataset_document` requires each claimed figure to appear in one of the two documents in one of the spellings a document plausibly uses, with a teeth case for absent figures. No document parsing added |
+| B9 | `README.md`'s regeneration note overstates what the tool reads and quotes a duration nothing can falsify | low | The tool opens six paths, not 31 GB; `make verify` never runs it, so the stated minute is unfalsifiable from the gate | patch: the note lists the six paths, says the archive is streamed and never extracted, and states why no timing is quoted |
+| B10 | "It refuses; it does not warn and carry on" held only in `read_azure` | medium | `read_dense_csv`, `read_wikipedia` and both `read_alibaba` passes unpacked a fixed field count from a bare `split(",")` and called `int()` on the result, so a short, long or non-numeric row exits with an unhandled `ValueError` that `main`'s `except Refusal` does not catch | patch: `fields()` and `whole_number()` helpers refuse with the file, the row number and the offending text; applied to all four readers and to the cross-check reader |
+| B11 | No tail caveat, on the two traces whose role this story *assigned* from the measurement | medium | Confirmed: Alibaba's peak is 12.49x its own p99 with 7 of 721 buckets above p99, and Azure's 4.43x with 201 of 20,160 -- in both cases one bucket. The role sentences cite `peak_to_mean` as basis while Wikipedia is marked down on the same statistic, so a reader compares a single spike against a sustained shape | patch: every series block carries `peak_shape` -- buckets at the peak, the peak's share of the span total, peak over p99, and how many buckets exceed p99 -- so the headline ratio is never read as the shape of the series. No role changed; the basis is now legible |
+| B12 | Three generated sentences begin lower-case because a stored clause was inlined at sentence start | low | Confirmed in the committed file at the three cited lines | patch: `sentence()` applied on the `correction`, `span["note"]` and AD-27 `authority` paths, then regenerated |
+| B13 | The Overview table mixes bucket widths in Mean, Max and Peak/mean with no comparability caveat | low | The only note covered the *Bucket s* column, while the Measurement conventions section forbids exactly the comparison the table invites | patch: the note now states that those three columns are per bucket of each row's own width and are not comparable down the column |
+| B14 | `check-profiles` chained the two suites with `&&`, so one broken hygiene invariant hid the whole state of the measurement half | medium | Confirmed by inserting a deliberate failure into `test_profiles.py` before its `unittest.main()` call -- the first attempt appended the case *after* that call, where it never registers, and that invalid run is what made the fix look unnecessary | patch: both suites run and either failure fails the target, with the `python3` guard still joined by `; \`. Re-verified with the deliberate failure in the right place: `Ran 37 ... FAILED` then `Ran 84 ... OK`, target exit 2 |
+| B15 | `sprint-status.yaml` says `in-progress` while the story's frontmatter says `in-review`, and `AGENTS.md` names the former the source of truth | false | At the commit under review both read `in-progress` (`git show HEAD:` on each). The frontmatter's `in-review` is this review step's own transient state, which step-05 reconciles when the story closes. Nothing in the diff asserts anything false | rejected on its refutation |
+| B16 | `resolve_contradictions` picks the finest series with `sorted(...)[0]`, which is lexicographic | low | Latent, not live: both traces reaching that code carry one width. `"3600s" < "60s"` and `"10s" < "1s"`, and the renderer already uses the numeric key for the same job | patch: `min(..., key=lambda name: int(name[:-1]))` in both places |
+| B17 | The traceability check is described as holding each figure to "a field of the record for the trace it is attributed to", which overstates it | low | Confirmed: it tests membership in the set of all numbers anywhere in that trace's record, so a figure rendered into the wrong row of the right trace passes. The full re-render is what actually pins a figure to its field | patch to the wording, not the check, in all three places that made the claim (module docstring, generated banner, report preamble) plus `AGENTS.md` |
+
+**Net effect.** Two statements in the committed report were false (B2's "alone",
+B1's second total) and one figure was an artifact of zero-filling (B3's day 5);
+all three are corrected. Two tests pinned behaviour the review condemned
+(`test_every_day_is_86400_buckets_whatever_the_trace_reaches` and the two
+periodicity cases). The matrix was re-read before touching them: it requires
+only that *a day with no records* read zero, which the fix preserves, and says
+nothing about periodicity rows -- so the expectations were updated, with the
+reasoning recorded in each test's own docstring, rather than the code being bent
+back. Suite count 82 to 84; `make verify` green in 14 s; the records and report
+still reproduce byte-identically.
 
 ## Design Notes
 
@@ -412,6 +453,21 @@ which is what cross-checks are for.
   `cmd/catalog/main.go:279`'s "whoever implements Story 2.2" marker is the
   fourth and is left: it belongs to a Go package this story's Never-list
   forbids touching, and the epic-7 retrospective already tracks it.
+
+**Re-run after the blind-hunter patches, same day:**
+- `cd Benchmark && make verify` -- green, 14 s, suites now 16 / 63 / 59 / 36 /
+  58 / 36 / 84.
+- Reproducibility re-checked against a third scratch run after every patch --
+  records and report still byte-identical.
+- `check-profiles` teeth: a deliberate failure inserted into
+  `test_profiles.py` **before** its `unittest.main()` call gives
+  `Ran 37 ... FAILED (failures=1)` followed by `Ran 84 ... OK`, and the target
+  exits 2 -- both suites run and either one fails the gate. The first attempt
+  appended the case after `unittest.main()`, where it never registers; that run
+  reported exit 0 and is not evidence of anything.
+- `test_every_claimed_figure_is_actually_stated_in_a_dataset_document` passes
+  over all nineteen-plus-ten claims, so every figure the table grades is still
+  a figure one of the two documents states.
 
 **Manual checks:**
 - All four pilot findings read against `SPEC.md` `Assumptions`: each appears in

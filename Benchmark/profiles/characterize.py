@@ -14,10 +14,13 @@ and the generated report `CHARACTERIZATION.md` -- so every figure quoted
 anywhere in this component traces to a committed artifact.
 
 The report is **generated from the records**, role sentences included. Nothing
-in it is hand-authored, which is what makes `test_characterize.py`'s
-traceability check structural rather than a reading exercise: every backticked
-numeric token in the report has to appear as a number in the record for the
-trace that token is attributed to.
+in it is hand-authored, and `test_characterize.py` grades that two ways.
+The traceability check is the coarse one: every backticked numeric token has
+to appear *somewhere* in the record for the trace that token is attributed to,
+which catches a fabricated or a borrowed figure but not one rendered into the
+wrong row of the right trace. The full re-render -- the report compared
+line by line against what the tool produces from the committed records -- is
+what pins every figure to its own field.
 
 Stdlib only. Percentiles over the dense integer series are exact, taken from an
 integer-keyed count histogram by the nearest-rank rule; nothing is sampled and
@@ -377,11 +380,41 @@ class Series:
         return numerator / denominator
 
 
-def series_block(series, levels=RUN_LEVEL_PERCENTILES):
-    """The measured block one series contributes to a record."""
+def peak_shape(hist, total, maximum):
+    """How much of the excursion one bucket carries.
+
+    `peak_to_mean` alone cannot distinguish a sustained busy period from one
+    spike: a single bucket 12x the 99th percentile produces the same figure as
+    a week of elevated demand. Both are reported here so the headline ratio is
+    never read as the shape of the series.
+    """
+    p99 = hist.percentile(99)
+    return {
+        "what_it_is": "the shape behind peak_to_mean: a high ratio carried by "
+                      "one bucket is a spike, the same ratio spread over many "
+                      "is a sustained excursion. Neither is better; they are "
+                      "different series",
+        "buckets_at_the_peak": hist.counts.get(maximum, 0),
+        "peak_share_of_total": q(maximum / total) if total else None,
+        "peak_over_p99": q(maximum / p99) if p99 else None,
+        "buckets_above_p99": sum(count for value, count in hist.counts.items()
+                                 if value > p99),
+    }
+
+
+def series_block(series, levels=RUN_LEVEL_PERCENTILES, exact_total=None):
+    """The measured block one series contributes to a record.
+
+    `exact_total` is for a series whose values were scaled down from exact
+    integers on the way in: summing the scaled floats is order-dependent in
+    its last bits, so the caller passes the total it computed once from the
+    integers and the mean is derived from that. Percentiles, minimum and
+    maximum are selections of stored values and need no such care.
+    """
     hist = series.histogram()
     n = len(series)
-    mean = hist.mean()
+    total = hist.total if exact_total is None else exact_total
+    mean = (total / n) if n else 0.0
     maximum = hist.maximum()
 
     block = {
@@ -390,7 +423,7 @@ def series_block(series, levels=RUN_LEVEL_PERCENTILES):
         "buckets": n,
         "span_seconds": n * series.bucket_seconds,
         "percentile_rule": PERCENTILE_RULE,
-        "total": q(hist.total),
+        "total": q(total),
         "mean": q(mean),
         "minimum": q(hist.minimum()),
         "p05": q(hist.percentile(5)),
@@ -399,6 +432,7 @@ def series_block(series, levels=RUN_LEVEL_PERCENTILES):
         "p99": q(hist.percentile(99)),
         "max": q(maximum),
         "peak_to_mean": q(maximum / mean) if mean else None,
+        "peak_shape": peak_shape(hist, total, maximum),
         "distinct_values": len(hist.counts),
         "zero_buckets": hist.zero_buckets(),
         "zero_bucket_fraction": q(hist.zero_buckets() / n),
@@ -463,22 +497,45 @@ def series_block(series, levels=RUN_LEVEL_PERCENTILES):
         })
     block["idle_runs"] = idle
 
+    # A named period this series cannot carry is reported as not tested, with
+    # the reason. Dropping the row silently would let two widths of the same
+    # trace report "the strongest named period" over different candidate sets
+    # with nothing saying so.
     lags = []
     strongest = None
+    tested = []
     for period in CALENDAR_PERIODS:
+        row = {"period_seconds": period}
         if period % series.bucket_seconds:
+            row.update({
+                "tested": False,
+                "not_tested_because": "a %d s period is not a whole multiple "
+                                      "of this series' %d s bucket"
+                                      % (period, series.bucket_seconds),
+            })
+            lags.append(row)
             continue
         lag = period // series.bucket_seconds
+        row["lag_buckets"] = lag
         value = series.autocorrelation(lag)
         if value is None:
+            row.update({
+                "tested": False,
+                "not_tested_because": "a lag of %d buckets does not fit in "
+                                      "half of this series' %d buckets"
+                                      % (lag, len(series)),
+            })
+            lags.append(row)
             continue
-        lags.append({"period_seconds": period, "lag_buckets": lag,
-                     "autocorrelation": q(value)})
+        row.update({"tested": True, "autocorrelation": q(value)})
+        lags.append(row)
+        tested.append(period)
         if strongest is None or value > strongest[1]:
             strongest = (period, value)
     block["periodicity"] = {
         "rule": PERIODICITY_RULE,
         "lags": lags,
+        "periods_tested_seconds": tested,
         "strongest_named_period_seconds": strongest[0] if strongest else None,
     }
     return block
@@ -516,6 +573,29 @@ def resolution_comparison(native_seconds):
 # Reading each trace
 # ---------------------------------------------------------------------------
 
+def fields(line, count, path, where):
+    """Split a row into exactly `count` fields, or refuse saying why.
+
+    A bare `split(",")` followed by a fixed unpack turns a short, long or
+    truncated row into a ValueError traceback, which is not what this tool
+    promises: it refuses, and the refusal names the file and the row.
+    """
+    parts = line.rstrip("\n").split(",")
+    if len(parts) != count:
+        raise Refusal("%s: %s has %d fields, not the documented %d: %r"
+                      % (path, where, len(parts), count, line.rstrip("\n")))
+    return parts
+
+
+def whole_number(text, path, where):
+    """An integer field, or a refusal naming the field that is not one."""
+    try:
+        return int(text)
+    except ValueError:
+        raise Refusal("%s: %s is not a whole number but %r"
+                      % (path, where, text))
+
+
 def read_dense_csv(path):
     """A committed dense `epoch_utc,requests` series, read in one pass."""
     values = array("q")
@@ -526,9 +606,10 @@ def read_dense_csv(path):
         if header != "epoch_utc,requests":
             raise Refusal("%s does not carry the documented header "
                           "'epoch_utc,requests' but %r" % (path, header))
-        for line in handle:
-            epoch_text, count_text = line.split(",")
-            epoch = int(epoch_text)
+        for number, line in enumerate(handle, start=2):
+            where = "row %d" % number
+            epoch_text, count_text = fields(line, 2, path, where)
+            epoch = whole_number(epoch_text, path, where + "'s epoch")
             if first is None:
                 first = epoch
                 expected = epoch
@@ -538,7 +619,7 @@ def read_dense_csv(path):
                     "gap cannot be read as a zero without saying so"
                     % (path, expected - 1, epoch))
             expected = epoch + 1
-            values.append(int(count_text))
+            values.append(whole_number(count_text, path, where + "'s count"))
     if first is None:
         raise Refusal("%s carries a header and no rows" % path)
     return Series(values, 1, first_epoch=first)
@@ -561,9 +642,12 @@ def reaggregation_cross_check(series, committed_path):
     reference = []
     with open(committed_path, encoding="utf-8") as handle:
         handle.readline()
-        for line in handle:
-            epoch_text, count_text = line.split(",")
-            reference.append((int(epoch_text), int(count_text)))
+        for number, line in enumerate(handle, start=2):
+            where = "row %d" % number
+            epoch_text, count_text = fields(line, 2, committed_path, where)
+            reference.append((
+                whole_number(epoch_text, committed_path, where + "'s epoch"),
+                whole_number(count_text, committed_path, where + "'s count")))
     identical = (
         len(reference) == len(series)
         and series.first_epoch == reference[0][0]
@@ -628,16 +712,30 @@ def worldcup_day_table(series, dates):
             with_data = hi - lo + 1
             for i in range(lo - first, hi - first + 1):
                 hist.add(series.values[i])
-        # Every bucket of the provider's day that the trace does not reach is
-        # a real zero: the day is 86400 buckets wide whatever the trace holds.
-        if with_data < 86400:
-            hist.add(0, 86400 - with_data)
+        # A day the trace does not reach at all is a row reading zero: the
+        # provider states those days carry no records, so the absence is the
+        # measurement. A day the trace reaches only part of is NOT zero-filled
+        # -- README.md's conventions say coverage is labelled, never
+        # zero-filled, and a mean over 86400 buckets of which 1783 were
+        # observed is an artifact, not a figure. Those days are measured over
+        # the buckets actually covered and carry the coverage beside it.
+        covered = with_data
+        partial = 0 < covered < 86400
+        if covered == 0:
+            hist.add(0, 86400)
         mean = hist.mean()
         rows.append({
             "day": day,
             "provider_date": dates.get(day),
             "buckets": hist.n,
-            "buckets_with_data": with_data,
+            "buckets_covered": covered,
+            "coverage": ("the whole day" if covered == 86400 else
+                         "no records: the provider states this day is empty"
+                         if covered == 0 else
+                         "partial -- every figure in this row is measured "
+                         "over the %d buckets covered, not over the day"
+                         % covered),
+            "partial_coverage": partial,
             "total": hist.total,
             "mean": q(mean),
             "p05": q(hist.percentile(5)),
@@ -657,10 +755,17 @@ def worldcup_day_table(series, dates):
             "trace",
         "day_one_provider_date": WORLDCUP_DAY_ONE,
         "day_numbers": WORLDCUP_DAYS,
+        "covered_column_means": "The **Covered** column is the number of "
+                                "buckets of that day the trace reaches, not "
+                                "the number that are non-empty: an interior "
+                                "day reads 86400 and still holds empty "
+                                "seconds, which the zero fraction reports.",
         "days_empty_by_provider_statement": sum(
-            1 for r in rows if r["buckets_with_data"] == 0),
+            1 for r in rows if r["buckets_covered"] == 0),
         "days_with_records": sum(
-            1 for r in rows if r["buckets_with_data"] > 0),
+            1 for r in rows if r["buckets_covered"] > 0),
+        "days_partly_covered": sum(
+            1 for r in rows if r.get("partial_coverage")),
         "rows": rows,
     }
 
@@ -674,9 +779,10 @@ def read_wikipedia(path):
         if header != "timestamp_utc,views":
             raise Refusal("%s does not carry the documented header "
                           "'timestamp_utc,views' but %r" % (path, header))
-        for line in handle:
-            stamp, views = line.strip().split(",")
-            if len(stamp) != 10:
+        for number, line in enumerate(handle, start=2):
+            where = "row %d" % number
+            stamp, views = fields(line.strip(), 2, path, where)
+            if len(stamp) != 10 or not stamp.isdigit():
                 raise Refusal("%s carries timestamp %r, which is not a "
                               "YYYYMMDDHH key" % (path, stamp))
             epoch = calendar.timegm((int(stamp[0:4]), int(stamp[4:6]),
@@ -690,7 +796,7 @@ def read_wikipedia(path):
                     "hourly buckets and a gap cannot be read as a zero "
                     "without saying so" % (path, previous, stamp))
             previous = epoch
-            values.append(int(views))
+            values.append(whole_number(views, path, where + "'s views"))
     if first is None:
         raise Refusal("%s carries a header and no rows" % path)
     return Series(values, 3600, first_epoch=first, unit="page views per bucket")
@@ -804,16 +910,17 @@ def read_alibaba(path):
         if header != expected:
             raise Refusal("%s does not carry the documented header %r but %r"
                           % (path, expected, header))
-        for line in handle:
+        for number, line in enumerate(handle, start=2):
+            where = "row %d" % number
             stamp_text, service, metric, value_text, _count_text = \
-                line.rstrip("\n").split(",")
+                fields(line, 5, path, where)
             if metric not in ALIBABA_METRICS:
                 raise Refusal(
                     "%s carries metric %r, which is outside the eight the "
                     "provenance documents: %s. A row outside the vocabulary "
                     "is refused, not summed into something"
                     % (path, metric, ", ".join(ALIBABA_METRICS)))
-            stamp = int(stamp_text)
+            stamp = whole_number(stamp_text, path, where + "'s timestamp")
             value = parse_fixed6(value_text, path, metric)
             stamps.add(stamp)
             bucket = by_stamp_metric.setdefault(metric, {})
@@ -867,9 +974,10 @@ def read_alibaba(path):
     per_service = {}
     with open(path, encoding="utf-8") as handle:
         handle.readline()
-        for line in handle:
+        for number, line in enumerate(handle, start=2):
+            where = "row %d" % number
             _stamp, service, metric, value_text, count_text = \
-                line.rstrip("\n").split(",")
+                fields(line, 5, path, where)
             if service not in chosen or metric not in ALIBABA_MCR:
                 continue
             entry = per_service.setdefault(
@@ -878,7 +986,8 @@ def read_alibaba(path):
             value = parse_fixed6(value_text, path, metric)
             entry["calls"] += value
             entry["metrics"][metric] = entry["metrics"].get(metric, 0) + value
-            entry["instance_counts"].add(int(count_text))
+            entry["instance_counts"].add(
+                whole_number(count_text, path, where + "'s instance_count"))
 
     return {
         "series": series,
@@ -976,17 +1085,45 @@ DOCUMENT_CLAIMS = {
     ],
     "wikipedia-pageviews": [
         ("hourly buckets", "series.3600s.buckets", 2208),
+        # Written into both documents by this story's resolution caveat.
+        ("peak-to-mean at 3600 s", "series.3600s.peak_to_mean", 1.60475),
     ],
     "alibaba-microservices-v2021": [
-        ("microservices in the trace", "per_entity.entities_total", 1302),
+        # PROVENANCE.md's provider-facts line still states the provider's own
+        # 1,302, with this story's correction stated above it. Both figures
+        # are therefore in the documents, and both are checked: the provider's
+        # claim is contradicted, this story's correction reproduced.
+        ("microservices, as the provider states",
+         "per_entity.entities_total", 1302),
+        ("microservices, as this story's correction states",
+         "per_entity.entities_total", 1303),
         ("buckets of 60 s", "span.buckets", 721),
         ("first timestamp, ms", "span.first_timestamp_ms", 0),
         ("last timestamp, ms", "span.last_timestamp_ms", 43200000),
+        # The pair-identity correction both documents now carry.
+        ("buckets compared per metric family",
+         "metric_vocabulary.pair_identity.families.HTTP.buckets_compared",
+         721),
+        ("of them identical for HTTP",
+         "metric_vocabulary.pair_identity.families.HTTP.buckets_identical",
+         721),
+        ("of them identical for consumerMQ",
+         "metric_vocabulary.pair_identity.families.consumerMQ."
+         "buckets_identical", 721),
     ],
     "azure-functions-2019": [
         ("invocation day files", "day_structure.day_numbers", 14),
         ("minute buckets per day file",
          "day_structure.minutes_per_day_file", AZURE_MINUTES),
+        # Written into both documents by this story's trigger-split paragraph.
+        ("http invocations", "trigger_split.demand_total", 2812026070),
+        ("invocations across every trigger",
+         "trigger_split.all_triggers_total", 12495810846),
+        ("http share of all invocations", "trigger_split.demand_share",
+         0.225038),
+        ("buckets in the 60 s http series", "series.60s.buckets", 20160),
+        ("trigger values the archive carries",
+         "trigger_split.groups_found_count", 7),
     ],
 }
 
@@ -1068,9 +1205,13 @@ def worldcup_record(datasets):
     dates = worldcup_provider_dates(readme_path)
     days = worldcup_day_table(one_second, dates)
 
-    with_records = [r for r in days["rows"] if r["buckets_with_data"] > 0]
+    with_records = [r for r in days["rows"] if r["buckets_covered"] > 0]
     clearing = [r for r in with_records
                 if r["peak"] >= PILOT_DAY_PEAK and r["p05"] >= PILOT_DAY_P05]
+    clearing_peak = {r["day"] for r in with_records
+                     if r["peak"] >= PILOT_DAY_PEAK}
+    clearing_p05 = {r["day"] for r in with_records
+                    if r["p05"] >= PILOT_DAY_P05}
     days["pilot_rule"] = {
         "rule": "a day clears when its peak is at or above the pilot's "
                 "req/s figure and its 5th percentile is at or above the "
@@ -1080,12 +1221,18 @@ def worldcup_record(datasets):
         "resolution_seconds": 1,
         "peak_at_least": PILOT_DAY_PEAK,
         "p05_at_least": PILOT_DAY_P05,
+        "counts_are": "each count is the number of days clearing that test, "
+                      "whether or not it clears the other; the two `_not_` "
+                      "counts are the exclusive ones",
         "days_considered": len(with_records),
         "days_clearing_both": len(clearing),
-        "days_clearing_peak_only": sum(
-            1 for r in with_records if r["peak"] >= PILOT_DAY_PEAK),
-        "days_clearing_p05_only": sum(
-            1 for r in with_records if r["p05"] >= PILOT_DAY_P05),
+        "days_clearing_peak": len(clearing_peak),
+        "days_clearing_p05": len(clearing_p05),
+        "days_clearing_peak_not_p05": len(clearing_peak - clearing_p05),
+        "days_clearing_p05_not_peak": len(clearing_p05 - clearing_peak),
+        "days_clearing_neither": len(
+            {r["day"] for r in with_records} | set()) - len(
+                clearing_peak | clearing_p05),
         "clearing_days": [r["day"] for r in clearing],
     }
 
@@ -1223,7 +1370,9 @@ def azure_record(datasets):
             "day": index,
             "file": name,
             "buckets": len(day),
-            "buckets_with_data": len(day),
+            "buckets_covered": len(day),
+            "coverage": "the whole day: every day file carries all 1440 "
+                        "minutes for every function",
             "total": hist.total,
             "mean": q(hist.mean()),
             "p05": q(hist.percentile(5)),
@@ -1267,6 +1416,7 @@ def azure_record(datasets):
                     "it, never summed into it",
             "demand_trigger": AZURE_DEMAND_TRIGGER,
             "groups_found": sorted(triggers),
+            "groups_found_count": len(triggers),
             "groups_documented":
                 ["event", "http", "orchestration", "queue", "timer"],
             "groups_undocumented":
@@ -1285,13 +1435,22 @@ def azure_record(datasets):
                             "identifiers are anonymised and the files carry "
                             "no wall clock, so the series has no epoch",
             "row_label": "Day file",
+            "covered_column_means": "The **Covered** column equals "
+                                    "**Buckets** for every row here: each day "
+                                    "file carries all 1440 minutes, so no day "
+                                    "is partly covered.",
             "day_numbers": len(day_names),
             "minutes_per_day_file": AZURE_MINUTES,
             "days_with_records": sum(1 for d in per_day if d["total"] > 0),
             "rows": per_day,
         },
         "per_entity": {
-            "entity": "function",
+            "entity": "http-trigger function",
+            "entity_kind": "function",
+            "population_note": "the total counts the functions whose trigger "
+                               "is http, which is the demand series. The "
+                               "other six trigger groups' functions are not "
+                               "counted here and not in the aggregate above",
             "selection_rule": SELECTION_RULE,
             "entities_total": len(functions),
             "entities_reported": len(top),
@@ -1433,7 +1592,11 @@ def alibaba_record(datasets):
             },
         },
         "resolution": resolution_comparison(read["bucket_seconds"]),
-        "series": {"%ds" % read["bucket_seconds"]: series_block(series)},
+        # The exact total, not the float sum of the scaled values: the two
+        # differ in their last bits and the per-entity block already reports
+        # the exact one. One figure, one value.
+        "series": {"%ds" % read["bucket_seconds"]: series_block(
+            series, exact_total=read["demand_total_scaled"] / MILLIONTHS)},
         "span": {
             "first_timestamp_ms": read["timestamps"][0],
             "last_timestamp_ms": read["timestamps"][-1],
@@ -1443,6 +1606,7 @@ def alibaba_record(datasets):
         },
         "per_entity": {
             "entity": "service",
+            "entity_kind": "service",
             "selection_rule": SELECTION_RULE,
             "entities_total": len(read["service_mcr_total"]),
             "entities_reported": len(rows),
@@ -1617,7 +1781,10 @@ def resolve_contradictions(records):
         record = records.get(key)
         if record is None or not record.get("decoded"):
             continue
-        bucket = sorted(record["series"])[0]
+        # Numerically, as render_report does: lexicographically "3600s" sorts
+        # before "60s" and "10s" before "1s", which would pick the wrong width
+        # for any trace measured at more than two.
+        bucket = min(record["series"], key=lambda name: int(name[:-1]))
         out.append({
             "trace_key": key,
             "kind": "contradiction",
@@ -1693,9 +1860,9 @@ def resolve_contradictions(records):
 
 GENERATED_BANNER = (
     "<!-- Generated by characterize.py from the records under "
-    "characterization/. Do not edit by hand: check-profiles holds every "
-    "backticked figure here to a field in the record for the trace it is "
-    "attributed to, and re-running the tool overwrites this file. -->")
+    "characterization/. Do not edit by hand: check-profiles re-renders this "
+    "file from those records and fails on any difference, and re-running the "
+    "tool overwrites it. -->")
 
 
 def escape_cell(text):
@@ -1744,8 +1911,10 @@ def render_report(records, order, contradictions):
         "that suits no tracking scenario may be the best evidence held for "
         "another question.",
         "",
-        "Every backticked figure below is a field of the committed record for "
-        "the trace it is attributed to, under `characterization/`. The "
+        "Every backticked figure below comes from the committed record for "
+        "the trace it is attributed to, under `characterization/`; this file "
+        "is re-rendered from those records on every run of `check-profiles` "
+        "and any difference fails the gate. The "
         "conventions behind the figures -- the percentile rule, what a run "
         "is, which periods the periodicity block tests, and why a transition "
         "out of an empty bucket is excluded -- are stated in `README.md` and "
@@ -1778,7 +1947,12 @@ def render_report(records, order, contradictions):
     lines += ["",
               "The bucket column is each trace's native resolution; a trace "
               "measured at more than one width carries the finest here and "
-              "every width in its own section below.", ""]
+              "every width in its own section below. **Mean, max and "
+              "peak/mean are per bucket of that row's own width**, so they "
+              "are not comparable down the column: a 1 s maximum and a 3600 s "
+              "maximum measure different things. Comparing two traces means "
+              "comparing them at the same width, which the per-trace sections "
+              "below report.", ""]
 
     lines += ["## The four pilot findings", "",
               "Each finding stated in the spec's own Assumptions, reproduced "
@@ -1852,7 +2026,7 @@ def render_report(records, order, contradictions):
         lines += ["- `%s` (%s): %s. %s."
                   % (item["trace_key"], item["kind"],
                      item["contradiction"].rstrip("."),
-                     item["authority"].rstrip("."))]
+                     sentence(item["authority"].rstrip(".")))]
     lines += ["", "Source: %s." % AD27_SOURCE, ""]
 
     lines += ["## Quantitative claims the committed documents already make",
@@ -1911,7 +2085,7 @@ def render_trace_section(record):
 
     if record.get("correction"):
         lines += ["**Correction.** %s, but %s."
-                  % (record["correction"]["claim"],
+                  % (sentence(record["correction"]["claim"]),
                      record["correction"]["finding"]), ""]
 
     if record.get("trigger_split"):
@@ -1960,7 +2134,7 @@ def render_trace_section(record):
                   "First timestamp %s, last %s, across %s buckets. %s."
                   % (cell(span["first_timestamp_ms"]),
                      cell(span["last_timestamp_ms"]),
-                     cell(span["buckets"]), span["note"]), ""]
+                     cell(span["buckets"]), sentence(span["note"])), ""]
 
     if record.get("day_structure"):
         lines += render_day_structure(record["day_structure"])
@@ -2051,13 +2225,30 @@ def render_series_block(name, block):
     period = block["periodicity"]
     lines += ["", "#### Periodicity", "", sentence(period["rule"]) + ".", ""]
     if period["lags"]:
-        lines += table(["Period s", "Lag buckets", "Autocorrelation"],
-                       [[cell(l["period_seconds"]), cell(l["lag_buckets"]),
-                         cell(l["autocorrelation"])]
+        # Every named period gets a row, tested or not: a period silently
+        # dropped would let two widths of one trace report "the strongest
+        # named period" over different candidate sets with nothing saying so.
+        lines += table(["Period s", "Lag buckets", "Autocorrelation", "Tested"],
+                       [[cell(l["period_seconds"]),
+                         cell(l.get("lag_buckets")),
+                         cell(l["autocorrelation"]) if l.get("tested")
+                         else "not tested",
+                         "yes" if l.get("tested")
+                         else escape_cell("no -- " + l["not_tested_because"])]
                         for l in period["lags"]])
-        lines += ["",
-                  "Strongest of the named periods tested: %s seconds."
-                  % cell(period["strongest_named_period_seconds"])]
+        if period["periods_tested_seconds"]:
+            lines += ["",
+                      "Strongest of the %d named period(s) actually tested "
+                      "here (%s s): %s seconds. A period marked not tested is "
+                      "not a period this series lacks; it is one this series "
+                      "cannot be asked about."
+                      % (len(period["periods_tested_seconds"]),
+                         ", ".join(str(x) for x in
+                                   period["periods_tested_seconds"]),
+                         cell(period["strongest_named_period_seconds"]))]
+        else:
+            lines += ["", "None of the named periods could be tested on this "
+                      "series; the reasons are in the table above."]
     else:
         lines += ["No named calendar period is a whole multiple of this "
                   "bucket width with a lag that fits in half the series, so "
@@ -2085,26 +2276,39 @@ def render_day_structure(days):
 
     if days.get("pilot_rule"):
         rule = days["pilot_rule"]
-        lines += ["%s. Of %s days with records, %s clear both, %s clear the "
-                  "peak alone and %s clear the floor alone."
+        lines += ["%s. Of %s days with records, %s clear both tests. Taken "
+                  "separately, %s clear the peak test and %s clear the floor "
+                  "test; %s clear the peak test only and %s the floor test "
+                  "only."
                   % (sentence(rule["rule"]), cell(rule["days_considered"]),
                      cell(rule["days_clearing_both"]),
-                     cell(rule["days_clearing_peak_only"]),
-                     cell(rule["days_clearing_p05_only"])), ""]
+                     cell(rule["days_clearing_peak"]),
+                     cell(rule["days_clearing_p05"]),
+                     cell(rule["days_clearing_peak_not_p05"]),
+                     cell(rule["days_clearing_p05_not_peak"])), ""]
 
     rows = []
     for row in days["rows"]:
         rows.append([cell(row["day"]),
                      row.get("provider_date") or row.get("file") or "—",
                      cell(row["buckets"]) if "buckets" in row else "—",
-                     cell(row.get("buckets_with_data")),
+                     cell(row.get("buckets_covered")),
                      cell(row["total"]), cell(row["mean"]),
                      cell(row["p05"]), cell(row["peak"]),
                      cell(row["peak_to_mean"]),
                      cell(row["zero_bucket_fraction"])])
+    lines += [days["covered_column_means"], ""]
     lines += table(["Day", days.get("row_label", "Label"), "Buckets",
-                    "With data", "Total", "Mean", "p05", "Peak", "Peak/mean",
+                    "Covered", "Total", "Mean", "p05", "Peak", "Peak/mean",
                     "Zero fraction"], rows)
+    partial = [row["day"] for row in days["rows"]
+               if row.get("partial_coverage")]
+    if partial:
+        lines += ["", "Partly covered, and measured over the buckets covered "
+                  "rather than over the whole day: %s. A mean over a day the "
+                  "trace reaches for part of would be an artifact of the "
+                  "zero-filling, not a figure."
+                  % ", ".join("day %d" % d for d in partial)]
     lines += [""]
     return lines
 
@@ -2115,12 +2319,14 @@ def render_per_entity(per):
              "%ss in the trace: %s; reported here: %s; excluded by the cut: "
              "%s, carrying a demand share of %s. The aggregate above excludes "
              "none of them."
-             % (per["entity"].capitalize(), cell(per["entities_total"]),
+             % (sentence(per["entity"]), cell(per["entities_total"]),
                 cell(per["entities_reported"]), cell(per["entities_excluded"]),
                 cell(per["demand_excluded_share"])), ""]
+    if per.get("population_note"):
+        lines += [sentence(per["population_note"]) + ".", ""]
     if per.get("coverage_note"):
         lines += [sentence(per["coverage_note"]) + ".", ""]
-    if per["entity"] == "service":
+    if per["entity_kind"] == "service":
         rows = []
         for row in per["rows"]:
             observed = row["observed_instance_count"]
