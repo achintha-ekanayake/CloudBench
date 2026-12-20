@@ -2,7 +2,7 @@
 title: 'Scenario file schema and golden vectors'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'b2206e8'
