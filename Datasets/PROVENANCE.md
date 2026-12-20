@@ -23,14 +23,23 @@ more than one release.
 - **Integrity: 249/249 present, 0 failing integrity** (every file arrived at the byte count the
   server declared, and every file is `gzip -t` clean), from the retrieval run of 2026-10-24.
   Not byte-exact *against published digests*: the ITA publishes none for these logs, so no
-  content hash was checked and none can be. What is established is arrival and decompressibility.
-  The stronger evidence is downstream: decoding all 249 files yields exactly 1,352,804,107
-  records, the count the provider and Arlitt and Jin (2000) report
-  (`raw_data_dictionary.md`).
-  The URL lists `urls.txt` and `_all_files.txt` are in git; the retrieval log itself is not,
-  because it records absolute paths from the retrieval machine, so this line is the quoted
-  result rather than a pointer to the log. `_integrity_failures.txt` is in git and is empty,
-  which is the same claim stated as evidence.
+  content hash was checked and none can be. What is established is arrival and decompressibility,
+  and nothing stronger is available for this trace.
+  What the committed evidence supports, and what it does not:
+  - The **file count** is corroborated by the provider: `WorldCup/worldcup-readme.txt`, in git,
+    states "In total there are 249 binary log files for the 92 days", and `urls.txt` and
+    `_all_files.txt` each carry 249 entries agreeing on the same names.
+  - The **integrity result** above is quoted from the retrieval log, which is *not* in git,
+    because it records absolute paths from the retrieval machine. So that line is a quoted
+    result, not a pointer to evidence a reader can open. `_integrity_failures.txt` is in git
+    and is empty, which restates the same claim rather than independently confirming it:
+    an empty file cannot distinguish "nothing failed" from "the check never ran".
+  - The **record count** -- decoding all 249 files yields 1,352,804,107 records
+    (`raw_data_dictionary.md`, dated 2026-10-30) -- is a local observation of the held files,
+    recorded with its date and method. It is *not* independently checkable from this
+    repository: the decoded output is not committed, and no committed file carries a provider
+    record count to compare it against. Treat it as this project's own measurement, not as
+    agreement with the provider.
 - Format: fixed-size **binary**, not Common Log Format. Decode with `WorldCup_tools.tar.gz` (`read`, `checklog`, `recreate`).
 - Readme / day-to-date mapping: https://ita.ee.lbl.gov/html/contrib/worldcup-readme.txt (held as `WorldCup/worldcup-readme.txt`)
 - Licence: free use and redistribution with copyright and disclaimer unmodified; **non-commercial only**.

@@ -49,6 +49,19 @@ DOC_NAMES = {PROVENANCE: "Datasets/PROVENANCE.md",
 # that is not in this repository.
 DECLARATION_POINTER = "Benchmark/profiles/README.md"
 
+# Citations to a document this repository does not hold. The acceptance
+# criterion names two of them -- "PPRS Section 2.6" and "Appendix E" -- so both
+# are graded, not just the first: the documents are clean of "Appendix E"
+# today, and nothing stopped it coming back. `Appendix <letter>` is matched
+# generally rather than as `Appendix E` alone, because the defect is citing an
+# unheld document's appendix at all, not citing that one letter.
+UNHELD_CITATIONS = [
+    (r"\bPPRS\b", "PPRS"),
+    (r"\bAppendix\s+[A-Z]\b", "an appendix of a document not held here"),
+    (r"\bSection\s+2\.6\b", "Section 2.6 of a document not held here"),
+    (r"sec:dataset-review", "the `sec:dataset-review` label"),
+]
+
 # SPEC.md's hard Constraint, enforced by assertion rather than by review. The
 # terms are matched case-insensitively against README.md's whole text.
 AUTOSCALER_TERMS = [
@@ -358,8 +371,19 @@ def check_audit_path(paths, tracked=None):
     return errors
 
 
-def check_must_stay_ignored(entries):
-    """The deliberate exclusions are enforced, not merely commented."""
+def check_must_stay_ignored(entries, tracked=None):
+    """The deliberate exclusions are enforced, not merely commented.
+
+    Two halves, and the second is the one that matters most. A rule excluding
+    the path is the weaker half: `git_check_ignore` passes --no-index, so it
+    answers "do the rules exclude this" and nothing about the index. A path can
+    therefore be excluded by rule and still be committed -- `git add -f` does
+    exactly that, as does any tool that bypasses the ignore rules -- which for
+    `WorldCup/_download.log` means publishing 198 absolute paths from the
+    retrieval machine with the gate green. So the index is checked too, in the
+    opposite direction to `check_audit_path`'s: declared evidence must be in
+    git, and a deliberate exclusion must not be.
+    """
     errors = []
     for path, why in entries:
         ignored, _rule = git_check_ignore(path)
@@ -369,6 +393,12 @@ def check_must_stay_ignored(entries):
             errors.append(
                 "%s is excluded on purpose (%s) but is no longer ignored: "
                 "git check-ignore -v says %s" % (path, why, rule))
+        if tracked is not None and path in tracked:
+            errors.append(
+                "%s is excluded on purpose (%s) but is in the git index, so "
+                "the exclusion rule is not what decides: a force-add (git add "
+                "-f) or any tool that bypasses .gitignore commits it anyway. "
+                "Remove it from the index (git rm --cached)" % (path, why))
     return errors
 
 
@@ -473,10 +503,15 @@ class RepositoryState(unittest.TestCase):
             self.assertIn(DECLARATION_POINTER, text,
                           "%s does not cite %s, so its role values resolve to "
                           "nothing" % (name, DECLARATION_POINTER))
-            self.assertNotIn(
-                "PPRS", text,
-                "%s still cites PPRS, which is not in this repository and "
-                "cannot be validated against" % name)
+            for pattern, what in UNHELD_CITATIONS:
+                match = re.search(pattern, text, re.IGNORECASE)
+                self.assertIsNone(
+                    match,
+                    "%s still cites %s (%r), which is not in this repository "
+                    "and cannot be validated against. The acceptance "
+                    "criterion is that no reference to PPRS Section 2.6 or "
+                    "Appendix E remains in either file"
+                    % (name, what, match.group(0) if match else ""))
 
     def test_declared_audit_path_is_not_ignored(self):
         self.assertTrue(self.audit_path,
@@ -485,8 +520,9 @@ class RepositoryState(unittest.TestCase):
         errors = check_audit_path(self.audit_path, tracked=git_tracked())
         self.assertEqual([], errors, "\n".join(errors))
 
-    def test_deliberate_exclusions_stay_ignored(self):
-        errors = check_must_stay_ignored(MUST_STAY_IGNORED)
+    def test_deliberate_exclusions_stay_ignored_and_out_of_the_index(self):
+        errors = check_must_stay_ignored(MUST_STAY_IGNORED,
+                                         tracked=git_tracked())
         self.assertEqual([], errors, "\n".join(errors))
 
     def test_check_profiles_is_still_wired_into_the_gate(self):
@@ -518,6 +554,31 @@ class RepositoryState(unittest.TestCase):
                         "%s is declared audit path but is ignored: git "
                         "check-ignore -v says %s" % (rel, rule))
         self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_readmes_stated_audit_path_total_is_correct(self):
+        """The one quantitative claim this README makes about itself.
+
+        Added because the figure was wrong when first written -- it stated the
+        byte total of the files one story added, directly under a table listing
+        more than those. A number in a graded document that nothing grades is
+        the same failure mode as a grader that passes everything, so it is
+        recomputed here from the declared files rather than trusted.
+        """
+        match = re.search(r"totals \*\*([\d,]+) bytes\*\*", self.readme)
+        self.assertIsNotNone(
+            match, "README.md no longer states an audit-path byte total in the "
+                   "form 'totals **<n> bytes**'; either restore it or drop "
+                   "this check deliberately")
+        stated = int(match.group(1).replace(",", ""))
+        actual = sum(os.path.getsize(os.path.join(REPO_ROOT, path))
+                     for path in self.audit_path)
+        self.assertEqual(
+            stated, actual,
+            "README.md says the declared audit path totals %s bytes; the %d "
+            "files it declares total %s. Update the figure in the same change "
+            "that adds or removes evidence"
+            % ("{:,}".format(stated), len(self.audit_path),
+               "{:,}".format(actual)))
 
     def test_declared_audit_path_exists_on_disk(self):
         missing = [p for p in self.audit_path
@@ -558,82 +619,134 @@ class RepositoryState(unittest.TestCase):
 class CheckersHaveTeeth(unittest.TestCase):
     """A grader that passes everything is indistinguishable from no grader.
 
-    Each case starts from the repository's own parsed state and mutates one
-    thing, so these are not fixtures standing in for the files above.
+    These cases grade the *checkers*. `RepositoryState` above is what grades
+    the repository's own documents, and is the only class that may depend on
+    what those documents currently say.
+
+    They therefore build their own two-trace world rather than mutating the
+    real parsed state. The earlier version mutated the real state, which
+    coupled them to the repository having an open disagreement today: the one
+    open row is Alibaba's, and resolving it is exactly what the trace
+    characterization story is for. A case asserting "a resolved row fails as
+    stale" that first asserts "a recorded disagreement exists" turns the
+    correct resolution into a gate failure, reported against the checker rather
+    than against any defect -- verified by simulating that resolution before
+    this refactor. `test_a_legitimate_resolution_leaves_the_gate_green` now
+    pins the opposite.
+
+    The role *values* are still the real ones, read from README.md's declared
+    vocabulary, so a vocabulary change is not silently absorbed here. Only the
+    trace keys are synthetic, and they are named so that a failure message
+    cannot be mistaken for a real trace.
     """
+
+    AGREED = "synthetic-agreed-trace"
+    OPEN = "synthetic-open-trace"
 
     @classmethod
     def setUpClass(cls):
         cls.readme = read(README)
         cls.vocabulary = declared_vocabulary(cls.readme)
-        cls.disagreements = recorded_disagreements(cls.readme)
-        cls.provenance_roles = document_roles(read(PROVENANCE))
-        cls.dictionary_roles = document_roles(read(DICTIONARY))
 
-    def agreed_key(self):
-        for key in sorted(self.provenance_roles):
-            if key in self.disagreements:
-                continue
-            if key in self.dictionary_roles:
-                return key
-        self.fail("no agreed trace to mutate")
+    def world(self):
+        """A valid two-trace world: one agreed, one recorded open.
+
+        Returns (provenance_roles, dictionary_roles, disagreements). It passes
+        `check_agreement` and `check_vocabulary` as built -- asserted below --
+        so every case that follows changes exactly one thing from a known-good
+        state, and a failure cannot be an artifact of the fixture.
+        """
+        for role in ("context only", "disputed"):
+            self.assertIn(role, self.vocabulary,
+                          "README.md no longer declares %r, which these cases "
+                          "build their world from" % role)
+        prov = {self.AGREED: ["context only"], self.OPEN: ["disputed"]}
+        dct = {self.AGREED: ["context only"], self.OPEN: ["disputed"]}
+        rows = {self.OPEN: ["`%s`" % self.OPEN, "no role", "`context only`",
+                            "a later story, from measurement"]}
+        return prov, dct, rows
+
+    def test_the_fixture_world_is_itself_valid(self):
+        prov, dct, rows = self.world()
+        self.assertEqual([], check_agreement(prov, dct, rows),
+                         "the fixture these cases mutate is not valid to "
+                         "begin with, so their failures prove nothing")
+        self.assertEqual(
+            [], check_vocabulary({DOC_NAMES[PROVENANCE]: prov,
+                                  DOC_NAMES[DICTIONARY]: dct},
+                                 self.vocabulary))
+
+    def test_a_legitimate_resolution_leaves_the_gate_green(self):
+        """The trace characterization story's own closing move must pass.
+
+        It assigns the disputed trace a role from measurement, writes that role
+        into both documents, and removes the row -- which is what README.md
+        instructs ("A resolved row is removed, not left standing"). That has to
+        be a green state, including when it empties the table, because the one
+        recorded disagreement is the only one there is.
+        """
+        prov, dct, rows = self.world()
+        for resolved in ("context only", "selected — real-trace window candidate"):
+            self.assertIn(resolved, self.vocabulary)
+            prov[self.OPEN] = [resolved]
+            dct[self.OPEN] = [resolved]
+            emptied = {}
+            self.assertEqual(
+                [], check_agreement(prov, dct, emptied),
+                "resolving the only open role question to %r and removing its "
+                "row is the correct outcome and must not fail" % resolved)
+            self.assertEqual(
+                [], check_vocabulary({DOC_NAMES[PROVENANCE]: prov,
+                                      DOC_NAMES[DICTIONARY]: dct},
+                                     self.vocabulary))
 
     def test_a_roleless_trace_fails_unless_it_is_a_recorded_disagreement(self):
-        key = self.agreed_key()
-        prov = dict(self.provenance_roles)
-        prov[key] = [None]
+        prov, dct, rows = self.world()
+        prov[self.AGREED] = [None]
 
-        errors = check_agreement(prov, self.dictionary_roles, self.disagreements)
-        self.assertTrue(any(key in e and "unrecorded open role question" in e
+        errors = check_agreement(prov, dct, rows)
+        self.assertTrue(any(self.AGREED in e and "unrecorded open role question" in e
                             for e in errors),
                         "a roleless trace absent from the table passed: %s" % errors)
 
-        listed = dict(self.disagreements)
-        listed[key] = ["`%s`" % key, "no role", "a role", "a later story"]
-        self.assertEqual([], check_agreement(prov, self.dictionary_roles, listed),
+        rows[self.AGREED] = ["`%s`" % self.AGREED, "no role", "a role",
+                             "a later story"]
+        self.assertEqual([], check_agreement(prov, dct, rows),
                          "a roleless trace listed as a recorded disagreement "
                          "should pass")
 
     def test_a_silently_resolved_disagreement_fails_as_stale(self):
-        self.assertTrue(self.disagreements,
-                        "no recorded disagreement to resolve")
-        key = sorted(self.disagreements)[0]
-        prov = dict(self.provenance_roles)
-        dct = dict(self.dictionary_roles)
-        prov[key] = ["context only"]
-        dct[key] = ["context only"]
+        prov, dct, rows = self.world()
+        prov[self.OPEN] = ["context only"]
+        dct[self.OPEN] = ["context only"]
 
-        errors = check_agreement(prov, dct, self.disagreements)
-        self.assertTrue(any(key in e and "stale" in e for e in errors),
+        errors = check_agreement(prov, dct, rows)
+        self.assertTrue(any(self.OPEN in e and "stale" in e for e in errors),
                         "a table row whose documents now agree passed: %s" % errors)
 
     def test_disagreeing_documents_fail_when_the_table_is_silent(self):
-        key = self.agreed_key()
-        dct = dict(self.dictionary_roles)
-        dct[key] = ["context only" if self.dictionary_roles[key][0] != "context only"
-                    else "selected — real-trace window candidate"]
+        prov, dct, rows = self.world()
+        dct[self.AGREED] = ["selected — real-trace window candidate"]
 
-        errors = check_agreement(self.provenance_roles, dct, self.disagreements)
-        self.assertTrue(any(key in e for e in errors),
+        errors = check_agreement(prov, dct, rows)
+        self.assertTrue(any(self.AGREED in e for e in errors),
                         "two documents stating different roles passed: %s" % errors)
 
     def test_a_half_recorded_dispute_fails(self):
-        key = self.agreed_key()
-        prov = dict(self.provenance_roles)
-        prov[key] = ["disputed"]
+        prov, dct, rows = self.world()
+        prov[self.AGREED] = ["disputed"]
 
-        errors = check_agreement(prov, self.dictionary_roles, self.disagreements)
+        errors = check_agreement(prov, dct, rows)
         self.assertTrue(
-            any(key in e and "in both, or in neither" in e for e in errors),
+            any(self.AGREED in e and "in both, or in neither" in e for e in errors),
             "'disputed' in one document only passed: %s" % errors)
 
     def test_an_undeclared_role_fails_naming_role_document_and_vocabulary(self):
-        key = self.agreed_key()
-        dct = dict(self.dictionary_roles)
-        dct[key] = ["candidate-ish"]
+        prov, dct, _rows = self.world()
+        dct[self.AGREED] = ["candidate-ish"]
 
         errors = check_vocabulary(
-            {DOC_NAMES[PROVENANCE]: self.provenance_roles,
+            {DOC_NAMES[PROVENANCE]: prov,
              DOC_NAMES[DICTIONARY]: dct}, self.vocabulary)
         self.assertEqual(1, len(errors), errors)
         self.assertIn("candidate-ish", errors[0])
@@ -641,11 +754,18 @@ class CheckersHaveTeeth(unittest.TestCase):
         self.assertIn("context only", errors[0])
 
     def test_a_table_row_for_an_unknown_trace_fails(self):
-        listed = dict(self.disagreements)
-        listed["not-a-trace"] = ["`not-a-trace`", "x", "y", "z"]
-        errors = check_agreement(self.provenance_roles, self.dictionary_roles,
-                                 listed)
+        prov, dct, rows = self.world()
+        rows["not-a-trace"] = ["`not-a-trace`", "x", "y", "z"]
+        errors = check_agreement(prov, dct, rows)
         self.assertTrue(any("not-a-trace" in e for e in errors), errors)
+
+    def test_a_trace_missing_from_one_document_fails(self):
+        prov, dct, rows = self.world()
+        del dct[self.AGREED]
+        errors = check_agreement(prov, dct, rows)
+        self.assertTrue(
+            any(self.AGREED in e and "no entry in" in e for e in errors),
+            "a trace held by one document only passed: %s" % errors)
 
     def test_an_ignored_audit_path_file_fails_and_prints_the_rule(self):
         # A path that is genuinely ignored and is not audit path: the
@@ -670,6 +790,32 @@ class CheckersHaveTeeth(unittest.TestCase):
         self.assertEqual(1, len(errors), errors)
         self.assertIn("Datasets/PROVENANCE.md", errors[0])
         self.assertIn("check-ignore", errors[0])
+
+    def test_a_force_added_deliberate_exclusion_fails(self):
+        """The regression this guard exists for: committed despite the rule.
+
+        `git_check_ignore` passes --no-index, so the rule half of
+        `check_must_stay_ignored` reports `WorldCup/_download.log` as correctly
+        excluded whatever the index holds. Before the index half was added,
+        `git add -f Datasets/WorldCup/_download.log` staged all 198 absolute
+        paths and this suite still reported every test OK. The real path is
+        used, with a `tracked` set that says it was force-added, so the case is
+        the actual file and not a stand-in.
+        """
+        path = "Datasets/WorldCup/_download.log"
+        ignored, _rule = git_check_ignore(path)
+        self.assertTrue(ignored, "%s was expected to be excluded by rule" % path)
+
+        # The rule still excludes it, so the rule half stays silent: only the
+        # index half can catch this, which is the point.
+        self.assertEqual([], check_must_stay_ignored(MUST_STAY_IGNORED,
+                                                     tracked=set()))
+
+        errors = check_must_stay_ignored(MUST_STAY_IGNORED, tracked={path})
+        self.assertEqual(1, len(errors), errors)
+        self.assertIn(path, errors[0])
+        self.assertIn("is in the git index", errors[0])
+        self.assertIn("git rm --cached", errors[0])
 
     def test_an_untracked_audit_path_file_fails(self):
         errors = check_audit_path(["Datasets/PROVENANCE.md"], tracked=set())

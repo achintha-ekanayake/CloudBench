@@ -5,7 +5,7 @@ created: '2026-12-20'
 status: 'done'
 route: 'dispatch'
 baseline_commit: 'dd7fff19cd699d856425235f4650c046e600ac2c'
-review_loop_iteration: 0
+review_loop_iteration: 1
 context: ['_bmad-output/implementation-artifacts/epic-9-context.md']
 ---
 
@@ -26,7 +26,7 @@ context: ['_bmad-output/implementation-artifacts/epic-9-context.md']
 - Factual corrections about retrieval state are in scope and are made; role changes are not.
 - Python is stdlib `unittest` only, no third-party import on the committed path, mirroring `calibration/`, `probe/`, `trace-replay/` and `conformance/`.
 - `check-profiles` is skipped with a printed notice when `python3` is absent, in the exact wording the four sibling targets use.
-- Nothing raw is committed. Only text provenance and integrity evidence is re-included — 180 KB in total, no archive, no derived series.
+- Nothing raw is committed. Only text provenance and integrity evidence is re-included — **415,275 bytes** in total, no archive, no derived series. (Approved at 180 KB; renegotiated to the measured figure on 2026-12-20 — see the Spec Change Log.)
 
 **Never:**
 - Do not re-do what `989c567` landed: the `Datasets/*` ignore rule and its existing re-includes stay as they are and are extended, not rewritten.
@@ -127,7 +127,57 @@ Recorded as a finding rather than widened here.
 
 ## Spec Change Log
 
+**2026-12-20 — re-included evidence: 180 KB → 415,275 bytes (human-directed).** The frozen
+Constraint's figure was written before review round 1 added
+`clusterdata-2011-2/_expected.sha256` and `SHA256SUM` (264 KB) — the 503 digests the
+`_verify.txt` results were checked against, without which "503 verified" cannot be re-checked
+from git. Round 1 filed the 180 KB figure as finding 20 and rejected it by the rule that a
+finding whose fix edits this build's frozen spec is not a patch; the figure then drifted
+further, to 2.3x the stated bound. Corrected on the human's explicit instruction, which is the
+renegotiation the `<frozen-after-approval>` marker requires. The Constraint's substance is
+unchanged and still holds: nothing raw, no archive, no derived series, text evidence only.
+Measured over the 11 files this story adds (`git diff --name-only --diff-filter=A`), and
+`.gitignore`'s own "About 410 KB" was already correct.
+
 ## Review Triage Log
+
+Review round 2, 2026-12-20 -- independent review of the pushed branch
+(`2ef4671` against baseline `dd7fff1`), 8 findings, all accepted and fixed,
+plus one introduced by those fixes and caught in the same pass (R9).
+Every guard named in round 1 was re-proved by mutation first; round 2's own
+fixes were then re-proved the same way. The round-1 triage below was not
+re-litigated.
+
+| # | Finding | Severity | Fix | Proof |
+|---|---|---|---|---|
+| R1 | `MUST_STAY_IGNORED` checked the ignore rules but never the index, so `git add -f Datasets/WorldCup/_download.log` staged all 198 absolute home paths with the suite reporting every test OK. Round 1's finding 5 added the index half to `check_audit_path` only; `git_check_ignore` passes `--no-index` by design, so the rule half is blind to the index by construction. | high | `check_must_stay_ignored` takes `tracked` and fails on any deliberate exclusion present in the index, in the opposite direction to `check_audit_path`. New regression case `test_a_force_added_deliberate_exclusion_fails` uses the real path. | Force-add reproduced: OK before the fix, 1 failure after. |
+| R2 | The teeth cases mutated the *real* parsed state, so they required a live open disagreement. Simulating Story 9.2's correct closing move -- role assigned in both documents, row removed as README.md instructs -- failed `test_a_silently_resolved_disagreement_fails_as_stale` on its `assertTrue(self.disagreements)` guard. The design note calls the deferral "self-closing"; closing it broke the gate, reported against the checker rather than any defect. | high | `CheckersHaveTeeth` builds its own two-trace world (`synthetic-agreed-trace`, `synthetic-open-trace`); role *values* are still read from README.md's declared vocabulary, only the keys are synthetic. `test_the_fixture_world_is_itself_valid` pins that the fixture starts valid, and `test_a_legitimate_resolution_leaves_the_gate_green` pins the resolution outcome for both plausible roles, table emptied. `RepositoryState` remains the only class that may depend on what the documents currently say. | Resolution simulated in the real files (both documents set to `selected -- real-trace window candidate`, row deleted): failed before, 28 tests OK after. |
+| R3 | WorldCup's integrity argument called the record count "the stronger evidence ... the count the provider and Arlitt and Jin (2000) report". No committed file carries a provider record count -- `worldcup-readme.txt`, committed partly as provider evidence, has none -- and the decoded output is not committed either. Round 1 downgraded this trace's claims; this clause upgraded them again. | medium | `PROVENANCE.md`'s WorldCup entry now separates what the committed evidence supports from what it does not: the **file count** is corroborated by a verbatim quote from the held `worldcup-readme.txt` plus the two 249-entry URL lists; the **integrity result** is a quotation from an uncommitted log, with the empty `_integrity_failures.txt` named as a restatement rather than confirmation; the **record count** is this project's own dated measurement, explicitly not independently checkable here. `raw_data_dictionary.md` matched in both places. | Quote verified verbatim in the committed readme; "the count the provider ... report" removed from both files. |
+| R4 | Acceptance criterion 5 names "PPRS Section 2.6 **or Appendix E**"; the test graded `"PPRS" not in text` only. Both documents were clean of "Appendix E", and nothing stopped it returning. | nit | `UNHELD_CITATIONS` grades four patterns -- `PPRS`, `Appendix <letter>`, `Section 2.6`, `sec:dataset-review` -- and the failure quotes the match and the criterion. | Re-adding "Appendix E" to `PROVENANCE.md` and "Section 2.6" to the dictionary each fail. |
+| R5 | The Verification section recorded 17 tests, 13 files and 162,807 bytes -- a pre-round-1 run, never the committed state (11 files, 415,275 bytes, and the suite had grown). | nit | Section re-run and replaced, with the superseded figures and why they were wrong kept above the new list rather than quietly overwritten. | Re-measured: 18 tracked files, 18 table rows, 11 added, 415,275 bytes. |
+| R6 | The frozen Constraint said "180 KB in total" against 415,275 bytes actual -- 2.3x. Round 1 filed this as finding 20 against the then-current 162,807 and rejected it by the frozen-spec rule; `SHA256SUM` + `_expected.sha256` (264 KB) then widened it. | nit | Corrected inside `<frozen-after-approval>` on the human's explicit instruction, which is the renegotiation that marker requires, and recorded in the Spec Change Log. The Constraint's substance is unchanged. | `.gitignore`'s own "About 410 KB" was already right. |
+| R7 | `sprint-status.yaml`'s `last_updated` moved backwards, `12-20-2026 10:00` -> `04:30`. | nit | Set to `12-20-2026 12:30`, after the prior value and not in the future. | -- |
+| R9 | *(self-inflicted, caught in the same pass.)* R5's rewrite put "415,275 bytes in total" directly under README.md's 18-row audit-path table, but that is the total of the 11 files **this story** adds; the 18 declared files total 461,770. A number in a graded document that nothing grades is the failure mode this suite exists to prevent. | nit | Figure corrected and both totals stated, and `test_the_readmes_stated_audit_path_total_is_correct` now recomputes it from the declared files. | Mutating the figure to 999,999 fails with both numbers in the message. |
+| R8 | The deferred DRAKE entry enumerated three locations and missed a fourth, `.gitignore:39` ("DRAKE AD-27 is explicit that ..."), landed by `989c567`. Whoever acts on that entry would have left it. | nit | Entry corrected to four sites, with a note that the line numbers shift and should be re-grepped. | Grep over `Datasets/`, `.gitignore` and `Benchmark/profiles/`. |
+
+**Timezone metadata -- documented, normalisation deferred by decision.** Every
+timestamp in the two committed retrieval logs carries the `+05:30` UTC offset,
+which narrows the retrieval machine's locality in an artifact mirror meant to be
+anonymous. It is the same class of signal as the 198 absolute home paths that
+keep `WorldCup/_download.log` out of git, but far weaker -- a region, not a
+person or a directory layout. Deliberately **not** normalised: these files are
+retrieval evidence, and rewriting their timestamps would commit a document no run
+produced, which is the provenance failure the audit path exists to prevent. If
+an anonymisation policy requires it, the honest form is a scrubbed copy beside a
+stated transform, not an edit in place. Recorded in `deferred-work.md` and beside
+the audit-path table in `Benchmark/profiles/README.md`.
+
+**Still deferred from round 1, re-confirmed and not re-raised:** the four sibling
+`check-*` targets failing 127 without `python3` (re-verified against
+`check-probe` on a stripped PATH), `AGENTS.md`'s "three suites" and its repeat of
+the false skip claim, the DRAKE mentions in the dataset documents pending the
+intent question, the four trace directories with no re-include, and
+`epic-9-context.md`'s copy of the false skip clause.
 
 Review round 1, 2026-12-20 -- 18 findings, all accepted and fixed.
 
@@ -212,24 +262,43 @@ The disagreements table is the load-bearing idea. A roleless trace is not simply
 
 ## Verification
 
-Run 2026-12-20 on this branch.
+**Superseded figures.** The list below previously recorded 17 tests, 13 untracked
+files and 162,807 bytes. Those were the numbers of a run taken *before* review
+round 1 finished: the by-name `.gitignore` re-includes cut 13 files to 11, the
+`SHA256SUM` / `_expected.sha256` pair added 264 KB, and the suite grew. The
+section was not re-run after round 1, so the record described a state that was
+never committed. Re-measured and replaced below (round 2, finding R5).
 
-- `cd Benchmark && make check-profiles` -- 17 tests, OK.
+Re-run 2026-12-20 on this branch, after review round 2.
+
+- `cd Benchmark && make check-profiles` -- **28 tests, OK**.
 - `cd Benchmark && make verify` -- green end to end, exit 0, with
   `check-profiles` running last among the five Python suites.
-- `cd Benchmark && python3 profiles/test_profiles.py` -- 17 tests, OK;
+- `cd Benchmark && python3 profiles/test_profiles.py` -- 28 tests, OK;
   the target adds no setup the suite depends on.
 - `PATH=<no python3> make check-profiles` -- prints
   `check-profiles: python3 not found, SKIPPED (the profiles invariants are
-  unverified in this run)` and exits 0.
+  unverified in this run)` and exits 0. Re-confirmed against `check-probe` on the
+  same PATH, which prints its notice and then fails with `Error 127` (the
+  deferred sibling defect).
 - `git check-ignore -q Datasets/WorldCup/urls.txt` -- exit 1, not ignored.
   (`-v` exits 0 on this path and prints `!Datasets/WorldCup/*.txt`: with `-v`
   the exit status answers "did any pattern match", which a re-include also
   satisfies. `test_profiles.py` calls it both ways for this reason.)
-- `git status --porcelain -uall Datasets/` -- two modified documents and 13
-  newly untracked text files totalling 162,807 bytes. No archive, no derived
-  series, nothing under `derived/`, `raw/`, `aggregated/`, `job_events/` or
+- `git ls-files Datasets` -- **18 tracked files**, matching README.md's
+  audit-path table one for one (18 rows, zero on either side only). The 11 this
+  story adds total **415,275 bytes**. No archive, no derived series, nothing
+  under `derived/`, `raw/`, `aggregated/`, `job_events/` or
   `clusterdata_2019_a/`.
+- Digest chain re-checked independently: `_verify.txt` is 503 lines, all
+  `: OK`; `_expected.sha256` is 503 lines; all 503 digest+name pairs appear in
+  `SHA256SUM` (2004 entries) once its `*` binary-mode prefix is normalised;
+  the subset is exactly 500 `job_events` + `machine_events` + `README` +
+  `schema.csv`. Three digests re-computed against the files on disk: all match.
+- Privacy scan over the 11 added files: zero hits for `/home/`, `/Users/`,
+  `$HOME`, `~/`, the author's name, or any email address.
+  `Datasets/WorldCup/_download.log` confirmed still ignored *and* untracked
+  (198 of its 273 lines carry absolute paths).
 
 **Commands:**
 - `cd Benchmark && make check-profiles` -- expected: the new suite passes; every assertion runs against real repository files, not fixtures copied into the test.

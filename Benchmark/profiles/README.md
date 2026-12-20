@@ -141,6 +141,21 @@ the retrieval and integrity claims those two documents make, and
 | `Datasets/GoogleBorg/clusterdata-2011-2/_expected.sha256` | the 503 digests `_verify.txt` was produced against |
 | `Datasets/GoogleBorg/clusterdata-2011-2/SHA256SUM` | the provider's manifest (2004 entries) `_expected.sha256` was cut from |
 
+The declared audit path totals **461,770 bytes** across the files listed above
+(of which the 11 added when this table was created are 415,275 bytes).
+`check-profiles` recomputes that total and fails if this figure drifts, so a
+later story that adds evidence has to update it here. None of these files
+carries an absolute path, a username or an address. `Datasets/WorldCup/_download.log` is deliberately *not* here and
+stays ignored: 198 of its 273 lines carry absolute paths from the retrieval
+machine. Its one load-bearing line is quoted in `PROVENANCE.md` instead.
+
+**Known residual, deliberately not normalised.** Every timestamp in the two
+committed retrieval logs carries the `+05:30` UTC offset, which narrows the
+retrieval machine's locality. It is left as the run produced it: these files are
+evidence, and rewriting a timestamp would commit a document no run produced. If
+an anonymisation policy requires it, the honest form is a scrubbed copy beside a
+stated transform, not an edit in place. Recorded in `deferred-work.md`.
+
 ## Declared role vocabulary
 
 This is the **only** declaration of the role vocabulary. `Datasets/PROVENANCE.md`

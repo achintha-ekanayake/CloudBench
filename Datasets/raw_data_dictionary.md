@@ -339,7 +339,9 @@ timing, Wikipedia does not.
 **Location:** `Datasets/WorldCup/`.
 **Files:** 249 gzipped logs `wc_day<D>_<S>.gz`, days 1–92, 8.2 GB. All arrived at the byte count
 the server declared and all are `gzip -t` clean; the ITA publishes no digests for these logs, so
-no content hash was checked. The record count below is the stronger check.
+no content hash was checked and none can be. The file count is corroborated by the provider's
+own readme, held as `WorldCup/worldcup-readme.txt`. See `PROVENANCE.md` for what the committed
+evidence does and does not support.
 
 Every request to the 1998 FIFA World Cup site, 30 April – 26 July 1998, about 1.35 billion
 records. **Days 1–4 are 20-byte empty files and day 5 is 1,980 bytes** — correct, not failed
@@ -369,7 +371,10 @@ struct request {
 of 20. Reading at a 16-byte stride does not fail: it silently yields misaligned values that look
 like plausible records, so a decoder written against the wrong size produces garbage without
 raising an error. Verified 2026-10-30 by decoding all 249 files, which gives exactly
-1,352,804,107 records, matching the count the provider and Arlitt and Jin (2000) report.
+1,352,804,107 records. That is this project's own measurement of the held files, consistent with
+the trace being described in the literature as about 1.35 billion requests; no committed file
+carries a provider record count to check it against, and the decoded output is not committed,
+so it is not independently verifiable from this repository.
 
 | Field | Width | Description |
 |---|---|---|
