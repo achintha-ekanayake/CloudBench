@@ -1,0 +1,196 @@
+{
+ "trace_key": "wikipedia-pageviews",
+ "title": "Wikipedia page views",
+ "decoded": true,
+ "series_kind": "page views per bucket, one project, hourly",
+ "source": {
+  "read": [
+   "Datasets/Wikipedia/pageviews_en.wikipedia_hourly_2026-07_2026-09.csv"
+  ],
+  "regenerated_by": "the Wikimedia REST aggregate endpoint named in Datasets/PROVENANCE.md",
+  "committed": false,
+  "note": "the only trace held with no finer source on disk"
+ },
+ "resolution": {
+  "native_bucket_seconds": 3600,
+  "candidates": [
+   {
+    "candidate_interval_seconds": 1,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 5,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 10,
+    "native_is": "coarser"
+   }
+  ],
+  "coarser_than_candidates": [
+   1,
+   5,
+   10
+  ],
+  "interpolation_limit": "no figure finer than 3600 s is emitted for this trace, and nothing is interpolated: a window cut from it carries a declared interpolation limit of 3600 s"
+ },
+ "series": {
+  "3600s": {
+   "bucket_seconds": 3600,
+   "unit": "page views per bucket",
+   "buckets": 2208,
+   "span_seconds": 7948800,
+   "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+   "total": 19518331310,
+   "mean": 8839823.962862,
+   "minimum": 6189520,
+   "p05": 6562442,
+   "p50": 8928191,
+   "p90": 10664852,
+   "p99": 11771950,
+   "max": 14185709,
+   "peak_to_mean": 1.60475,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000727,
+    "peak_over_p99": 1.205043,
+    "buckets_above_p99": 22
+   },
+   "distinct_values": 2208,
+   "zero_buckets": 0,
+   "zero_bucket_fraction": 0.0,
+   "first_bucket_epoch_utc": 1782864000,
+   "last_bucket_epoch_utc": 1790809200,
+   "relative_change": {
+    "definition": "abs(value - previous) / previous between consecutive buckets",
+    "zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+    "transitions_total": 2207,
+    "transitions_included": 2207,
+    "transitions_excluded_zero_previous": 0,
+    "p50": 0.041212,
+    "p90": 0.094344,
+    "p99": 0.136465,
+    "max": 0.647095,
+    "mean": 0.048302
+   },
+   "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
+   "runs_above": {
+    "above_p50": {
+     "level": 8928191,
+     "runs": 138,
+     "buckets_inside_runs": 1104,
+     "buckets_inside_runs_fraction": 0.5,
+     "longest_run_buckets": 16,
+     "p50_run_buckets": 9,
+     "p90_run_buckets": 15,
+     "mean_run_buckets": 8.0
+    },
+    "above_p90": {
+     "level": 10664852,
+     "runs": 60,
+     "buckets_inside_runs": 220,
+     "buckets_inside_runs_fraction": 0.099638,
+     "longest_run_buckets": 9,
+     "p50_run_buckets": 3,
+     "p90_run_buckets": 7,
+     "mean_run_buckets": 3.666667
+    },
+    "above_p99": {
+     "level": 11771950,
+     "runs": 13,
+     "buckets_inside_runs": 22,
+     "buckets_inside_runs_fraction": 0.009964,
+     "longest_run_buckets": 3,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 3,
+     "mean_run_buckets": 1.692308
+    }
+   },
+   "idle_runs": {
+    "runs": 0,
+    "buckets_inside_runs": 0,
+    "buckets_inside_runs_fraction": 0.0
+   },
+   "periodicity": {
+    "rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+    "lags": [
+     {
+      "period_seconds": 3600,
+      "lag_buckets": 1,
+      "tested": true,
+      "autocorrelation": 0.929998
+     },
+     {
+      "period_seconds": 86400,
+      "lag_buckets": 24,
+      "tested": true,
+      "autocorrelation": 0.925658
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 168,
+      "tested": true,
+      "autocorrelation": 0.870983
+     }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
+    ],
+    "strongest_named_period_seconds": 3600
+   }
+  }
+ },
+ "role": {
+  "assigned": "selected — real-trace window candidate",
+  "assigned_by": "kept by human decision at this story's first checkpoint, with the resolution recorded as a stated interpolation limit rather than the role demoted",
+  "basis_fields": [
+   "series.3600s.peak_to_mean",
+   "resolution.native_bucket_seconds"
+  ],
+  "basis_values": [
+   1.60475,
+   3600
+  ],
+  "note": "The measurement satisfies no AD-27 criterion at this resolution, and that is recorded as a contradiction rather than resolved by changing the role: per-family admission is a later story's, which is where a window is accepted or refused.",
+  "sentence": "`wikipedia-pageviews` carries the role `selected — real-trace window candidate`; kept by human decision at this story's first checkpoint, with the resolution recorded as a stated interpolation limit rather than the role demoted; `series.3600s.peak_to_mean` = `1.60475`; `resolution.native_bucket_seconds` = `3600`."
+ },
+ "pilot_findings": [
+  {
+   "id": "wikipedia-peak-to-mean",
+   "claim": "peak-to-mean ratio 1.6 at 3600 s buckets",
+   "claimed_in": "_bmad-output/specs/spec-load-profiles/SPEC.md, Assumptions",
+   "field": "series.3600s.peak_to_mean",
+   "claimed": [
+    1.6
+   ],
+   "measured": [
+    1.60475
+   ],
+   "verdict": "reproduced",
+   "per_value_verdict": [
+    "reproduced"
+   ]
+  }
+ ],
+ "document_claims": [
+  {
+   "claim": "hourly buckets",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.3600s.buckets",
+   "claimed": 2208,
+   "measured": 2208,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "peak-to-mean at 3600 s",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.3600s.peak_to_mean",
+   "claimed": 1.60475,
+   "measured": 1.60475,
+   "verdict": "reproduced"
+  }
+ ]
+}

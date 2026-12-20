@@ -1,0 +1,34 @@
+{
+ "trace_key": "google-borg",
+ "title": "Google Borg — ClusterData2011_2 and ClusterData2019",
+ "decoded": false,
+ "series_kind": "job and collection lifecycle events, plus machine events: one record per transition, not a rate",
+ "source": {
+  "read": [],
+  "on_disk": [
+   "Datasets/GoogleBorg/clusterdata-2011-2/job_events/",
+   "Datasets/GoogleBorg/clusterdata_2019_a/collection_events/"
+  ],
+  "committed": false,
+  "note": "held under Datasets/ and not decoded here"
+ },
+ "not_decoded": {
+  "holds": "job and collection lifecycle events, plus machine events: one record per transition, not a rate",
+  "reason": "it is not a request-rate series. Filtering submit events yields a job-arrival series, which is a different quantity from the request demand this component declares, and the retrieved subset carries no per-request record at all",
+  "what_decoding_would_take": "reading 500 gzipped CSV parts for the 2011 release against the retrieved schema.csv, and for 2019 reading 25 Parquet objects, which needs a third-party reader this component's committed path does not allow. Even then the result is job arrivals, so a story wanting it would first have to declare that job arrivals are in scope"
+ },
+ "resolution": null,
+ "series": {},
+ "role": {
+  "assigned": "context only",
+  "assigned_by": "carried forward from both dataset documents, which already agree on it; the measurement that would change it was not taken, because this trace is not a request-rate series",
+  "basis_fields": [
+   "not_decoded.reason"
+  ],
+  "basis_values": [
+   "not a request-rate series"
+  ],
+  "note": null,
+  "sentence": "`google-borg` carries the role `context only`; carried forward from both dataset documents, which already agree on it; the measurement that would change it was not taken, because this trace is not a request-rate series; `not_decoded.reason` = `not a request-rate series`."
+ }
+}

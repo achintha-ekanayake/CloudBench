@@ -1,0 +1,552 @@
+{
+ "trace_key": "azure-functions-2019",
+ "title": "Azure Functions 2019",
+ "decoded": true,
+ "series_kind": "http-trigger invocations per bucket, streamed from the archive in memory",
+ "source": {
+  "read": [
+   "Datasets/AzureFunctions2019/azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz"
+  ],
+  "regenerated_by": "the archive named in Datasets/PROVENANCE.md",
+  "committed": false,
+  "note": "the archive is streamed with tarfile's xz reader and never extracted to disk, so no derived series lands under Datasets/ to be ignored or committed by accident"
+ },
+ "correction": {
+  "claim": "an earlier story record treated this archive as undecodable",
+  "finding": "it is decodable with the standard library alone: tarfile reads the xz stream and the day files are plain CSV"
+ },
+ "trigger_split": {
+  "rule": "demand is per trigger, not per invocation. Only the http group is offered *request* load in this benchmark's sense, so the demand series is the http group alone and every other group is reported beside it, never summed into it",
+  "demand_trigger": "http",
+  "groups_found": [
+   "event",
+   "http",
+   "orchestration",
+   "others",
+   "queue",
+   "storage",
+   "timer"
+  ],
+  "groups_found_count": 7,
+  "groups_documented": [
+   "event",
+   "http",
+   "orchestration",
+   "queue",
+   "timer"
+  ],
+  "groups_undocumented": [
+   "others",
+   "storage"
+  ],
+  "invocations_by_group": {
+   "event": 3865085216,
+   "http": 2812026070,
+   "orchestration": 175030507,
+   "others": 15224807,
+   "queue": 5302768855,
+   "storage": 97752701,
+   "timer": 227922690
+  },
+  "demand_invocations": 2812026070,
+  "all_invocations": 12495810846,
+  "demand_share_of_all": 0.225038
+ },
+ "resolution": {
+  "native_bucket_seconds": 60,
+  "candidates": [
+   {
+    "candidate_interval_seconds": 1,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 5,
+    "native_is": "coarser"
+   },
+   {
+    "candidate_interval_seconds": 10,
+    "native_is": "coarser"
+   }
+  ],
+  "coarser_than_candidates": [
+   1,
+   5,
+   10
+  ],
+  "interpolation_limit": "no figure finer than 60 s is emitted for this trace, and nothing is interpolated: a window cut from it carries a declared interpolation limit of 60 s"
+ },
+ "series": {
+  "60s": {
+   "bucket_seconds": 60,
+   "unit": "http invocations per bucket",
+   "buckets": 20160,
+   "span_seconds": 1209600,
+   "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+   "total": 2812026070,
+   "mean": 139485.420139,
+   "minimum": 105803,
+   "p05": 118907,
+   "p50": 137414,
+   "p90": 158393,
+   "p99": 174416,
+   "max": 772728,
+   "peak_to_mean": 5.539848,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000275,
+    "peak_over_p99": 4.430373,
+    "buckets_above_p99": 201
+   },
+   "distinct_values": 16579,
+   "zero_buckets": 0,
+   "zero_bucket_fraction": 0.0,
+   "relative_change": {
+    "definition": "abs(value - previous) / previous between consecutive buckets",
+    "zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+    "transitions_total": 20159,
+    "transitions_included": 20159,
+    "transitions_excluded_zero_previous": 0,
+    "p50": 0.023016,
+    "p90": 0.062256,
+    "p99": 0.19653,
+    "max": 0.698448,
+    "mean": 0.031575
+   },
+   "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
+   "runs_above": {
+    "above_p50": {
+     "level": 137414,
+     "runs": 978,
+     "buckets_inside_runs": 10080,
+     "buckets_inside_runs_fraction": 0.5,
+     "longest_run_buckets": 1006,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 7,
+     "mean_run_buckets": 10.306748
+    },
+    "above_p90": {
+     "level": 158393,
+     "runs": 644,
+     "buckets_inside_runs": 2016,
+     "buckets_inside_runs_fraction": 0.1,
+     "longest_run_buckets": 121,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 6,
+     "mean_run_buckets": 3.130435
+    },
+    "above_p99": {
+     "level": 174416,
+     "runs": 127,
+     "buckets_inside_runs": 201,
+     "buckets_inside_runs_fraction": 0.00997,
+     "longest_run_buckets": 22,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 2,
+     "mean_run_buckets": 1.582677
+    }
+   },
+   "idle_runs": {
+    "runs": 0,
+    "buckets_inside_runs": 0,
+    "buckets_inside_runs_fraction": 0.0
+   },
+   "periodicity": {
+    "rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+    "lags": [
+     {
+      "period_seconds": 3600,
+      "lag_buckets": 60,
+      "tested": true,
+      "autocorrelation": 0.454405
+     },
+     {
+      "period_seconds": 86400,
+      "lag_buckets": 1440,
+      "tested": true,
+      "autocorrelation": 0.312581
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 10080,
+      "tested": true,
+      "autocorrelation": 0.183049
+     }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
+    ],
+    "strongest_named_period_seconds": 3600
+   }
+  }
+ },
+ "day_structure": {
+  "day_boundary": "the provider's own day files, in name order; the identifiers are anonymised and the files carry no wall clock, so the series has no epoch",
+  "row_label": "Day file",
+  "covered_column_means": "The **Covered** column equals **Buckets** for every row here: each day file carries all 1440 minutes, so no day is partly covered.",
+  "day_numbers": 14,
+  "minutes_per_day_file": 1440,
+  "days_with_records": 14,
+  "rows": [
+   {
+    "day": 1,
+    "file": "invocations_per_function_md.anon.d01.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 195994220,
+    "mean": 136107.097222,
+    "p05": 115998,
+    "p50": 135973,
+    "peak": 180538,
+    "peak_to_mean": 1.326441,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 2,
+    "file": "invocations_per_function_md.anon.d02.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 204036712,
+    "mean": 141692.161111,
+    "p05": 123270,
+    "p50": 142291,
+    "peak": 181049,
+    "peak_to_mean": 1.277763,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 3,
+    "file": "invocations_per_function_md.anon.d03.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 211453256,
+    "mean": 146842.538889,
+    "p05": 125071,
+    "p50": 145954,
+    "peak": 196124,
+    "peak_to_mean": 1.335608,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 4,
+    "file": "invocations_per_function_md.anon.d04.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 222145074,
+    "mean": 154267.4125,
+    "p05": 134684,
+    "p50": 155178,
+    "peak": 213732,
+    "peak_to_mean": 1.385464,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 5,
+    "file": "invocations_per_function_md.anon.d05.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 209033653,
+    "mean": 145162.259028,
+    "p05": 120452,
+    "p50": 146874,
+    "peak": 191251,
+    "peak_to_mean": 1.317498,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 6,
+    "file": "invocations_per_function_md.anon.d06.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 184041236,
+    "mean": 127806.413889,
+    "p05": 116727,
+    "p50": 127657,
+    "peak": 160989,
+    "peak_to_mean": 1.259632,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 7,
+    "file": "invocations_per_function_md.anon.d07.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 183088199,
+    "mean": 127144.582639,
+    "p05": 113377,
+    "p50": 127454,
+    "peak": 159715,
+    "peak_to_mean": 1.256168,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 8,
+    "file": "invocations_per_function_md.anon.d08.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 205267136,
+    "mean": 142546.622222,
+    "p05": 121178,
+    "p50": 143204,
+    "peak": 188587,
+    "peak_to_mean": 1.322985,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 9,
+    "file": "invocations_per_function_md.anon.d09.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 219206915,
+    "mean": 152227.024306,
+    "p05": 123617,
+    "p50": 146573,
+    "peak": 772728,
+    "peak_to_mean": 5.076155,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 10,
+    "file": "invocations_per_function_md.anon.d10.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 207852288,
+    "mean": 144341.866667,
+    "p05": 127884,
+    "p50": 144590,
+    "peak": 179475,
+    "peak_to_mean": 1.243402,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 11,
+    "file": "invocations_per_function_md.anon.d11.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 200550213,
+    "mean": 139270.98125,
+    "p05": 120916,
+    "p50": 139955,
+    "peak": 179687,
+    "peak_to_mean": 1.290197,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 12,
+    "file": "invocations_per_function_md.anon.d12.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 197659324,
+    "mean": 137263.419444,
+    "p05": 122168,
+    "p50": 136058,
+    "peak": 177068,
+    "peak_to_mean": 1.289987,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 13,
+    "file": "invocations_per_function_md.anon.d13.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 184646644,
+    "mean": 128226.836111,
+    "p05": 117746,
+    "p50": 127406,
+    "peak": 162909,
+    "peak_to_mean": 1.270475,
+    "zero_bucket_fraction": 0.0
+   },
+   {
+    "day": 14,
+    "file": "invocations_per_function_md.anon.d14.csv",
+    "buckets": 1440,
+    "buckets_covered": 1440,
+    "coverage": "the whole day: every day file carries all 1440 minutes for every function",
+    "total": 187051200,
+    "mean": 129896.666667,
+    "p05": 115279,
+    "p50": 130416,
+    "peak": 163515,
+    "peak_to_mean": 1.258808,
+    "zero_bucket_fraction": 0.0
+   }
+  ]
+ },
+ "per_entity": {
+  "entity": "http-trigger function",
+  "entity_kind": "function",
+  "population_note": "the total counts the functions whose trigger is http, which is the demand series. The other six trigger groups' functions are not counted here and not in the aggregate above",
+  "selection_rule": "the all-entity aggregate, plus the top 10 entities by total demand over the span. The cut is presentational: it excludes nothing from the aggregate, and the count and demand share it leaves out are recorded beside it",
+  "entities_total": 30440,
+  "entities_reported": 10,
+  "demand_total": 2812026070,
+  "demand_reported": 1713349078,
+  "demand_reported_share": 0.609293,
+  "entities_excluded": 30430,
+  "demand_excluded_share": 0.390707,
+  "rows": [
+   {
+    "rank": 1,
+    "hash_function": "5315be05fc3b21a3f483ed0759bce825764dcf8a762623a1d94ff63f9d9ce4cc",
+    "hash_function_prefix": "5315be05fc3b",
+    "invocations": 1187337050,
+    "share_of_demand": 0.422235
+   },
+   {
+    "rank": 2,
+    "hash_function": "0ce67779eaa33056a996ccdeabeb3c04e48d41388d5fa734c30f505d7583b559",
+    "hash_function_prefix": "0ce67779eaa3",
+    "invocations": 204103759,
+    "share_of_demand": 0.072582
+   },
+   {
+    "rank": 3,
+    "hash_function": "47658c9cff05caaffd85722b6f81dd163f680f03d4026474a098f966e2f528b3",
+    "hash_function_prefix": "47658c9cff05",
+    "invocations": 112689492,
+    "share_of_demand": 0.040074
+   },
+   {
+    "rank": 4,
+    "hash_function": "ba854003e05348b105e9d92c219614a8093a82bc2b53aed8f42f8084c5bf00b8",
+    "hash_function_prefix": "ba854003e053",
+    "invocations": 54331987,
+    "share_of_demand": 0.019321
+   },
+   {
+    "rank": 5,
+    "hash_function": "9f7c42b1b5e58255e47691a7b28b08272a9e6a7db596871d300d5ed6a0363e35",
+    "hash_function_prefix": "9f7c42b1b5e5",
+    "invocations": 45226024,
+    "share_of_demand": 0.016083
+   },
+   {
+    "rank": 6,
+    "hash_function": "8a3b5e4fd8e6d07528c9c135b7870bcb762579cfe7482293206f2eccd15ba1bb",
+    "hash_function_prefix": "8a3b5e4fd8e6",
+    "invocations": 24503686,
+    "share_of_demand": 0.008714
+   },
+   {
+    "rank": 7,
+    "hash_function": "875652920ad86e74f898a9dfa1a0a6d75c94f7aa794d3591659111603c7ff872",
+    "hash_function_prefix": "875652920ad8",
+    "invocations": 24170525,
+    "share_of_demand": 0.008595
+   },
+   {
+    "rank": 8,
+    "hash_function": "68c45f54d6dd3861acc40bcebba5441c90e55a2a0228a07cc629e26e291ea3ca",
+    "hash_function_prefix": "68c45f54d6dd",
+    "invocations": 21073685,
+    "share_of_demand": 0.007494
+   },
+   {
+    "rank": 9,
+    "hash_function": "b64fc6e2fbb22d3360090c85255445d161a7b01f716e17a9d8e3a4096a9960eb",
+    "hash_function_prefix": "b64fc6e2fbb2",
+    "invocations": 20657149,
+    "share_of_demand": 0.007346
+   },
+   {
+    "rank": 10,
+    "hash_function": "8c9ce0de516e04d52c78b54b7d51a5fbe406bdcc2e61d19d18646b064488947d",
+    "hash_function_prefix": "8c9ce0de516e",
+    "invocations": 19255721,
+    "share_of_demand": 0.006848
+   }
+  ]
+ },
+ "role": {
+  "assigned": "selected — real-trace window candidate",
+  "assigned_by": "assigned by this story, from the measurement",
+  "basis_fields": [
+   "trigger_split.demand_invocations",
+   "series.60s.bucket_seconds",
+   "day_structure.day_numbers",
+   "series.60s.peak_to_mean"
+  ],
+  "basis_values": [
+   2812026070,
+   60,
+   14,
+   5.539848
+  ],
+  "note": "The http group is a request-count series over time at a declared bucket width, which is the same kind of evidence the named candidates are. It is a second source at this bucket width and a third independent source in the corpus, which the source-disjointness requirement otherwise rests on one trace for. Which windows of it are admitted is a later story's.",
+  "sentence": "`azure-functions-2019` carries the role `selected — real-trace window candidate`; assigned by this story, from the measurement; `trigger_split.demand_invocations` = `2812026070`; `series.60s.bucket_seconds` = `60`; `day_structure.day_numbers` = `14`; `series.60s.peak_to_mean` = `5.539848`."
+ },
+ "document_claims": [
+  {
+   "claim": "invocation day files",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "day_structure.day_numbers",
+   "claimed": 14,
+   "measured": 14,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "minute buckets per day file",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "day_structure.minutes_per_day_file",
+   "claimed": 1440,
+   "measured": 1440,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "http invocations",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.demand_total",
+   "claimed": 2812026070,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "invocations across every trigger",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.all_triggers_total",
+   "claimed": 12495810846,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "http share of all invocations",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.demand_share",
+   "claimed": 0.225038,
+   "measured": null,
+   "verdict": "contradicted"
+  },
+  {
+   "claim": "buckets in the 60 s http series",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.60s.buckets",
+   "claimed": 20160,
+   "measured": 20160,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "trigger values the archive carries",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "trigger_split.groups_found_count",
+   "claimed": 7,
+   "measured": 7,
+   "verdict": "reproduced"
+  }
+ ]
+}

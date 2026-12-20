@@ -70,7 +70,18 @@ more than one release.
 
 ## Azure Functions 2019
 
-**Role:** context only. **Trace key:** `azure-functions-2019`.
+**Role:** selected — real-trace window candidate. **Trace key:** `azure-functions-2019`.
+
+**Role assigned from measurement**, 2026-12-20, by
+`../Benchmark/profiles/characterize.py`; the figures and the role sentence are in
+`../Benchmark/profiles/CHARACTERIZATION.md` and in
+`../Benchmark/profiles/characterization/azure-functions-2019.json`. The basis is the
+**`http` trigger group alone**: `Trigger` is a trigger *group*, and only `http` is offered
+request load in this benchmark's sense, so a total-invocations series would measure
+something else. Measured over the 14 day files, `http` is 2,812,026,070 of 12,495,810,846
+invocations — a share of 0.225 — and gives a 60 s series of 20,160 buckets. An earlier
+record here treated the archive as undecodable; it is not, and `tarfile` plus the standard
+library read it without extracting anything to disk.
 
 - Source: https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md
 - File: `AzureFunctions2019/azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz` (40 CSVs:
@@ -95,15 +106,22 @@ more than one release.
 
 ## Alibaba cluster trace, microservices-v2021
 
-**Role:** disputed. **Trace key:** `alibaba-microservices-v2021`. Retrieved, see below.
+**Role:** selected — real-trace window candidate. **Trace key:** `alibaba-microservices-v2021`. Retrieved, see below.
 
-**Recorded disagreement.** This document gave the trace a retrieval state and no role at all;
-`raw_data_dictionary.md` gives it `context only`. The evidence against `context only` is this
-document's own derived-data note below: `instance_count` is the replica count the production
-platform actually held, sampled every 60 s, which makes the aggregate a per-service demand
-series with a companion capacity series, not background context. The role is **not** settled
-here. Story 9.2 (`spec-load-profiles`) assigns it from measurement; until it does, both
-documents read `disputed` and `../Benchmark/profiles/README.md` carries the open item.
+**Role assigned from measurement**, 2026-12-20, closing the disagreement this document and
+`raw_data_dictionary.md` both recorded as `disputed`. Measured by
+`../Benchmark/profiles/characterize.py`; the figures and the role sentence are in
+`../Benchmark/profiles/CHARACTERIZATION.md` and in
+`../Benchmark/profiles/characterization/alibaba-microservices-v2021.json`. The evidence both
+documents cited against `context only` holds up: `aggregated/msrtqps_by_service.csv` is a
+per-service call-rate series at 60 s over 721 buckets, carrying 1,303 services and, beside
+each, the replica count that platform was **observed** to hold. The observed count stays
+context and a plausibility check only — it reflects that platform's own policy, not a
+required or a correct count — and is never the reference anything is scored against. Two
+measured corrections to this document follow from the same pass: the trace holds **1,303**
+distinct `msname` values, not the 1,302 stated below, and for the `consumerMQ` and `HTTP`
+families the `_MCR` and `_RT` rows carry identical values in every one of the 721 buckets,
+so for those two one of the pair is not an independent measurement.
 
 - Source: https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2021
   Download endpoint: http://aliopentrace.oss-cn-beijing.aliyuncs.com/v2021MicroservicesTraces
@@ -113,7 +131,8 @@ documents read `disputed` and `../Benchmark/profiles/README.md` carries the open
   and `Node_0.tar.gz` (1.07 GiB, node utilisation) under `Alibaba-microservices-v2021/raw/`.
   `MSResource` (16 GiB, per-container CPU/memory) and `MSCallGraph` (25 GiB, 0.5%-sampled call
   graphs) were **not** retrieved: replica counts are already derivable from MSRTQps, and call
-  dependency graphs are outside the single-service scope DRAKE is evaluated at.
+  dependency graphs are outside the single-service scope these load profiles declare demand
+  for.
 - Trace length: 12 hours, timestamps 0 .. 43,200,000 ms. 1,302 microservices, 96,337 instances.
 - Format: one CSV per archive, comma-delimited, with a leading unnamed row-index column.
   `MSRTQps_{i}.csv` columns: `,timestamp,msname,msinstanceid,metric,value` — **long format**, one

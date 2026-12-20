@@ -1,0 +1,342 @@
+{
+ "trace_key": "clarknet-http",
+ "title": "ClarkNet-HTTP",
+ "decoded": true,
+ "series_kind": "requests per bucket, from the derived dense series",
+ "source": {
+  "read": [
+   "Datasets/ClarkNet/derived/clarknet_requests_1s.csv"
+  ],
+  "regenerated_by": "Datasets/scripts/extract_series.py",
+  "committed": false,
+  "note": "the derived series is not committed; this record is"
+ },
+ "resolution": {
+  "native_bucket_seconds": 1,
+  "candidates": [
+   {
+    "candidate_interval_seconds": 1,
+    "native_is": "equal"
+   },
+   {
+    "candidate_interval_seconds": 5,
+    "native_is": "finer"
+   },
+   {
+    "candidate_interval_seconds": 10,
+    "native_is": "finer"
+   }
+  ],
+  "coarser_than_candidates": [],
+  "interpolation_limit": null
+ },
+ "series": {
+  "1s": {
+   "bucket_seconds": 1,
+   "unit": "requests per bucket",
+   "buckets": 1209511,
+   "span_seconds": 1209511,
+   "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+   "total": 3328632,
+   "mean": 2.752048,
+   "minimum": 0,
+   "p05": 0,
+   "p50": 2,
+   "p90": 6,
+   "p99": 11,
+   "max": 45,
+   "peak_to_mean": 16.351461,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 1.4e-05,
+    "peak_over_p99": 4.090909,
+    "buckets_above_p99": 7259
+   },
+   "distinct_values": 41,
+   "zero_buckets": 196824,
+   "zero_bucket_fraction": 0.16273,
+   "first_bucket_epoch_utc": 809582434,
+   "last_bucket_epoch_utc": 810791944,
+   "relative_change": {
+    "definition": "abs(value - previous) / previous between consecutive buckets",
+    "zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+    "transitions_total": 1209510,
+    "transitions_included": 1012686,
+    "transitions_excluded_zero_previous": 196824,
+    "p50": 0.545455,
+    "p90": 2.0,
+    "p99": 5.0,
+    "max": 38.0,
+    "mean": 0.799912
+   },
+   "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
+   "runs_above": {
+    "above_p50": {
+     "level": 2,
+     "runs": 212172,
+     "buckets_inside_runs": 543881,
+     "buckets_inside_runs_fraction": 0.44967,
+     "longest_run_buckets": 119,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 5,
+     "mean_run_buckets": 2.563397
+    },
+    "above_p90": {
+     "level": 6,
+     "runs": 69011,
+     "buckets_inside_runs": 95751,
+     "buckets_inside_runs_fraction": 0.079165,
+     "longest_run_buckets": 25,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 2,
+     "mean_run_buckets": 1.387474
+    },
+    "above_p99": {
+     "level": 11,
+     "runs": 6618,
+     "buckets_inside_runs": 7259,
+     "buckets_inside_runs_fraction": 0.006002,
+     "longest_run_buckets": 5,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 1,
+     "mean_run_buckets": 1.096857
+    }
+   },
+   "idle_runs": {
+    "runs": 129709,
+    "buckets_inside_runs": 196824,
+    "buckets_inside_runs_fraction": 0.16273,
+    "longest_run_buckets": 7213,
+    "p50_run_buckets": 1,
+    "p90_run_buckets": 2,
+    "mean_run_buckets": 1.517427
+   },
+   "periodicity": {
+    "rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+    "lags": [
+     {
+      "period_seconds": 3600,
+      "lag_buckets": 3600,
+      "tested": true,
+      "autocorrelation": 0.189763
+     },
+     {
+      "period_seconds": 86400,
+      "lag_buckets": 86400,
+      "tested": true,
+      "autocorrelation": 0.155127
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 604800,
+      "tested": false,
+      "not_tested_because": "a lag of 604800 buckets does not fit in half of this series' 1209511 buckets"
+     }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400
+    ],
+    "strongest_named_period_seconds": 3600
+   }
+  },
+  "60s": {
+   "bucket_seconds": 60,
+   "unit": "requests per bucket",
+   "buckets": 20160,
+   "span_seconds": 1209600,
+   "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+   "total": 3328632,
+   "mean": 165.110714,
+   "minimum": 0,
+   "p05": 54,
+   "p50": 156,
+   "p90": 276,
+   "p99": 373,
+   "max": 520,
+   "peak_to_mean": 3.149402,
+   "peak_shape": {
+    "what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+    "buckets_at_the_peak": 1,
+    "peak_share_of_total": 0.000156,
+    "peak_over_p99": 1.394102,
+    "buckets_above_p99": 201
+   },
+   "distinct_values": 450,
+   "zero_buckets": 122,
+   "zero_bucket_fraction": 0.006052,
+   "first_bucket_epoch_utc": 809582400,
+   "last_bucket_epoch_utc": 810791940,
+   "relative_change": {
+    "definition": "abs(value - previous) / previous between consecutive buckets",
+    "zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+    "transitions_total": 20159,
+    "transitions_included": 20037,
+    "transitions_excluded_zero_previous": 122,
+    "p50": 0.196429,
+    "p90": 0.520231,
+    "p99": 1.192308,
+    "max": 227.0,
+    "mean": 0.278863
+   },
+   "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
+   "runs_above": {
+    "above_p50": {
+     "level": 156,
+     "runs": 1840,
+     "buckets_inside_runs": 9975,
+     "buckets_inside_runs_fraction": 0.494792,
+     "longest_run_buckets": 396,
+     "p50_run_buckets": 2,
+     "p90_run_buckets": 9,
+     "mean_run_buckets": 5.421196
+    },
+    "above_p90": {
+     "level": 276,
+     "runs": 958,
+     "buckets_inside_runs": 1991,
+     "buckets_inside_runs_fraction": 0.09876,
+     "longest_run_buckets": 20,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 4,
+     "mean_run_buckets": 2.078288
+    },
+    "above_p99": {
+     "level": 373,
+     "runs": 156,
+     "buckets_inside_runs": 201,
+     "buckets_inside_runs_fraction": 0.00997,
+     "longest_run_buckets": 4,
+     "p50_run_buckets": 1,
+     "p90_run_buckets": 2,
+     "mean_run_buckets": 1.288462
+    }
+   },
+   "idle_runs": {
+    "runs": 4,
+    "buckets_inside_runs": 122,
+    "buckets_inside_runs_fraction": 0.006052,
+    "longest_run_buckets": 119,
+    "p50_run_buckets": 1,
+    "p90_run_buckets": 119,
+    "mean_run_buckets": 30.5
+   },
+   "periodicity": {
+    "rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+    "lags": [
+     {
+      "period_seconds": 3600,
+      "lag_buckets": 60,
+      "tested": true,
+      "autocorrelation": 0.651616
+     },
+     {
+      "period_seconds": 86400,
+      "lag_buckets": 1440,
+      "tested": true,
+      "autocorrelation": 0.531629
+     },
+     {
+      "period_seconds": 604800,
+      "lag_buckets": 10080,
+      "tested": true,
+      "autocorrelation": 0.303499
+     }
+    ],
+    "periods_tested_seconds": [
+     3600,
+     86400,
+     604800
+    ],
+    "strongest_named_period_seconds": 3600
+   }
+  }
+ },
+ "reaggregation_cross_check": {
+  "checked_against": "ClarkNet/derived/clarknet_requests_60s.csv",
+  "present": true,
+  "bucket_seconds": 60,
+  "buckets_reaggregated": 20160,
+  "buckets_committed": 20160,
+  "identical": true,
+  "note": "the coarser series was written independently from the same decoded records, so agreeing with it bucket for bucket is an independent witness that re-aggregation sums and aligns"
+ },
+ "role": {
+  "assigned": "context only",
+  "assigned_by": "carried forward from both dataset documents, which already agree on it; this story does not re-derive it",
+  "basis_fields": [
+   "series.1s.mean",
+   "series.1s.max"
+  ],
+  "basis_values": [
+   2.752048,
+   45
+  ],
+  "note": "The measurement does not contradict the role, but neither does it assign it: this trace is a request-rate series like the candidates, and the only measured difference is its amplitude, which is the smallest held. Whether amplitude bears on a role at all is an admission question, so it is left open and recorded in deferred-work.md rather than settled here.",
+  "sentence": "`clarknet-http` carries the role `context only`; carried forward from both dataset documents, which already agree on it; this story does not re-derive it; `series.1s.mean` = `2.752048`; `series.1s.max` = `45`."
+ },
+ "pilot_findings": [
+  {
+   "id": "clarknet-amplitude",
+   "claim": "1 s mean 2.8 and max 45 req/s",
+   "claimed_in": "_bmad-output/specs/spec-load-profiles/SPEC.md, Assumptions",
+   "field": "series.1s.{mean,max}",
+   "claimed": [
+    2.8,
+    45
+   ],
+   "measured": [
+    2.752048,
+    45
+   ],
+   "verdict": "reproduced",
+   "per_value_verdict": [
+    "reproduced",
+    "reproduced"
+   ]
+  }
+ ],
+ "document_claims": [
+  {
+   "claim": "buckets in the 1 s series",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.1s.buckets",
+   "claimed": 1209511,
+   "measured": 1209511,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "buckets in the 60 s series",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.60s.buckets",
+   "claimed": 20160,
+   "measured": 20160,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "requests in total",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.1s.total",
+   "claimed": 3328632,
+   "measured": 3328632,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "first bucket epoch",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.1s.first_bucket_epoch_utc",
+   "claimed": 809582434,
+   "measured": 809582434,
+   "verdict": "reproduced"
+  },
+  {
+   "claim": "last bucket epoch",
+   "stated_in": "Datasets/raw_data_dictionary.md and Datasets/PROVENANCE.md",
+   "field": "series.1s.last_bucket_epoch_utc",
+   "claimed": 810791944,
+   "measured": 810791944,
+   "verdict": "reproduced"
+  }
+ ]
+}
