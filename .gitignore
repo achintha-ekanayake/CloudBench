@@ -102,3 +102,25 @@ Datasets/GoogleBorg/clusterdata-2011-2/*
 # verification was SHA-256.
 !Datasets/GoogleBorg/clusterdata-2011-2/_expected.sha256
 !Datasets/GoogleBorg/clusterdata-2011-2/SHA256SUM
+#
+# The remaining trace directories hold no retrieval evidence yet, so there is
+# nothing to re-include by name. The scaffold is here anyway: git cannot
+# re-include a file whose parent directory is excluded, so without these two
+# lines per directory a later `!Datasets/Wikipedia/_download.log` silently does
+# nothing. Adding evidence is then one line under the right heading, not a
+# puzzle. Contents stay ignored -- `Dir/*` immediately re-excludes everything --
+# so this changes nothing about what is tracked today.
+#
+# This is not the silent trap it was first filed as: a text file dropped under
+# any of these is caught by check-profiles' sweep the moment it is on disk
+# ("neither in README.md's audit-path table nor in MUST_STAY_IGNORED"), and
+# declaring it without a scaffold fails loudly too ("is ignored again"). The
+# scaffold removes a confusing two-step, not a hole.
+!Datasets/Wikipedia/
+Datasets/Wikipedia/*
+!Datasets/ClarkNet/
+Datasets/ClarkNet/*
+!Datasets/AzureFunctions2019/
+Datasets/AzureFunctions2019/*
+!Datasets/GoogleBorg/clusterdata_2019_a/
+Datasets/GoogleBorg/clusterdata_2019_a/*

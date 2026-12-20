@@ -209,6 +209,7 @@ capacity series rather than background context. Neither document resolves it.
 | `README.md` | this contract |
 | `test_profiles.py` | the `check-profiles` suite — stdlib `unittest`, run from `Benchmark/` as `make check-profiles` |
 
-`make check-profiles` prints a notice and exits 0 when `python3` is absent. It
-uses the same notice wording as the four sibling targets but, unlike them,
-actually skips: see the comment above the target in `../Makefile`.
+`make check-profiles` prints a notice and exits 0 when `python3` is absent, in
+the same wording the four sibling targets use. All five skip for real; the four
+siblings printed the notice and then failed with error 127 until that was fixed
+on 2026-12-20. See the comment above the targets in `../Makefile`.

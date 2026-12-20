@@ -172,12 +172,24 @@ an anonymisation policy requires it, the honest form is a scrubbed copy beside a
 stated transform, not an edit in place. Recorded in `deferred-work.md` and beside
 the audit-path table in `Benchmark/profiles/README.md`.
 
-**Still deferred from round 1, re-confirmed and not re-raised:** the four sibling
-`check-*` targets failing 127 without `python3` (re-verified against
-`check-probe` on a stripped PATH), `AGENTS.md`'s "three suites" and its repeat of
-the false skip claim, the DRAKE mentions in the dataset documents pending the
-intent question, the four trace directories with no re-include, and
-`epic-9-context.md`'s copy of the false skip clause.
+**Round-1 deferrals, closed in the follow-up commit (2026-12-20).** Four of the
+six were cheap and were fixed once Story 9.1 was verified: the four sibling
+`check-*` targets now genuinely skip without `python3` (guard joined to its run
+with `; \`; all five verified to exit 0 on a stripped PATH), `AGENTS.md` now
+says five suites, names them all, carries a `Benchmark/profiles/` entry, and its
+skip claim is true because the targets were fixed rather than the claim
+softened, `epic-9-context.md` likewise, and the four trace directories now carry
+the `.gitignore` scaffold. That last entry's premise turned out to be **wrong**
+and is corrected in the ledger: the trap was never silent -- `check-profiles`'
+sweep catches a text file under an un-scaffolded directory the moment it is on
+disk, verified by dropping one in, and declaring it without a scaffold fails
+loudly too. What was missing was a confusing two-step, not a hole.
+
+**Still open, and correctly so:** the DRAKE mentions in the dataset documents and
+`.gitignore` (an intent question -- does the no-autoscaler Constraint reach
+`Datasets/*.md` at all), the quantitative claims the suite curates but does not
+grade (an enhancement, natural at Story 9.2), and the `+05:30` timezone metadata
+(a policy decision, deliberately not normalised).
 
 Review round 1, 2026-12-20 -- 18 findings, all accepted and fixed.
 
