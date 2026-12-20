@@ -394,15 +394,18 @@ SELF_CONTAINMENT_RULE = {
     "what_the_archive_adds": "only the first link of the chain -- that the "
                              "carried raw counts really are the source's. "
                              "`--audit` is the only path that may read it and "
-                             "the gate never passes it. NOTE: `--audit` is a "
-                             "stub today -- it validates the file, resolves "
-                             "the source paths the record names and refuses "
-                             "when they are absent, then reports that the "
-                             "re-cut itself is not implemented and exits 1. "
-                             "No archive is read by anything in this "
-                             "component. The comparison the re-cut would feed "
-                             "is `audit_raw_counts`, which is pure and is "
-                             "graded directly",
+                             "the gate never passes it. It validates the "
+                             "file, resolves the source paths the record "
+                             "names, refuses when they are absent, and "
+                             "otherwise RE-CUTS the window through the "
+                             "extraction tool's own `cut_window` and compares "
+                             "it against the carried counts with "
+                             "`audit_raw_counts`, which is pure and is also "
+                             "graded directly. One implementation of the "
+                             "window arithmetic serves both the extraction "
+                             "and the audit, which is what makes the audit a "
+                             "round-trip of the extraction rather than a "
+                             "second reader of the archive",
     "the_cost": "a file carries roughly twice the series data. That "
                 "duplication is the evidence, and it is accepted",
     "why_not_a_digest": "a digest of the source window proves the recipe "
@@ -690,8 +693,8 @@ REFUSAL_KEYS = {
     "audit_raw_counts_disagree_with_the_source":
         "a window re-cut from the archive and the carried raw counts differ. "
         "Names the first disagreeing bucket. Raised by `audit_raw_counts`, "
-        "which is pure; the `--audit` re-cut that would feed it is not "
-        "implemented",
+        "which is pure, and fed by `--audit`'s re-cut through the extraction "
+        "tool's own `cut_window`",
     "audit_requires_the_archive":
         "`--audit` was asked for and a source the record names is not "
         "present. The gate never passes `--audit`",
@@ -2413,21 +2416,38 @@ def main(argv=None):
 
     if args.audit:
         print("AUDIT is the only path that may read the source archive, and "
-              "`make verify` never passes it. It is a STUB: it validates the "
-              "file and resolves the sources the record names, then reports "
-              "that the re-cut itself is not implemented. Nothing in this "
-              "component reads the archive today.", file=sys.stderr)
+              "`make verify` never passes it. It re-cuts the window through "
+              "the extraction tool's own `cut_window` and compares the result "
+              "against the carried raw counts.", file=sys.stderr)
+        # Imported HERE rather than at module scope: the extraction tool
+        # imports this one, so a module-level import would be circular, and
+        # nothing on the gate's path may reach a module that reads the
+        # archive. `-I` leaves this directory out of sys.path, so it is put
+        # back for this one import.
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        try:
+            import extract
+        except ImportError as exc:
+            print("REFUSED: the window arithmetic `--audit` re-cuts with "
+                  "lives in profiles/extract.py and could not be imported "
+                  "(%s). The audit is deliberately a round-trip of the "
+                  "extraction rather than a second reader" % exc,
+                  file=sys.stderr)
+            return 1
         try:
             doc = json.load(open(args.audit, encoding="utf-8"))
             _validate_path(args.audit, records, vocabulary, schema_hash)
             record = records[doc["provenance"]["trace_key"]]
             require_archive(record, os.path.dirname(os.path.dirname(HERE)))
-            print("REFUSED: re-cutting a window from the archive is not "
-                  "implemented in this story; the comparison it would feed is "
-                  "`audit_raw_counts`, which the suite grades directly.",
-                  file=sys.stderr)
-            return 1
-        except Refusal as exc:
+            recut = extract.recut_source_window(
+                doc, record, os.path.dirname(os.path.dirname(HERE)))
+            compared = audit_raw_counts(doc, recut)
+            print("audited %s: %d raw buckets agree with the window re-cut "
+                  "from the source through extract.cut_window"
+                  % (args.audit, compared))
+            return 0
+        except (Refusal, extract.Refusal) as exc:
             print("REFUSED: %s" % exc, file=sys.stderr)
             return 1
 

@@ -1,0 +1,2782 @@
+{
+ "axis": {
+  "chosen_by": "day_structure.minutes_per_day_file",
+  "could_supply_a_tuning_and_a_held_out_unit": {
+   "answer": true,
+   "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+   "minimum_guard_bands": 2,
+   "units_available": 14,
+   "units_needed": 4
+  },
+  "form": "day_file",
+  "guard_band_unit": "day file",
+  "minimum_guard_bands_for_a_temporal_axis": 2,
+  "read_from": "vocabulary.json's split_axis.per_trace",
+  "temporal_disjointness": "claimed",
+  "units_available": 14
+ },
+ "candidates": [
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 1,
+    "label": "invocations_per_function_md.anon.d01.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-1--0--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.39375,
+    "peak_shape": 0.010255,
+    "periodicity_strength": 0.857014,
+    "relative_change_spread": 0.072394
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 180538
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": false,
+      "window_p05": 115998
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 115998
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1418,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 180538,
+    "mean": 136107.097222,
+    "minimum": 108985,
+    "p05": 115998,
+    "p50": 135973,
+    "p90": 152926,
+    "p99": 165283,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.092296,
+     "peak_share_of_total": 0.000921
+    },
+    "peak_to_mean": 1.326441,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.857014,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.367386,
+     "mean": 0.033638,
+     "p50": 0.024553,
+     "p90": 0.072394,
+     "p99": 0.187484,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 135973,
+      "longest_run_buckets": 567,
+      "mean_run_buckets": 10.140845,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 71
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 152926,
+      "longest_run_buckets": 15,
+      "mean_run_buckets": 2.322581,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 62
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 165283,
+      "longest_run_buckets": 3,
+      "mean_run_buckets": 1.166667,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 12
+     }
+    },
+    "span_seconds": 86400,
+    "total": 195994220,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 0,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 2,
+    "label": "invocations_per_function_md.anon.d02.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-2--1440--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.231944,
+    "peak_shape": 0.009182,
+    "periodicity_strength": 0.845514,
+    "relative_change_spread": 0.06262
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 181049
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 123270
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 123270
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1414,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 181049,
+    "mean": 141692.161111,
+    "minimum": 105803,
+    "p05": 123270,
+    "p50": 142291,
+    "p90": 156237,
+    "p99": 167229,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.082641,
+     "peak_share_of_total": 0.000887
+    },
+    "peak_to_mean": 1.277763,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.845514,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.479126,
+     "mean": 0.031695,
+     "p50": 0.023181,
+     "p90": 0.06262,
+     "p99": 0.184247,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 142291,
+      "longest_run_buckets": 334,
+      "mean_run_buckets": 8.470588,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 9,
+      "runs": 85
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 156237,
+      "longest_run_buckets": 9,
+      "mean_run_buckets": 1.694118,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 85
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 167229,
+      "longest_run_buckets": 1,
+      "mean_run_buckets": 1.0,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 14
+     }
+    },
+    "span_seconds": 86400,
+    "total": 204036712,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 1440,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 3,
+    "label": "invocations_per_function_md.anon.d03.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-3--2880--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.294444,
+    "peak_shape": 0.010576,
+    "periodicity_strength": 0.861511,
+    "relative_change_spread": 0.063804
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 196124
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 125071
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 125071
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1418,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 196124,
+    "mean": 146842.538889,
+    "minimum": 119868,
+    "p05": 125071,
+    "p50": 145954,
+    "p90": 164189,
+    "p99": 179078,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.095188,
+     "peak_share_of_total": 0.000928
+    },
+    "peak_to_mean": 1.335608,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.861511,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.340706,
+     "mean": 0.030697,
+     "p50": 0.022541,
+     "p90": 0.063804,
+     "p99": 0.179381,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 145954,
+      "longest_run_buckets": 424,
+      "mean_run_buckets": 11.076923,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 65
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 164189,
+      "longest_run_buckets": 19,
+      "mean_run_buckets": 2.25,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 64
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 179078,
+      "longest_run_buckets": 3,
+      "mean_run_buckets": 1.166667,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 12
+     }
+    },
+    "span_seconds": 86400,
+    "total": 211453256,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 2880,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 4,
+    "label": "invocations_per_function_md.anon.d04.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-4--4320--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.152083,
+    "peak_shape": 0.015843,
+    "periodicity_strength": 0.644936,
+    "relative_change_spread": 0.063711
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 213732
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 134684
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 134684
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1413,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 213732,
+    "mean": 154267.4125,
+    "minimum": 126023,
+    "p05": 134684,
+    "p50": 155178,
+    "p90": 169424,
+    "p99": 187059,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.142591,
+     "peak_share_of_total": 0.000962
+    },
+    "peak_to_mean": 1.385464,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.644936,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.36958,
+     "mean": 0.033308,
+     "p50": 0.025171,
+     "p90": 0.063711,
+     "p99": 0.180235,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 719,
+      "buckets_inside_runs_fraction": 0.499306,
+      "level": 155178,
+      "longest_run_buckets": 219,
+      "mean_run_buckets": 7.04902,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 10,
+      "runs": 102
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 169424,
+      "longest_run_buckets": 24,
+      "mean_run_buckets": 1.894737,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 3,
+      "runs": 76
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 187059,
+      "longest_run_buckets": 4,
+      "mean_run_buckets": 1.4,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 2,
+      "runs": 10
+     }
+    },
+    "span_seconds": 86400,
+    "total": 222145074,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 4320,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 5,
+    "label": "invocations_per_function_md.anon.d05.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-5--5760--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.207639,
+    "peak_shape": 0.007679,
+    "periodicity_strength": 0.75708,
+    "relative_change_spread": 0.06703
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 191251
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 120452
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 120452
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1423,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 191251,
+    "mean": 145162.259028,
+    "minimum": 114342,
+    "p05": 120452,
+    "p50": 146874,
+    "p90": 164383,
+    "p99": 178888,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.06911,
+     "peak_share_of_total": 0.000915
+    },
+    "peak_to_mean": 1.317498,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.75708,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.33085,
+     "mean": 0.034729,
+     "p50": 0.027502,
+     "p90": 0.06703,
+     "p99": 0.188375,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 146874,
+      "longest_run_buckets": 299,
+      "mean_run_buckets": 7.912088,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 11,
+      "runs": 91
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 164383,
+      "longest_run_buckets": 19,
+      "mean_run_buckets": 2.618182,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 55
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 178888,
+      "longest_run_buckets": 4,
+      "mean_run_buckets": 1.4,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 2,
+      "runs": 10
+     }
+    },
+    "span_seconds": 86400,
+    "total": 209033653,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 5760,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 6,
+    "label": "invocations_per_function_md.anon.d06.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-6--7200--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.063194,
+    "peak_shape": 0.008689,
+    "periodicity_strength": 0.640808,
+    "relative_change_spread": 0.070987
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 160989
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": false,
+      "window_p05": 116727
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 116727
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1405,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 160989,
+    "mean": 127806.413889,
+    "minimum": 112016,
+    "p05": 116727,
+    "p50": 127657,
+    "p90": 136234,
+    "p99": 149313,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.078198,
+     "peak_share_of_total": 0.000875
+    },
+    "peak_to_mean": 1.259632,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.640808,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.343864,
+     "mean": 0.034159,
+     "p50": 0.024526,
+     "p90": 0.070987,
+     "p99": 0.200782,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 127657,
+      "longest_run_buckets": 91,
+      "mean_run_buckets": 4.285714,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 6,
+      "runs": 168
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 136234,
+      "longest_run_buckets": 17,
+      "mean_run_buckets": 1.674419,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 3,
+      "runs": 86
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 149313,
+      "longest_run_buckets": 1,
+      "mean_run_buckets": 1.0,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 14
+     }
+    },
+    "span_seconds": 86400,
+    "total": 184041236,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 7200,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 7,
+    "label": "invocations_per_function_md.anon.d07.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-7--8640--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.134722,
+    "peak_shape": 0.006774,
+    "periodicity_strength": 0.854116,
+    "relative_change_spread": 0.066733
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 159715
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": false,
+      "window_p05": 113377
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 113377
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1401,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 159715,
+    "mean": 127144.582639,
+    "minimum": 107927,
+    "p05": 113377,
+    "p50": 127454,
+    "p90": 137163,
+    "p99": 150537,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.060968,
+     "peak_share_of_total": 0.000872
+    },
+    "peak_to_mean": 1.256168,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.854116,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.429972,
+     "mean": 0.035952,
+     "p50": 0.0274,
+     "p90": 0.066733,
+     "p99": 0.236411,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 127454,
+      "longest_run_buckets": 194,
+      "mean_run_buckets": 5.333333,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 9,
+      "runs": 135
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 137163,
+      "longest_run_buckets": 4,
+      "mean_run_buckets": 1.8,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 3,
+      "runs": 80
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 150537,
+      "longest_run_buckets": 1,
+      "mean_run_buckets": 1.0,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 14
+     }
+    },
+    "span_seconds": 86400,
+    "total": 183088199,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 8640,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 8,
+    "label": "invocations_per_function_md.anon.d08.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-8--10080--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.181944,
+    "peak_shape": 0.011476,
+    "periodicity_strength": 0.782567,
+    "relative_change_spread": 0.055193
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 188587
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 121178
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 121178
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1412,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 188587,
+    "mean": 142546.622222,
+    "minimum": 115747,
+    "p05": 121178,
+    "p50": 143204,
+    "p90": 160351,
+    "p99": 170933,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.10328,
+     "peak_share_of_total": 0.000919
+    },
+    "peak_to_mean": 1.322985,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.782567,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.33634,
+     "mean": 0.028006,
+     "p50": 0.020255,
+     "p90": 0.055193,
+     "p99": 0.187012,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 143204,
+      "longest_run_buckets": 262,
+      "mean_run_buckets": 9.72973,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 14,
+      "runs": 74
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 160351,
+      "longest_run_buckets": 16,
+      "mean_run_buckets": 2.666667,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 6,
+      "runs": 54
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 170933,
+      "longest_run_buckets": 2,
+      "mean_run_buckets": 1.166667,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 2,
+      "runs": 12
+     }
+    },
+    "span_seconds": 86400,
+    "total": 205267136,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 10080,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 9,
+    "label": "invocations_per_function_md.anon.d09.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-9--11520--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.247917,
+    "peak_shape": 0.032112,
+    "periodicity_strength": 0.080446,
+    "relative_change_spread": 0.053391
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 772728
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 123617
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 123617
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1419,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 772728,
+    "mean": 152227.024306,
+    "minimum": 117833,
+    "p05": 123617,
+    "p50": 146573,
+    "p90": 165050,
+    "p99": 599473,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.289012,
+     "peak_share_of_total": 0.003525
+    },
+    "peak_to_mean": 5.076155,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.080446,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.698448,
+     "mean": 0.028738,
+     "p50": 0.018392,
+     "p90": 0.053391,
+     "p99": 0.224781,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 146573,
+      "longest_run_buckets": 357,
+      "mean_run_buckets": 12.857143,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 14,
+      "runs": 56
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 165050,
+      "longest_run_buckets": 22,
+      "mean_run_buckets": 2.360656,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 5,
+      "runs": 61
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 599473,
+      "longest_run_buckets": 7,
+      "mean_run_buckets": 4.666667,
+      "p50_run_buckets": 6,
+      "p90_run_buckets": 7,
+      "runs": 3
+     }
+    },
+    "span_seconds": 86400,
+    "total": 219206915,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 11520,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 10,
+    "label": "invocations_per_function_md.anon.d10.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-10--12960--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.093056,
+    "peak_shape": 0.004153,
+    "periodicity_strength": 0.669042,
+    "relative_change_spread": 0.048228
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 179475
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 127884
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 127884
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1401,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 179475,
+    "mean": 144341.866667,
+    "minimum": 119659,
+    "p05": 127884,
+    "p50": 144590,
+    "p90": 156127,
+    "p99": 173008,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.03738,
+     "peak_share_of_total": 0.000863
+    },
+    "peak_to_mean": 1.243402,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.669042,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.309179,
+     "mean": 0.025227,
+     "p50": 0.018147,
+     "p90": 0.048228,
+     "p99": 0.186573,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 144590,
+      "longest_run_buckets": 134,
+      "mean_run_buckets": 7.346939,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 14,
+      "runs": 98
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 156127,
+      "longest_run_buckets": 33,
+      "mean_run_buckets": 2.482759,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 58
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 173008,
+      "longest_run_buckets": 3,
+      "mean_run_buckets": 1.555556,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 3,
+      "runs": 9
+     }
+    },
+    "span_seconds": 86400,
+    "total": 207852288,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 12960,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 11,
+    "label": "invocations_per_function_md.anon.d11.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-11--14400--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.332639,
+    "peak_shape": 0.009892,
+    "periodicity_strength": 0.784989,
+    "relative_change_spread": 0.048557
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 179687
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 120916
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 120916
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1406,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 179687,
+    "mean": 139270.98125,
+    "minimum": 116328,
+    "p05": 120916,
+    "p50": 139955,
+    "p90": 153240,
+    "p99": 164998,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.089025,
+     "peak_share_of_total": 0.000896
+    },
+    "peak_to_mean": 1.290197,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.784989,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.330927,
+     "mean": 0.026259,
+     "p50": 0.019169,
+     "p90": 0.048557,
+     "p99": 0.195613,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 139955,
+      "longest_run_buckets": 479,
+      "mean_run_buckets": 12.413793,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 12,
+      "runs": 58
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 153240,
+      "longest_run_buckets": 11,
+      "mean_run_buckets": 1.945946,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 74
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 164998,
+      "longest_run_buckets": 2,
+      "mean_run_buckets": 1.076923,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 13
+     }
+    },
+    "span_seconds": 86400,
+    "total": 200550213,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 14400,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 12,
+    "label": "invocations_per_function_md.anon.d12.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-12--15840--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.3375,
+    "peak_shape": 0.00998,
+    "periodicity_strength": 0.826913,
+    "relative_change_spread": 0.052033
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 177068
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": true,
+      "window_p05": 122168
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 122168
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1413,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 177068,
+    "mean": 137263.419444,
+    "minimum": 114473,
+    "p05": 122168,
+    "p50": 136058,
+    "p90": 152780,
+    "p99": 162474,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.089824,
+     "peak_share_of_total": 0.000896
+    },
+    "peak_to_mean": 1.289987,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.826913,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.340356,
+     "mean": 0.027044,
+     "p50": 0.019408,
+     "p90": 0.052033,
+     "p99": 0.192842,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 136058,
+      "longest_run_buckets": 486,
+      "mean_run_buckets": 9.72973,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 4,
+      "runs": 74
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 152780,
+      "longest_run_buckets": 14,
+      "mean_run_buckets": 2.526316,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 6,
+      "runs": 57
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 162474,
+      "longest_run_buckets": 1,
+      "mean_run_buckets": 1.0,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 14
+     }
+    },
+    "span_seconds": 86400,
+    "total": 197659324,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 15840,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 13,
+    "label": "invocations_per_function_md.anon.d13.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-13--17280--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.120833,
+    "peak_shape": 0.009608,
+    "periodicity_strength": 0.828121,
+    "relative_change_spread": 0.069211
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 162909
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": false,
+      "window_p05": 117746
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 117746
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1405,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 162909,
+    "mean": 128226.836111,
+    "minimum": 112408,
+    "p05": 117746,
+    "p50": 127406,
+    "p90": 137667,
+    "p99": 149943,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.086473,
+     "peak_share_of_total": 0.000882
+    },
+    "peak_to_mean": 1.270475,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.828121,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.35828,
+     "mean": 0.034984,
+     "p50": 0.026443,
+     "p90": 0.069211,
+     "p99": 0.204671,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 127406,
+      "longest_run_buckets": 174,
+      "mean_run_buckets": 4.114286,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 7,
+      "runs": 175
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 137667,
+      "longest_run_buckets": 24,
+      "mean_run_buckets": 1.674419,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 2,
+      "runs": 86
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 149943,
+      "longest_run_buckets": 1,
+      "mean_run_buckets": 1.0,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 14
+     }
+    },
+    "span_seconds": 86400,
+    "total": 184646644,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 17280,
+    "span_seconds": 86400
+   }
+  },
+  {
+   "axis_unit": {
+    "form": "day_file",
+    "index": 14,
+    "label": "invocations_per_function_md.anon.d14.csv"
+   },
+   "candidate_id": "azure-functions-2019--day_file-14--18720--60s",
+   "classification": {
+    "families_by_outcome": {
+     "field_absent_from_this_trace_at_every_width": [
+      "idle-to-active"
+     ],
+     "no_threshold_declared": [
+      "burst",
+      "fluctuation",
+      "periodic",
+      "ramp",
+      "static",
+      "step-down",
+      "step-up"
+     ],
+     "the_vocabulary_declares_no_field": [
+      "mixed-real",
+      "saturation"
+     ]
+    },
+    "family": "undecidable"
+   },
+   "coordinates": {
+    "demand_band_occupancy": 0.1,
+    "longest_static_run": 0.159028,
+    "peak_shape": 0.008598,
+    "periodicity_strength": 0.848393,
+    "relative_change_spread": 0.066712
+   },
+   "criteria": [
+    {
+     "key": "ad27_3_peak_within_generator_capacity",
+     "state": "UNDECIDABLE",
+     "window_peak": 163515
+    },
+    {
+     "diagnostic": {
+      "comparable": true,
+      "whole_trace_floor": 118907,
+      "window_is_at_or_above_it": false,
+      "window_p05": 115279
+     },
+     "key": "minimum_traffic_source_relative",
+     "state": "UNDECIDABLE",
+     "window_p05": 115279
+    },
+    {
+     "key": "minimum_traffic_capacity_relative",
+     "state": "UNDECIDABLE"
+    }
+   ],
+   "measured": {
+    "bucket_seconds": 60,
+    "buckets": 1440,
+    "distinct_values": 1396,
+    "idle_runs": {
+     "buckets_inside_runs": 0,
+     "buckets_inside_runs_fraction": 0.0,
+     "runs": 0
+    },
+    "max": 163515,
+    "mean": 129896.666667,
+    "minimum": 109686,
+    "p05": 115279,
+    "p50": 130416,
+    "p90": 140389,
+    "p99": 151771,
+    "peak_shape": {
+     "buckets_above_p99": 14,
+     "buckets_at_the_peak": 1,
+     "peak_over_p99": 1.07738,
+     "peak_share_of_total": 0.000874
+    },
+    "peak_to_mean": 1.258808,
+    "periodicity": {
+     "lags": [
+      {
+       "autocorrelation": 0.848393,
+       "lag_buckets": 60,
+       "period_seconds": 3600,
+       "tested": true
+      },
+      {
+       "lag_buckets": 1440,
+       "not_tested_because": "a lag of 1440 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 86400,
+       "tested": false
+      },
+      {
+       "lag_buckets": 10080,
+       "not_tested_because": "a lag of 10080 buckets does not fit in half of this series' 1440 buckets",
+       "period_seconds": 604800,
+       "tested": false
+      }
+     ],
+     "periods_tested_seconds": [
+      3600
+     ],
+     "strongest_named_period_seconds": 3600
+    },
+    "relative_change": {
+     "max": 0.347582,
+     "mean": 0.035485,
+     "p50": 0.0301,
+     "p90": 0.066712,
+     "p99": 0.174506,
+     "transitions_excluded_zero_previous": 0,
+     "transitions_included": 1439,
+     "transitions_total": 1439
+    },
+    "runs_above": {
+     "above_p50": {
+      "buckets_inside_runs": 720,
+      "buckets_inside_runs_fraction": 0.5,
+      "level": 130416,
+      "longest_run_buckets": 229,
+      "mean_run_buckets": 5.950413,
+      "p50_run_buckets": 2,
+      "p90_run_buckets": 4,
+      "runs": 121
+     },
+     "above_p90": {
+      "buckets_inside_runs": 144,
+      "buckets_inside_runs_fraction": 0.1,
+      "level": 140389,
+      "longest_run_buckets": 10,
+      "mean_run_buckets": 1.617978,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 3,
+      "runs": 89
+     },
+     "above_p99": {
+      "buckets_inside_runs": 14,
+      "buckets_inside_runs_fraction": 0.009722,
+      "level": 151771,
+      "longest_run_buckets": 2,
+      "mean_run_buckets": 1.076923,
+      "p50_run_buckets": 1,
+      "p90_run_buckets": 1,
+      "runs": 13
+     }
+    },
+    "span_seconds": 86400,
+    "total": 187051200,
+    "unit": "http invocations per bucket",
+    "zero_bucket_fraction": 0.0,
+    "zero_buckets": 0
+   },
+   "verdict": "UNDECIDABLE",
+   "width": "60s",
+   "window": {
+    "buckets": 1440,
+    "first_bucket": 18720,
+    "span_seconds": 86400
+   }
+  }
+ ],
+ "census": {
+  "by_verdict": {
+   "ADMITTED": 0,
+   "INVALID": 0,
+   "REFUSED": 0,
+   "UNDECIDABLE": 14
+  },
+  "by_width": {
+   "60s": {
+    "by_verdict": {
+     "UNDECIDABLE": 14
+    },
+    "candidates": 14
+   }
+  },
+  "candidates_total": 14,
+  "invalid_by_refusal_key": {},
+  "the_only_definitive_outcome_is_INVALID": "no window is REFUSED and none is ADMITTED. Every criterion that could refuse rests on a record that does not exist, and the one that resolves is held UNDECIDABLE by decision rather than allowed to judge on a whole-trace statistic. What the census produces definitively is the validity layer: which axis units carry coverage gaps and which widths a source cannot be asked for, neither of which depends on any missing record",
+  "widths_are_never_pooled": "a candidate is cut at every width its record holds and the widths are reported separately. The source-relative floor resolves at every width and may not be applied across them, so pooling two widths' figures would compare quantities a factor of the widths apart",
+  "widths_cut": [
+   "60s"
+  ]
+ },
+ "classification": {
+  "declared_fields_are_stated_here_not_per_window": "a family's declared field and the path it resolves to are invariant for a (source, width) pair. Each candidate carries which of the three outcomes applies to it, and the field it applies to is read from this block",
+  "declared_fields_by_width": {
+   "60s": {
+    "burst": {
+     "field": "series.{width}.peak_shape.peak_over_p99",
+     "resolved_as": "series.60s.peak_shape.peak_over_p99"
+    },
+    "fluctuation": {
+     "field": "series.{width}.relative_change.p90",
+     "resolved_as": "series.60s.relative_change.p90"
+    },
+    "idle-to-active": {
+     "field": "series.{width}.idle_runs.longest_run_buckets",
+     "resolved_as": "series.60s.idle_runs.longest_run_buckets"
+    },
+    "mixed-real": {
+     "field": null,
+     "resolved_as": null
+    },
+    "periodic": {
+     "field": "series.{width}.periodicity.lags",
+     "resolved_as": "series.60s.periodicity.lags"
+    },
+    "ramp": {
+     "field": "series.{width}.relative_change.p50",
+     "resolved_as": "series.60s.relative_change.p50"
+    },
+    "saturation": {
+     "field": null,
+     "resolved_as": null
+    },
+    "static": {
+     "field": "series.{width}.runs_above.above_p50.longest_run_buckets",
+     "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets"
+    },
+    "step-down": {
+     "field": "series.{width}.relative_change.p99",
+     "resolved_as": "series.60s.relative_change.p99"
+    },
+    "step-up": {
+     "field": "series.{width}.relative_change.p99",
+     "resolved_as": "series.60s.relative_change.p99"
+    }
+   }
+  },
+  "every_window_is_undecidable": "the vocabulary declares no thresholds and states that the numeric threshold a behaviour must clear belongs to the admission story; the admission story declared the seven ADMISSION thresholds and its frozen scope excludes classifying a real window. So no family boundary exists anywhere in this component and every window measures to `undecidable`",
+  "never_defaulted": "`criteria.json` names the outcome precisely: a window whose classification rests on a provisional threshold carries `family: undecidable` and is counted there, never defaulted into `mixed-real`",
+  "outcomes": {
+   "field_absent_from_this_trace_at_every_width": "the family's declared field is in no measured block of this source at any width the record holds, so the family is unreachable for this source whatever boundary later exists. A measured fact, not a refusal",
+   "field_absent_from_this_window": "the family's declared field is not in this window's measured block, because this window holds no instance of what the field measures. That is a missing observation, NOT a zero: a window with no quiet stretch has no longest quiet stretch, and reporting 0 would break the one rule this component declares",
+   "no_threshold_declared": "the family's declared field resolves in this window's measured block, and no artifact in this component declares the numeric threshold the value would have to clear. The window is classifiable the moment that boundary exists and is not classifiable now",
+   "the_vocabulary_declares_no_field": "the vocabulary records this family as a declared gap and names no field for it, so there is nothing to resolve"
+  },
+  "per_trace_field_reachability": {
+   "burst": {
+    "field": "series.{width}.peak_shape.peak_over_p99",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "fluctuation": {
+    "field": "series.{width}.relative_change.p90",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "idle-to-active": {
+    "field": "series.{width}.idle_runs.longest_run_buckets",
+    "reachable": false,
+    "resolves_at": {
+     "60s": false
+    }
+   },
+   "periodic": {
+    "field": "series.{width}.periodicity.lags",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "ramp": {
+    "field": "series.{width}.relative_change.p50",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "static": {
+    "field": "series.{width}.runs_above.above_p50.longest_run_buckets",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "step-down": {
+    "field": "series.{width}.relative_change.p99",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   },
+   "step-up": {
+    "field": "series.{width}.relative_change.p99",
+    "reachable": true,
+    "resolves_at": {
+     "60s": true
+    }
+   }
+  }
+ },
+ "criteria_application": {
+  "all_family_criteria": [
+   "ad27_3_peak_within_generator_capacity",
+   "minimum_traffic_source_relative",
+   "minimum_traffic_capacity_relative"
+  ],
+  "evaluation_is_not_short_circuited": "every criterion is evaluated and reported even once the verdict is settled, so a reader sees the refusal AND what remains undecided. Short-circuiting would hide the second",
+  "family_scoped_criteria_not_reached": [
+   {
+    "applies_to_families": [
+     "step-up",
+     "step-down",
+     "ramp",
+     "burst",
+     "idle-to-active"
+    ],
+    "key": "ad27_1_excursion_contained",
+    "not_reached_because": "this criterion is scoped to `step-up`, `step-down`, `ramp`, `burst`, `idle-to-active`, and a window is tested against its family's criteria only after it is classified. Classification measures to `undecidable` for every window because no family boundary is declared anywhere in this component, so no family-scoped criterion is reached at all"
+   },
+   {
+    "applies_to_families": [
+     "step-up",
+     "step-down",
+     "ramp",
+     "burst",
+     "idle-to-active"
+    ],
+    "key": "ad27_2_excursion_outlasts_delay",
+    "not_reached_because": "this criterion is scoped to `step-up`, `step-down`, `ramp`, `burst`, `idle-to-active`, and a window is tested against its family's criteria only after it is classified. Classification measures to `undecidable` for every window because no family boundary is declared anywhere in this component, so no family-scoped criterion is reached at all"
+   },
+   {
+    "applies_to_families": [
+     "saturation"
+    ],
+    "key": "ad27_4_a_bucket_saturates_the_replica_ceiling",
+    "not_reached_because": "this criterion is scoped to `saturation`, and a window is tested against its family's criteria only after it is classified. Classification measures to `undecidable` for every window because no family boundary is declared anywhere in this component, so no family-scoped criterion is reached at all"
+   },
+   {
+    "applies_to_families": [
+     "static",
+     "step-up",
+     "step-down",
+     "ramp",
+     "periodic"
+    ],
+    "key": "trackability_floor",
+    "not_reached_because": "this criterion is scoped to `static`, `step-up`, `step-down`, `ramp`, `periodic`, and a window is tested against its family's criteria only after it is classified. Classification measures to `undecidable` for every window because no family boundary is declared anywhere in this component, so no family-scoped criterion is reached at all"
+   }
+  ],
+  "precedence": [
+   "INVALID",
+   "REFUSED",
+   "UNDECIDABLE",
+   "ADMITTED"
+  ],
+  "stated_here_not_per_window": "the REASON a criterion is undecidable is a property of the threshold and the source, not of the window. Each candidate carries its own state and the measured figure the criterion read, and the reason is read from this block",
+  "why_each_is_undecidable": {
+   "ad27_3_peak_within_generator_capacity": {
+    "because": "the registered threshold carries no value: its state is 'lower_bound_only' and the artifact records why -- the evidence is a bound rather than a measurement, so there is no one number to carry. What exists is a rate the harness provably sustains; what does not exist is the rate at which it stops. The criterion admits a peak at or below a proven sustained rate and the artifact states no rate, so no window reaches the direction it admits in. Reading the rate out of the Go suite's own assertions would be putting a number with no source into a gate",
+    "key": "ad27_3_peak_within_generator_capacity",
+    "must_not_be_read_as": "application capacity. What the harness can emit says nothing about what one pod serves; those are separate evidence classes",
+    "resolves_how": "a peak at or below the proven sustained rate SATISFIES this criterion on evidence. A peak above it is UNDECIDABLE, because a lower bound cannot show a rate is unreachable. This asymmetry is the honest reading of the evidence that exists",
+    "state_for_every_window": "UNDECIDABLE",
+    "threshold_state": "lower_bound_only",
+    "what_each_window_carries": "its own measured peak, so the criterion resolves for the whole census the moment a rate exists"
+   },
+   "minimum_traffic_capacity_relative": {
+    "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+    "because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+    "does_not_substitute": "a cleared source-relative floor does NOT satisfy this one. The two answer different questions and the criteria artifact refuses the substitution structurally",
+    "key": "minimum_traffic_capacity_relative",
+    "state_for_every_window": "UNDECIDABLE",
+    "threshold_state": "provisional"
+   },
+   "minimum_traffic_source_relative": {
+    "60s": {
+     "awaits": "re-resolution of the floor over the TUNING units of this source's axis alone. Which units those are is the split-assignment story's output and depends on this census, so they are unknown here",
+     "because": "the registered floor is resolved over the WHOLE trace and this source's axis could supply both a tuning and a held-out unit (on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one). Judging on it now would encode the held-out half's own values in the gate that admits it, which `criteria.json` records as the one statistic-disjointness breach this component can commit and no later tool can repair. The verdict is withheld rather than bought",
+     "could_supply_both_halves": {
+      "answer": true,
+      "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+      "minimum_guard_bands": 2,
+      "units_available": 14,
+      "units_needed": 4
+     },
+     "floor_read_from": "criteria.json's minimum_traffic_source_relative threshold, `resolved_per_trace.azure-functions-2019.per_width.60s`",
+     "key": "minimum_traffic_source_relative",
+     "state_for_every_window": "UNDECIDABLE",
+     "statistic_disjointness_limitation": "this threshold is resolved over the WHOLE trace, because Story 9.2's records are whole-trace. If the trace later supplies both a tuning and a held-out window, a floor drawn from the whole trace encodes the held-out half's values, which is a statistic-disjointness breach -- the one kind this artifact can commit and no later tool can repair. It is not committed yet: no window has been cut and no set assigned, so there is no held-out half to leak from. The obligation is Story 9.6's and Story 9.8's: before a floor judges a window, re-resolve it over the TUNING units of that source's axis alone, and record the re-resolved figure beside the window. A consumer that applies the whole-trace figure to a held-out window has broken the split, and this field is where it was told not to",
+     "the_diagnostic_each_window_carries": {
+      "comparable": true,
+      "comparison": "the window's own p05 at this width against the whole-trace floor at the SAME width. A floor resolved at another width is refused, not scaled",
+      "label": "DIAGNOSTIC, NOT A VERDICT",
+      "not_comparable_because": null,
+      "what_it_does_not_establish": "admission, refusal, or any statement about this window's eligibility",
+      "what_it_shows": "how this criterion would fall if the whole-trace figure were applied, so the sensitivity of the census to the missing tuning-unit resolution is visible rather than unknown"
+     },
+     "threshold_state": "resolved",
+     "whole_trace_floor": 118907,
+     "width": "60s"
+    }
+   }
+  },
+  "width_rule": "a floor resolved at one bucket width may NOT judge a window cut at another: per-bucket demand scales with the width, so a 1 s floor against a 60 s window compares quantities about 60x apart. Every width the record holds is resolved and reported in `per_width`, and a consumer reads the entry matching the window's own width. `value` is the finest width's figure, carried for reference and NOT the figure to apply"
+ },
+ "declares": "one candidate window per axis unit per width, measured, classified, judged against the registered criteria and placed in the declared diversity space. It writes no scenario file, ranks nothing and assigns no set",
+ "family_boundary_taxonomy": {
+  "families": [
+   {
+    "awaits": "two clauses that resolve differently. The DURATION clause -- how long the excursion must last to be reachable -- is a delay percentile. The MAGNITUDE clause -- how far above the window's own p99 a peak must sit to be a burst rather than a busy period -- reduces to no record: `peak_over_p99` is measured here for every window and nothing says where on that distribution the line falls",
+    "family": "burst",
+    "field": "series.{width}.peak_shape.peak_over_p99",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land",
+     "reducible_to_neither_record"
+    ],
+    "split_clauses": {
+     "duration": "resolves_when_the_two_missing_records_land",
+     "magnitude": "reducible_to_neither_record"
+    }
+   },
+   {
+    "awaits": "how short a segment must be to be untrackable, which is the delay percentile this family is defined against; and the ladder, because the movement that matters is movement of the required replica count",
+    "family": "fluctuation",
+    "field": "series.{width}.relative_change.p90",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   },
+   {
+    "awaits": "how long the quiet stretch must be, which is a delay percentile; and the ladder, to say that the active half requires more than the idle half",
+    "family": "idle-to-active",
+    "field": "series.{width}.idle_runs.longest_run_buckets",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   },
+   {
+    "awaits": "the per-bucket segment labels a scenario carries, which this story would emit if it could emit a scenario and cannot, because the band table those labels are read against has no record behind it",
+    "family": "mixed-real",
+    "field": null,
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "already_a_declared_gap_in_the_vocabulary"
+    ]
+   },
+   {
+    "awaits": "how strong an autocorrelation at a named calendar lag makes a window periodic. Autocorrelation is bounded by construction and measured here at every lag the window can carry, but no calibration record implies a strength boundary: it has to be fitted to the measured distribution",
+    "family": "periodic",
+    "field": "series.{width}.periodicity.lags",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "reducible_to_neither_record"
+    ]
+   },
+   {
+    "awaits": "how slowly demand must climb for the climb to be followable, which is a rate measured against a delay percentile; and the ladder, to express the climb in required replicas rather than in demand",
+    "family": "ramp",
+    "field": "series.{width}.relative_change.p50",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   },
+   {
+    "awaits": "the ladder's CEILING -- the maximum replica count and the demand it serves. The vocabulary declares this family a gap for exactly this reason and names no field",
+    "family": "saturation",
+    "field": null,
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "already_a_declared_gap_in_the_vocabulary"
+    ]
+   },
+   {
+    "awaits": "how long a run of one level must be to count as held, which is a delay percentile; and whether the required replica count moves across it at all, which is the ladder",
+    "family": "static",
+    "field": "series.{width}.runs_above.above_p50.longest_run_buckets",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   },
+   {
+    "awaits": "the same hold length as `step-up`, read on the scale-down side, which the delay record states separately; and the ladder, for the same reason",
+    "family": "step-down",
+    "field": "series.{width}.relative_change.p99",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   },
+   {
+    "awaits": "how long each level either side of the transition must be held for the response to settle, which is a delay percentile; and whether the step moves the required replica count, which is the ladder",
+    "family": "step-up",
+    "field": "series.{width}.relative_change.p99",
+    "field_read_from": "vocabulary.json's family_vocabulary.families[].field",
+    "groups": [
+     "resolves_when_the_two_missing_records_land"
+    ]
+   }
+  ],
+  "groups": {
+   "already_a_declared_gap_in_the_vocabulary": {
+    "awaited_records": [
+     "capacity_ladder"
+    ],
+    "meaning": "the vocabulary itself records this family as a gap, with what would have to exist. Nothing here narrows it"
+   },
+   "reducible_to_neither_record": {
+    "awaited_records": [],
+    "meaning": "no calibration record implies this boundary at all. It has to be FITTED to a characterization statistic, the way the shape generator fits its ranges rather than choosing them -- which is a different kind of work from waiting for a record, and the distinction is why this group is named separately"
+   },
+   "resolves_when_the_two_missing_records_land": {
+    "awaited_records": [
+     "capacity_ladder",
+     "delay_distribution"
+    ],
+    "meaning": "the boundary is a run or hold length measured against a named percentile of the actuation-delay distribution, or a statement about whether the REQUIRED replica count moves at all -- which is the capacity ladder. Both records are named in the criteria artifact and neither exists; when they land, the boundary follows from them rather than from a choice"
+   }
+  },
+  "who_owns_the_numbers": "the numbers themselves are the family-classification story's. This record publishes the taxonomy it works from and fills none of it",
+  "without_this_taxonomy": "every one of the ten families reports `undecidable`, and a reader with that list alone cannot tell a boundary that arrives WITH the capacity ladder from one that NO calibration record implies. The difference is the difference between waiting and doing work: seven boundaries follow from two records this epic already consumes, two are the vocabulary's own declared gaps, and at least two sub-clauses -- `burst`'s peak-over-p99 magnitude and `periodic`'s autocorrelation strength -- have to be fitted to a measured distribution by somebody. Without this table the classification story would be scoped as `wait for the ladder` and those two would still have no owner after it shipped."
+ },
+ "idle_to_active": {
+  "family": "idle-to-active",
+  "field": "series.{width}.idle_runs.longest_run_buckets",
+  "idle_runs_runs_by_width": {
+   "60s": 0
+  },
+  "reachable_for_this_source": false,
+  "resolves_at": {
+   "60s": false
+  },
+  "why": "`series_block` omits `idle_runs.longest_run_buckets` when a series holds no idle run at all -- correctly, since a series with no quiet stretch has no longest quiet stretch, and reporting 0 would break the one convention this component declares. Where the committed record reports `idle_runs.runs` as 0 at every width, the field is absent at every width and the family is unreachable for this source whatever boundary later exists. A tool defaulting it to 0 would classify such a source correctly by accident while swallowing a coverage-gap window identically"
+ },
+ "measurement_conventions": {
+  "hoisted_because": "`characterize.series_block` writes these constants into every block it measures. Carried per window across this census they would be most of the committed bytes and none of the measurement, so they are stated once here and checked against the constants they were hoisted from -- a reworded convention in characterize.py is a refusal rather than a record quietly stating an older rule",
+  "peak_shape_what_it_is": "the shape behind peak_to_mean: a high ratio carried by one bucket is a spike, the same ratio spread over many is a sustained excursion. Neither is better; they are different series",
+  "percentile_rule": "nearest-rank, exact: the value at rank ceil(q/100 * n) of the n bucket values sorted ascending, taken from a count histogram keyed by the exact bucket value. Nothing is interpolated and nothing is sampled",
+  "periodicity_rule": "Pearson autocorrelation at named calendar lags only. The numerator runs over the pairs the lag leaves overlapping and the denominator over the whole series, both about the whole series' mean, which is the usual estimator: a perfectly periodic series therefore reports just under one rather than exactly one. No spectral analysis is performed, so the strongest named period is the strongest of those tested and not the strongest that exists",
+  "relative_change_definition": "abs(value - previous) / previous between consecutive buckets",
+  "relative_change_zero_previous_convention": "excluded and counted; x/0 is undefined, not infinite",
+  "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning"
+ },
+ "ranking": {
+  "a_term_absent_from_a_window_is_not_a_zero": "`criteria.distance` refuses two windows carrying different scored terms, by design. A window too short for any named calendar lag to be tested carries no `periodicity_strength` coordinate and cannot be compared with one that does. Nothing breaks today because nothing is ranked; the split-assignment story's selection will meet it",
+  "nothing_is_ranked": "`criteria.json` restricts ranking to ADMITTED windows and no window is ADMITTED, so the set-level selector is never called over real candidates. Every window's five normalised coordinates are published, because they are computable today and are the measurement",
+  "ranks_only": "ADMITTED windows. A provisionally admitted window is not ranked, because ranking it would imply it could be selected",
+  "refusal_key": "ranking_requires_an_admitted_window"
+ },
+ "reads": {
+  "characterization_record": "profiles/characterization/azure-functions-2019.json",
+  "characterization_record_sha256": "a9b1e1b568323771f5e412f7107d59a5203905fc8639623fb63a56f24ca0b038",
+  "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
+  "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b",
+  "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
+ },
+ "registration": {
+  "content_sha256": "c773f179b4d0a1b190f27eb9ca5398774f8eeae3b56ac821b4d2374df5915ca2",
+  "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+  "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
+ },
+ "role": {
+  "assigned": "selected — real-trace window candidate",
+  "read_from": "characterization/azure-functions-2019.json#role.assigned"
+ },
+ "scenario_assembly": {
+  "anchoring_rule": "the window's own high percentile -- its `p99` at the target width -- is anchored to the capacity table's TOP band edge, so the percentile sits at the maximum replica count and only the excursion above it saturates. The peak itself is deliberately not the anchor: one bucket 10x the p99 would then set the whole series' scale and every other bucket would collapse into the first band. Both inputs come from the caller: the edge is a row of the capacity table and the maximum is that table's own ceiling",
+  "assembled_from": {
+   "axis_unit": 1,
+   "buckets": 1440,
+   "trace_key": "azure-functions-2019",
+   "width": "60s"
+  },
+  "behaviour_label": {
+   "chosen_how": "the FIRST family the registered vocabulary declares, taken by position precisely so that no judgement about this window is encoded in the choice. It classifies nothing",
+   "mixed_real_is_deliberately_not_used": "defaulting an unclassifiable window into `mixed-real` is the one substitution the criteria artifact names and forbids",
+   "placeholder": "static",
+   "the_finding": "the schema makes `behaviour_label` mandatory and its closed vocabulary has no `undecidable` member, so no honest label exists for a window this census classified. Route A is the document without one, and the schema's answer to it is recorded below. A label vocabulary that can carry `undecidable`, or a classification boundary that removes the need for one, is owed by the stories that follow"
+  },
+  "capacity_table": {
+   "borrowed_from": "profiles/golden/accept-clarknet-day9375-floor-rounding.json",
+   "edges_are_not_quoted_here": "the edge list is read from the vector and used; it is not written into this record, SCHEMA.md or the component README, which is the scope the schema's fixture rule states",
+   "what_it_is": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere."
+  },
+  "conclusion": "no corpus scenario file is writable by anyone until the capacity ladder lands. This story therefore emits candidate records; the emission step runs this same function against the real table and writes no new arithmetic",
+  "routes": [
+   {
+    "accepted": false,
+    "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
+    "refusal_key": "missing_required_field",
+    "refusal_message_verbatim": "the file carries no 'behaviour_label'",
+    "route": "the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label`"
+   },
+   {
+    "accepted": false,
+    "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
+    "refusal_key": "fixture_capacity_table_outside_the_golden_vector_directory",
+    "refusal_message_verbatim": "replica_bands.derived_from is flagged a fixture and the file is at 'Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json', outside the golden-vector directory. A fixture is a test vector, not a measurement, and the flag and the path are both checked so neither alone admits one",
+    "route": "the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes"
+   },
+   {
+    "accepted": false,
+    "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
+    "refusal_key": "derived_from_claims_a_record_that_does_not_exist",
+    "refusal_message_verbatim": "replica_bands.derived_from claims record kind 'capacity_ladder' without flagging a fixture, and that record does not exist: it is step 4 of the calibration order and has not been measured. Capacity means sustainable throughput under the declared SLO, never maximum achievable throughput, so the SLO threshold (step 3) has to land first and it has not either",
+    "route": "the same table with the fixture flag dropped, so the file claims the capacity ladder itself"
+   }
+  ]
+ },
+ "schema_version": 1,
+ "source": {
+  "kind": "temporal",
+  "partial_edge_buckets_dropped": {},
+  "read": [
+   "Datasets/AzureFunctions2019/azurefunctions_dataset2019_azurefunctions-dataset2019.tar.xz"
+  ],
+  "readers": "imported from characterize.py, which this tool does not re-implement. The one read it adds is the per-entity series an entity axis needs, which no committed reader produces because the characterization measures the all-entity aggregate",
+  "regenerated_by": "the archive named in Datasets/PROVENANCE.md"
+ },
+ "trace_key": "azure-functions-2019",
+ "validity_layer": {
+  "rules": [
+   {
+    "because": "a missing observation is never an observed zero. Interpolating across a gap would invent demand, and reading the gap as zero would invent idleness -- which `idle-to-active` could not then be distinguished from",
+    "decidable_today": true,
+    "refuses": "a window spanning a coverage gap in its source",
+    "rule": "coverage_is_complete"
+   },
+   {
+    "because": "Story 9.3 declares the axis so an overlapping tuning and held-out pair is UNPRODUCIBLE rather than detectable. A window crossing an axis unit could not be assigned to one set without breaking that guarantee, so it is refused here rather than at assignment",
+    "decidable_today": true,
+    "refuses": "a window straddling two units of its source's declared split axis",
+    "rule": "inside_one_axis_unit"
+   },
+   {
+    "because": "re-aggregation sums and refuses a finer bucket. A window at an unaligned width would have to be interpolated, and nothing in this component is interpolated",
+    "decidable_today": true,
+    "refuses": "a window whose bucket width is not a whole multiple of the source's native width",
+    "rule": "resolution_aligns"
+   },
+   {
+    "because": "a partial bucket at either edge carries less demand than a full one for reasons of where the cut fell, not of the demand",
+    "decidable_today": true,
+    "refuses": "a window whose span is not a whole number of buckets",
+    "rule": "whole_buckets"
+   }
+  ],
+  "rules_read_from": "criteria.json's validity layer, which is never provisional",
+  "what_this_census_settled_definitively": "an INVALID verdict is refused on well-formedness, before any family or criterion is considered and before any value of the window is read -- so a candidate refused here carries no measured block at all. A block measured over the buckets a unit does have would describe a series the source never showed. These outcomes depend on no missing record"
+ },
+ "window_definition": {
+  "sub_unit_windows_await_the_timebase": "a window shorter than one axis unit needs a declared length, and every criterion that would set one -- the lead-in/lead-out and excursion-duration thresholds -- rests on the actuation-delay distribution, which does not exist. No default is invented, so no sub-unit window is cut",
+  "the_candidate_is_one_whole_axis_unit": "the axis declares the unit a source is split on, and a window is that unit re-aggregated to one width. No span parameter exists"
+ }
+}

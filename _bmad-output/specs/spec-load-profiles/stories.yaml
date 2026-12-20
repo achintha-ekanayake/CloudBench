@@ -323,3 +323,77 @@
     discriminability check afterwards. What the parameterization in Stories 6
     and 7 buys is that no TOOL needs editing, not that no scenario changes.
     Record the hashes where an analysis plan can cite them before any run.
+
+- id: "13"
+  title: Family classification rules
+  description: >-
+    Declares the numeric boundary that assigns a window to each of the ten
+    families -- the one declaration no story owns today. `vocabulary.py` says
+    the threshold "belongs to the window-admission story"; Story 4's frozen
+    Never-list excludes classifying a real window and it declared admission
+    thresholds only, so the boundary exists nowhere. **Ordering is not its
+    number:** it runs after Story 6 publishes what each boundary awaits, and
+    it is a PREREQUISITE for the family-dependent half of Story 11 and for
+    Story 12's freeze. Depends on Stories 2, 3 and 6, and -- for seven of the
+    ten boundaries -- on the capacity ladder and the delay distribution.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Story 6 measured the shape of this gap and published the taxonomy; read
+    `profiles/EXTRACTION.md` before setting anything. The ten boundaries fall
+    into three groups and each group is settled differently. Seven resolve
+    once the two missing records land, because each turns on a run or hold
+    length measured against a named delay percentile, or on whether the
+    required replica count moves at all, which is the ladder: do not set those
+    by judgment, read them. Two are already declared gaps in the vocabulary --
+    `saturation` awaits the ladder's ceiling and `mixed-real` awaits per-bucket
+    segment labels. At least two sub-clauses reduce to NEITHER record: how far
+    above its own p99 a peak must sit to be a `burst` rather than a busy
+    period, and how strong an autocorrelation makes a window `periodic`. Those
+    two are the real work of this story, and the no-invented-numbers rule
+    binds them: fit each to a characterization statistic and name it, the way
+    Story 7 fits generator ranges rather than choosing them, or leave the
+    boundary unset and say so. A classification threshold is two-sided like
+    every other rule here -- a `burst` boundary that only excludes busy
+    periods admits one-bucket samples, which cannot be followed at any
+    provisioning speed. Correcting `vocabulary.py`'s false ownership sentence
+    is this story's to do and it is NOT free: a scenario records
+    `provenance.vocabulary_content_sha256` inside its hashed body, `--stamp`
+    refuses to bless the edit by design, and three accepted vectors carry
+    hand-transcribed hashes in `golden/expected.json`. Budget the rebuild or
+    move the hash out of the body first; Story 5 kept the schema hash in the
+    `registration` block for exactly this reason and did not repeat it here.
+
+- id: "14"
+  title: Scenario emission from candidate records
+  description: >-
+    The gated step that turns Story 6's committed candidate records and Story
+    7's shape declarations into validated, annotated scenario files on disk.
+    Separated from Story 6 because emission is a CALIBRATION dependency, not a
+    tooling one: `replica_bands` is a mandatory schema field whose
+    `derived_from` must name the capacity ladder, a non-fixture table is
+    refused because that record does not exist, and a fixture table is refused
+    outside the golden-vector directory -- so no corpus scenario file is
+    writable by anyone today. Depends on Stories 6 and 7 and on the capacity
+    ladder (AD-29 step 4); blocks Stories 8, 9, 10, 11 and 12, each of which
+    presupposes scenario files on disk.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Do not start this story until the capacity ladder exists as a record a
+    scenario can cite. Story 6 verified the gate against the shipped
+    validator rather than inferring it -- five escape routes, five refusals,
+    recorded in its spec -- so reaching this story early means reporting the
+    gate and stopping, never flagging a fixture table to get a file written.
+    This story writes no new arithmetic: Story 6 already ships anchoring,
+    re-aggregation, band lookup, plateau and change-point annotation, band
+    occupancy, the longest static run and segment labels as a function of
+    (capacity table, maximum replicas) with no hardcoded factor, graded
+    against a caller-supplied table. What this story does is supply the real
+    table, run that function over the committed candidate records, hand each
+    document to `scenario_schema.validate`, and file the survivors under the
+    layout Story 5 fixed. Every scenario it writes is still `provisional: true`
+    until the delay distribution lands as well, and Story 8's freeze refuses
+    those -- that is correct and is not a reason to weaken either. Expect the
+    pool to move, not merely to materialise: a corrected capacity table shifts
+    band edges, hence required replica counts, occupancy, run lengths,
+    trackability and family classification, so windows Story 6 recorded as
+    candidates may fail and ones it refused may qualify.

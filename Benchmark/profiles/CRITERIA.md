@@ -2,7 +2,7 @@
 
 # Window admission criteria and the diversity score
 
-Registered under content hash `2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab`.
+Registered under content hash `ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0`.
 
 Built against vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`. The criteria are read against a specific family vocabulary; without that hash a consumer could pair these criteria with a later vocabulary whose families had moved, and nothing would object.
 
@@ -196,7 +196,7 @@ Ranks only ADMITTED windows. A provisionally admitted window is not ranked, beca
 
 ### Weight sensitivity
 
-Computed over a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 repeats it over its own candidates.
+Computed over a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 does NOT repeat it over its own candidates, and cannot: `ranks_only` restricts ranking to ADMITTED windows, admission requires a resolved family-scoped criterion, and classification itself rests on a boundary no artifact here declares -- so its census carries no ADMITTED window and a sensitivity report over unranked candidates would be a figure about nothing. This sentence previously asserted the repeat; it is corrected here rather than only in that story's own record.
 
 Under a 0.25 perturbation of one weight at a time, the selected set is **NOT stable**. A set that changes when one weight moves by the perturbation stated in this block is an artifact of the weighting rather than of the data, and the selection should be read as one of several defensible sets rather than the best one.
 
