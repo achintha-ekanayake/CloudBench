@@ -219,6 +219,10 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `test_profiles.py` | the hygiene half of `check-profiles` — roles, the audit path, and the benchmark-facing wording rule |
 | `vocabulary.py` | declares the family vocabulary and derives the split axis from the committed records, then registers both under one content hash. **Is** run by `make verify`, unlike `characterize.py`: its input is the records, not the archive |
 | `vocabulary.json` | the registered artifact — both declarations, one hash. The file a later tool reads |
+| `criteria.py` | Declares the admission criteria and the diversity score; registers both halves under one content hash |
+| `criteria.json` | The registered criteria artifact — generated, never edited |
+| `CRITERIA.md` | The criteria document — generated from the artifact |
+| `test_criteria.py` | Grades the criteria: the threshold model, state precedence, non-substitution, evidence separation and set-level selection |
 | `VOCABULARY.md` | the generated document. Regenerate it; never edit it |
 | `test_characterize.py` | the measurement half of `check-profiles` — the tool's arithmetic against hand-computed answers, every refusal, and the report-to-record traceability check |
 | `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
@@ -244,6 +248,32 @@ so a second run over the same archive reproduces them byte for byte; `git diff`
 after a run is the check. No timing is quoted here on purpose: `make verify`
 never runs this tool, so a duration stated here is a figure the gate cannot
 falsify.
+
+## Window admission criteria and the diversity score
+
+`criteria.py` declares the criteria a real-trace window must satisfy and how an
+admitted set is chosen, registering `criteria.json` and a generated
+`CRITERIA.md` under one content hash. Three layers, separate because they fail
+for different reasons: **validity** (well-formed measurement, never
+provisional), **admission** (per family, two-sided, the only provisional
+layer), **ranking** (set-level, never a gate).
+
+A threshold is **resolved** — read from a field of a committed record that
+exists — or **provisional**: it names the record, field and statistic it awaits
+and carries no value. There is no default. A criterion resting on a provisional
+threshold is `UNDECIDABLE`, and a family with any such criterion reaches
+provisional admission only, which Story 9.8's freeze refuses. **Final admission
+is therefore impossible until the capacity ladder and a delay percentile
+exist** — structurally, not by anyone's discipline.
+
+Read before quoting anything from it: today only the source-relative traffic
+floor resolves, and it resolves to **zero** for `clarknet-http`, so it gates
+nothing there. The generator-capacity criterion resolves in one direction
+only — a lower bound can admit a peak but never refuse one — and generator
+evidence is never a statement about what one pod of the application serves.
+Admission states are ordered `INVALID > REFUSED > UNDECIDABLE > ADMITTED`, so a
+window failing on measured evidence is not held open pending a record that
+cannot change the failure.
 
 ## Declared family vocabulary and split axis
 

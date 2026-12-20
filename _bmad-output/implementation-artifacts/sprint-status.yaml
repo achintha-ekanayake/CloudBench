@@ -103,7 +103,7 @@ development_status:
   9-1-dataset-hygiene-roles-and-the-component-skeleton: done
   9-2-trace-characterization-report: review
   9-3-family-vocabulary-and-the-split-axis: review
-  9-4-window-admission-criteria-and-the-diversity-score: backlog
+  9-4-window-admission-criteria-and-the-diversity-score: in-progress
   9-5-scenario-file-schema-and-golden-vectors: backlog
   9-6-real-trace-window-extraction-into-scenario-files: backlog
   9-7-synthetic-shape-generator-fitted-to-the-measurements: backlog
