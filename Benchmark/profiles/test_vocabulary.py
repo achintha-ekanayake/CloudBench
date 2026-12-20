@@ -46,7 +46,15 @@ def series(width_seconds=60, buckets=20160, epoch=None, extras=None):
 
 
 def record(key, decoded=True, series_blocks=None, day_structure=None,
-           entities=None, undecoded_reason=None):
+           entities=None, not_decoded_reason=None):
+    """A synthetic record.
+
+    The undecoded reason goes under `not_decoded`, which is the key the
+    committed records actually use. An earlier version of this helper invented
+    `undecoded`, so every case built a record the tool could not read and the
+    suite confirmed the bug instead of catching it. Field names in fixtures
+    are checked against a real record now, not against memory.
+    """
     out = {"trace_key": key, "decoded": decoded}
     if series_blocks:
         out["series"] = series_blocks
@@ -54,8 +62,8 @@ def record(key, decoded=True, series_blocks=None, day_structure=None,
         out["day_structure"] = day_structure
     if entities is not None:
         out["per_entity"] = {"entities_total": entities}
-    if undecoded_reason:
-        out["undecoded"] = {"reason": undecoded_reason}
+    if not_decoded_reason:
+        out["not_decoded"] = {"reason": not_decoded_reason}
     return out
 
 
@@ -208,15 +216,57 @@ class SplitAxisDerivation(unittest.TestCase):
         self.assertEqual(10, row["units_available"])
         self.assertEqual("claimed", row["temporal_disjointness"])
 
-    def test_a_record_with_file_structure_and_no_wall_clock_uses_the_file(self):
+    def test_a_record_with_day_files_uses_the_file_and_reads_its_length(self):
         row = V.axis_for("t", record("t", series_blocks={
             "60s": series(buckets=1440 * 14)},
-            day_structure={"day_numbers": 14, "row_label": "Day file"}))
+            day_structure={"day_numbers": 14, "row_label": "Day file",
+                           "minutes_per_day_file": 1440}))
         self.assertEqual("day_file", row["axis"])
         self.assertEqual("day file", row["guard_band_unit"])
         self.assertEqual("claimed", row["temporal_disjointness"])
-        self.assertIn("no wall clock", row["why"])
-        self.assertIn("one file is one diurnal period", row["why"])
+        self.assertEqual("day_structure.minutes_per_day_file",
+                         row["chosen_by"])
+        self.assertIn("read from the record, not assumed", row["why"])
+        self.assertFalse(row["has_wall_clock"])
+
+    def test_a_day_file_shorter_than_a_diurnal_period_is_refused(self):
+        """"One file is one diurnal period" is the guard band's whole basis.
+
+        For a provider shipping six-hour files the sentence would be false,
+        and a guard band of one file would be a quarter of the band the rule
+        requires. The claim is read from the record rather than asserted.
+        """
+        with self.assertRaises(V.Refusal) as caught:
+            V.axis_for("t", record("t", series_blocks={
+                "60s": series(buckets=360 * 14)},
+                day_structure={"day_numbers": 14, "row_label": "Day file",
+                               "minutes_per_day_file": 360}))
+        self.assertIn("not one diurnal period", str(caught.exception))
+
+    def test_the_unit_and_its_sentence_come_from_one_condition(self):
+        """A day-file record with a wall clock keeps both, and vice versa.
+
+        Driving the unit off a label and the sentence off the epoch let the
+        two disagree: a provider-date record with no clock claimed files, and
+        a day-file record that gained a clock lost the sentence while keeping
+        the file axis. Live data coupled the two, so only the coupled case
+        was ever exercised.
+        """
+        with_clock = V.axis_for("t", record("t", series_blocks={
+            "60s": series(buckets=1440 * 14, epoch=99)},
+            day_structure={"day_numbers": 14, "row_label": "Day file",
+                           "minutes_per_day_file": 1440}))
+        self.assertEqual("day_file", with_clock["axis"])
+        self.assertEqual("day file", with_clock["guard_band_unit"])
+        self.assertTrue(with_clock["has_wall_clock"])
+        self.assertIn("one diurnal period", with_clock["why"])
+
+        no_clock_no_files = V.axis_for("t", record("t", series_blocks={
+            "1s": series(width_seconds=1, buckets=86400 * 10)},
+            day_structure={"day_numbers": 10, "row_label": "Provider date"}))
+        self.assertEqual("day", no_clock_no_files["axis"])
+        self.assertEqual("day", no_clock_no_files["guard_band_unit"])
+        self.assertNotIn("file", no_clock_no_files["why"])
 
     def test_a_record_with_a_wall_clock_and_no_day_table_derives_the_day(self):
         row = V.axis_for("t", record("t", series_blocks={
@@ -264,12 +314,45 @@ class SplitAxisDerivation(unittest.TestCase):
         self.assertEqual("claimed", row["temporal_disjointness"])
 
     def test_an_undecoded_trace_is_a_row_saying_none_with_its_reason(self):
-        row = V.axis_for("t", record("t", decoded=False,
-                                     undecoded_reason="not a request series"))
+        row = V.axis_for("t", record(
+            "t", decoded=False,
+            not_decoded_reason="not a request-rate series"))
         self.assertEqual("none", row["axis"])
         self.assertEqual("not applicable", row["temporal_disjointness"])
-        self.assertIn("not a request series", row["why"])
+        # The reason is carried whole; only its first letter is raised,
+        # because it is joined as its own sentence.
+        self.assertIn("not a request-rate series", row["why"].lower())
+        self.assertTrue(row["why"].endswith("Not a request-rate series."))
+        self.assertEqual("not_decoded.reason", row["chosen_by"])
         self.assertIsNone(row["guard_band_unit"])
+
+    def test_an_undecoded_trace_with_no_reason_is_refused_not_defaulted(self):
+        """No fallback string, because a fallback shipped once already.
+
+        The first version defaulted to "the record states the reason" when it
+        could not find one, and because it was reading a key the records do
+        not carry, that default is what both undecoded rows said in the
+        published artifact. A refusal cannot be shipped by accident.
+        """
+        with self.assertRaises(V.Refusal) as caught:
+            V.axis_for("t", record("t", decoded=False))
+        message = str(caught.exception)
+        self.assertIn("not_decoded.reason", message)
+        self.assertIn("never a blank", message)
+
+    def test_a_decoded_record_with_no_span_is_refused_not_granted_an_axis(self):
+        """Without a span the guard-band arithmetic cannot run.
+
+        The earlier guard read `span_seconds is not None and span < needed`,
+        so a record with no span skipped the test entirely and was handed a
+        temporal axis without the check that qualifies one.
+        """
+        with self.assertRaises(V.Refusal) as caught:
+            V.axis_for("t", record("t", series_blocks={
+                "60s": {"bucket_seconds": 60, "buckets": 100,
+                        "first_bucket_epoch_utc": 5}}))
+        self.assertIn("span_seconds", str(caught.exception))
+        self.assertIn("cannot be qualified", str(caught.exception))
 
     def test_a_decoded_record_with_no_series_is_refused(self):
         with self.assertRaises(V.Refusal) as caught:
@@ -495,6 +578,89 @@ class CommittedArtifacts(unittest.TestCase):
         self.assertTrue(named, "no family carries field provenance at all, so "
                                "the separation test proves nothing")
         self.assertTrue(named <= set(self.records))
+
+    def test_no_undecoded_row_shipped_a_fallback_instead_of_its_reason(self):
+        """The bug this suite confirmed once, asserted against what shipped.
+
+        Every fixture case can pass while the committed artifact is wrong if
+        the fixtures use a key the records do not. So this reads the artifact
+        and the records together: each `none` row must carry its own record's
+        reason, verbatim.
+        """
+        rows = {r["trace_key"]: r
+                for r in self.registered["split_axis"]["per_trace"]}
+        checked = 0
+        for key, rec in self.records.items():
+            if rec.get("decoded", True):
+                continue
+            checked += 1
+            reason = V.dig(rec, "not_decoded.reason")
+            self.assertTrue(reason, "%s has no recorded reason" % key)
+            self.assertIn(reason.rstrip(".").lower(),
+                          rows[key]["why"].lower(),
+                          "%s's axis row does not carry its record's own "
+                          "reason" % key)
+        self.assertEqual(2, checked,
+                         "expected the two undecoded traces; if that changed, "
+                         "this count is the prompt to check why")
+
+    def test_the_rendered_figures_come_from_the_artifact(self):
+        """Render-equality cannot catch an error inside render().
+
+        It did not catch a column headed "Traces" that counted trace-and-width
+        pairs. So every backticked integer in the document is held to a number
+        the artifact actually carries, the same way the characterization
+        report is held to its records.
+        """
+        import re as _re
+        numbers = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+            elif isinstance(node, bool):
+                return
+            elif isinstance(node, (int, float)):
+                numbers.add(str(node))
+
+        walk(self.registered)
+        # The counts the table derives are legitimately not stored as fields.
+        for family in self.registered["family_vocabulary"]["families"]:
+            entries = family.get("field_resolves_in", [])
+            numbers.add(str(len(entries)))
+            numbers.add(str(len({e["trace_key"] for e in entries})))
+
+        missing = []
+        for line in self.document.splitlines():
+            for token in _re.findall(r"`([^`]+)`", line):
+                if _re.match(r"^\d+$", token) and token not in numbers:
+                    missing.append("%r is in the document and in no field of "
+                                   "the artifact: %s" % (token, line.strip()))
+        self.assertEqual([], missing, "\n".join(missing))
+
+    def test_the_traces_and_resolutions_columns_count_different_things(self):
+        """The mislabel that render-equality could not see.
+
+        A trace measured at two widths contributes one trace and two
+        resolutions, so the two columns must differ somewhere or one of them
+        is not measuring what its header says.
+        """
+        differ = False
+        for family in self.registered["family_vocabulary"]["families"]:
+            entries = family.get("field_resolves_in", [])
+            if not entries:
+                continue
+            traces = len({e["trace_key"] for e in entries})
+            if traces != len(entries):
+                differ = True
+                self.assertLess(traces, len(entries))
+        self.assertTrue(differ,
+                        "no family distinguishes traces from resolutions, so "
+                        "this check proves nothing about the two columns")
 
     def test_the_document_states_the_hash_it_was_rendered_from(self):
         self.assertIn(self.registered["registration"]["content_sha256"],

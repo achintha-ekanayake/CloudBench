@@ -4,7 +4,7 @@
 
 The workload family vocabulary and the leakage-split axis, declared as one artifact and fixed before any window is cut or any shape generated. It declares and derives; it sets no threshold, classifies nothing, and admits nothing.
 
-Content hash `b94c239df1793076a7a3b6b7b1436247c29048221a59dec8c50d124797f8dca6`, over this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
+Content hash `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`, over this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
 
 **This artifact declares no thresholds.** No number in this artifact is a threshold. The counts and spans here are properties the committed records already measured, and the one arithmetic constant -- two guard bands to a temporal axis -- follows from the guard-band rule rather than being chosen. What a behaviour must clear is the window-admission story's to set.
 
@@ -16,18 +16,20 @@ A field path containing {width} stands for whichever series width the record hol
 
 They extend `step`, `ramp`, `periodic cycle`, `plateau`, `bounded random walk`. Declared by the spec's family clause, and the reason a family unfillable from today's records stays in the vocabulary rather than being dropped and re-invented.
 
-| Family | Extends | Scored on the field | Traces carrying it |
-|---|---|---|---|
-| `static` | `plateau` | `series.{width}.runs_above.above_p50.longest_run_buckets` | 7 |
-| `step-up` | `step` | `series.{width}.relative_change.p99` | 7 |
-| `step-down` | `step` | `series.{width}.relative_change.p99` | 7 |
-| `ramp` | `ramp` | `series.{width}.relative_change.p50` | 7 |
-| `burst` | `step` | `series.{width}.peak_shape.peak_over_p99` | 7 |
-| `periodic` | `periodic cycle` | `series.{width}.periodicity.lags` | 7 |
-| `fluctuation` | `bounded random walk` | `series.{width}.relative_change.p90` | 7 |
-| `idle-to-active` | `plateau` | `series.{width}.idle_runs.longest_run_buckets` | 4 |
-| `saturation` | `plateau` | **declared gap** | — |
-| `mixed-real` | `bounded random walk` | **declared gap** | — |
+| Family | Extends | Scored on the field | Traces | Resolutions |
+|---|---|---|---|---|
+| `static` | `plateau` | `series.{width}.runs_above.above_p50.longest_run_buckets` | 5 | 7 |
+| `step-up` | `step` | `series.{width}.relative_change.p99` | 5 | 7 |
+| `step-down` | `step` | `series.{width}.relative_change.p99` | 5 | 7 |
+| `ramp` | `ramp` | `series.{width}.relative_change.p50` | 5 | 7 |
+| `burst` | `step` | `series.{width}.peak_shape.peak_over_p99` | 5 | 7 |
+| `periodic` | `periodic cycle` | `series.{width}.periodicity.lags` | 5 | 7 |
+| `fluctuation` | `bounded random walk` | `series.{width}.relative_change.p90` | 5 | 7 |
+| `idle-to-active` | `plateau` | `series.{width}.idle_runs.longest_run_buckets` | 2 | 4 |
+| `saturation` | `plateau` | **declared gap** | — | — |
+| `mixed-real` | `bounded random walk` | **declared gap** | — | — |
+
+**Traces** counts distinct traces; **Resolutions** counts trace-and-width pairs, so a trace measured at two widths contributes two. Neither column says a trace *is* a member of the family -- only that the field the family is read from is carried there.
 
 ### `static`
 
@@ -170,18 +172,18 @@ Each row is derived from that trace's committed record, and names the field that
 | Trace key | Axis | Chosen by | Units | Band unit | Temporal disjointness |
 |---|---|---|---|---|---|
 | `alibaba-microservices-v2021` | `entity` | `series.60s.span_seconds` | `1303` | `entity` | not claimed |
-| `azure-functions-2019` | `day_file` | `day_structure.day_numbers` | `14` | `day file` | claimed |
-| `bitbrains-gwa-t-12` | `none` | `decoded` | — | — | not applicable |
+| `azure-functions-2019` | `day_file` | `day_structure.minutes_per_day_file` | `14` | `day file` | claimed |
+| `bitbrains-gwa-t-12` | `none` | `not_decoded.reason` | — | — | not applicable |
 | `clarknet-http` | `day` | `series.1s.first_bucket_epoch_utc` | `13` | `day` | claimed |
-| `google-borg` | `none` | `decoded` | — | — | not applicable |
+| `google-borg` | `none` | `not_decoded.reason` | — | — | not applicable |
 | `wikipedia-pageviews` | `day` | `series.3600s.first_bucket_epoch_utc` | `92` | `day` | claimed |
 | `worldcup98` | `day` | `day_structure.day_numbers` | `92` | `day` | claimed |
 
 - `alibaba-microservices-v2021`: the span is shorter than two guard bands of one diurnal period -- both figures are fields of this row -- so no temporal axis is possible at all: the arithmetic rules one out rather than a preference between axes. The axis is therefore the entity. An entity axis does not provide temporal disjointness. Two windows drawn on different entities of the same source share that source's wall-clock interval, so they are disjoint on the entity axis and on no other. Where a source's axis is the entity, temporal disjointness is **not claimed** for it, and the split-assignment story records that as a stated limitation rather than enforcing a property that does not hold.
-- `azure-functions-2019`: the record carries its own day structure, counted in this row's units field, which is the axis the provider itself cuts on. The trace carries no wall clock, so the guard band is expressed in whole files, and one file is one diurnal period.
-- `bitbrains-gwa-t-12`: the trace is not decoded, so there is no series to draw an axis on. the record states the reason.
+- `azure-functions-2019`: the record carries its own day-file structure, counted in this row's units field, which is the axis the provider itself cuts on. Each file covers one diurnal period -- read from the record, not assumed -- so a guard band of one file is a guard band of one diurnal period, which is what lets this source keep a temporal axis without a wall clock.
+- `bitbrains-gwa-t-12`: the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Every column is a resource measurement, so there is no count of requests per bucket to characterize and no demand series to cut a window from.
 - `clarknet-http`: the record carries a wall clock and a span, both fields of this row, so the day is derived from the epoch rather than taken from a day table the record does not have.
-- `google-borg`: the trace is not decoded, so there is no series to draw an axis on. the record states the reason.
+- `google-borg`: the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Filtering submit events yields a job-arrival series, which is a different quantity from the request demand this component declares, and the retrieved subset carries no per-request record at all.
 - `wikipedia-pageviews`: the record carries a wall clock and a span, both fields of this row, so the day is derived from the epoch rather than taken from a day table the record does not have.
 - `worldcup98`: the record carries its own day structure, counted in this row's units field, which is the axis the provider itself cuts on.
 

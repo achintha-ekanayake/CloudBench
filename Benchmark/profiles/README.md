@@ -224,7 +224,7 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `test_vocabulary.py` | the declaration half of `check-profiles` — the ten family names, every declared field resolving in a record, the axis derivation against synthetic records, the content hash, and the no-threshold check |
 
 Run from `Benchmark/` as `make check-profiles`, which runs all three suites
-and fails if any of them did. It
+and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
 four sibling targets use. All five skip for real; the four siblings printed the
 notice and then failed with error 127 until that was fixed on 2026-12-20. See

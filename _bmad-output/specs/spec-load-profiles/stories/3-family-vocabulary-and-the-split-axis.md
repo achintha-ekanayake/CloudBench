@@ -2,7 +2,7 @@
 title: 'Family vocabulary and the split axis'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-progress' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '9b1607295a8b47be561f207d8976eb32517ce7c7'
@@ -148,21 +148,33 @@ the records, and nothing could catch it.
    the convenience.
 
 **What the derivation found.** Five traces are decoded and all five get an
-axis; the two undecoded ones are `none` rows with their reason. Three carry a
-day axis (`worldcup98` and `azure-functions-2019` from their own day structure,
-`clarknet-http` and `wikipedia-pageviews` from their epoch — four, counting the
-day-file case separately). Only Alibaba fails the span test. So of five usable
-sources, **four claim temporal disjointness and one does not**, which is a
-better position than `SPEC.md`'s Open Question on source disjointness
-anticipated, and the non-claim is stated in words in that row rather than left
-to inference.
+axis; the two undecoded ones are `none` rows carrying their record's own
+reason. Three take a `day` axis — `worldcup98` from its own day structure,
+`clarknet-http` and `wikipedia-pageviews` from their epoch — one takes
+`day_file` (`azure-functions-2019`), and one takes `entity` (Alibaba, the only
+trace failing the span test).
 
-`idle-to-active`'s field resolves in only **two** traces (`worldcup98`,
-`clarknet-http`) against seven for most families, and that is correct rather
-than a gap: `idle_runs.longest_run_buckets` only exists where a series has
-empty buckets at all, and Wikipedia, Azure and Alibaba never reach zero. The
-document reports the count per family, so a reader can see which sources could
-supply which family without this story classifying anything.
+**The count that matters is over window candidates, not over decoded traces,
+and I first got it wrong.** `clarknet-http` is `context only`, so of the
+**four** traces carrying `selected — real-trace window candidate`, **three
+claim temporal disjointness and one does not**. An earlier draft of these
+notes said "five usable sources, four claim it, a better position than
+`SPEC.md`'s Open Question anticipated" — that counted a non-candidate and the
+conclusion resting on it does not survive the correction. Three of four is a
+materially weaker answer to the Open Question at `SPEC.md:109` and to CAP-6's
+held-out source disjointness than the sentence claimed, and it is the honest
+figure.
+
+`idle-to-active`'s field resolves in **two** traces, `worldcup98` and
+`clarknet-http`, against five for every other non-gap family. The absence
+itself is correct — `idle_runs.longest_run_buckets` exists only where a series
+reaches zero, and Wikipedia, Azure and Alibaba never do — but the consequence
+is sharper than the raw count suggests: ClarkNet is `context only`, so among
+actual window candidates **exactly one source** can supply the family the epic
+added to close a known coverage gap. That is not this story's to fix (admission
+is 9.4's and extraction 9.6's) and it is not hidden: the artifact's axis table
+states that it covers every held record whatever its role, and names where role
+is read from.
 
 **Two declared gaps, and they are different kinds.** `saturation` needs a
 measured capacity ceiling, which is an *external* record this spec consumes and
@@ -191,7 +203,11 @@ case asserts the provenance is actually populated, so narrowing the check
 cannot pass by those keys being empty.
 
 **Scope held.** No threshold, no classification, no role touched, no window
-cut, no cluster. ClarkNet keeps `context only` and this story does not mention
+cut, no cluster. `SPEC.md`'s CAP-6 clauses were amended, which is a directing
+artifact rather than scope creep: the temporal-disjointness clause stated a
+rule this story's own measurement shows one source cannot meet, and the repo's
+pitfall list is explicit that the directing artifact gets updated too, not just
+the story record. ClarkNet keeps `context only` and this story does not mention
 its role; the companion-project naming cleanup was not touched. The axis
 *checker* is deliberately not here — `vocabulary.json` says so in its own
 `enforcement` field, so Story 9.6 is told where the enforcement belongs rather
@@ -207,7 +223,37 @@ than having to infer it.
 
 ## Review Triage Log
 
-_No review pass yet._
+Blind-hunter pass, 2026-12-20, against the full diff since the baseline.
+Fourteen findings, **all fourteen verified real**, all patched. Nothing routed
+to intent_gap or bad_spec, so no loopback; `review_loop_iteration` stays 0.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | The undecoded rows read `undecoded.reason`; the records carry `not_decoded.reason`, so both `none` rows shipped the fallback string instead of the reason | high | Confirmed in both records and in the published `VOCABULARY.md`, which read "the record states the reason" where the record holds a two-sentence reason. Worse than a typo: **the fixture in `test_an_undecoded_trace_is_a_row_saying_none_with_its_reason` invented the same wrong key**, so the suite confirmed the bug it was written to catch. This is exactly the class the field-resolution refusal prevents in the family half, and the axis half resolves no paths through it | patch: key corrected, and the fallback **removed** — a record with no reason is now refused, because a default is how this shipped. The fixture builds from the real key with a comment saying why, and a new case reads the committed artifact against the records so a fixture can never again agree with a bug |
+| B2 | The `Traces carrying it` column counted trace-and-width pairs, not traces | medium | `static` reads 7 under a "Traces" header against 5 distinct traces, and the prose directly below names five. My own Design Notes said "seven resolutions across five traces", so I knew the distinction and mislabelled the column anyway | patch: two columns, `Traces` and `Resolutions`, with a sentence defining both, plus a case asserting they differ somewhere — otherwise the check proves nothing |
+| B3 | "Five usable sources, four claim temporal disjointness" counts a non-candidate | high | `clarknet-http` is `context only`. Four traces carry `selected — real-trace window candidate`, of which three claim temporal disjointness. The "better position than `SPEC.md`'s Open Question anticipated" conclusion rested entirely on the wrong count | patch: count corrected to three of four in the Implementation Notes, the conclusion withdrawn, and the correction stated rather than quietly rewritten. The sharper consequence is recorded too: among candidates, exactly **one** source can supply `idle-to-active` |
+| B4 | The axis table carries no role, so a consumer told to read it may take it for a candidate list | medium | The epic context now tells 9.6 to read `vocabulary.json`, and the table hands it a `clarknet-http` row with axis `day` and disjointness `claimed` with nothing saying the trace is not a candidate | patch: `the_table_is_not_a_candidate_list` states that every held record gets a row whatever its role, that an axis says how a source *would* be split, and that role is read from the records — and why role is deliberately not duplicated here |
+| B5 | `SPEC.md`'s CAP-6 temporal-disjointness clause states a rule this story shows one source cannot meet, and was not updated | medium | `SPEC.md:51` says the tool refuses an assignment breaking **any** of four rules; the artifact declares the first unmeetable for Alibaba. `epic-9-context.md` was updated and the spec was not — the repo's own named pitfall. Also unreconciled: the spec says "day or event", the artifact says `day`/`day_file`/`entity` | patch: both clauses amended — the measured exception with its figures, why a stated limitation beats a refusal, and `entity` mapped onto the event-structure axis as the one form carrying no temporal guarantee |
+| B6 | The no-threshold check reads only strings, so a threshold stored as a number was invisible | medium | `{"minimum_trackable_buckets": 240}` passed clean while three documents assert any numeric bound fails the gate | patch: `check_no_numeric_leaves` refuses a bare int or float under any non-exempt key. It immediately caught the calendar-period seconds in the new resolution detail, which are measurements and are now exempt **with their reason**, in the same table as the other exemptions |
+| B7 | Nothing held the Makefile to actually running the third suite | medium | `check_make_wiring` checked only that `check-profiles` appears in `verify:` and `.PHONY`. Deleting the `test_vocabulary.py` line left the gate green with the suite dead — in a repo whose history includes four recipes that printed a skip notice and then failed with 127 for months | patch: the recipe body is parsed and every suite filename asserted. Verified with teeth: removing the line fails two cases with the message naming the suite |
+| B8 | Every check on `VOCABULARY.md` was render-equality, which cannot catch an error inside `render()` | medium | And did not: B2 passed every test. The sibling suite holds `CHARACTERIZATION.md`'s figures to its records, which `AGENTS.md` calls the stronger pattern; the vocabulary document had no equivalent | patch: every backticked integer in the document must be a number the artifact carries, derived counts included |
+| B9 | The day/day-file unit and the sentence about it were decided by two different conditions | medium | `unit` from `row_label`, the "whole files" sentence from `epoch is None`. A provider-date record with no clock would claim files; a day-file record that gained a clock would lose the sentence and keep the axis. Latent only because live data couples them, and only the coupled case was tested | patch: one condition drives both, `has_wall_clock` is its own field, and two cases exercise the previously impossible combinations |
+| B10 | "One file is one diurnal period" was asserted although the record measures it | medium | `azure-functions-2019.json` carries `minutes_per_day_file: 1440`, which is what makes the guard band valid; the derivation ignored it and hardcoded the claim under a heading promising every row names the field that chose it | patch: the field is read and a file that is not one diurnal period is refused, since a guard band of one such file would be a fraction of the band the rule requires |
+| B11 | The short-span guard was skipped when the span field was absent, and `or`-on-falsy hid two more cases | medium | `span_seconds is not None and span < needed` granted a temporal axis without running the arithmetic that qualifies one. `cell(units or entities)` and `len(...) or "—"` both read a legitimate `0` as missing | patch: a decoded record with no span at its finest width is refused; both `or` expressions test for entries explicitly |
+| B12 | "Field resolves" meant "key present", which is weaker than the declaration's promise | medium | `periodic` resolved on Alibaba's `periodicity.lags` where only the hourly lag was tested (0.0047) and daily and weekly are recorded `tested: false` with reasons — so what demonstrably exists there is partly a recorded refusal | patch: `usable()` rejects an empty list and a row set where nothing was tested; where some were, the resolution entry now carries which periods were and were not, so a criterion is not written against a refusal. Alibaba keeps `periodic` because its hourly lag *was* measured, which is the honest outcome |
+| B13 | `ResourceWarning`s on every gate run, plus a function-local import and an unguarded key index | low | Four warnings observed in `make check-profiles` from check mode's `open(...).read()` | patch: `with` blocks, `import re` at module top, and `verify_registration` refuses a registration block with no `content_sha256` after going to the trouble of refusing a missing block |
+| B14 | Three stale counts, a deleted conjunction and a broken rewrap in the docs | low | `AGENTS.md` said "**two** suites" while listing three, had lost the `and` joining the first two clauses, and said "four surfaces" while the change adds a fifth and sixth; `README.md` read "fails if any of them did. It"; the Implementation Notes said "Three carry a day axis" and then named four traces; the front matter said `in-review` while `sprint-status.yaml` said `in-progress` | patch: all six corrected. The axis sentence now names three `day` rows, one `day_file` and one `entity` separately, and `sprint-status.yaml` is at `review` |
+
+**Net effect.** One published artifact was wrong in a way the suite endorsed
+(B1), one column was mislabelled in a way render-equality structurally could
+not see (B2, B8), one claim in the story's own notes was false and its
+conclusion with it (B3), and one directing artifact still stated a rule the
+work had disproved (B5). Suite count 47 to 54, `test_profiles.py` unchanged at
+37 with a stronger Makefile check, `make verify` green in 14 s across eight
+suites. The artifact's content hash moved from `b94c239d…` to the current one
+as a result of these fixes, which is the registration working as intended: the
+figures changed, so the hash did.
+
 
 ## Design Notes
 

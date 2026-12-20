@@ -431,9 +431,37 @@ def check_must_stay_ignored(entries, tracked=None):
     return errors
 
 
+# Every suite file check-profiles must actually invoke. A suite wired into
+# nothing is green and unrun, which this repo has shipped before: four sibling
+# targets printed a skip notice and then failed with error 127 for months.
+PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
+                   "test_vocabulary.py")
+
+
 def check_make_wiring(makefile_text):
-    """check-profiles is still in `verify` and in a `.PHONY` line."""
+    """check-profiles is still in `verify`, in `.PHONY`, and runs every suite."""
     errors = []
+    recipe = []
+    inside = False
+    for line in makefile_text.splitlines():
+        if line.startswith("check-profiles:"):
+            inside = True
+            continue
+        if inside:
+            if line.startswith("\t") or line.startswith(" "):
+                recipe.append(line)
+                continue
+            if not line.strip():
+                continue
+            break
+    recipe_text = "\n".join(recipe)
+    if not recipe_text:
+        errors.append("../Makefile has no check-profiles recipe")
+    for suite in PROFILES_SUITES:
+        if suite not in recipe_text:
+            errors.append(
+                "../Makefile's check-profiles recipe never runs %s, so that "
+                "suite is green and unrun" % suite)
     verify = [l for l in makefile_text.splitlines() if l.startswith("verify:")]
     if not verify:
         errors.append("../Makefile has no `verify:` target")

@@ -326,6 +326,16 @@
     "field": "series.{width}.periodicity.lags",
     "field_resolves_in": [
      {
+      "detail": {
+       "not_tested": [
+        86400,
+        604800
+       ],
+       "tested": [
+        3600
+       ],
+       "what_this_means": "this trace carries the field, and some of what the field can report was not measurable on it. A criterion written against the untested part would be reading a recorded refusal, not a measurement"
+      },
       "resolved_as": "series.60s.periodicity.lags",
       "trace_key": "alibaba-microservices-v2021"
      },
@@ -334,6 +344,16 @@
       "trace_key": "azure-functions-2019"
      },
      {
+      "detail": {
+       "not_tested": [
+        604800
+       ],
+       "tested": [
+        3600,
+        86400
+       ],
+       "what_this_means": "this trace carries the field, and some of what the field can report was not measurable on it. A criterion written against the untested part would be reading a recorded refusal, not a measurement"
+      },
       "resolved_as": "series.1s.periodicity.lags",
       "trace_key": "clarknet-http"
      },
@@ -532,7 +552,7 @@
   "width_placeholder": "a field path containing {width} stands for whichever series width the record holds: the vocabulary names a statistic, not a resolution, and the resolution a window is cut at is the extraction story's to pick"
  },
  "registration": {
-  "content_sha256": "b94c239df1793076a7a3b6b7b1436247c29048221a59dec8c50d124797f8dca6",
+  "content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
   "covers": "both declarations. They are fixed together because a consumer that reads the vocabulary must know which version of the axis it was fixed against; two independently versioned halves would allow exactly the skew registration exists to prevent",
   "derived_from": "the committed characterization records under characterization/, which is why check-profiles can rebuild and compare this artifact without the source archives",
   "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
@@ -559,20 +579,21 @@
    },
    {
     "axis": "day_file",
-    "chosen_by": "day_structure.day_numbers",
+    "chosen_by": "day_structure.minutes_per_day_file",
     "guard_band_unit": "day file",
+    "has_wall_clock": false,
     "temporal_disjointness": "claimed",
     "trace_key": "azure-functions-2019",
     "units_available": 14,
-    "why": "the record carries its own day structure, counted in this row's units field, which is the axis the provider itself cuts on. The trace carries no wall clock, so the guard band is expressed in whole files, and one file is one diurnal period"
+    "why": "the record carries its own day-file structure, counted in this row's units field, which is the axis the provider itself cuts on. Each file covers one diurnal period -- read from the record, not assumed -- so a guard band of one file is a guard band of one diurnal period, which is what lets this source keep a temporal axis without a wall clock"
    },
    {
     "axis": "none",
-    "chosen_by": "decoded",
+    "chosen_by": "not_decoded.reason",
     "guard_band_unit": null,
     "temporal_disjointness": "not applicable",
     "trace_key": "bitbrains-gwa-t-12",
-    "why": "the trace is not decoded, so there is no series to draw an axis on. the record states the reason"
+    "why": "the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Every column is a resource measurement, so there is no count of requests per bucket to characterize and no demand series to cut a window from."
    },
    {
     "axis": "day",
@@ -586,11 +607,11 @@
    },
    {
     "axis": "none",
-    "chosen_by": "decoded",
+    "chosen_by": "not_decoded.reason",
     "guard_band_unit": null,
     "temporal_disjointness": "not applicable",
     "trace_key": "google-borg",
-    "why": "the trace is not decoded, so there is no series to draw an axis on. the record states the reason"
+    "why": "the trace is not decoded, so there is no series to draw an axis on. It is not a request-rate series. Filtering submit events yields a job-arrival series, which is a different quantity from the request demand this component declares, and the retrieved subset carries no per-request record at all."
    },
    {
     "axis": "day",
@@ -606,6 +627,7 @@
     "axis": "day",
     "chosen_by": "day_structure.day_numbers",
     "guard_band_unit": "day",
+    "has_wall_clock": true,
     "temporal_disjointness": "claimed",
     "trace_key": "worldcup98",
     "units_available": 92,
@@ -613,6 +635,7 @@
    }
   ],
   "rule": "Windows from one source are drawn on that source's declared axis -- a day, a day file, or an entity -- and never on the bucket, so two windows sharing source data cannot be produced in the first place. The axis is chosen per source from what its committed record supports, in this order: a record carrying its own day structure uses the day; a record carrying a wall clock uses the day derived from its epoch and span; a record carrying file structure but no wall clock uses the file; a record whose span is shorter than two guard bands cannot carry a temporal axis at all and uses the entity, if it has entities. Each row names the record field that chose it.",
+  "the_table_is_not_a_candidate_list": "every held record gets a row, whatever role it carries. An axis says how this source would be split if it were split; it does not say the source supplies windows. Role is read from characterization/<trace-key>.json and is deliberately absent here, because carrying it would make this artifact a second place a role is stated. A consumer selecting sources reads the role there and the axis here",
   "why_before_extraction": "assigning splits after windows are cut lets two windows be extracted and only then found to overlap. A 09:00-10:00 tuning window and a 09:15-10:15 held-out window are different files sharing 45 minutes of the same data: both content hashes are honest and neither reveals the overlap. The axis makes the overlapping pair unproducible, not detectable"
  },
  "what_this_is": "the workload family vocabulary and the leakage-split axis, declared as one artifact and fixed before any window is cut or any shape generated. It declares and derives; it sets no threshold, classifies nothing, and admits nothing"

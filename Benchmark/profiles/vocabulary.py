@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -419,8 +420,28 @@ def widths(record):
     return sorted(record.get("series", {}), key=lambda name: int(name[:-1]))
 
 
+def usable(value):
+    """Whether a resolved field carries something a criterion could read.
+
+    A present key is not the same as a usable measurement. An empty list, or a
+    list of rows that all say `tested: false`, resolves in the sense that the
+    key is there and in no sense a later criterion can use: the vocabulary
+    promises a field where the measurement "demonstrably exists", and a
+    recorded refusal to measure is not that.
+    """
+    if value is None:
+        return False
+    if isinstance(value, list):
+        if not value:
+            return False
+        rows = [v for v in value if isinstance(v, dict) and "tested" in v]
+        if rows and not any(row["tested"] for row in rows):
+            return False
+    return True
+
+
 def resolve_field(records, path):
-    """Which traces carry this field path, at which width.
+    """Which traces carry this field path usably, at which width.
 
     A path may carry `{width}`, which stands for whichever series width the
     record holds: the vocabulary names a statistic, not a resolution, and the
@@ -430,14 +451,47 @@ def resolve_field(records, path):
     for key in sorted(records):
         record = records[key]
         if "{width}" not in path:
-            if dig(record, path) is not None:
+            if usable(dig(record, path)):
                 found.append({"trace_key": key, "resolved_as": path})
             continue
         for width in widths(record):
             concrete = path.replace("{width}", width)
-            if dig(record, concrete) is not None:
-                found.append({"trace_key": key, "resolved_as": concrete})
+            value = dig(record, concrete)
+            if usable(value):
+                entry = {"trace_key": key, "resolved_as": concrete}
+                detail = resolution_detail(value)
+                if detail:
+                    entry["detail"] = detail
+                found.append(entry)
     return found
+
+
+def resolution_detail(value):
+    """What a resolved field actually carries, where "present" understates it.
+
+    A list of rows carrying `tested` resolves as soon as one of them is true,
+    which is correct -- that row is a measurement -- but a criterion written
+    against the field needs to know the rest were refused and why. Reporting
+    the split here keeps the resolution honest without excluding a trace that
+    genuinely measured one of the periods.
+    """
+    if not isinstance(value, list):
+        return None
+    rows = [v for v in value if isinstance(v, dict) and "tested" in v]
+    if not rows:
+        return None
+    tested = [r.get("period_seconds") for r in rows if r["tested"]]
+    not_tested = [r.get("period_seconds") for r in rows if not r["tested"]]
+    if not not_tested:
+        return None
+    return {
+        "tested": tested,
+        "not_tested": not_tested,
+        "what_this_means": "this trace carries the field, and some of what "
+                           "the field can report was not measurable on it. A "
+                           "criterion written against the untested part would "
+                           "be reading a recorded refusal, not a measurement",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -449,14 +503,24 @@ def axis_for(key, record):
     row = {"trace_key": key}
 
     if not record.get("decoded", True):
+        # The record carries this under `not_decoded`. A default here would
+        # ship "the record states the reason" in place of the reason, which is
+        # exactly the blank the README promises an undecoded trace never is --
+        # so there is no default: a record without one is refused.
+        reason = dig(record, "not_decoded.reason")
+        if not reason:
+            raise Refusal(
+                "%s is recorded as not decoded and its record carries no "
+                "not_decoded.reason, so the axis row would have no reason in "
+                "it. An undecoded trace is a row with a reason, never a blank"
+                % key)
         row.update({
             "axis": "none",
-            "chosen_by": "decoded",
+            "chosen_by": "not_decoded.reason",
             "guard_band_unit": None,
             "temporal_disjointness": "not applicable",
             "why": "the trace is not decoded, so there is no series to draw "
-                   "an axis on. %s" % record.get("undecoded", {}).get(
-                       "reason", "the record states the reason"),
+                   "an axis on. %s" % sentence(reason.rstrip(".")) + ".",
         })
         return row
 
@@ -469,6 +533,15 @@ def axis_for(key, record):
     finest = widths(record)[0]
     span_seconds = dig(record, "series.%s.span_seconds" % finest)
     epoch = dig(record, "series.%s.first_bucket_epoch_utc" % finest)
+    if span_seconds is None:
+        # Without a span the guard-band arithmetic below cannot run, so a
+        # temporal axis would be granted without the test that qualifies one.
+        raise Refusal(
+            "%s is decoded and its finest series (%s) carries no "
+            "span_seconds, so the guard-band arithmetic cannot run and a "
+            "temporal axis cannot be qualified. An axis granted without that "
+            "test is the thing this derivation exists to prevent"
+            % (key, finest))
     day_structure = record.get("day_structure")
     entities = dig(record, "per_entity.entities_total")
 
@@ -478,7 +551,7 @@ def axis_for(key, record):
     # one rather than a preference between axes.
     needed = (MINIMUM_GUARD_BANDS_FOR_A_TEMPORAL_AXIS
               * DIURNAL_PERIOD_SECONDS)
-    if span_seconds is not None and span_seconds < needed:
+    if span_seconds < needed:
         if not entities:
             raise Refusal(
                 "%s spans %d s, under the %d s that two guard bands of one "
@@ -504,21 +577,45 @@ def axis_for(key, record):
         return row
 
     if day_structure and day_structure.get("day_numbers"):
-        unit = "day file" if day_structure.get("row_label") == "Day file" \
-            else "day"
+        # One condition decides the unit and the sentence about it. Driving
+        # the unit off `row_label` and the sentence off the epoch let a record
+        # with a provider date and no clock claim files, and a day-file record
+        # that gained a clock lose the sentence while keeping the file axis.
+        per_file_minutes = day_structure.get("minutes_per_day_file")
+        is_file_axis = per_file_minutes is not None
+        if is_file_axis:
+            # "one file is one diurnal period" is the claim the guard band
+            # rests on, so it is read from the record rather than asserted.
+            # A provider shipping shorter files would make it false.
+            if per_file_minutes * 60 != DIURNAL_PERIOD_SECONDS:
+                raise Refusal(
+                    "%s's day files carry %d minutes each, which is not one "
+                    "diurnal period, so a guard band of one file is not a "
+                    "guard band of one diurnal period. The rule cannot be "
+                    "restated for this source without measuring what a file "
+                    "is worth" % (key, per_file_minutes))
+            unit = "day file"
+            why = ("the record carries its own day-file structure, counted in "
+                   "this row's units field, which is the axis the provider "
+                   "itself cuts on. Each file covers one diurnal period -- "
+                   "read from the record, not assumed -- so a guard band of "
+                   "one file is a guard band of one diurnal period, which is "
+                   "what lets this source keep a temporal axis without a "
+                   "wall clock")
+        else:
+            unit = "day"
+            why = ("the record carries its own day structure, counted in this "
+                   "row's units field, which is the axis the provider itself "
+                   "cuts on")
         row.update({
-            "axis": "day_file" if unit == "day file" else "day",
-            "chosen_by": "day_structure.day_numbers",
+            "axis": "day_file" if is_file_axis else "day",
+            "chosen_by": ("day_structure.minutes_per_day_file" if is_file_axis
+                          else "day_structure.day_numbers"),
             "units_available": day_structure["day_numbers"],
             "guard_band_unit": unit,
+            "has_wall_clock": epoch is not None,
             "temporal_disjointness": "claimed",
-            "why": "the record carries its own day structure, counted in this "
-                   "row's units field, which is the axis the provider itself "
-                   "cuts on%s"
-                   % ("" if epoch is not None else
-                      ". The trace carries no wall clock, so the guard band "
-                      "is expressed in whole files, and one file is one "
-                      "diurnal period"),
+            "why": why,
         })
         return row
 
@@ -694,6 +791,14 @@ def build(records):
                 "checker that refuses a violating window pair belongs with "
                 "the tools that produce the pairs -- extraction and split "
                 "assignment -- not here",
+            "the_table_is_not_a_candidate_list":
+                "every held record gets a row, whatever role it carries. An "
+                "axis says how this source would be split if it were split; "
+                "it does not say the source supplies windows. Role is read "
+                "from characterization/<trace-key>.json and is deliberately "
+                "absent here, because carrying it would make this artifact a "
+                "second place a role is stated. A consumer selecting sources "
+                "reads the role there and the axis here",
             "per_trace": axis_table(records),
         },
     }
@@ -746,7 +851,11 @@ def verify_registration(registered):
     if "registration" not in registered:
         raise Refusal("the artifact carries no registration block, so its "
                       "content hash cannot be checked")
-    stated = registered["registration"]["content_sha256"]
+    block = registered["registration"]
+    if "content_sha256" not in block:
+        raise Refusal("the registration block carries no content_sha256, so "
+                      "there is no stated hash to compare against")
+    stated = block["content_sha256"]
     stripped = {k: v for k, v in registered.items() if k != "registration"}
     recomputed = content_hash(stripped)
     return stated, recomputed, stated == recomputed
@@ -793,6 +902,14 @@ THRESHOLD_CHECK_EXEMPT_KEYS = {
         "restated per row so the comparison that chose the axis is legible "
         "rather than hidden in the tool",
     "content_sha256": "a digest",
+    "tested":
+        "named calendar periods the committed record reports as measured on "
+        "that trace -- hourly, daily, weekly in seconds, the same class as "
+        "diurnal_period_seconds and not a figure chosen here",
+    "not_tested":
+        "named calendar periods the committed record reports as not "
+        "measurable on that trace, with its own stated reason. Reported so a "
+        "criterion is not written against a recorded refusal",
 }
 
 
@@ -811,10 +928,50 @@ def iter_prose(node, path="", exempt=THRESHOLD_CHECK_EXEMPT_KEYS):
         yield path, node
 
 
+def check_no_numeric_leaves(registered, exempt=None):
+    """A threshold stored as a number, not written into prose.
+
+    `check_no_thresholds` reads strings, so `{"minimum_buckets": 240}` was
+    invisible to it while three documents asserted that any numeric bound
+    written into the declaration fails the gate. The exempt-key table is what
+    makes this checkable: a number under a named key is a count the records
+    already measured, and a number under any other key is a figure somebody
+    chose.
+    """
+    if exempt is None:
+        exempt = THRESHOLD_CHECK_EXEMPT_KEYS
+    errors = []
+    for path, value in iter_numbers(registered, exempt=exempt):
+        errors.append(
+            "%s carries the bare number %r under a key this artifact does "
+            "not exempt. A figure a later story must clear is that story's "
+            "to set; a count this one reports must be listed in "
+            "THRESHOLD_CHECK_EXEMPT_KEYS with the reason it is a measurement "
+            "rather than a bound" % (path, value))
+    return errors
+
+
+def iter_numbers(node, path="", exempt=THRESHOLD_CHECK_EXEMPT_KEYS):
+    """Every int or float in the artifact under a non-exempt key."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in exempt:
+                continue
+            yield from iter_numbers(value,
+                                    "%s.%s" % (path, key) if path else key,
+                                    exempt)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from iter_numbers(value, "%s[%d]" % (path, index), exempt)
+    elif isinstance(node, bool):
+        return
+    elif isinstance(node, (int, float)):
+        yield path, node
+
+
 def check_no_thresholds(registered):
     """SPEC boundary: this story declares; it does not threshold."""
-    import re
-    errors = []
+    errors = check_no_numeric_leaves(registered)
     for path, text in iter_prose(registered):
         for pattern, what in THRESHOLD_SHAPES:
             match = re.search(pattern, text, re.IGNORECASE)
@@ -890,16 +1047,24 @@ def render(registered):
 
     rows = []
     for family in vocab["families"]:
+        entries = family.get("field_resolves_in", [])
+        traces = {entry["trace_key"] for entry in entries}
         rows.append([
             "`%s`" % family["name"],
             "`%s`" % family["extends_shape"],
             ("`%s`" % family["field"]) if family["field"]
             else "**declared gap**",
-            len(family.get("field_resolves_in", [])) or "—",
+            len(traces) if entries else "—",
+            len(entries) if entries else "—",
         ])
-    lines += table(["Family", "Extends", "Scored on the field",
-                    "Traces carrying it"], rows)
-    lines += [""]
+    lines += table(["Family", "Extends", "Scored on the field", "Traces",
+                    "Resolutions"], rows)
+    lines += ["",
+              "**Traces** counts distinct traces; **Resolutions** counts "
+              "trace-and-width pairs, so a trace measured at two widths "
+              "contributes two. Neither column says a trace *is* a member of "
+              "the family -- only that the field the family is read from is "
+              "carried there.", ""]
 
     for family in vocab["families"]:
         lines += ["### `%s`" % family["name"], "",
@@ -998,7 +1163,10 @@ def main(argv=None):
             if not os.path.exists(path):
                 print("MISSING: %s" % path, file=sys.stderr)
                 ok = False
-            elif open(path, encoding="utf-8").read() != built:
+                continue
+            with open(path, encoding="utf-8") as handle:
+                existing = handle.read()
+            if existing != built:
                 print("STALE: %s does not match what the tool builds from the "
                       "records; re-run without --check" % path,
                       file=sys.stderr)
