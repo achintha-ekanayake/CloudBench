@@ -27,17 +27,25 @@ Each finding stated in the spec's own Assumptions, reproduced or contradicted by
 | Trace key | Claim | Claimed | Measured | Verdict | Record field |
 |---|---|---|---|---|---|
 | `worldcup98` | 37 of 88 days clear both peak >= 200 req/s and p05 >= 20 req/s | `37` | `40` | **contradicted** | `day_structure.pilot_rule.days_clearing_both` |
-| `worldcup98` | \|relative change\| per 60 s bucket, p50 0.050 / p90 0.181 / p99 0.443 | `0.05`, `0.181`, `0.443` | `0.050306`, `0.182073`, `0.462217` | **contradicted** | `series.60s.relative_change.{p50,p90,p99}` |
+| `worldcup98` | \|relative change\| per 60 s bucket, p50 0.050 / p90 0.181 / p99 0.443 / max 12.467, under the claim's own stated small-bucket floor of 1 req/s on the reference bucket | `0.05`, `0.181`, `0.443`, `12.467` | `0.050182`, `0.180875`, `0.442643`, `12.467213` | **reproduced** | `series.60s.relative_change.stated_floor.{p50,p90,p99,max}` |
 | `wikipedia-pageviews` | peak-to-mean ratio 1.6 at 3600 s buckets | `1.6` | `1.60475` | **reproduced** | `series.3600s.peak_to_mean` |
 | `clarknet-http` | 1 s mean 2.8 and max 45 req/s | `2.8`, `45` | `2.752048`, `45` | **reproduced** | `series.1s.{mean,max}` |
 
-**One disagreement above is unsettled, and anything fitting a parameter to this distribution is blocked on it.** The body of `worldcup98`'s 60 s `|relative change|` distribution matches the claim closely and its p50 reproduces outright, while the maximum disagrees by two orders of magnitude -- the figures are in the row below. A distribution cannot agree in its middle and disagree by that much in its tail unless the two were computed under different conventions, so the maximum carries no verdict in the table above while the three percentiles do: which convention the claim used is a hypothesis, and this report does not render verdicts on hypotheses. **Neither figure is authoritative.** Any later work that fits a volatility or step-size parameter to this distribution must first either explain the disagreement or justify its range from a source that does not turn on which figure is right. Citing the measured percentiles because they are the measured ones does not settle it.
+**The one disagreement this table used to leave unsettled is settled, by measurement, and the dependency it blocked is discharged.** `worldcup98`'s 60 s |relative change| figures are reproduced above under the claim's own convention: a transition whose reference bucket holds at or below one request per second is excluded and counted, as a transition out of an empty bucket already was. Under that stated floor all four claimed figures reproduce at the precision the claim states them. This component's own convention floors nothing but the empty bucket, and its figures for the same distribution are in the trace's own section below. **The two are one distribution under two stated conventions; neither figure supersedes the other and neither is wrong.** What follows from that is a rule rather than a verdict: a percentile of this statistic is comparable only to another computed under the same floor, so every figure fitted to this distribution states the floor it was fitted under. The row below records both readings and the floor that separates them.
 
-| Trace key | Figure | Claimed | Measured | Verdict | Blocks |
-|---|---|---|---|---|---|
-| `worldcup98` | the maximum of the \|relative change\| distribution | `12.467` | `1713.0` | none: recorded as disputed, not judged | any later work fitting a volatility or step-size parameter to this distribution |
+| Trace key | Figure | Claimed | Measured under the stated floor | Measured with no floor | Verdict | Blocks |
+|---|---|---|---|---|---|---|
+| `worldcup98` | the maximum of the \|relative change\| distribution | `12.467` | `12.467213` | `1713.0` | reproduced under the claim's own stated floor | nothing. The blocking dependency this block carried is discharged: a volatility or step-size range may be fitted to this distribution provided every range names the floor it was fitted under |
 
-Likeliest explanation: the claim excluded or clipped transitions out of very small buckets; this report excludes only transitions out of empty ones, and counts them. Authoritative: neither. The measured figure comes from arithmetic the test suite grades, but a measurement that cannot account for a disagreement of this size with the figure it was computed to check is not thereby the answer. Cleared by explaining the disagreement: identify the other convention and either reproduce the claim under it or record the claim as superseded; or justifying the parameter range from a source that does not depend on which figure is right, and stating that independence. Does not clear it: citing the measured percentiles because they are the measured ones. That carries the disagreement forward unexamined.
+Resolved 2026-12-22, by Story 9.7. One distribution under two stated conventions, not two figures one of which is wrong. Excluding a transition whose reference bucket holds at or below 1 req/s reproduces all four of the claim's figures at the precision it states them; this component's own convention excludes only transitions out of empty buckets and reports the unfloored figures beside them. Each figure is comparable only to one stating the same floor By the first of the two routes the earlier record named: the other convention was identified and the claim reproduced under it. The claim is therefore neither superseded nor wrong
+
+The floor is identified rather than fitted, and the window the series itself admits is the evidence for the reading: The candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits
+
+| Trace key | Floor req/s | Floor counts per bucket | Identification window | Whole rates inside it | Included | Excluded, reference empty | Excluded, reference at or below the floor |
+|---|---|---|---|---|---|---|---|
+| `worldcup98` | `1` | `60` | `53`..`67` | `60` | `125073` | `10` | `226` |
+
+The unfloored maximum is a genuine interior transition of the series, from a bucket holding 1 request to one holding 1714 at 60 s bucket index 25376, inside a narrow band of near-idle buckets. It is not an edge effect and it is not excluded because it is inconvenient; it is excluded by a floor on the reference bucket, which is what the claim's convention does State the floor alongside the figure. A percentile of this statistic quoted without its convention is not comparable to any other, which is the whole content of the finding
 
 ## Resolution against each candidate observation interval
 
@@ -226,6 +234,30 @@ Abs(value - previous) / previous between consecutive buckets. A transition out o
 | p99 | `0.462217` |
 | max | `1713.0` |
 | mean | `0.11481` |
+
+##### The same distribution under a stated small-bucket floor
+
+A transition whose REFERENCE bucket -- the earlier of the pair, the one the ratio divides by -- holds at or below a stated floor is excluded and counted, exactly as a transition out of an empty bucket is. The floor is stated as a request RATE and converted to counts per bucket by the series' own width, because a count floor means different things at different widths. Two figures for this statistic are comparable only when they state the same floor, so every figure computed under one carries it The candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits
+
+| Statistic | Value |
+|---|---|
+| floor, requests per second | `1` |
+| floor, counts per bucket | `60` |
+| identification window, first count | `53` |
+| identification window, last count | `67` |
+| identification window, width | `15` |
+| transitions | `125309` |
+| included | `125073` |
+| excluded, reference bucket empty | `10` |
+| excluded, reference bucket at or below the floor | `226` |
+| p50 | `0.050182` |
+| p90 | `0.180875` |
+| p99 | `0.442643` |
+| max | `12.467213` |
+| mean | `0.080702` |
+
+Every figure in this sub-table is computed under the floor above and is comparable only to another stating the same floor. The unfloored figures for the same distribution are in the table before it; neither set supersedes the other.
+
 
 #### Runs above the series' own percentiles
 

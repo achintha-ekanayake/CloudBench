@@ -418,7 +418,65 @@ SELF_CONTAINMENT_RULE = {
                         "exists; it never proves the recipe was followed. "
                         "That is the difference between a value computed and "
                         "a value published",
+    # Decision K of Story 9.7. The rule above is written for a window CUT from
+    # a trace; a generated shape has no source to be cut from, so the branch
+    # the archive would have witnessed is witnessed by the seed instead.
+    "two_branches": "a scenario is a real-trace window or a generated shape, "
+                    "and `provenance.window.kind` says which. The "
+                    "recomputation of the capacity-unit series from the "
+                    "carried raw counts runs on BOTH branches and is not "
+                    "weakened for either: it is arithmetic over the file and "
+                    "needs nothing outside it. What differs is the first link "
+                    "of the chain -- where the raw counts came from",
+    "synthetic_branch": {
+        "what_is_checked": "the carried raw counts are REGENERATED from the "
+                           "file's own `(seed, shape, parameters)` and "
+                           "compared bucket by bucket, and any disagreement "
+                           "is refused naming the first disagreeing bucket",
+        "where_it_runs": "inside the gate, on a checkout with no archive -- "
+                         "which for a generated shape is every checkout. A "
+                         "generated series has no archive anywhere, so a rule "
+                         "that deferred this link to `--audit` would defer it "
+                         "for ever",
+        "why_regeneration_is_the_synthetic_branch":
+            "for a real-trace window the archive is the only witness that the "
+            "carried raw counts are the source's. A generated shape's witness "
+            "is its seed: the generator is deterministic by contract, so "
+            "re-running it on the declared seed and parameters either "
+            "reproduces the carried counts exactly or the file is not what it "
+            "says it is. The witness is in the repository rather than in a "
+            "31 GB archive, which is why this link is checked in the gate and "
+            "the real-trace one cannot be",
+        "the_determinism_it_rests_on":
+            "the generator declares its own 32-bit linear congruential "
+            "generator rather than importing `random`, and the suite pins its "
+            "stream against the other generator in this repository by reading "
+            "both. Byte-identical output per seed on any Python build is the "
+            "contract this branch is only as good as, and it is pinned from "
+            "both sides rather than asserted here",
+        "both_directions_are_refused":
+            "a file declaring the generated kind and carrying no `generation` "
+            "block is refused, and a file carrying a `generation` block "
+            "without declaring the generated kind is refused too. A rule that "
+            "only forbade the first is one a file satisfies by dropping the "
+            "declaration, which is the omission this schema already refuses "
+            "for a required record and refuses here for the same reason",
+        "what_this_branch_cannot_check":
+            "that a series presented as a real-trace window was not "
+            "generated. Fitting a shape to a trace's own statistics is what "
+            "makes a generated series resemble a real one, so no property of "
+            "the numbers separates them. What stands behind the real-trace "
+            "branch instead is `--audit`, which re-cuts the window from the "
+            "source and refuses counts that are not the source's. This is a "
+            "stated limit of the branch, not a default to be closed by one",
+    },
 }
+
+#: What `provenance.window.kind` may say. A file that omits it is a real-trace
+#: window: that is the branch every committed vector was written under, and
+#: silently reclassifying them would be a migration no one asked for.
+WINDOW_KINDS = ("real_trace_window", "generated_shape")
+DEFAULT_WINDOW_KIND = "real_trace_window"
 
 # Decision C.
 FIXTURE_RULE = {
@@ -504,8 +562,12 @@ VALIDATION_ORDER = (
      "the observation interval, the window span and the series lengths "
      "checked against each other rather than trusted"),
     ("reconstruction",
-     "the committed capacity-unit series recomputed from the carried raw "
-     "counts. The self-containment check, and it runs with no archive"),
+     "the self-containment check, and it runs with no archive: the branch is "
+     "selected from `provenance.window.kind` and the `generation` block, "
+     "which must agree in both directions; a generated shape's carried raw "
+     "counts are regenerated from its own (seed, shape, parameters) first; "
+     "then, on both branches, the committed capacity-unit series is "
+     "recomputed from the carried raw counts"),
     ("bands",
      "the band table: fixture flag against path, edges integral at the "
      "series' scale, edges not assumed to be whole capacity units"),
@@ -604,6 +666,28 @@ REFUSAL_KEYS = {
         "the capacity-unit series recomputed from the carried raw counts and "
         "parameters is not the committed one. This is the self-containment "
         "check",
+    "unknown_window_kind":
+        "`provenance.window.kind` is not one of the declared kinds. A kind "
+        "this validator does not know selects no self-containment branch, so "
+        "the file is refused rather than validated down the default one",
+    "a_synthetic_scenario_carries_no_generation_block":
+        "the file declares the generated kind and carries no `generation` "
+        "block, so there is no `(seed, shape, parameters)` to regenerate its "
+        "series from and its self-containment cannot be checked at all",
+    "a_generated_series_is_not_declared_as_one":
+        "the file carries a `generation` block and does not declare the "
+        "generated kind. Both directions are refused: a rule forbidding only "
+        "the first is one a file satisfies by dropping the declaration",
+    "a_synthetic_scenario_cannot_be_regenerated":
+        "the file's `(seed, shape, parameters)` could not be run back through "
+        "the generator -- the generator is unreachable, or the shape or the "
+        "parameters are not ones it declares. A series that cannot be "
+        "regenerated is refused rather than accepted on its own word",
+    "regeneration_disagrees_with_the_carried_series":
+        "re-running the generator on the file's own seed, shape and "
+        "parameters does not reproduce the carried raw counts. This is the "
+        "synthetic branch of the self-containment check, and it runs with no "
+        "archive",
     "band_edge_is_not_an_integer_at_the_declared_scale":
         "a band edge is not an integer in the series' own fixed-point units, "
         "so `exactly on an edge` would be a float comparison",
@@ -889,6 +973,94 @@ def recompute_series(doc):
                                    anchor.get("denominator"))
 
 
+def self_containment_branch(doc):
+    """Which branch of the self-containment rule this file is on.
+
+    Derived from two fields that have to agree, and refused in BOTH
+    directions. A file declaring the generated kind with no `generation` block
+    has nothing to regenerate from; a file carrying a `generation` block
+    without declaring the kind would be validated down the real-trace branch
+    with the seed sitting there unread, which is the omission this schema
+    refuses elsewhere for a required record.
+
+    Pure, and split out so the dispatch itself is gradeable without building a
+    whole document for every case.
+    """
+    kind = ((doc.get("provenance") or {}).get("window") or {}).get(
+        "kind", DEFAULT_WINDOW_KIND)
+    if kind not in WINDOW_KINDS:
+        raise Refusal("unknown_window_kind",
+                      "`provenance.window.kind` is %r and the declared kinds "
+                      "are %s. An unknown kind selects no branch and is "
+                      "refused rather than defaulted"
+                      % (kind, ", ".join(WINDOW_KINDS)))
+    generation = doc.get("generation")
+    if kind == "generated_shape" and generation is None:
+        raise Refusal("a_synthetic_scenario_carries_no_generation_block",
+                      "the file declares window kind `generated_shape` and "
+                      "carries no `generation` block, so there is no (seed, "
+                      "shape, parameters) to regenerate its series from")
+    if kind != "generated_shape" and generation is not None:
+        raise Refusal("a_generated_series_is_not_declared_as_one",
+                      "the file carries a `generation` block and declares "
+                      "window kind %r. A generated series declares itself one "
+                      "or is refused; the seed is not an optional extra on a "
+                      "real-trace window" % (kind,))
+    return kind
+
+
+def regenerate_source_counts(doc):
+    """Re-run the generator on the file's own seed, shape and parameters.
+
+    The generator is imported HERE rather than at module scope, for the reason
+    `--audit` imports the extraction tool late: `generate.py` imports this
+    module, so a module-level import would be circular. Nothing this import
+    reaches touches the archive -- the fit tool reads it, and the regenerator
+    does not.
+    """
+    generation = require(doc, "generation")
+    if not isinstance(generation, dict):
+        raise Refusal("a_synthetic_scenario_cannot_be_regenerated",
+                      "`generation` is %s, not an object carrying a seed, a "
+                      "shape and its parameters" % type(generation).__name__)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    try:
+        import generate
+    except ImportError as exc:
+        raise Refusal("a_synthetic_scenario_cannot_be_regenerated",
+                      "the generator this file names lives in "
+                      "profiles/generate.py and could not be imported (%s). "
+                      "The synthetic branch is deliberately a round-trip of "
+                      "the generator rather than a second implementation of "
+                      "it" % exc)
+    try:
+        return generate.regenerate(generation)
+    except generate.Refusal as exc:
+        raise Refusal("a_synthetic_scenario_cannot_be_regenerated",
+                      "the generator refused this file's own (seed, shape, "
+                      "parameters): %s" % exc)
+
+
+def check_regeneration(doc):
+    """The synthetic branch: carried raw counts against regenerated ones."""
+    carried = require(doc, "source_counts")["values"]
+    rebuilt = regenerate_source_counts(doc)
+    if len(carried) != len(rebuilt):
+        raise Refusal("regeneration_disagrees_with_the_carried_series",
+                      "the file carries %d raw buckets and re-running the "
+                      "generator on its own seed yields %d"
+                      % (len(carried), len(rebuilt)))
+    for index, (a, b) in enumerate(zip(carried, rebuilt)):
+        if a != b:
+            raise Refusal("regeneration_disagrees_with_the_carried_series",
+                          "raw bucket %d carries %r and regeneration from "
+                          "(seed, shape, parameters) yields %r. First "
+                          "disagreeing bucket, and this check ran with no "
+                          "archive" % (index, a, b))
+    return len(carried)
+
+
 def missing_archive_sources(record, repo_root):
     """Which of a record's named sources are absent from this checkout.
 
@@ -1080,7 +1252,10 @@ def structural_field_names():
               "span_seconds", "coverage", "observed_buckets", "gap_buckets",
               "declared_dense", "interpolation_limit_seconds", "exists",
               "required_by", "content_sha256", "hashed_over",
-              "scenario_schema_content_sha256", "required_replicas"}
+              "scenario_schema_content_sha256", "required_replicas",
+              # The synthetic branch of the self-containment rule.
+              "generation", "seed", "shape", "parameters", "regenerated_by",
+              "determinism"}
     return names
 
 
@@ -1425,6 +1600,17 @@ def validate(doc, path, records=None, vocabulary=None,
                                            interval))
 
     # --- 8. self-containment: recompute the series from the file alone -----
+    # Two branches, and the recomputation below runs on both: it is arithmetic
+    # over the file and the real-trace path is untouched by the dispatch. What
+    # the synthetic branch ADDS is the first link of the chain -- that the
+    # carried raw counts are the generator's -- which for a real-trace window
+    # only `--audit` can witness and for a generated shape the seed can,
+    # inside the gate.
+    branch = self_containment_branch(doc)
+    if branch == "generated_shape":
+        regenerated_buckets = check_regeneration(doc)
+    else:
+        regenerated_buckets = None
     rebuilt = recompute_series(doc)
     if len(rebuilt) != len(values):
         raise Refusal("recomputed_series_disagrees_with_the_committed_series",
@@ -1621,6 +1807,8 @@ def validate(doc, path, records=None, vocabulary=None,
     return {
         "scenario_id": doc["scenario_id"],
         "trace_key": trace_key,
+        "self_containment_branch": branch,
+        "regenerated_raw_buckets": regenerated_buckets,
         "first_bucket": first,
         "observation_interval_seconds": interval,
         "buckets": len(values),
@@ -1844,6 +2032,18 @@ def build(records, vocabulary, criteria):
                 WHAT_THE_VALIDATOR_CANNOT_CHECK,
         },
         "representation": FIXED_POINT_RULE,
+        "window_kinds": {
+            "kinds": list(WINDOW_KINDS),
+            "field": "provenance.window.kind",
+            "default_when_absent": DEFAULT_WINDOW_KIND,
+            "why_a_default": "every scenario written before the generated "
+                             "kind existed is a real-trace window, so an "
+                             "absent kind reads as that branch rather than "
+                             "reclassifying files nobody edited. An "
+                             "UNKNOWN kind is refused, which is a different "
+                             "fact from an absent one",
+            "selects": "which branch of the self-containment rule runs",
+        },
         "self_containment": SELF_CONTAINMENT_RULE,
         "reaggregation": REAGGREGATION_RULE,
         "anchoring": ANCHORING_RULE,
@@ -2152,6 +2352,29 @@ def render(registered):
               % sentence(sc["what_the_archive_adds"]),
               "- **The cost:** %s." % sentence(sc["the_cost"]),
               "- **Why not a digest:** %s." % sentence(sc["why_not_a_digest"]),
+              "- **Two branches:** %s." % sentence(sc["two_branches"]),
+              ""]
+    kinds = registered["window_kinds"]
+    lines += ["The branch is selected from `%s`, whose declared kinds are %s. "
+              "An absent kind reads as `%s`, because %s. %s"
+              % (kinds["field"],
+                 ", ".join("`%s`" % k for k in kinds["kinds"]),
+                 kinds["default_when_absent"],
+                 kinds["why_a_default"],
+                 sentence(kinds["selects"]) + "."),
+              "",
+              "### The synthetic branch: regeneration from the seed", ""]
+    syn = sc["synthetic_branch"]
+    lines += ["- **What is checked:** %s." % sentence(syn["what_is_checked"]),
+              "- **Where it runs:** %s." % sentence(syn["where_it_runs"]),
+              "- **Why regeneration is the synthetic branch:** %s."
+              % sentence(syn["why_regeneration_is_the_synthetic_branch"]),
+              "- **The determinism it rests on:** %s."
+              % sentence(syn["the_determinism_it_rests_on"]),
+              "- **Both directions are refused:** %s."
+              % sentence(syn["both_directions_are_refused"]),
+              "- **What this branch cannot check:** %s."
+              % sentence(syn["what_this_branch_cannot_check"]),
               "",
               "### Re-aggregation", ""]
     ra = registered["reaggregation"]

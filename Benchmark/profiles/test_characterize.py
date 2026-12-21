@@ -207,7 +207,7 @@ class RelativeChange(unittest.TestCase):
     def test_a_transition_out_of_an_empty_bucket_is_excluded_and_counted(self):
         # 10 -> 0 -> 5 -> 10. Transitions: 10->0 included (|0-10|/10 = 1.0),
         # 0->5 excluded, 5->10 included (|10-5|/5 = 1.0).
-        hist, excluded = series_of([10, 0, 5, 10]).relative_change()
+        hist, excluded, floored = series_of([10, 0, 5, 10]).relative_change()
         self.assertEqual(1, excluded)
         self.assertEqual(2, hist.n)
         self.assertEqual([1.0], sorted(hist.counts))
@@ -232,7 +232,7 @@ class RelativeChange(unittest.TestCase):
 
     def test_relative_change_percentiles_are_hand_checkable(self):
         # 4 -> 8 -> 4 -> 5: ratios 1.0, 0.5, 0.25.
-        hist, excluded = series_of([4, 8, 4, 5]).relative_change()
+        hist, excluded, floored = series_of([4, 8, 4, 5]).relative_change()
         self.assertEqual(0, excluded)
         self.assertEqual(3, hist.n)
         self.assertEqual(0.5, hist.percentile(50))   # rank 2 of 1,2,3

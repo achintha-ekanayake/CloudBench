@@ -169,9 +169,9 @@ No corpus scenario file is writable by anyone until the capacity ladder lands. T
 
 | Record | Candidates | Content hash (first 16) |
 |---|---|---|
-| `extraction/alibaba-microservices-v2021.json` | 1303 | `bc76e9de7cedb6ff` |
-| `extraction/azure-functions-2019.json` | 14 | `e52fd87f478e63a7` |
-| `extraction/wikipedia-pageviews.json` | 92 | `d009bac65ba0895e` |
-| `extraction/worldcup98.json` | 184 | `81db37a7718242e8` |
+| `extraction/alibaba-microservices-v2021.json` | 1303 | `e8367e0f2ab4339d` |
+| `extraction/azure-functions-2019.json` | 14 | `049c0d5dc48a4e4b` |
+| `extraction/wikipedia-pageviews.json` | 92 | `86161523a237dcf3` |
+| `extraction/worldcup98.json` | 184 | `2d168ac5a50173b7` |
 
 Each record is hashed over itself with its `registration` block removed. This document is generated from those records alone and from no archive — regenerate it, never edit it, or `check-profiles` fails.

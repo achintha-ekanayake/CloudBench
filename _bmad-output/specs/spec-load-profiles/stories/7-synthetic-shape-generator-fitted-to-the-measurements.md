@@ -2,10 +2,11 @@
 title: 'Synthetic shape generator fitted to the measurements'
 type: 'feature'
 created: '2026-12-22'
-status: 'ready-for-dev' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
+baseline_commit: '6bff2fb26a359af5efe0de55d7cd2f40c8a1c4c1'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -235,30 +236,30 @@ consumer. Do not generate `golden/expected.json`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `Benchmark/profiles/characterize.py` — add the **stated-floor** form of
+- [x] `Benchmark/profiles/characterize.py` — add the **stated-floor** form of
       `relative_change` (floor on the reference bucket, excluded and counted, both numbers
       reported) — decision A needs the convention to be a first-class argument, not a
       re-implementation
-- [ ] `Benchmark/profiles/generate.py` — the generator, the fitted range table and the
+- [x] `Benchmark/profiles/generate.py` — the generator, the fitted range table and the
       refusals — the story's subject
-- [ ] `Benchmark/profiles/fits/*.json`, `FITS.md` — publish each fit with its statistic,
+- [x] `Benchmark/profiles/fits/*.json`, `FITS.md` — publish each fit with its statistic,
       width, trace and convention — computing a range is not publishing it
-- [ ] `Benchmark/profiles/characterization/worldcup98.json`, `CHARACTERIZATION.md` —
+- [x] `Benchmark/profiles/characterization/worldcup98.json`, `CHARACTERIZATION.md` —
       correct the two verdicts and the `tail_dispute` block, then regenerate the report —
       decision I; the finding is worthless if the published document still contradicts it
-- [ ] `Benchmark/profiles/scenario_schema.py`, `scenario-schema.json`, `SCHEMA.md` — add the
+- [x] `Benchmark/profiles/scenario_schema.py`, `scenario-schema.json`, `SCHEMA.md` — add the
       synthetic branch of the self-containment rule — decision K
-- [ ] `Benchmark/profiles/golden/`, `criteria.json`, `vocabulary.json` — re-stamp the cascade;
+- [x] `Benchmark/profiles/golden/`, `criteria.json`, `vocabulary.json` — re-stamp the cascade;
       hand-transcribe the three accepted vectors' hashes in `expected.json`; add the case that a
       stale hash is **still** refused after migration — decisions I and K
-- [ ] `Benchmark/profiles/generate.py` — declare the tuning-only sub-range before any range is
+- [x] `Benchmark/profiles/generate.py` — declare the tuning-only sub-range before any range is
       computed, and refuse a fit that reads outside it — decision J
-- [ ] `Benchmark/profiles/test_generate.py` — the content tests, the LCG pinning, the
+- [x] `Benchmark/profiles/test_generate.py` — the content tests, the LCG pinning, the
       declared-path resolution cases, the band-edge and width-pooling refusals, and the
       I/O matrix's edge cases
-- [ ] `Benchmark/profiles/test_profiles.py`, `README.md`, `Makefile` — wire the seventh
+- [x] `Benchmark/profiles/test_profiles.py`, `README.md`, `Makefile` — wire the seventh
       suite and the new surfaces into the sweep and the gate
-- [ ] `_bmad-output/implementation-artifacts/deferred-work.md`,
+- [x] `_bmad-output/implementation-artifacts/deferred-work.md`,
       `_bmad-output/specs/spec-load-profiles/stories/6-*.md`, `epic-9-context.md` — resolve the
       volatility entry with the reproduction evidence, and record the cascade assignment as
       discharged in 9.6's record, `epic-9-context.md` and 9.13's entry — **by dated addition,
@@ -303,6 +304,95 @@ consumer. Do not generate `golden/expected.json`.
 
 ## Implementation Notes
 
+**What landed.** `Benchmark/profiles/generate.py` (~2,150 lines), 10 committed fit records
+under `fits/`, the generated `FITS.md`, `test_generate.py` (108 tests, the seventh suite),
+the stated-floor form of `relative_change` plus `floor_identification` in `characterize.py`,
+the synthetic branch in `scenario_schema.py`, and the whole decision-I/K cascade.
+
+**Decision A, measured.** The convention is a floor on each transition's **reference**
+bucket — the earlier of the pair, the one the ratio divides by — excluded and counted
+exactly as a transition out of an empty bucket already was. `Series.relative_change` now
+takes the floor as an argument and returns three numbers (the histogram, the zero-previous
+exclusions, the at-or-below-floor exclusions); the zero floor reproduces the old behaviour
+exactly, which is what let the existing suite keep grading the unfloored block. At 1 req/s
+— 60 counts in a 60 s bucket — `worldcup98` measures p50 `0.050182`, p90 `0.180875`, p99
+`0.442643`, max `12.467213` against the claimed 0.050 / 0.181 / 0.443 / 12.467: all four
+reproduce at the precision the claim is stated to. 236 transitions are excluded (10
+zero-previous, 226 at or below the floor). The **unfloored** maximum 1713.0 is not an
+artefact: it is a genuine interior transition at 60 s bucket index 25376, previous bucket 1,
+next 1714 — which is precisely the shape of transition the floor is about — and it stays
+published beside the floored figure, so neither reading supersedes the other.
+
+**The rate is identified, not fitted.** `floor_identification` walks integer floors
+downward, folding each reference-bucket group in once, and reports the maximal run of
+consecutive floors over which p50/p90/p99/max are all constant at three decimals **and**
+which contains the candidate rate. It refuses if that window touches the scan band's edge
+(the band's edge is not the series' own window) or admits anything other than exactly one
+whole rate. A first attempt used the *longest* stable run anywhere in the band and did not
+reproduce decision A: the longest run for the whole trace is 68–102 counts, which names no
+whole rate at all. Anchoring the run on the candidate is what makes it a reading.
+
+**Decision J came first in the file, not first in the story.** `TUNING_SUB_RANGE` is the
+first declaration in `generate.py`: `worldcup98`, axis `day`, units 6–19, the first fourteen
+consecutive provider days the committed record reports fully covered. Fourteen because the
+coarsest named calendar period the characterization tests is one week and two whole weeks is
+the shortest span carrying it twice; the *first* fourteen because taking them from the front
+is a rule a reader can check. Every fit record carries the barred-unit list, the three rules
+that bind 9.8 as explicit `{rule, why}` fields, and the composite rule for the selection set
+with `differs_from_the_tuning_rule: true`.
+
+**Decision L, enforced structurally rather than by care.** The committed per-day rows carry
+`total`, `mean`, `p05`, `p50`, `peak`, `peak_to_mean` and `zero_bucket_fraction` and **no**
+relative-change, run-length or periodicity statistic, so the sub-range figures a fit needs
+exist in no committed artifact and `--fit` measures them from the archive through
+`extract.cut_window`. There is no code path by which a whole-trace `series.*` figure can
+reach a fitted range: `resolve_statistic` is handed the sub-range's own measured block.
+A useful discriminator fell out of it — the sub-range's unfloored `relative_change.p90` is
+`0.289562` while the floored one is `0.288959`, so the suite can prove which block a
+floored path was read from rather than merely that a number came back.
+
+**Decision K, and why the generator is late-imported.** `scenario_schema.validate` step 8
+now dispatches on `provenance.window.kind`: `real_trace_window` (the default, and what every
+accepted golden vector still takes) keeps the untouched recomputation path, `generated_shape`
+additionally regenerates the carried raw counts from `(seed, shape, parameters)` and refuses
+on the first disagreeing bucket by index. Both directions are refused — a file declaring the
+kind with no `generation` block, and a file carrying one without declaring the kind — because
+a rule forbidding only the first is satisfied by dropping the declaration. `scenario_schema`
+imports `generate` inside `regenerate_source_counts` rather than at module scope, because
+`generate` imports `scenario_schema` for the band lookup.
+
+**Three real bugs the content tests caught, each fixed by a stated rule rather than by a
+looser assertion.** (1) A fluctuation walk left the band it started in: the fitted step can
+exceed the level's own jitter bound, and reflecting at the bound does not help when the step
+*is* larger than the bound. The step is now capped by the bound and the cap is recorded
+(`step_capped_by_the_jitter_bound`, with the magnitude the fit asked for beside it), and a
+centre is drawn with `margin=2` so a level one unit from an edge — whose bound is zero —
+cannot be drawn at all. (2) `idle-to-active`'s quiet stretch merged into its active one
+whenever the active level landed in the same band as zero demand, since both require the same
+replica count: the active level is now drawn from band 1 upward with that reason stated.
+(3) A ramp drawn at 2 capacity units cannot rise, because a relative slope applied to a small
+enough integer rounds back to it; the start is now drawn at or above `ceil(1/slope) + 1`,
+which is the table's fixed-point scale meeting the fitted slope and is recorded per shape.
+All three are properties of the **table** meeting the fit, and each is published rather than
+smoothed over.
+
+**The cascade, in the order the Design Notes advised.** Characterization record first
+(`114a010f…` → `75f26b34…`), then the schema (`f43a2018…` → `95fd5c35…`), then one re-stamp,
+then the manifest by hand. 44 of 49 vectors named the stale record hash and were re-registered
+with recomputed body hashes by a one-off script applying the schema's own documented recipe
+(`--stamp` refuses a body-hash edit by design, which is the point). `criteria.json` and
+`vocabulary.json` did **not** move — this story touched neither declaration — so the cascade
+was narrower than 9.6's.
+
+**The migration blessed two deliberately falsified vectors, and that is the finding.**
+`refuse-edited-after-registration.json` must carry its *pre-edit* body's hash with
+`initial_replicas` changed 1→2, and `refuse-schema-hash-mismatch.json` must carry 64 zeroes.
+The re-registration script repaired both, after which each validated clean — the exact hazard
+decision I names. Caught by validating all 49 individually rather than in bulk, restored by
+hand, and now held by `test_generate.py` as a property rather than as a one-off repair: a
+falsified body hash is still refused `content_hash_mismatch`, and exactly one vector carries
+a zeroed schema hash.
+
 ## Spec Change Log
 
 ## Review Triage Log
@@ -325,6 +415,24 @@ that window expressible as a round rate, and a rate is the quantity the conventi
 This is recorded as a reading of the pilot's convention, not as a measurement of a threshold
 — it is the one number in this story that is *identified* rather than fitted, and it is
 labelled as such.
+
+**Finding, 2026-12-22: the stated 55–65 window is narrower than the measured one, and the
+story's decision M was held to the measurement.** Decision A states the reproduction window
+as 55–65 counts. Re-measured by `floor_identification`, it is **53–67** for the whole trace
+and **49–69** inside the tuning sub-range. Both *contain* 55–65, so the stated window is a
+stricter claim than the data supports and the measurement admits it — but it is not the
+window, and recording it as one would be this story asserting a figure it did not measure.
+The decision-M gate was therefore written as containment: each identification must contain
+the stated 55–65 window and both must name the same whole rate, and a disagreement on the
+rate is refused
+(`the_sub_range_floor_disagrees_with_the_whole_trace_identification`) and reported as a
+finding rather than resolved by preferring either. Both windows name 60 and both contain
+55–65, so the gate passes on the measurement rather than on the claim. The wider windows do
+not weaken the identification: what pins the rate is that **only one whole rate lies inside
+the window**, and 53–67 and 49–69 each admit only 60 — the next whole rates, 0 and 120, are
+outside both. The figures are published in `FITS.md`'s convention table with the stated
+window's containment as its own column, and the discrepancy is stated there in the same
+words rather than left in this record.
 
 **The cascade is the largest risk in this story and it is not the subject.** Decisions I and
 K both move content hashes, and 9.6 recorded precisely what that costs: every golden vector
@@ -353,6 +461,34 @@ demonstration is the model.
 - `env -i PATH=<make,sh,sed,grep only> make check-profiles` — skip notice names all seven, exits 0
 - Makefile teeth: delete the `test_generate.py` line, confirm the gate stops naming it, restore
 
+**Results, 2026-12-22:**
+- `make verify` — **green**, exit 0. `check-profiles` ran seven suites: `test_profiles.py`
+  40, `test_characterize.py` 84, `test_vocabulary.py` 54, `test_criteria.py` 101,
+  `test_scenario_schema.py` 95, `test_extract.py` 160, `test_generate.py` 108.
+- `generate.py --check` — "fits/ and FITS.md are current (10 records, 8 generatable)", exit 0;
+  exit 1 with `MISSING` against a copy with one record removed.
+- `--shape fluctuation --seed 7` twice — byte-identical, asserted for all eight generatable
+  shapes in-process and for the CLI's own stdout.
+- `--assemble static 1` — three routes, every one refused:
+  `fixture_capacity_table_outside_the_golden_vector_directory`,
+  `derived_from_claims_a_record_that_does_not_exist` (both reaching the band table) and
+  `a_generated_series_is_not_declared_as_one`. All three messages published verbatim in
+  `FITS.md`.
+- Refusals confirmed from the CLI: `--fit clarknet-http 60` →
+  `a_fit_reads_outside_the_tuning_sub_range`; `--fit worldcup98 1` → `refuse_to_pool_widths`;
+  `--fit worldcup98 60 --unit 90` → refuses naming unit 90; `--shape saturation` and
+  `--shape mixed-real` → `a_fitted_range_has_no_source_statistic` naming the field.
+- `scenario_schema.py --stamp` on a body-edited vector — refused `content_hash_mismatch`
+  ("`--stamp` rewrites the schema hash of an INTACT file; it does not bless an edit").
+- All 49 golden vectors validated individually: the 3 `accept-*` accepted, every `refuse-*`
+  refusing with its own intended key and never `content_hash_mismatch` by accident.
+- `env -i PATH=<make,sh,sed,grep,echo,command only> make check-profiles` — printed the skip
+  notice naming all seven and exited 0.
+- Makefile teeth: with the `test_generate.py` line deleted the gate stops running 108 tests
+  **and** `test_generate.py`'s own `Wiring` suite fails; restored and re-verified.
+
 **Manual checks:**
-- Re-read `README.md`'s Refusals list against the shipped tool before committing
-- `git status --short` — the three root `.docx` files stay `??`
+- Re-read `README.md`'s Refusals list against the shipped tool before committing — done; the
+  list gained eight entries covering the generator's own refusals and the validator's five new
+  keys.
+- `git status --short` — the three root `.docx` files stay `??` — confirmed before staging.

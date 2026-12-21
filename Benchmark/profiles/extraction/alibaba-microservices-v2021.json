@@ -194845,11 +194845,11 @@
   "characterization_record": "profiles/characterization/alibaba-microservices-v2021.json",
   "characterization_record_sha256": "32cbfd37427c6fd388c97e8b85a5e23f9770f5479a23f6c819790239a8ead848",
   "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
-  "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b",
+  "scenario_schema_content_sha256": "95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d",
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "bc76e9de7cedb6ff0e3a68af933bec4466aff27f80c4e95eec5b32b651ee98c7",
+  "content_sha256": "e8367e0f2ab4339d07612563f09f95065ccae6e4f0b49ca223db1e48eec3ffce",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },

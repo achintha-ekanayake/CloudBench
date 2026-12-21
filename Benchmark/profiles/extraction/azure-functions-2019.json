@@ -2692,11 +2692,11 @@
   "characterization_record": "profiles/characterization/azure-functions-2019.json",
   "characterization_record_sha256": "a9b1e1b568323771f5e412f7107d59a5203905fc8639623fb63a56f24ca0b038",
   "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
-  "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b",
+  "scenario_schema_content_sha256": "95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d",
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "e52fd87f478e63a783e83123e4af98c02c642657473438c5dd28d99c67c0f3ba",
+  "content_sha256": "049c0d5dc48a4e4bc3501b12be18b4debd90c7108e25a540c3c7aa74dbe4ba5a",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },

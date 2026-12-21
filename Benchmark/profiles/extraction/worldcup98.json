@@ -29184,13 +29184,13 @@
  },
  "reads": {
   "characterization_record": "profiles/characterization/worldcup98.json",
-  "characterization_record_sha256": "114a010f1c1858c481ca9bfbefbfcf25f9fa2360f92b5a7a40f977f58ebfe5d5",
+  "characterization_record_sha256": "75f26b349e3231442b7aef9ab40155b2cc7377bfc6c59ef3df024e6c38e24ab4",
   "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
-  "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b",
+  "scenario_schema_content_sha256": "95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d",
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "81db37a7718242e8b92874550926723831eefa99589d7c6d6d9fdd547230c7a1",
+  "content_sha256": "2d168ac5a50173b712d210d6ca0a49f92c5f04505070f6beccac09c5fdf96ad5",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },
