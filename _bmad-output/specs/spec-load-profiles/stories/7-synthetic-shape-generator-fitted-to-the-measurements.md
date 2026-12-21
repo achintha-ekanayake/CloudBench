@@ -452,6 +452,30 @@ hand-edited (safe: the registration block is outside the content hash) and
 with their own keys. One manifest row was hand-written for the new `--audit` key; the vector
 count stays 49.
 
+**Patch round, re-verified 2026-12-22.** Eleven of the twelve `patch` rows closed on the
+first pass, confirmed at the code rather than from the report: `not_below` is absolute
+(`max(lo + margin, not_below)`), `parameters` is required, `--audit` refuses the generated
+branch under its own declared key, the four mis-keyed refusals carry their own published
+keys and a seed at or above `2**32` is refused rather than masked, FITS.md's refusal
+preamble is derived from the routes it actually publishes, and the two fragments and the
+capitalisation are gone. Both deliberately falsified golden vectors still refuse with their
+own keys after the second re-stamp, and the python3-absent skip notice names all seven
+suites and exits 0.
+
+**Row 2 did not close on the first pass and was fixed in this session.** The replacement
+asserted `trackable_fraction(required, run_length) * len(required) == inside`, which
+recomputes the same sum two ways: measured over 20,000 random series it stayed exactly
+equivalent to `run_length in lengths`, and the covering test's docstring claimed a
+discriminating case ("also True for a series whose excursion length is the LONGEST run,
+where the claim is false") that is not false and was not tested. The exclusion is
+definitional -- `trackable_fraction` counts only runs strictly longer than the delay -- so
+no return value of this predicate can be made to disagree with membership for a correct
+`trackable_fraction`. The predicate now goes through the fraction in the one way that is
+falsifiable: it asserts the fraction DROPS between `run_length - 1` and `run_length`, which
+a non-strict comparison (`>=` for `>`) breaks. `test_the_predicate_fails_a_trackable_fraction_that_is_not_strict`
+substitutes such an implementation and pins the predicate to `False` under it, and the old
+test's false docstring claim is replaced by what is actually checked.
+
 **Not a review finding, and still open:** frozen decision A states the reproduction window as
 55-65 counts where the measurement gives 53-67 (whole trace) and 49-69 (sub-range). The fix
 is an edit to human-owned frozen intent, which this build may not make and which the triage

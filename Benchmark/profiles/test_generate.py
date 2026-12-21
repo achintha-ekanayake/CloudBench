@@ -954,13 +954,17 @@ class ContentProperties(unittest.TestCase):
                          "and the holding property rejects it")
 
     def test_untrackable_by_construction_asserts_the_fraction_it_claims(self):
-        """It must be the trackable-fraction claim, not `length in lengths`.
+        """It must grade the fraction, not reduce to `length in lengths`.
 
-        Runs of [2, 2, 3]: at a delay of 2 the only trackable buckets are the
-        3-run's, so the two 2-runs contribute none of the fraction -- which is
-        what the function claims. A reimplementation reducing to membership
-        would return the same True here and also True for a series whose
-        excursion length is the LONGEST run, where the claim is false.
+        The exclusion itself is definitional: `trackable_fraction` counts only
+        runs strictly longer than the delay, so a run of exactly `run_length`
+        contributing none of the fraction at that delay is true of ANY series.
+        The return value is therefore membership-equivalent for a correct
+        `trackable_fraction`, and that is not the point -- the point is the
+        case below, where a `trackable_fraction` whose comparison is not
+        strict stops the fraction dropping and the predicate says so. A
+        membership test cannot see that, which is why this one goes through
+        the fraction.
         """
         series_with_a_longer_run = [1, 1, 2, 2, 3, 3, 3]
         self.assertEqual([(1, 2), (2, 2), (3, 3)],
@@ -970,9 +974,8 @@ class ContentProperties(unittest.TestCase):
         self.assertAlmostEqual(
             3 / 7, generate.trackable_fraction(series_with_a_longer_run, 2),
             places=12)
-        # The excursion IS the longest run: every bucket is in a run of 3 or
-        # less, so the fraction is zero and nothing is trackable -- still
-        # true, and for the reason the docstring gives.
+        # The excursion IS the longest run: the fraction is zero, which is
+        # still a drop from the delay one shorter, so the claim holds here too.
         self.assertTrue(
             generate.untrackable_by_construction([1, 1, 1, 2, 2, 2], 3))
         self.assertEqual(
@@ -980,6 +983,39 @@ class ContentProperties(unittest.TestCase):
         # A length the series does not carry at all is not a claim about it.
         self.assertFalse(
             generate.untrackable_by_construction([1, 1, 2, 2], 5))
+        # Nor is a delay that is not a delay.
+        self.assertFalse(generate.untrackable_by_construction([1, 1], 0))
+
+    def test_the_predicate_fails_a_trackable_fraction_that_is_not_strict(self):
+        """The teeth, and the reason this is not a membership test.
+
+        `trackable_fraction` defines a trackable bucket as one inside a run
+        that OUTLASTS the delay. Relax that to `>=` and a run exactly as long
+        as the delay counts as trackable, which is the one substantive thing
+        the sub-delay claim denies. The predicate must stop returning True.
+        """
+        series = [1, 1, 2, 2, 3, 3, 3]
+        self.assertTrue(generate.untrackable_by_construction(series, 2))
+
+        def not_strict(required, delay_buckets):
+            if not required:
+                return 0.0
+            return sum(length for _value, length
+                       in generate.runs_of(required)
+                       if length >= delay_buckets) / len(required)
+
+        original = generate.trackable_fraction
+        generate.trackable_fraction = not_strict
+        try:
+            self.assertFalse(
+                generate.untrackable_by_construction(series, 2),
+                "with a non-strict trackable_fraction the excursion counts "
+                "as trackable, so the by-construction claim is false and the "
+                "predicate must say so")
+        finally:
+            generate.trackable_fraction = original
+        self.assertTrue(generate.untrackable_by_construction(series, 2),
+                        "and the shipped strict comparison restores it")
 
     def test_a_sub_delay_shape_is_untrackable_BY_CONSTRUCTION(self):
         for seed in self.SEEDS:

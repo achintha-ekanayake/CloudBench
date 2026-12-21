@@ -658,22 +658,28 @@ def is_constant_throughout(required):
 
 
 def untrackable_by_construction(required, run_length):
-    """Whether every run of exactly `run_length` is untrackable at that delay.
+    """Whether the shape's own excursions are untrackable at that delay.
 
-    The claim a sub-delay shape makes is about its OWN parameter: at a delay
-    equal to the shape's excursion length, no run of that length outlasts it.
-    Checked by computing the trackable fraction at that delay and asserting
-    the excursion contributes none of it: every bucket inside a trackable run
-    belongs to a run strictly LONGER than `run_length`, so a shape whose own
-    excursion is `run_length` long contributes nothing to that fraction
-    however many such excursions it carries.
+    `trackable_fraction` counts only runs STRICTLY longer than the delay, so a
+    run of exactly `run_length` contributing none of the fraction at a delay of
+    `run_length` follows from that definition and asserting it proves nothing --
+    it is true of any series whatever, including one carrying no such run.
+    What is falsifiable, and what this checks, is that the shape actually
+    carries such an excursion AND that the trackable fraction DROPS when the
+    delay reaches its length: the excursion's buckets count as trackable at
+    `run_length - 1` and do not at `run_length`. A series carrying no run of
+    exactly `run_length` leaves the two fractions equal and is refused the
+    claim, and so is a `trackable_fraction` whose comparison is not strict --
+    which is the part a membership test cannot see.
     """
-    runs = runs_of(required)
-    lengths = [length for _value, length in runs]
+    if not isinstance(run_length, int) or isinstance(run_length, bool) \
+            or run_length < 1:
+        return False
+    lengths = [length for _value, length in runs_of(required)]
     if run_length not in lengths:
         return False
-    inside = sum(length for length in lengths if length > run_length)
-    return trackable_fraction(required, run_length) * len(required) == inside
+    return trackable_fraction(required, run_length - 1) > \
+        trackable_fraction(required, run_length)
 
 
 # ---------------------------------------------------------------------------
