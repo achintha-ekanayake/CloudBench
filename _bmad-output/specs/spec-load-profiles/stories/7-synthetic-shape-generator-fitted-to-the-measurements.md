@@ -2,7 +2,7 @@
 title: 'Synthetic shape generator fitted to the measurements'
 type: 'feature'
 created: '2026-12-22'
-status: 'done' # draft | ready-for-dev | in-progress | in-review | done
+status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 context: []

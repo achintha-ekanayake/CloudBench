@@ -106,7 +106,7 @@ development_status:
   9-4-window-admission-criteria-and-the-diversity-score: done
   9-5-scenario-file-schema-and-golden-vectors: done
   9-6-real-trace-window-extraction-into-scenario-files: done
-  9-7-synthetic-shape-generator-fitted-to-the-measurements: done
+  9-7-synthetic-shape-generator-fitted-to-the-measurements: in-review
   9-8-split-assignment-with-leakage-refusals: backlog
   9-9-scenario-to-profile-compiler-with-floor-accounting: backlog
   9-10-replay-fidelity-check-on-a-live-cluster: backlog
