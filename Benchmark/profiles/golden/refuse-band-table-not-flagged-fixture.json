@@ -123,7 +123,7 @@
   "registration": {
     "content_sha256": "ed3408a6014d87e7c92cf285ef49cc8e254cd8dfea18cfe69f3af10bc52de4d5",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "01c7f96bb2d2d00af2db53a4f27c3004200670c3992cd8a0fbc29884aa9175ec"
+    "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b"
   },
   "replica_bands": {
     "derived_from": {

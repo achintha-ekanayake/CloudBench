@@ -431,7 +431,7 @@
     "tie_break_rule": "Equal marginal contributions resolve lexicographically by (trace_key, first_bucket). No randomness and no insertion-order dependence, so a selection is reproducible from the candidate set alone.",
     "weight_sensitivity": {
       "baseline_is_equal_weights": true,
-      "computed_over": "a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 repeats it over its own candidates",
+      "computed_over": "a declared probe lattice of 8 synthetic coordinate sets, NOT over real windows: this story ranks nothing real. It reports whether the SELECTION RULE is sensitive to the weights, which is a property of the rule and is answerable without a corpus. Story 9.6 does NOT repeat it over its own candidates, and cannot: `ranks_only` restricts ranking to ADMITTED windows, admission requires a resolved family-scoped criterion, and classification itself rests on a boundary no artifact here declares -- so its census carries no ADMITTED window and a sensitivity report over unranked candidates would be a figure about nothing. This sentence previously asserted the repeat; it is corrected here rather than only in that story's own record",
       "perturbation": 0.25,
       "runs": [
         {
@@ -499,7 +499,7 @@
   },
   "reads_the_vocabulary_from": "vocabulary.json",
   "registration": {
-    "content_sha256": "2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab",
+    "content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
     "fixed_before": "any window is cut from any trace, per CAP-2 -- the criteria predate the cutting, so no window can be admitted by criteria written to fit it",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the criteria and the score register together. A change to a threshold moves the hash the score is read under and vice versa, so no consumer can pair one version of the gates with another version of the ranking"

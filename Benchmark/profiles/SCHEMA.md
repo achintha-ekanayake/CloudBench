@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `01c7f96bb2d2d00af2db53a4f27c3004200670c3992cd8a0fbc29884aa9175ec`.
+Registered under content hash `f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -43,7 +43,7 @@ A consumer that re-derives these has computed something else and may not report 
 
 - **What is checked:** The committed capacity-unit series is RECOMPUTED from the committed raw source counts, the re-aggregation factor and the anchoring parameters, and any disagreement is refused naming the first disagreeing bucket.
 - **Where it runs:** Inside the gate, on a checkout with no archive. This is the whole reason the raw counts are carried: a validator that can only check reconstruction when the 31 GB archive is present checks nothing in the gate.
-- **What the archive adds:** Only the first link of the chain -- that the carried raw counts really are the source's. `--audit` is the only path that may read it and the gate never passes it. NOTE: `--audit` is a stub today -- it validates the file, resolves the source paths the record names and refuses when they are absent, then reports that the re-cut itself is not implemented and exits 1. No archive is read by anything in this component. The comparison the re-cut would feed is `audit_raw_counts`, which is pure and is graded directly.
+- **What the archive adds:** Only the first link of the chain -- that the carried raw counts really are the source's. `--audit` is the only path that may read it and the gate never passes it. It validates the file, resolves the source paths the record names, refuses when they are absent, and otherwise RE-CUTS the window through the extraction tool's own `cut_window` and compares it against the carried counts with `audit_raw_counts`, which is pure and is also graded directly. One implementation of the window arithmetic serves both the extraction and the audit, which is what makes the audit a round-trip of the extraction rather than a second reader of the archive.
 - **The cost:** A file carries roughly twice the series data. That duplication is the evidence, and it is accepted.
 - **Why not a digest:** A digest of the source window proves the recipe exists; it never proves the recipe was followed. That is the difference between a value computed and a value published.
 
@@ -208,7 +208,7 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | `anchoring_rounding_is_not_floor` | the file declares a rounding other than `floor`. The two disagree on any bucket whose quotient is inexact, so a second implementation trusting the field computes a different series from the same file |
 | `anchoring_rule_is_not_the_declared_rule` | the file states an anchoring rule that is not the declared one. The rule is carried so a reader can apply it; a file that states a different one and carries a series built by this one is a file no second implementation can reproduce |
 | `annotations_disagree_with_the_series` | the recorded change points or plateaus are not the ones the required replica series holds |
-| `audit_raw_counts_disagree_with_the_source` | a window re-cut from the archive and the carried raw counts differ. Names the first disagreeing bucket. Raised by `audit_raw_counts`, which is pure; the `--audit` re-cut that would feed it is not implemented |
+| `audit_raw_counts_disagree_with_the_source` | a window re-cut from the archive and the carried raw counts differ. Names the first disagreeing bucket. Raised by `audit_raw_counts`, which is pure, and fed by `--audit`'s re-cut through the extraction tool's own `cut_window` |
 | `audit_requires_the_archive` | `--audit` was asked for and a source the record names is not present. The gate never passes `--audit` |
 | `awaiting_names_a_record_that_resolves` | the carried list says the file is waiting for a record that exists |
 | `awaiting_required_by_does_not_require_it` | a carried entry says a field requires it when that field does not, or names a field the file does not carry |
@@ -285,5 +285,5 @@ Checked by: the suite parses the runner's own json tags and asserts the two name
 - Any threshold. This story adds none: every parameter in a scenario names the record it came from, and one with no source is refused rather than warned about.
 - Whether a window is admissible. That is the declared admission criteria's question and a later story applies them.
 
-Read under the registered vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739` and the registered criteria `2c7cfe20e4984db6d7996cd9f0609fd03189439a4a5614bea8257b493d1303ab`.
+Read under the registered vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739` and the registered criteria `ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0`.
 

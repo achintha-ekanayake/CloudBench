@@ -1317,8 +1317,15 @@ def sensitivity_report():
         "a declared probe lattice of 8 synthetic coordinate sets, NOT over "
         "real windows: this story ranks nothing real. It reports whether the "
         "SELECTION RULE is sensitive to the weights, which is a property of "
-        "the rule and is answerable without a corpus. Story 9.6 repeats it "
-        "over its own candidates")
+        "the rule and is answerable without a corpus. Story 9.6 does NOT "
+        "repeat it over its own candidates, and cannot: `ranks_only` "
+        "restricts ranking to ADMITTED windows, admission requires a resolved "
+        "family-scoped criterion, and classification itself rests on a "
+        "boundary no artifact here declares -- so its census carries no "
+        "ADMITTED window and a sensitivity report over unranked candidates "
+        "would be a figure about nothing. This sentence previously asserted "
+        "the repeat; it is corrected here rather than only in that story's "
+        "own record")
     return report
 
 

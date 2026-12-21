@@ -30,7 +30,9 @@ therefore scoped to the committed tools, not to the suite that grades them.
 """
 
 import builtins
+import contextlib
 import copy
+import io as _io
 import json
 import os
 import re
@@ -1179,9 +1181,110 @@ class TheCommandLine(unittest.TestCase):
             ["--validate",
              os.path.join(GOLDEN, "refuse-unknown-schema-version.json")]))
 
-    def test_audit_exits_one_and_reads_no_archive(self):
-        self.assertEqual(1, ss.main(
-            ["--audit", os.path.join(GOLDEN, _accepted_names()[0])]))
+    def audit_with_root(self, root, name=None):
+        """Run `--audit` with the repository root redirected.
+
+        `--audit` is the only path in this component that resolves a path
+        under the archive, so a test of it must be able to say WHERE it
+        looks. Without that, a machine holding the 31 GB takes a different
+        branch from one that does not, and the gate reads the archive.
+        """
+        name = name or _accepted_names()[0]
+        before = ss.REPO_ROOT
+        out, err = _io.StringIO(), _io.StringIO()
+        ss.REPO_ROOT = root
+        try:
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                rc = ss.main(["--audit", os.path.join(GOLDEN, name)])
+        finally:
+            ss.REPO_ROOT = before
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_audit_refuses_by_key_when_the_archive_is_absent(self):
+        """The gate's route, pinned by KEY and pointed away from the archive.
+
+        This case used to assert only `rc == 1` against the real repository
+        root. Once Story 9.6 made `--audit` a real reader, exit 1 became
+        reachable from three branches -- the ImportError guard,
+        `audit_requires_the_archive`, and
+        `audit_raw_counts_disagree_with_the_source` -- so the bare code said
+        nothing about which fired. Worse, on a machine that HOLDS the archive
+        the call ran through the re-cut and opened a 14 MB file under
+        `Datasets/`, which is the one thing the gate must never do.
+        """
+        rc, _out, err = self.audit_with_root(self.tmp)
+        self.assertEqual(1, rc)
+        self.assertIn("audit_requires_the_archive", err)
+
+    def test_audit_reports_agreement_over_a_source_it_can_read(self):
+        """The success route: `--audit` must be able to exit 0.
+
+        A refusal that fires on every input is not a gate. Nothing asserted
+        that the audit ever AGREES, so restoring the stub it replaced would
+        have left the suite green. The source is synthesised under a
+        temporary root at the path the record itself names, so this reads no
+        archive either.
+        """
+        name = _accepted_names()[0]
+        doc = golden(name)
+        record = ss.load_records()[doc["provenance"]["trace_key"]]
+        window = doc["provenance"]["window"]
+        native = doc["provenance"]["native_bucket_seconds"]
+        values = doc["source_counts"]["values"]
+
+        # EVERY source the record names has to exist, not only the series:
+        # `require_archive` refuses on any one of them, and worldcup98 names
+        # its readme beside its series.
+        named = ss.dig(record, "source.read") or []
+        series_path = next(p for p in named if p.endswith(".csv"))
+        for relative in named:
+            target = os.path.join(self.tmp, relative)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if relative != series_path:
+                with open(target, "w", encoding="utf-8") as handle:
+                    handle.write("a companion file the record names\n")
+                continue
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write("epoch_utc,requests\n")
+                for offset, value in enumerate(values):
+                    handle.write("%d,%d\n"
+                                 % (window["first_bucket_epoch_utc"]
+                                    + offset * native, value))
+
+        rc, out, err = self.audit_with_root(self.tmp, name)
+        self.assertEqual(0, rc, err)
+        self.assertIn("%d raw buckets agree" % len(values), out)
+
+    def test_neither_audit_case_opens_anything_under_datasets(self):
+        """The regression guard: no gate case may reach the archive.
+
+        `test_the_self_containment_check_opens_nothing_under_datasets` holds
+        this line for the reconstruction check. This holds it for the audit,
+        which is the one path that is ALLOWED to read the archive and
+        therefore the one a test can accidentally let the gate read.
+        """
+        archive = os.path.join(ss.REPO_ROOT, "Datasets")
+        opened = []
+        real_open = builtins.open
+
+        def spy(path, *args, **kwargs):
+            # The REAL archive only. The synthesised source below sits at the
+            # same relative path under a temporary root, and reading that is
+            # the point of the case.
+            if str(path).startswith(archive):
+                opened.append(str(path))
+            return real_open(path, *args, **kwargs)
+
+        builtins.open = spy
+        try:
+            self.test_audit_refuses_by_key_when_the_archive_is_absent()
+            self.test_audit_reports_agreement_over_a_source_it_can_read()
+        finally:
+            builtins.open = real_open
+        self.assertEqual([], opened,
+                         "a suite case reached the source archive: %s"
+                         % ", ".join(opened))
 
     def test_stamp_rewrites_an_intact_file_and_leaves_it_valid(self):
         name = _accepted_names()[0]

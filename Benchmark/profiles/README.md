@@ -42,10 +42,26 @@ one committed record per trace under `characterization/`, and the generated
 report `CHARACTERIZATION.md`. Every trace now carries a terminal role, so the
 recorded-disagreements table below is empty.
 
-The schema, the criteria file, the window and shape tools, the split and the
-compiler arrive in the stories that follow, and each lands under the gate this
-README is graded by. What is already binding is everything in this file: the
-role vocabulary, the audit path, and the measurement conventions below.
+The schema, the criteria file and the window extraction have landed. The shape
+generator, the split and the compiler arrive in the stories that follow, and
+each lands under the gate this README is graded by. What is already binding is
+everything in this file: the role vocabulary, the audit path, and the
+measurement conventions below.
+
+**No scenario file is writable yet, and that is a calibration dependency rather
+than a missing tool.** A scenario must carry a band table, the band edges are
+rows of a measured per-replica capacity table, and that table has not been
+measured — so the schema refuses a table claiming it, and refuses a *fixture*
+table anywhere outside `golden/`. The extraction therefore commits one
+**candidate record** per selected trace under `extraction/`, with the measured
+block, the normalised diversity coordinates and the per-criterion result of
+every candidate window, and it demonstrates that refusal against the shipped
+validator rather than asserting it. Turning those candidate records into
+validated scenario files is **Story 9.14**, which supplies the real capacity
+table and re-runs the extraction's own anchoring and annotation function; it
+writes no new arithmetic. Expect the pool to *move* rather than merely
+materialise, because a corrected table shifts band edges and everything derived
+from them.
 
 ## What a scenario file is
 
@@ -67,11 +83,19 @@ any disagreement naming the first disagreeing bucket. That check runs inside
 that could only check reconstruction with the 31 GB present would check nothing
 in the gate. The archive supplies only the first link of the chain — that the
 carried counts really are the source's — and `--audit` is the only path that
-may read it. **`--audit` is a stub today:** it validates the file, resolves the
-source paths the record names and refuses when they are absent, then reports
-that the re-cut itself is not implemented and exits 1. Nothing in this
-component reads the archive; the comparison the re-cut would feed is pure and
-is graded directly. Recorded in `deferred-work.md`.
+may read it. **`--audit` is real as of Story 9.6:** it validates the file,
+resolves the source paths the record names and refuses with
+`audit_requires_the_archive` when they are absent, then re-cuts the window
+through the extraction tool's own `extract.cut_window` and compares the result
+against the carried raw counts, refusing
+`audit_raw_counts_disagree_with_the_source` and naming the first disagreeing
+bucket. One implementation of the window arithmetic serves both the extraction
+and the audit, which is what keeps the audit a round-trip of the extraction
+rather than a second reader. `make verify` never passes `--audit`, and the
+suite holds that line two ways: the archive-absent route is asserted by
+refusal key with the repository root redirected, and a case asserts that
+neither audit test opens anything under `Datasets/`. `characterize.py` and
+`extract.py` are the tools that read the archive, and neither is in the gate.
 
 Demand is carried in **replica-capacity units** — one unit is one pod's
 measured *sustainable* capacity under the declared SLO, never its maximum
@@ -139,7 +163,25 @@ component will refuse:
 - freezing any set that still contains a scenario marked *provisional*;
 - pooling arms, windows or scenarios that are not comparable;
 - a role, in either dataset document, that is not in the vocabulary declared
-  below.
+  below;
+- a window that reaches past either end of the series its source holds, or
+  whose axis unit's own committed record shows an unobserved bucket — refused
+  before any value of the window is read;
+- a window whose span is not a whole number of the series' own buckets, or
+  whose first bucket is not on one of their absolute boundaries;
+- a minimum-traffic floor resolved at one bucket width applied against a window
+  cut at another, which compares quantities a factor of the widths apart;
+- two windows of one source falling in the same unit of its declared axis, or
+  closer than the declared minimum number of guard bands, expressed in units of
+  the axis itself;
+- a window asked for at a bucket width finer than its source's native width —
+  nothing here is interpolated, and a finer width would be invented demand;
+- a window asked of a source whose committed role does not select it, or whose
+  declared split axis is absent, or whose key resolves in no committed
+  characterization record;
+- a request to rank candidates while none of them is admitted;
+- a scenario assembled without a capacity table, or anchored on a window whose
+  own high percentile is zero.
 
 ## The source archives are an audit path, not an input
 
@@ -263,11 +305,15 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `golden/*.json` | the golden vectors: accepted scenarios and one file per refusal. Inputs, not expectations |
 | `golden/expected.json` | the **hand-written** manifest: every vector's expected outcome with the arithmetic beside it. No tool in this repository writes it |
 | `test_scenario_schema.py` | the schema half of `check-profiles` — the reconstruction arithmetic against hand-computed series, every refusal by key against the manifest, that the vector set discriminates a lookup from a multiplication, the omission attack, and independence from the runner |
+| `extract.py` | cuts one candidate window per axis unit per width, measures it with the conventions above, classifies it against the declared vocabulary, judges it against the registered criteria, computes the declared diversity coordinates, enforces the axis rule on every pair it would emit (it emits none today, so the checker is exercised through `--pair` and the suite rather than by the census), and assembles one scenario document to show what the validator says about it. Module API plus CLI (`--check`, `--report`, `--trace`, `--assemble`, `--pair`). **Not** run by `make verify`: it reads `Datasets/`, the same split `characterize.py` set |
+| `extraction/<trace-key>.json` | one committed candidate record per selected trace — the gate's input, so every check over the census runs with no archive |
+| `EXTRACTION.md` | the generated census report. Regenerate it with `--report`; never edit it |
+| `test_extract.py` | the extraction half of `check-profiles` — the cutter's arithmetic against hand-computed synthetic series, the axis checker's admitted and refused pairs including the entity case, every declared path resolving in a record *and* in a measured window block, that no path can yield a named family or substitute 0 for an absent run length, the floor's undecidability conditioned on the axis rather than switched off, the assembly's refusal keys read out of the committed records, and the report equal to what the tool re-renders |
 
-Run from `Benchmark/` as `make check-profiles`, which runs all five suites
+Run from `Benchmark/` as `make check-profiles`, which runs all six suites
 and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
-four sibling targets use. All five skip for real; the four siblings printed the
+four sibling targets use. All six skip for real; the four siblings printed the
 notice and then failed with error 127 until that was fixed on 2026-12-20. See
 the comment above the targets in `../Makefile`.
 
