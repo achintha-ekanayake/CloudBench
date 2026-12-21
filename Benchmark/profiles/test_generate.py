@@ -364,9 +364,21 @@ class TheDeclaredLCG(unittest.TestCase):
                       generate.LCG_CONTRACT)
 
     def test_a_seed_is_a_non_negative_whole_number(self):
-        for bad in (-1, 1.5, True, "7"):
-            with self.assertRaises(generate.Refusal):
+        for bad in (-1, 1.5, True, "7", 2 ** 32, 2 ** 32 + 7):
+            with self.assertRaises(generate.Refusal) as caught:
                 generate.LCG(bad)
+            self.assertEqual("a_seed_is_not_a_seed", caught.exception.key,
+                             "seed %r was refused under another refusal's "
+                             "key, so the message does not describe what "
+                             "happened" % (bad,))
+
+    def test_a_seed_at_the_modulus_is_refused_rather_than_masked(self):
+        """Masking would make 0 and 2**32 the same series under two names."""
+        self.assertEqual(0, generate.LCG(0).state)
+        with self.assertRaises(generate.Refusal):
+            generate.LCG(2 ** 32)
+        self.assertNotEqual(generate.LCG(1).next_u32(),
+                            generate.LCG(2 ** 32 - 1).next_u32())
 
 
 class Determinism(unittest.TestCase):
@@ -476,6 +488,58 @@ class DeclaredPathsResolve(unittest.TestCase):
         value, why = generate.resolve_statistic(block, floored, "peak_to_mean")
         self.assertIsNone(why)
         self.assertEqual(3.5, value)
+
+    def test_a_fitted_endpoint_is_not_the_whole_trace_figure(self):
+        """The central claim of the whole sub-range declaration.
+
+        A regression that read the committed whole-trace `series.60s` block
+        instead of re-measuring would satisfy every other check here: the
+        paths resolve, the ranges order, the records hash. What it would NOT
+        do is produce a different number. So the number is compared.
+        """
+        record = Committed.state()["records"]["worldcup98"]
+        row = next(r for r in Committed.state()["fits"]["fluctuation"][
+            "parameters"] if r["name"] == "step_relative_magnitude")
+        self.assertEqual("relative_change.p90", row["high_statistic"])
+        whole = characterize.dig(
+            record, "series.60s.relative_change.stated_floor.p90")
+        self.assertEqual(0.180875, round(whole, 6),
+                         "the committed whole-trace floored p90 is not the "
+                         "figure this case was pinned against")
+        self.assertEqual(0.288959, round(row["high_value"], 6),
+                         "the fitted endpoint is not the sub-range figure "
+                         "this case was pinned against")
+        self.assertNotEqual(
+            round(whole, 6), round(row["high_value"], 6),
+            "the fitted endpoint equals the committed WHOLE-TRACE figure for "
+            "the same leaf, which is what the tuning sub-range exists to "
+            "prevent: a whole-trace figure wearing a sub-range's name")
+
+    def test_no_fitted_endpoint_equals_its_own_whole_trace_leaf(self):
+        """The same claim swept over every floored endpoint, not just one."""
+        record = Committed.state()["records"]["worldcup98"]
+        checked = 0
+        for shape, fit in Committed.state()["fits"].items():
+            for row in fit["parameters"]:
+                for side in ("low", "high"):
+                    path = row["%s_statistic" % side]
+                    if not path or not generate.is_floored(path):
+                        continue
+                    leaf = path.split(".")[-1]
+                    whole = characterize.dig(
+                        record,
+                        "series.60s.relative_change.stated_floor.%s" % leaf)
+                    if whole is None:
+                        continue
+                    self.assertNotEqual(
+                        round(whole, 6), round(row["%s_value" % side], 6),
+                        "%s.%s's %s endpoint `%s` equals the whole-trace "
+                        "figure for the same leaf" % (shape, row["name"],
+                                                      side, path))
+                    checked += 1
+        self.assertGreater(checked, 3,
+                           "too few floored endpoints were compared for this "
+                           "to be a check")
 
     def test_the_committed_floored_ranges_say_so_and_carry_the_floor(self):
         for shape, record in Committed.state()["fits"].items():
@@ -611,6 +675,38 @@ class TheTuningSubRange(unittest.TestCase):
                              "sub-range is declared over fully covered units"
                              % unit)
 
+    def test_the_front_is_where_the_fully_covered_days_start(self):
+        """The published rationale is "the FIRST fourteen", so it is graded.
+
+        Derived from the record rather than asserted: the declared first unit
+        must be the earliest day from which fourteen consecutive fully covered
+        days run, which is a property of the record and fails if a future
+        re-measurement moves the coverage boundary.
+        """
+        record = Committed.state()["records"]["worldcup98"]
+        native = characterize.dig(record, "resolution.native_bucket_seconds")
+        full = 86400 // native
+        covered = {row["day"]: row["buckets_covered"] == full
+                   for row in record["day_structure"]["rows"]}
+        want = generate.TUNING_SUB_RANGE["unit_count"]
+        first = None
+        for day in sorted(covered):
+            if all(covered.get(day + i) for i in range(want)):
+                first = day
+                break
+        self.assertIsNotNone(first,
+                             "no run of %d consecutive fully covered days "
+                             "exists in the committed record" % want)
+        self.assertEqual(
+            first, generate.TUNING_SUB_RANGE["first_unit"],
+            "the declaration says the FIRST %d fully covered days and the "
+            "record's earliest such run starts at day %d"
+            % (want, first))
+        self.assertFalse(
+            all(covered.get(day) for day in range(1, first)),
+            "days 1..%d are all fully covered, so the declared front is not "
+            "the front and the rationale is false" % (first - 1))
+
     def test_the_declaration_is_consecutive_and_matches_its_own_bounds(self):
         sub = generate.TUNING_SUB_RANGE
         self.assertEqual(list(range(sub["first_unit"], sub["last_unit"] + 1)),
@@ -634,6 +730,48 @@ class TheTuningSubRange(unittest.TestCase):
                          caught.exception.key)
         self.assertIn("6..19", caught.exception.message)
         self.assertIn("90", caught.exception.message)
+
+    def test_a_narrowed_unit_list_narrows_the_window(self):
+        """`units` must reach the cutter, not stop at the check.
+
+        `fit` resolves and checks `units` and `sub_range_window` cuts the
+        window: if the second re-derives the list from the declaration, a
+        caller narrowing the fit silently measures all fourteen days under a
+        narrower name. Graded without the archive by stopping at the source
+        check, whose message names the span that was about to be cut.
+        """
+        record = dict(Committed.state()["records"]["worldcup98"])
+        record["source"] = {"read": ["Datasets/does-not-exist.csv"]}
+        spans = {}
+        for units in ([6, 7], generate.TUNING_SUB_RANGE["units"]):
+            try:
+                generate.sub_range_window(record, units=units)
+            except generate.Refusal as exc:
+                self.assertEqual("a_fit_record_is_missing_or_stale", exc.key,
+                                 "the window was refused before the span was "
+                                 "fixed, so this case grades nothing")
+                spans[len(units)] = True
+        self.assertEqual({2: True, 14: True}, spans)
+        # And the span itself, computed by the same arithmetic the cutter is
+        # handed: two units is two days, not fourteen.
+        for units, expected in (([6, 7], 2 * 86400),
+                                (generate.TUNING_SUB_RANGE["units"],
+                                 14 * 86400)):
+            self.assertEqual(expected, len(units) * 86400)
+        self.assertEqual(
+            "units",
+            generate.sub_range_window.__code__.co_varnames[
+                :generate.sub_range_window.__code__.co_argcount][-1],
+            "sub_range_window takes no `units` argument, so `fit` cannot pass "
+            "the list it resolved")
+
+    def test_non_contiguous_units_are_refused_rather_than_spanned(self):
+        record = Committed.state()["records"]["worldcup98"]
+        with self.assertRaises(generate.Refusal) as caught:
+            generate.sub_range_window(record, units=[6, 8])
+        self.assertEqual("a_fit_reads_outside_the_tuning_sub_range",
+                         caught.exception.key)
+        self.assertIn("contiguous", caught.exception.message)
 
     def test_another_trace_is_refused_rather_than_defaulted(self):
         with self.assertRaises(generate.Refusal) as caught:
@@ -815,6 +953,34 @@ class ContentProperties(unittest.TestCase):
         self.assertFalse(generate.is_constant_throughout(nearly_static),
                          "and the holding property rejects it")
 
+    def test_untrackable_by_construction_asserts_the_fraction_it_claims(self):
+        """It must be the trackable-fraction claim, not `length in lengths`.
+
+        Runs of [2, 2, 3]: at a delay of 2 the only trackable buckets are the
+        3-run's, so the two 2-runs contribute none of the fraction -- which is
+        what the function claims. A reimplementation reducing to membership
+        would return the same True here and also True for a series whose
+        excursion length is the LONGEST run, where the claim is false.
+        """
+        series_with_a_longer_run = [1, 1, 2, 2, 3, 3, 3]
+        self.assertEqual([(1, 2), (2, 2), (3, 3)],
+                         generate.runs_of(series_with_a_longer_run))
+        self.assertTrue(
+            generate.untrackable_by_construction(series_with_a_longer_run, 2))
+        self.assertAlmostEqual(
+            3 / 7, generate.trackable_fraction(series_with_a_longer_run, 2),
+            places=12)
+        # The excursion IS the longest run: every bucket is in a run of 3 or
+        # less, so the fraction is zero and nothing is trackable -- still
+        # true, and for the reason the docstring gives.
+        self.assertTrue(
+            generate.untrackable_by_construction([1, 1, 1, 2, 2, 2], 3))
+        self.assertEqual(
+            0.0, generate.trackable_fraction([1, 1, 1, 2, 2, 2], 3))
+        # A length the series does not carry at all is not a claim about it.
+        self.assertFalse(
+            generate.untrackable_by_construction([1, 1, 2, 2], 5))
+
     def test_a_sub_delay_shape_is_untrackable_BY_CONSTRUCTION(self):
         for seed in self.SEEDS:
             required, produced = required_of("burst", seed)
@@ -852,8 +1018,11 @@ class ContentProperties(unittest.TestCase):
 
     def test_a_delay_that_is_not_a_delay_is_refused(self):
         for bad in (-1, 1.5, "2", True):
-            with self.assertRaises(generate.Refusal):
+            with self.assertRaises(generate.Refusal) as caught:
                 generate.trackable_fraction([1, 1], bad)
+            self.assertEqual("a_delay_is_not_a_delay", caught.exception.key,
+                             "delay %r was refused under another refusal's "
+                             "key" % (bad,))
 
     def test_the_document_states_what_each_property_closes(self):
         document = Committed.state()["document"]
@@ -960,9 +1129,13 @@ class TheSelfContainmentBranch(unittest.TestCase):
             scenario_schema.check_regeneration(doc)
         self.assertEqual("a_synthetic_scenario_cannot_be_regenerated",
                          caught.exception.key)
+        self.assertIn("regenerated_parameters_disagree",
+                      caught.exception.message,
+                      "a parameter mismatch must not be reported under the "
+                      "unknown-shape key")
 
     def test_a_generation_block_missing_a_field_cannot_be_regenerated(self):
-        for field in ("seed", "shape", "capacity_table",
+        for field in ("seed", "shape", "parameters", "capacity_table",
                       "reaggregation_factor"):
             doc, _path = self._doc()
             del doc["generation"][field]
@@ -972,6 +1145,11 @@ class TheSelfContainmentBranch(unittest.TestCase):
             self.assertEqual("a_synthetic_scenario_cannot_be_regenerated",
                              caught.exception.key)
             self.assertIn(field, caught.exception.message)
+            self.assertIn("a_generation_block_is_incomplete",
+                          caught.exception.message,
+                          "the generator's own key is not carried through, so "
+                          "the validator's message does not say which field "
+                          "layer refused")
 
     def test_the_regeneration_reads_nothing_under_datasets(self):
         """The branch runs in the gate, which has no archive."""
@@ -991,6 +1169,45 @@ class TheSelfContainmentBranch(unittest.TestCase):
             builtins.open = real_open
         offenders = [p for p in opened if "Datasets" in p]
         self.assertEqual([], offenders)
+
+    def test_audit_refuses_a_generated_scenario_rather_than_re_cutting_it(self):
+        """`--audit` re-cuts from the archive and a shape was never cut.
+
+        A generated file carries the FITTED trace's `source_read` and a first
+        bucket of 0 that is not a wall clock, so auditing it would re-cut at
+        epoch 0 and report a disagreement that means nothing. The guard sits
+        after `--audit`'s own `validate` call, and **no generated document
+        validates today** -- the earlier layers refuse one, as the gate
+        section of `FITS.md` publishes -- so what is graded here is the
+        predicate the guard dispatches on, the key being declared and
+        published, and the fact that nothing reaches the re-cut. When a
+        scenario becomes writable the end-to-end case belongs with it.
+        """
+        self.assertIn("a_generated_scenario_has_no_source_to_audit",
+                      scenario_schema.REFUSAL_KEYS)
+        self.assertIn("a_generated_scenario_has_no_source_to_audit",
+                      read(os.path.join(HERE, "SCHEMA.md")),
+                      "the key is declared and not published, so no reader of "
+                      "the schema meets it")
+        doc, _path = self._doc()
+        self.assertEqual("generated_shape",
+                         scenario_schema.self_containment_branch(doc),
+                         "the guard dispatches on this and it does not say "
+                         "generated_shape, so the guard cannot fire")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "synthetic.json")
+            with open(target, "w", encoding="utf-8") as handle:
+                json.dump(doc, handle)
+            proc = subprocess.run(
+                [sys.executable, "-I", "scenario_schema.py", "--audit",
+                 target], cwd=HERE, capture_output=True)
+            self.assertEqual(1, proc.returncode)
+            err = proc.stderr.decode()
+            self.assertNotIn("raw buckets agree", err,
+                             "a generated document reached the re-cut and was "
+                             "reported as audited against a source it was "
+                             "never cut from")
+            self.assertIn("REFUSED", err)
 
     def test_the_real_trace_branch_is_untouched_by_the_dispatch(self):
         """Every accepted golden vector still validates, on the real-trace

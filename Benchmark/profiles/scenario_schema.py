@@ -683,6 +683,12 @@ REFUSAL_KEYS = {
         "the generator -- the generator is unreachable, or the shape or the "
         "parameters are not ones it declares. A series that cannot be "
         "regenerated is refused rather than accepted on its own word",
+    "a_generated_scenario_has_no_source_to_audit":
+        "`--audit` re-cuts a window from the source archive, and a generated "
+        "shape was never cut from one. Its self-containment is checked by "
+        "REGENERATION, in the gate, on every checkout -- so auditing it "
+        "against the trace it was fitted to would compare a synthetic series "
+        "with real counts and report a disagreement that means nothing",
     "regeneration_disagrees_with_the_carried_series":
         "re-running the generator on the file's own seed, shape and "
         "parameters does not reproduce the carried raw counts. This is the "
@@ -2361,7 +2367,7 @@ def render(registered):
                  ", ".join("`%s`" % k for k in kinds["kinds"]),
                  kinds["default_when_absent"],
                  kinds["why_a_default"],
-                 sentence(kinds["selects"]) + "."),
+                 "What the kind selects is %s." % kinds["selects"]),
               "",
               "### The synthetic branch: regeneration from the seed", ""]
     syn = sc["synthetic_branch"]
@@ -2668,6 +2674,20 @@ def main(argv=None):
         try:
             doc = json.load(open(args.audit, encoding="utf-8"))
             _validate_path(args.audit, records, vocabulary, schema_hash)
+            if self_containment_branch(doc) == "generated_shape":
+                # A generated shape carries the FITTED trace's `source_read`
+                # and a first bucket of 0 that is not a wall clock, by design.
+                # Re-cutting at that epoch would report a disagreement about
+                # nothing, so the branch is refused with its reason rather
+                # than audited.
+                raise Refusal(
+                    "a_generated_scenario_has_no_source_to_audit",
+                    "%s declares window kind 'generated_shape'. %s. Its "
+                    "self-containment was already checked, by regeneration, "
+                    "when this file validated a moment ago"
+                    % (args.audit,
+                       REFUSAL_KEYS[
+                           "a_generated_scenario_has_no_source_to_audit"]))
             record = records[doc["provenance"]["trace_key"]]
             require_archive(record, REPO_ROOT)
             recut = extract.recut_source_window(doc, record, REPO_ROOT)

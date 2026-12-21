@@ -219,7 +219,12 @@ component will refuse:
   with the whole-trace identification over the stated window — reported as a
   finding about the identification, never resolved by preferring one figure;
 - a fitted range whose two endpoints the measurement orders the other way
-  round, which is refused rather than silently swapped.
+  round, which is refused rather than silently swapped;
+- a generated scenario offered to `--audit`, which re-cuts a window from the
+  source archive: a generated shape was never cut from one, and its
+  self-containment is checked by regeneration in the gate instead;
+- a set of axis units that is not contiguous, because one window cannot span a
+  gap and the fit cuts one.
 
 ## The source archives are an audit path, not an input
 

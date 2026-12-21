@@ -29186,11 +29186,11 @@
   "characterization_record": "profiles/characterization/worldcup98.json",
   "characterization_record_sha256": "75f26b349e3231442b7aef9ab40155b2cc7377bfc6c59ef3df024e6c38e24ab4",
   "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
-  "scenario_schema_content_sha256": "95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d",
+  "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d",
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "2d168ac5a50173b712d210d6ca0a49f92c5f04505070f6beccac09c5fdf96ad5",
+  "content_sha256": "5f96a92ab36c103d25dc061c7f1aebb7a69eaf6624254b012c508a24ef776077",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },

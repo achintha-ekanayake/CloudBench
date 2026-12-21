@@ -300,6 +300,7 @@
   },
   "records_resolve_by_kind": "a dependency resolves by KIND against the registry above, never by pointing at a path. Offering a path for a record kind is refused, naming why that path is not that record. Existence of a path is not resolution of a record",
   "refusals": {
+    "a_generated_scenario_has_no_source_to_audit": "`--audit` re-cuts a window from the source archive, and a generated shape was never cut from one. Its self-containment is checked by REGENERATION, in the gate, on every checkout -- so auditing it against the trace it was fitted to would compare a synthetic series with real counts and report a disagreement that means nothing",
     "a_generated_series_is_not_declared_as_one": "the file carries a `generation` block and does not declare the generated kind. Both directions are refused: a rule forbidding only the first is one a file satisfies by dropping the declaration",
     "a_path_that_opens_is_not_a_record_that_resolves": "a dependency is offered a file path instead of a resolved record kind. Records resolve by kind against a closed registry",
     "a_synthetic_scenario_cannot_be_regenerated": "the file's `(seed, shape, parameters)` could not be run back through the generator -- the generator is unreachable, or the shape or the parameters are not ones it declares. A series that cannot be regenerated is refused rather than accepted on its own word",
@@ -365,7 +366,7 @@
     "window_straddles_two_units_of_the_declared_split_axis": "the window's first and last buckets fall in different units of its source's axis"
   },
   "registration": {
-    "content_sha256": "95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d",
+    "content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "where_a_scenario_records_it": "`registration.scenario_schema_content_sha256`, inside the block the scenario's own content hash excludes. That is deliberate: a scenario's content hash stays a function of the scenario's own content, so revising this schema does not rewrite every frozen scenario hash. The freeze pins the PAIR",
     "why_one_hash": "the schema and its generated document register together, as the vocabulary and the criteria do. A scenario records this hash as well as the schema version, so a scenario paired with a later schema is detectable by anyone holding both files and the freeze has something to pin"

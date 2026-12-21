@@ -103,7 +103,7 @@
  ],
  "ramp_ceiling_rule": "a ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed",
  "registration": {
-  "content_sha256": "260c59e65482f1c29494ed5b6bd9d7d690474d52826b387a3346c4f0aed39108",
+  "content_sha256": "64314efd06adfdc3aa30c16846849e24d2aa511a40a75af8cffb32c70e5a6600",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_shape": "a fit record is the fit of ONE shape. Pooling the shapes under one hash would make re-fitting one of them move the rest, and a shape whose range has no source has nothing to re-fit"
  },
@@ -123,7 +123,7 @@
   "first_unit": 6,
   "fixed_before": "any range was computed. The declaration is the first block of generate.py and the fit tool refuses a unit outside it",
   "last_unit": 19,
-  "provisional_on": "Story 9.8, which owns the split. This is a provisional split decision made on its behalf because a fit cannot be computed without one, and the three rules below bind 9.8 wherever it starts reading",
+  "provisional_on": "Story 9.8, which owns the split, because a fit cannot be computed without a tuning set and 9.8 has not run. The three rules below bind it wherever it starts reading",
   "rules_that_bind_the_split_story": [
    {
     "rule": "the tuning set may be WIDENED only before held-out allocation",

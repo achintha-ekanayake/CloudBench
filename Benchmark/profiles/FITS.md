@@ -10,11 +10,11 @@ Every parameter range below names the committed characterization statistic it wa
 
 CAP-6 requires the statistics a tuning set is fitted on to be disjoint from the ones a held-out set is judged on. A fit over the whole trace would consume every axis unit and leave no held-out half to be disjoint from, so the fit is confined to a sub-range and the units it reads are barred from the other sets.
 
-**The declaration:** `worldcup98`, axis form `day`, units `6`..`19` (`14` units). the first fourteen consecutive provider days the committed record reports as fully covered -- `day_structure.rows[].buckets_covered` equal to a whole day of native buckets. Fourteen because the coarsest named calendar period the characterization tests is one week and two whole weeks is the shortest span that carries it twice; the FIRST fourteen because taking them from the front is a rule a reader can check rather than a choice about which days suited the fit.
+**The declaration:** `worldcup98`, axis form `day`, units `6`..`19` (`14` units). The first fourteen consecutive provider days the committed record reports as fully covered -- `day_structure.rows[].buckets_covered` equal to a whole day of native buckets. Fourteen because the coarsest named calendar period the characterization tests is one week and two whole weeks is the shortest span that carries it twice; the FIRST fourteen because taking them from the front is a rule a reader can check rather than a choice about which days suited the fit.
 
-any range was computed. The declaration is the first block of generate.py and the fit tool refuses a unit outside it.
+**Fixed before** any range was computed. The declaration is the first block of generate.py and the fit tool refuses a unit outside it.
 
-**This is a provisional split decision made on another story's behalf.** Story 9.8, which owns the split. This is a provisional split decision made on its behalf because a fit cannot be computed without one, and the three rules below bind 9.8 wherever it starts reading.
+**This is a provisional split decision made on behalf of** Story 9.8, which owns the split, because a fit cannot be computed without a tuning set and 9.8 has not run. The three rules below bind it wherever it starts reading.
 
 ### Three rules this binds the split story to
 
@@ -28,26 +28,26 @@ any range was computed. The declaration is the first block of generate.py and th
 
 ### The composite rule for the selection set differs
 
-**Tuning:** a tuning scenario composes a single declared behaviour, so one fitted shape per file and the whole window carries that family. A tuning file exists to move one parameter at a time.
+**Tuning:** A tuning scenario composes a single declared behaviour, so one fitted shape per file and the whole window carries that family. A tuning file exists to move one parameter at a time.
 
-**Selection:** a selection scenario composes MORE than one behaviour in sequence, because selection is where a consumer meets a demand series it was not tuned on. That composition is the `mixed-real` family, which the registered vocabulary declares as a GAP: it needs the per-bucket segment labels and change-point annotation a scenario carries, and no scenario is writable.
+**Selection:** A selection scenario composes MORE than one behaviour in sequence, because selection is where a consumer meets a demand series it was not tuned on. That composition is the `mixed-real` family, which the registered vocabulary declares as a GAP: it needs the per-bucket segment labels and change-point annotation a scenario carries, and no scenario is writable.
 
-the two rules are written here because a reader who found only the tuning rule would reasonably assume the selection set follows it. It does not, and the difference is why no selection scenario is produced here even in the form the tuning one is.
+The two rules are written here because a reader who found only the tuning rule would reasonably assume the selection set follows it. It does not, and the difference is why no selection scenario is produced here even in the form the tuning one is.
 
 ## The measurement convention, and the floor re-identified inside the sub-range
 
-a transition whose REFERENCE bucket -- the earlier of the pair, the one the ratio divides by -- holds at or below a stated floor is excluded and counted, exactly as a transition out of an empty bucket is. The floor is stated as a request RATE and converted to counts per bucket by the series' own width, because a count floor means different things at different widths. Two figures for this statistic are comparable only when they state the same floor, so every figure computed under one carries it.
+A transition whose REFERENCE bucket -- the earlier of the pair, the one the ratio divides by -- holds at or below a stated floor is excluded and counted, exactly as a transition out of an empty bucket is. The floor is stated as a request RATE and converted to counts per bucket by the series' own width, because a count floor means different things at different widths. Two figures for this statistic are comparable only when they state the same floor, so every figure computed under one carries it.
 
-the candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits.
+The candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits.
 
-the floor was first identified by matching the pilot's WHOLE-TRACE published figures, which is not the tuning sub-range. That identification stays in the record as the provenance of the hypothesis and is labelled as such. A measurement convention is not a parameter value and carries no window-specific information, but the distinction is argued rather than obvious, so the fit tool RE-IDENTIFIES the floor inside the declared sub-range and reports both. Agreement is the evidence that no whole-trace figure influenced a range.
+The floor was first identified by matching the pilot's WHOLE-TRACE published figures, which is not the tuning sub-range. That identification stays in the record as the provenance of the hypothesis and is labelled as such. A measurement convention is not a parameter value and carries no window-specific information, but the distinction is argued rather than obvious, so the fit tool RE-IDENTIFIES the floor inside the declared sub-range and reports both. Agreement is the evidence that no whole-trace figure influenced a range.
 
 | Identification | Floor req/s | Floor counts per bucket | Window | Contains the stated window |
 |---|---|---|---|---|
 | whole trace | `1` | `60` | `53`..`67` | yes |
 | sub range | `1` | `60` | `49`..`69` | yes |
 
-both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. The whole-trace window re-measures WIDER than the window the story record states -- the stated window is contained in it -- which is recorded here rather than smoothed over: a narrower stated window is a stricter claim and the measurement admits it.
+Both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. The whole-trace window re-measures WIDER than the window the story record states -- the stated window is contained in it -- which is recorded here rather than smoothed over: a narrower stated window is a stricter claim and the measurement admits it.
 
 The sub-range was measured over `20160` buckets at the fit width, spanning `1209600` seconds from first bucket `893973600`.
 
@@ -55,7 +55,7 @@ The sub-range was measured over `20160` buckets at the fit width, spanning `1209
 
 RE-MEASURED over the declared tuning sub-range, never read from a whole-trace `series.*` figure. The committed per-day rows of a characterization record carry `total`, `mean`, `p05`, `p50`, `peak`, `peak_to_mean` and `zero_bucket_fraction` and no relative-change, run-length or periodicity statistic at all, so the sub-range figures a fit needs exist in no committed artifact and the fit tool measures them from the archive. Reading `series.60s.relative_change.p90` as a fitted range would be a whole-trace figure wearing a sub-range's name, which is the specific breach the sub-range declaration exists to prevent.
 
-a range is fitted at ONE bucket width and recorded as a range of that width. 9.4's frozen rule -- that the source-relative floor resolves at every width and may not be applied across widths -- governs a fitted range for the same arithmetic reason: per-bucket demand scales with the width, so a 60 s range offered at 1 s compares quantities sixty times apart. A fitted range asked for at another width is refused.
+A range is fitted at ONE bucket width and recorded as a range of that width. 9.4's frozen rule -- that the source-relative floor resolves at every width and may not be applied across widths -- governs a fitted range for the same arithmetic reason: per-bucket demand scales with the width, so a 60 s range offered at 1 s compares quantities sixty times apart. A fitted range asked for at another width is refused.
 
 ## The fitted ranges
 
@@ -114,19 +114,19 @@ A tracking shape must carry more than half its buckets inside a trackable run. T
 
 ## Determinism
 
-the numerical-recipes 32-bit linear congruential generator, `state = (1664525 * state + 1013904223) mod 2**32`, with `unit() = next_u32() / 2**32`. Declared in this tool and never `random`: `random`'s stream is stable in practice and is not a documented wire format, and a generated series is compared byte for byte against the one a validator regenerates from the same seed. The suite pins this stream against `trace-replay/gen-trace.py`'s by reading both files and asserting the same sequence, so a drift in either is a failure naming both sites.
+The numerical-recipes 32-bit linear congruential generator, `state = (1664525 * state + 1013904223) mod 2**32`, with `unit() = next_u32() / 2**32`. Declared in this tool and never `random`: `random`'s stream is stable in practice and is not a documented wire format, and a generated series is compared byte for byte against the one a validator regenerates from the same seed. The suite pins this stream against `trace-replay/gen-trace.py`'s by reading both files and asserting the same sequence, so a drift in either is a failure naming both sites.
 
-one bucket at the fit width becomes `factor` buckets at the native width, carrying the target value divided as evenly as the integers allow with the remainder on the EARLIEST buckets. Declared, not fitted: the fit is at the fit width and this component measures no statistic below it, so a shape has no sub-bucket structure to be fitted to. Summing the native buckets of one target bucket returns the target value exactly.
+One bucket at the fit width becomes `factor` buckets at the native width, carrying the target value divided as evenly as the integers allow with the remainder on the EARLIEST buckets. Declared, not fitted: the fit is at the fit width and this component measures no statistic below it, so a shape has no sub-bucket structure to be fitted to. Summing the native buckets of one target bucket returns the target value exactly.
 
 ## Levels, band interiors and the jitter bound
 
-a band is the half-open interval [edges[i], edges[i+1]) and its INTERIOR is that interval without either endpoint. A level a shape HOLDS is drawn strictly inside one, because a level exactly on an edge makes the required replica count of the whole held segment turn on the interval convention's tie-break -- which the convention settles, but which is not something a fitted shape should be resting on. The rule is about levels a shape holds: a ramp passes through every value between its endpoints, edges included, and that is what a ramp is.
+A band is the half-open interval [edges[i], edges[i+1]) and its INTERIOR is that interval without either endpoint. A level a shape HOLDS is drawn strictly inside one, because a level exactly on an edge makes the required replica count of the whole held segment turn on the interval convention's tie-break -- which the convention settles, but which is not something a fitted shape should be resting on. The rule is about levels a shape holds: a ramp passes through every value between its endpoints, edges included, and that is what a ramp is.
 
-a level's jitter bound is its own distance to the NEARER of the two edges bounding it, less one, so a jittered value never reaches an edge either. Derived per level from the table because the bands are not unit-width: the same absolute jitter that sits well inside a wide band crosses a narrow one.
+A level's jitter bound is its own distance to the NEARER of the two edges bounding it, less one, so a jittered value never reaches an edge either. Derived per level from the table because the bands are not unit-width: the same absolute jitter that sits well inside a wide band crosses a narrow one.
 
-a ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed.
+A ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed.
 
-the only capacity table in this repository is a golden vector's test FIXTURE, and its span is narrow relative to the magnitudes this sub-range measures: a fitted step of 0.37 from a level in the fourth of five bands lands above the top edge, and a ramp at the fitted p50 slope crosses the whole remaining table in one bucket. Those outcomes are properties of the TABLE, not of the fit, and each shape records which of them it hit -- `upper_level_is_above_the_top_edge`, `peak_is_above_the_top_edge`, `rising_buckets_stopped_at_the_ceiling`. When the measured capacity ladder lands, the same generator run against it produces shapes whose excursions sit inside the table, and the fitted ranges do not move: that is what makes the freeze a re-run rather than an implementation. Nothing is tuned to the fixture to make the shapes look better against it.
+The only capacity table in this repository is a golden vector's test FIXTURE, and its span is narrow relative to the magnitudes this sub-range measures: a fitted step of 0.37 from a level in the fourth of five bands lands above the top edge, and a ramp at the fitted p50 slope crosses the whole remaining table in one bucket. Those outcomes are properties of the TABLE, not of the fit, and each shape records which of them it hit -- `upper_level_is_above_the_top_edge`, `peak_is_above_the_top_edge`, `rising_buckets_stopped_at_the_ceiling`. When the measured capacity ladder lands, the same generator run against it produces shapes whose excursions sit inside the table, and the fitted ranges do not move: that is what makes the freeze a re-run rather than an implementation. Nothing is tuned to the fixture to make the shapes look better against it.
 
 ## No scenario file is writable, demonstrated rather than asserted
 
@@ -154,27 +154,32 @@ The refusal messages, verbatim:
 
   > the file carries a `generation` block and declares window kind 'real_trace_window'. A generated series declares itself one or is refused; the seed is not an optional extra on a real-trace window
 
-the schema's provenance block is written for a window CUT from a trace and makes three of its fields mandatory that a generated shape does not have: a first-bucket epoch, an axis unit, and a coverage statement about a source it never read. This assembly carries the FITTED trace's record hash, source paths and axis form -- which are the provenance a generated shape genuinely has, since the shape is a function of that record's measurements -- and a first bucket of 0 with no claim that it is a wall clock. Naming that epoch is wrong and renumbering it to satisfy the validator would make the provenance stop naming what the shape was fitted to, so it is recorded here exactly as Story 9.6 recorded the bucket-index-as-epoch mismatch for a source with no wall clock. Settling it is a schema question and belongs beside that one.
+The schema's provenance block is written for a window CUT from a trace and makes three of its fields mandatory that a generated shape does not have: a first-bucket epoch, an axis unit, and a coverage statement about a source it never read. This assembly carries the FITTED trace's record hash, source paths and axis form -- which are the provenance a generated shape genuinely has, since the shape is a function of that record's measurements -- and a first bucket of 0 with no claim that it is a wall clock. Naming that epoch is wrong and renumbering it to satisfy the validator would make the provenance stop naming what the shape was fitted to, so it is recorded here exactly as Story 9.6 recorded the bucket-index-as-epoch mismatch for a source with no wall clock. Settling it is a schema question and belongs beside that one.
 
-no scenario file -- real or generated -- is writable by anyone until the capacity ladder lands. A synthetic scenario is no more writable than a real one, which is the whole of Decision E, and these are the keys that say so.
+No scenario file -- real or generated -- is writable by anyone until the capacity ladder lands. A synthetic scenario is no more writable than a real one, which is the whole of Decision E, and these are the keys that say so.
 
 ## What this tool refuses
 
-A refusal is an exit with a message, never a warning. Each key below is raised by this tool; the five the shipped scenario validator raises are in the section above, quoted from the validator itself.
+A refusal is an exit with a message, never a warning. Every key below is raised by **this tool**.
+The keys the **shipped scenario validator** returns are a different set and none of them is below: the 3 the gate section above exercises (`a_generated_series_is_not_declared_as_one`, `derived_from_claims_a_record_that_does_not_exist`, `fixture_capacity_table_outside_the_golden_vector_directory`) are quoted from the validator itself, and every refusal that validator declares -- including the four of the synthetic branch's five that no route here reaches -- is graded against the hand-written manifest by `test_scenario_schema.py` and by `test_generate.py`'s branch cases, not here.
 
 | Key | Why |
 |---|---|
 | `a_band_table_was_not_supplied` | generation against band interiors is a function of (capacity table, maximum replicas) and neither is invented here. A caller offering no table is refused rather than defaulted |
+| `a_delay_is_not_a_delay` | a trackable fraction was asked for at something that is not a whole number of buckets. The delay is an ARGUMENT because no committed record carries the actuation-delay percentile it would come from |
 | `a_derived_level_is_not_positive` | a level derived from a drawn level and a fitted magnitude is zero or negative. Zero demand is the `idle-to-active` family's subject and a negative count is not demand at all |
 | `a_fit_reads_outside_the_tuning_sub_range` | a fit was asked for over an axis unit the declared tuning-only sub-range does not name. The sub-range is fixed BEFORE any range is computed precisely so that this is a refusal rather than a recorded limitation |
 | `a_fit_record_is_missing_or_stale` | a committed fit record is absent, or states a content hash it does not hash to, so it was edited after it was written |
 | `a_fitted_range_has_no_source_statistic` | a parameter range names a statistic that resolves in no committed record, or names none at all. The range carries no value and generation under it refuses naming the field path. Inventing a plausible range is the failure this refusal exists to prevent |
 | `a_fitted_range_is_not_ordered` | a range's two endpoints resolve to values the measurement orders differently from the declaration. The endpoints are ordered by what they measure, never by which was written first, and a range whose low exceeds its high is refused rather than silently swapped |
+| `a_generation_block_is_incomplete` | a scenario's `generation` block does not carry every field regeneration needs. The published rule is regeneration from `(seed, shape, parameters)`, so a block missing any of them is refused rather than regenerated from what is left |
 | `a_level_has_no_band_interior_to_be_drawn_from` | the capacity table offers no bounded band with an interior wide enough to draw a level strictly inside it. A band is not unit-width, so the interior is derived per band from the table rather than assumed |
 | `a_level_in_the_unbounded_top_band_has_no_interior` | the top band has no upper edge, so a level drawn inside it has no distance to a nearer edge and no jitter bound. Demand above the top edge is the `saturation` family, which the registered vocabulary declares as a gap |
 | `a_level_is_drawn_at_a_band_edge` | a level this shape HOLDS landed exactly on a band edge, where the required replica count of the whole held segment turns on the interval convention's tie-break. Refused, not warned |
+| `a_seed_is_not_a_seed` | a seed is a non-negative whole number below 2**32. A larger one is refused rather than masked down into the state space: two seeds that differ only above the 32nd bit would otherwise produce the same series under different names |
 | `a_shape_is_not_one_this_tool_declares` | the named shape is not one of the families the registered vocabulary declares, so there is no fit target to read and no behaviour to generate |
 | `refuse_to_pool_widths` | a range fitted at one bucket width was asked for at another. Per-bucket demand scales with the width, so the two are quantities a factor of the widths apart. 9.4's frozen rule that a source-relative floor resolves at every width and may not be applied across widths governs a fitted range too |
+| `regenerated_parameters_disagree` | the parameters a scenario carries are not the ones re-running the generator on its own seed draws. The parameters are a function of the seed and the fitted ranges, so a file carrying different ones was not produced by this generator |
 | `the_sub_range_floor_disagrees_with_the_whole_trace_identification` | the convention floor re-identified inside the declared tuning sub-range does not agree with the whole-trace identification over the stated window. A measurement convention carries no window-specific information, so a disagreement is a FINDING about the identification and never a tie-break between the two |
 
 ## The committed fit records
@@ -183,14 +188,14 @@ The gate reads these rather than the archive, which is why they are committed an
 
 | Shape | Extends | Fit target field | Generatable | Content property | Record hash |
 |---|---|---|---|---|---|
-| `static` | `plateau` | `series.60s.runs_above.above_p50.longest_run_buckets` | yes | holds | `4edc94e580309aca` |
-| `step-up` | `step` | `series.60s.relative_change.p99` | yes | tracks | `260c59e65482f1c2` |
-| `step-down` | `step` | `series.60s.relative_change.p99` | yes | tracks | `f1e85122c97aaa97` |
-| `ramp` | `ramp` | `series.60s.relative_change.p50` | yes | tracks | `55e89ab8866f3d3f` |
-| `burst` | `step` | `series.60s.peak_shape.peak_over_p99` | yes | sub_delay | `65ebe633baa618bc` |
-| `periodic` | `periodic cycle` | `series.60s.periodicity.lags` | yes | tracks | `439a182911837631` |
-| `fluctuation` | `bounded random walk` | `series.60s.relative_change.p90` | yes | holds | `32b2651a61f2eb5c` |
-| `idle-to-active` | `plateau` | `series.60s.idle_runs.longest_run_buckets` | yes | sub_delay | `7e21b72f0bc148cc` |
-| `saturation` | `plateau` | `none: a declared gap` | no | none | `129ba9661c73b449` |
-| `mixed-real` | `bounded random walk` | `none: a declared gap` | no | none | `bfb0ee681c36f722` |
+| `static` | `plateau` | `series.60s.runs_above.above_p50.longest_run_buckets` | yes | holds | `f91a76029dc8f0bc` |
+| `step-up` | `step` | `series.60s.relative_change.p99` | yes | tracks | `64314efd06adfdc3` |
+| `step-down` | `step` | `series.60s.relative_change.p99` | yes | tracks | `a3dd5b0637d52f5f` |
+| `ramp` | `ramp` | `series.60s.relative_change.p50` | yes | tracks | `67fba04dcf10082b` |
+| `burst` | `step` | `series.60s.peak_shape.peak_over_p99` | yes | sub_delay | `66504ab1844c149b` |
+| `periodic` | `periodic cycle` | `series.60s.periodicity.lags` | yes | tracks | `49564499c85cc38a` |
+| `fluctuation` | `bounded random walk` | `series.60s.relative_change.p90` | yes | holds | `ce50983833a52f96` |
+| `idle-to-active` | `plateau` | `series.60s.idle_runs.longest_run_buckets` | yes | sub_delay | `16a9a3a19d2ee0ae` |
+| `saturation` | `plateau` | `none: a declared gap` | no | none | `5c74143421f4220f` |
+| `mixed-real` | `bounded random walk` | `none: a declared gap` | no | none | `52135bf438418229` |
 

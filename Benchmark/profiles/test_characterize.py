@@ -209,8 +209,18 @@ class RelativeChange(unittest.TestCase):
         # 0->5 excluded, 5->10 included (|10-5|/5 = 1.0).
         hist, excluded, floored = series_of([10, 0, 5, 10]).relative_change()
         self.assertEqual(1, excluded)
+        self.assertEqual(0, floored,
+                         "the default floor is zero and no positive count is "
+                         "at or below it, so the empty-bucket exclusion must "
+                         "not be double-counted as a floored one")
         self.assertEqual(2, hist.n)
         self.assertEqual([1.0], sorted(hist.counts))
+        # The same series under a floor of 5: 5 -> 10 has reference 5, AT the
+        # floor, so it is excluded and counted there while 10 -> 0 is not.
+        hist, excluded, floored = series_of([10, 0, 5, 10]).relative_change(5)
+        self.assertEqual(1, excluded)
+        self.assertEqual(1, floored)
+        self.assertEqual(1, hist.n)
 
     def test_the_excluded_count_reaches_the_record(self):
         block = C.series_block(series_of([0, 0, 0, 1]))
@@ -234,10 +244,20 @@ class RelativeChange(unittest.TestCase):
         # 4 -> 8 -> 4 -> 5: ratios 1.0, 0.5, 0.25.
         hist, excluded, floored = series_of([4, 8, 4, 5]).relative_change()
         self.assertEqual(0, excluded)
+        self.assertEqual(0, floored)
         self.assertEqual(3, hist.n)
         self.assertEqual(0.5, hist.percentile(50))   # rank 2 of 1,2,3
         self.assertEqual(1.0, hist.maximum())
         self.assertEqual(0.25, hist.minimum())
+        # Under a floor of 4 the two transitions out of a 4-count bucket go,
+        # and only 8 -> 4 is left: the floor is read off the REFERENCE bucket,
+        # so a floor applied to the later bucket would keep 4 -> 8 and drop
+        # 8 -> 4 instead.
+        hist, excluded, floored = series_of([4, 8, 4, 5]).relative_change(4)
+        self.assertEqual(0, excluded)
+        self.assertEqual(2, floored)
+        self.assertEqual(1, hist.n)
+        self.assertEqual([0.5], sorted(hist.counts))
 
 
 class Runs(unittest.TestCase):

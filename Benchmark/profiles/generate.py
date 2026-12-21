@@ -132,6 +132,25 @@ REFUSAL_KEYS = {
         "the stated window. A measurement convention carries no "
         "window-specific information, so a disagreement is a FINDING about "
         "the identification and never a tie-break between the two",
+    "a_seed_is_not_a_seed":
+        "a seed is a non-negative whole number below 2**32. A larger one is "
+        "refused rather than masked down into the state space: two seeds that "
+        "differ only above the 32nd bit would otherwise produce the same "
+        "series under different names",
+    "a_delay_is_not_a_delay":
+        "a trackable fraction was asked for at something that is not a whole "
+        "number of buckets. The delay is an ARGUMENT because no committed "
+        "record carries the actuation-delay percentile it would come from",
+    "a_generation_block_is_incomplete":
+        "a scenario's `generation` block does not carry every field "
+        "regeneration needs. The published rule is regeneration from `(seed, "
+        "shape, parameters)`, so a block missing any of them is refused "
+        "rather than regenerated from what is left",
+    "regenerated_parameters_disagree":
+        "the parameters a scenario carries are not the ones re-running the "
+        "generator on its own seed draws. The parameters are a function of "
+        "the seed and the fitted ranges, so a file carrying different ones "
+        "was not produced by this generator",
     "a_fitted_range_is_not_ordered":
         "a range's two endpoints resolve to values the measurement orders "
         "differently from the declaration. The endpoints are ordered by what "
@@ -179,10 +198,10 @@ TUNING_SUB_RANGE = {
                               "leave no held-out half to be disjoint from, so "
                               "the fit is confined to a sub-range and the "
                               "units it reads are barred from the other sets",
-    "provisional_on": "Story 9.8, which owns the split. This is a provisional "
-                      "split decision made on its behalf because a fit cannot "
-                      "be computed without one, and the three rules below "
-                      "bind 9.8 wherever it starts reading",
+    "provisional_on": "Story 9.8, which owns the split, because a fit cannot "
+                      "be computed without a tuning set and 9.8 has not run. "
+                      "The three rules below bind it wherever it starts "
+                      "reading",
     "rules_that_bind_the_split_story": [
         {"rule": "the tuning set may be WIDENED only before held-out "
                  "allocation",
@@ -299,11 +318,12 @@ class LCG:
     """
 
     def __init__(self, seed):
-        if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
-            raise Refusal("a_shape_is_not_one_this_tool_declares",
-                          "a seed is a non-negative whole number and %r is "
-                          "not one" % (seed,))
-        self.state = seed & (LCG_MODULUS - 1)
+        if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0 \
+                or seed >= LCG_MODULUS:
+            raise Refusal("a_seed_is_not_a_seed",
+                          "a seed is a non-negative whole number below %d and "
+                          "%r is not one" % (LCG_MODULUS, seed))
+        self.state = seed
 
     def next_u32(self):
         self.state = (LCG_MULTIPLIER * self.state
@@ -621,7 +641,7 @@ def trackable_fraction(required, delay_buckets):
     """
     if not isinstance(delay_buckets, int) or isinstance(delay_buckets, bool) \
             or delay_buckets < 0:
-        raise Refusal("a_fitted_range_has_no_source_statistic",
+        raise Refusal("a_delay_is_not_a_delay",
                       "a delay of %r buckets is not a delay. This function "
                       "takes the delay because no committed record carries "
                       "one" % (delay_buckets,))
@@ -643,13 +663,17 @@ def untrackable_by_construction(required, run_length):
     The claim a sub-delay shape makes is about its OWN parameter: at a delay
     equal to the shape's excursion length, no run of that length outlasts it.
     Checked by computing the trackable fraction at that delay and asserting
-    the excursion contributes none of it.
+    the excursion contributes none of it: every bucket inside a trackable run
+    belongs to a run strictly LONGER than `run_length`, so a shape whose own
+    excursion is `run_length` long contributes nothing to that fraction
+    however many such excursions it carries.
     """
-    lengths = [length for _value, length in runs_of(required)]
+    runs = runs_of(required)
+    lengths = [length for _value, length in runs]
     if run_length not in lengths:
         return False
-    return all(length <= run_length for length in lengths
-               if length == run_length)
+    inside = sum(length for length in lengths if length > run_length)
+    return trackable_fraction(required, run_length) * len(required) == inside
 
 
 # ---------------------------------------------------------------------------
@@ -785,11 +809,14 @@ def draw_level(capacity_table, lcg, first_band=0, last_band=None,
     bands = bounded_bands(capacity_table)
     if last_band is None:
         last_band = len(bands) - 1
-    floor = margin if not_below is None else max(margin, not_below)
-    usable = [(i, max(lo + floor, lo + margin), hi - margin)
+    # `not_below` is an ABSOLUTE capacity-unit floor, not a band-relative
+    # offset: `generate_ramp` derives it from the fitted slope against the
+    # table's fixed-point scale, which says nothing about where a band starts.
+    floor = (lambda lo: lo + margin if not_below is None
+             else max(lo + margin, not_below))
+    usable = [(i, floor(lo), hi - margin)
               for i, lo, hi in bands
-              if first_band <= i <= last_band
-              and hi - margin >= max(lo + floor, lo + margin)]
+              if first_band <= i <= last_band and hi - margin >= floor(lo)]
     if not usable:
         raise Refusal("a_level_has_no_band_interior_to_be_drawn_from",
                       "none of the %d bounded band(s) in the offered table is "
@@ -1301,8 +1328,14 @@ def compare_floor_identifications(whole_trace, sub_range):
 # The fit itself. Reads `Datasets/`, so it is NOT on the gate's path.
 # ---------------------------------------------------------------------------
 
-def sub_range_window(record, repo_root=None):
-    """The declared sub-range as one contiguous window, cut and re-aggregated.
+def sub_range_window(record, repo_root=None, units=None):
+    """The requested units of the sub-range as one window, cut and re-aggregated.
+
+    `units` defaults to the whole declared sub-range. Whatever is passed, the
+    window spans EXACTLY those units: a caller narrowing the fit to a few days
+    gets a window of a few days, not the full fourteen measured under a
+    narrower name. The units must be contiguous, because one window cannot
+    span a gap and this function cuts one.
 
     Cut through `extract.cut_window` -- the one cutter -- and re-aggregated
     through `characterize.Series.reaggregate`, which sums. Nothing here
@@ -1313,7 +1346,14 @@ def sub_range_window(record, repo_root=None):
     structure = record.get("day_structure") or {}
     rows = {row["day"]: row for row in structure.get("rows") or []}
     units = check_units_are_inside_the_sub_range(
-        record["trace_key"], TUNING_SUB_RANGE["units"])
+        record["trace_key"],
+        TUNING_SUB_RANGE["units"] if units is None else units)
+    units = sorted(units)
+    if units != list(range(units[0], units[0] + len(units))):
+        raise Refusal("a_fit_reads_outside_the_tuning_sub_range",
+                      "units %r are not contiguous, and one window cannot "
+                      "span a gap. Ask for a contiguous run, or one fit per "
+                      "run" % (units,))
     native = characterize.dig(record, "resolution.native_bucket_seconds")
     for unit in units:
         row = rows.get(unit)
@@ -1511,7 +1551,7 @@ def fit(trace_key, width_seconds, units=None, repo_root=None,
                       "%r is not one of the committed characterization "
                       "records (%s)" % (trace_key, ", ".join(sorted(records))))
     record = records[trace_key]
-    _native, minute, first, span = sub_range_window(record, repo_root)
+    _native, minute, first, span = sub_range_window(record, repo_root, units)
     block = characterize.series_block(minute)
     floored = characterize.floor_identification(minute)
     whole = characterize.dig(
@@ -1579,17 +1619,17 @@ def regenerate(generation, fits_dir=None):
     NATIVE-width counts, so the validator compares them against the carried
     ones without ever reading the committed series.
     """
-    for field in ("seed", "shape", "capacity_table", "reaggregation_factor"):
+    for field in ("seed", "shape", "parameters", "capacity_table",
+                  "reaggregation_factor"):
         if field not in generation:
-            raise Refusal("a_shape_is_not_one_this_tool_declares",
+            raise Refusal("a_generation_block_is_incomplete",
                           "the `generation` block carries no %r, so the "
                           "series cannot be regenerated from it" % field)
     produced = generate(generation["shape"], generation["seed"],
                         generation["capacity_table"], fits_dir,
                         generation.get("width_seconds", FIT_WIDTH_SECONDS))
-    if generation.get("parameters") is not None and \
-            generation["parameters"] != produced["parameters"]:
-        raise Refusal("a_shape_is_not_one_this_tool_declares",
+    if generation["parameters"] != produced["parameters"]:
+        raise Refusal("regenerated_parameters_disagree",
                       "the file carries parameters %r and re-running the "
                       "generator on its own seed draws %r. The parameters are "
                       "a function of the seed and the fitted ranges; a file "
@@ -1899,6 +1939,23 @@ def table(headers, rows):
 
 
 def sentence(text):
+    """The sibling tools' rule: capitalise the first letter, nothing else.
+
+    `extract.py`, `characterize.py`, `criteria.py` and `vocabulary.py` all
+    render a declared clause this way, and a seventh document that lower-cased
+    its sentence starts would read as a different component's.
+    """
+    text = str(text).strip()
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith(".") else text + "."
+
+
+def clause(text):
+    """A stored clause rendered as the CONTINUATION of a lead-in.
+
+    Terminated like a sentence but not capitalised, because the lead-in is the
+    start of the sentence. `sentence` is for a clause rendered standalone.
+    """
     text = str(text).strip()
     return text if text.endswith(".") else text + "."
 
@@ -1943,9 +2000,9 @@ def render_report(fits, gate=None):
               % (sub["trace_key"], sub["axis_form"], sub["first_unit"],
                  sub["last_unit"], sub["unit_count"],
                  sentence(sub["chosen_how"])), "",
-              sentence(sub["fixed_before"]), "",
-              "**This is a provisional split decision made on another "
-              "story's behalf.** %s" % sentence(sub["provisional_on"]), ""]
+              "**Fixed before** %s" % clause(sub["fixed_before"]), "",
+              "**This is a provisional split decision made on behalf of** %s"
+              % clause(sub["provisional_on"]), ""]
     lines += ["### Three rules this binds the split story to", ""]
     lines += table(["Rule", "Why"],
                    [[r["rule"], r["why"]]
@@ -2130,10 +2187,21 @@ def render_report(fits, gate=None):
                   sentence(gate["conclusion"]), ""]
 
     lines += ["## What this tool refuses", "",
-              "A refusal is an exit with a message, never a warning. Each key "
-              "below is raised by this tool; the five the shipped scenario "
-              "validator raises are in the section above, quoted from the "
-              "validator itself.", ""]
+              "A refusal is an exit with a message, never a warning. Every "
+              "key below is raised by **this tool**."]
+    if gate:
+        published = sorted({r["refusal_key"] for r in gate["routes"]})
+        lines += ["The keys the **shipped scenario validator** returns are a "
+                  "different set and none of them is below: the %d the gate "
+                  "section above exercises (%s) are quoted from the validator "
+                  "itself, and every refusal that validator declares -- "
+                  "including the four of the synthetic branch's five that no "
+                  "route here reaches -- is graded against the hand-written "
+                  "manifest by `test_scenario_schema.py` and by "
+                  "`test_generate.py`'s branch cases, not here."
+                  % (len(published),
+                     ", ".join("`%s`" % key for key in published))]
+    lines += [""]
     lines += ["| Key | Why |", "|---|---|"]
     for key in sorted(REFUSAL_KEYS):
         lines.append("| `%s` | %s |" % (key, REFUSAL_KEYS[key]))

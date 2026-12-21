@@ -377,7 +377,8 @@ All three are properties of the **table** meeting the fit, and each is published
 smoothed over.
 
 **The cascade, in the order the Design Notes advised.** Characterization record first
-(`114a010f…` → `75f26b34…`), then the schema (`f43a2018…` → `95fd5c35…`), then one re-stamp,
+(`114a010f…` → `75f26b34…`), then the schema (`f43a2018…` → `95fd5c35…`, and a second time to `fdca9668…` when the
+review fixes added a refusal key), then one re-stamp per move,
 then the manifest by hand. 44 of 49 vectors named the stale record hash and were re-registered
 with recomputed body hashes by a one-off script applying the schema's own documented recipe
 (`--stamp` refuses a body-hash edit by design, which is the point). `criteria.json` and
@@ -396,6 +397,66 @@ a zeroed schema hash.
 ## Spec Change Log
 
 ## Review Triage Log
+
+One review layer ran (`blind-hunter`, finding floor 10, fourteen findings filed). Every
+finding carries one row. Verdicts are this session's, rendered at the cited location after
+reading past the changed lines; the layer's own ordering carried no severity.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| 1 | `--unit` is validated then discarded, so a restricted fit measures all fourteen days | medium | Confirmed at `generate.py:1506-1514`: `fit()` resolves and checks `units`, then calls `sub_range_window(record, repo_root)`, which re-derives `units` from `TUNING_SUB_RANGE["units"]` at `:1310-1316` and never sees the argument. The committed records are unaffected (they were fitted over the full range) but the option cannot change the output | patch |
+| 2 | `untrackable_by_construction` is a tautology and its docstring describes a computation it does not perform | medium | Confirmed at `generate.py:640-654`: `all(length <= run_length for length in lengths if length == run_length)` filters to lengths equal to `run_length` then asserts they are `<=` it, so the body reduces to `run_length in lengths`. No trackable fraction is computed, though the docstring says one is. The repository's own pitfall about tests that assert almost nothing | patch |
+| 3 | The content predicates and `MINIMUM_TRACKABLE_FRACTION` reach no committed artifact | low | Confirmed that `trackable_fraction`, `is_constant_throughout`, `untrackable_by_construction` and the 0.5 constant have no caller in `generate.py` (grep: definitions only). But decision C requires the declaration be "checked by a **content** test", not published, and those tests exist and bite. Publishing the measured fraction would add record fields and a report table — more than a direct correction | rejected (low; fix adds published surface no decision requires) |
+| 4 | `generate.py`'s `sentence()` never capitalises, unlike all four sibling tools, so FITS.md publishes lowercase sentence starts | low | Confirmed: `generate.py:1901-1903` appends a full stop only; `extract.py:2423-2425` upper-cases the first character, as do `characterize.py`, `criteria.py` and `vocabulary.py`. Fix is adopting the sibling implementation — a direct correction, so the low-rejection rule does not apply | patch |
+| 5 | Two stored clauses are rendered as standalone sentences and read as fragments | low | Confirmed: `FITS.md:15` begins "any range was computed." with no subject, from `TUNING_SUB_RANGE["fixed_before"]`; `provisional_on` restates its own bold lead-in | patch |
+| 6 | The same defect in the schema renderer leaves `SCHEMA.md` ending a paragraph with a subject-less sentence | low | Confirmed at `SCHEMA.md:51`: the paragraph ends "Which branch of the self-containment rule runs." Grouped with row 5 — one defect (a clause stored to read mid-sentence, rendered standalone) at two sites | patch |
+| 7 | FITS.md says the validator's five refusals are quoted above, where three are shown and one is among the five | medium | Confirmed at `FITS.md:163` / `generate.py:2134`: the gate section publishes three routes; of their keys only `a_generated_series_is_not_declared_as_one` is one of the five synthetic-branch keys. The count is hard-coded and nothing grades it, so a published document states something false | patch |
+| 8 | A `generation` block with no `parameters` passes the synthetic self-containment branch | medium | Confirmed at `generate.py:1582` (required fields omit `parameters`) and `:1589` (compared only `if ... is not None`); `test_generate.py:964-974` iterates exactly the four-field list, so the omission is untested. The series comparison still bites, so this is not a full bypass — but it is the omission attack the story closes for the kind/`generation` pair, left open one level down | patch |
+| 9 | `--audit` does not branch on `window.kind`, so a generated scenario would be re-cut from the fitted trace's archive | medium | Confirmed at `scenario_schema.py:2646-2678`: the audit path validates then calls `extract.recut_source_window` unconditionally. A `generated_shape` carries the fitted trace's `source_read` and `first_bucket_epoch_utc: 0` by design, so with an archive present the audit reports a false disagreement. Latent today (no scenario file is writable) and reachable as soon as 9.14's ladder lands | patch |
+| 10 | The floor identification's whole-rate uniqueness refusal cannot fire at the shipped scan band | low | Confirmed: `FLOOR_SCAN_COUNTS = (30, 100)` and `characterize.py:554-556` builds candidates from `range(1, high // bucket_seconds + 1)`, which is `range(1, 2)` at 60 s — only 60 counts is ever enumerated. The published conclusion is still correct, since the window 53..67 excludes 120 regardless. Widening the band changes measurement configuration | rejected (low; conclusion sound, fix is more than a direct correction) |
+| 11 | Nothing asserts a fitted endpoint is not the whole-trace figure — the central claim of the sub-range declaration | medium | Confirmed: `DeclaredPathsResolve` checks only that declared paths resolve; no test compares a fitted endpoint against the same leaf of `series.60s`. Verified by hand that the code is correct today (sub-range floored p90 `0.288959` vs whole-trace `0.180875`), so this is a verification gap, not a live defect — but it is the gap the story's own acceptance criterion names | patch |
+| 12 | The "FIRST fourteen" rationale is published prose and graded nowhere | low | Confirmed: no test asserts day 6 is the front. The claim itself is **true** — the committed record's day rows give days 1-4 zero buckets covered and day 5 only 1,783 of 86,400 — so this is an ungraded true claim. Test-only direct addition | patch |
+| 13 | Three refusals are raised under keys describing something else, and their tests assert only that `Refusal` was raised | medium | Confirmed: `generate.py:303` raises `a_shape_is_not_one_this_tool_declares` for a bad seed; `:625` raises `a_fitted_range_has_no_source_statistic` for a bad delay; `regenerate` reuses the shape key twice. `test_generate.py:366-369` and `:853-856` use bare `assertRaises(generate.Refusal)`, so the mis-keying passes. `LCG.__init__` also masks a seed with `& (LCG_MODULUS - 1)` rather than refusing one at or above 2**32 | patch |
+| 14 | `not_below` is applied as a band-relative offset, not the absolute level floor its docstring and the ramp describe | medium | Confirmed at `generate.py:769-790`: `floor = max(margin, not_below)` then `lo + floor`, while `generate_ramp:926` passes an absolute `rises_from = ceil(1/slope) + 1`. Correct only because the ramp is confined to `last_band=0` on a fixture table whose first edge is near zero; on a ladder whose first edge is not, it over-restricts the draw and can raise a spurious `a_level_has_no_band_interior_to_be_drawn_from`. The `max(lo + floor, lo + margin)` term is also dead, since `floor >= margin` by construction | patch |
+| 15 | `test_characterize.py` unpacks the new third return value and asserts nothing about it | low | Confirmed at `test_characterize.py:210,235`: both call sites now unpack `floored` and never assert it; `reference_floor` and `floor_identification` live in `characterize.py` but are graded only in `test_generate.py`. Filed by the layer as an observation rather than a finding; logged and routed with the rest | patch |
+
+No finding routed to `intent_gap` or `bad_spec`, so no loopback: none of the fourteen is
+caused by an incomplete or wrong non-frozen section, and the two rejected rows are rejected
+on their own refutation rather than on scope. `review_loop_iteration` therefore stays at 0.
+
+### All twelve `patch` rows closed, 2026-12-22
+
+| # | What was changed |
+|---|---|
+| 1 | `sub_range_window(record, repo_root=None, units=None)` — `fit` passes the list it resolved and the window spans exactly those units. Non-contiguous units are refused, because one window cannot span a gap. Verified against the archive: `--fit worldcup98 60 --unit 6 --unit 7` now **refuses** (`the identification window 30..100 touches the scan band`) instead of silently measuring fourteen days — the floor cannot be identified over two days at the shipped scan band, which is the honest outcome and leaves the committed records untouched. |
+| 2 | `untrackable_by_construction` now computes the trackable fraction at the shape's own excursion length and asserts the excursion contributes none of it. Graded by a case with runs `[2, 2, 3]` where membership and the fraction claim differ. |
+| 3, 10 | Rejected as filed; unchanged. |
+| 4 | `sentence()` adopts the sibling implementation (capitalise, then terminate), and a new `clause()` terminates without capitalising for a clause that continues a bold lead-in. `FITS.md` regenerated. |
+| 5 | `fixed_before` renders as "**Fixed before** any range was computed."; `provisional_on` reworded so it no longer restates its own lead-in. Regenerated. |
+| 6 | `window_kinds.selects` renders inside "What the kind selects is …". `SCHEMA.md` regenerated. |
+| 7 | The refusal-section preamble is derived from `gate["routes"]`: it names the keys actually published (three), says they are the validator's, and says where the other four of the synthetic branch's five are graded. |
+| 8 | `--audit` refuses a `generated_shape` file under its own new key `a_generated_scenario_has_no_source_to_audit` before reaching `recut_source_window`. Honestly scoped in the suite and in the manifest: the guard sits after `--audit`'s own `validate`, and **no generated document validates today**, so the predicate, the declaration and "nothing reaches the re-cut" are graded while the end-to-end case is left to whichever story first makes a scenario writable. |
+| 9 | `regenerate` requires `parameters` and refuses a missing field under `a_generation_block_is_incomplete`; the test's field list covers it. |
+| 11 | Two cases: the pinned pair (sub-range `0.288959` against the record's whole-trace `0.180875`) and a sweep asserting **no** floored endpoint equals its own whole-trace leaf. |
+| 12 | `test_the_front_is_where_the_fully_covered_days_start` derives the earliest run of fourteen fully covered days from the record's own day rows and asserts it is the declared first unit, plus that days 1..5 are not all fully covered. |
+| 13 | Four new declared keys — `a_seed_is_not_a_seed`, `a_delay_is_not_a_delay`, `a_generation_block_is_incomplete`, `regenerated_parameters_disagree` — all published in `FITS.md`'s refusal table. A seed at or above 2**32 is refused rather than masked, with a case that 0 and 2**32 are not the same series under two names. Both bare `assertRaises` calls now assert `.key`. |
+| 14 | `not_below` is compared against the candidate directly (`max(lo + margin, not_below)`) and the dead term is gone. |
+| 15 | Both `test_characterize.py` call sites assert the floored count, and each gained a floored companion case — including the one-sided check that the floor is read off the **reference** bucket, which a floor on the later bucket would fail. |
+
+Cascade cost of these fixes: the schema hash moved a second time
+(`95fd5c35…` → `fdca9668…`) for the new refusal key and the renderer change, so all 49
+vectors were re-stamped again. `--stamp` refused
+`refuse-edited-after-registration.json` exactly as designed; its schema hash was
+hand-edited (safe: the registration block is outside the content hash) and
+`refuse-schema-hash-mismatch.json` was skipped so its 64 zeroes survive. Both still refuse
+with their own keys. One manifest row was hand-written for the new `--audit` key; the vector
+count stays 49.
+
+**Not a review finding, and still open:** frozen decision A states the reproduction window as
+55-65 counts where the measurement gives 53-67 (whole trace) and 49-69 (sub-range). The fix
+is an edit to human-owned frozen intent, which this build may not make and which the triage
+rules exclude from findings. Recorded as a dated finding in the Design Notes above and in
+`FITS.md`'s convention table, and gated by containment rather than by equality.
 
 ## Design Notes
 

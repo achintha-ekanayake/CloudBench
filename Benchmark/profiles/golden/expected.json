@@ -438,6 +438,12 @@
       "refusal_key": "regeneration_disagrees_with_the_carried_series",
       "graded_by": "the suite perturbs one raw count of the assembled synthetic document at a known index and re-registers it, so the content hash is not what refuses it, then asserts the refusal names that bucket and neither an earlier nor a later one. This is the synthetic branch\u0027s own teeth: without it the branch could regenerate and compare nothing.",
       "why_no_file": "the pre-perturbation document is generated rather than committed, and a vector carrying the perturbed series would be a file whose content hash the suite would have to maintain by hand on every schema revision."
+    },
+    {
+      "matrix_row": "A generated scenario offered to --audit -- refused, because --audit re-cuts a window from the source archive and a generated shape was never cut from one.",
+      "refusal_key": "a_generated_scenario_has_no_source_to_audit",
+      "graded_by": "test_generate.py asserts the key is declared and published in SCHEMA.md, that self_containment_branch -- the predicate the guard dispatches on -- returns generated_shape for an assembled synthetic document, and that --audit on one never prints the audited line. The guard sits after --audit\u0027s own validate call and NO generated document validates today, so the end-to-end case is deliberately not claimed: it belongs with whichever story first makes a scenario writable.",
+      "why_no_file": "a vector for it would have to be a generated scenario that validates, and none does -- the earlier layers refuse one, which is the gate FITS.md publishes against the shipped validator. A file that could not be accepted far enough to reach this check would be graded by the layer that refused it instead."
     }
   ]
 }

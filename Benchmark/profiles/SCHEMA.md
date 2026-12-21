@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `95fd5c3536006eddc877a7cda44d7d796e8d7709a4a95190849fee921976572d`.
+Registered under content hash `fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -48,7 +48,7 @@ A consumer that re-derives these has computed something else and may not report 
 - **Why not a digest:** A digest of the source window proves the recipe exists; it never proves the recipe was followed. That is the difference between a value computed and a value published.
 - **Two branches:** A scenario is a real-trace window or a generated shape, and `provenance.window.kind` says which. The recomputation of the capacity-unit series from the carried raw counts runs on BOTH branches and is not weakened for either: it is arithmetic over the file and needs nothing outside it. What differs is the first link of the chain -- where the raw counts came from.
 
-The branch is selected from `provenance.window.kind`, whose declared kinds are `real_trace_window`, `generated_shape`. An absent kind reads as `real_trace_window`, because every scenario written before the generated kind existed is a real-trace window, so an absent kind reads as that branch rather than reclassifying files nobody edited. An UNKNOWN kind is refused, which is a different fact from an absent one. Which branch of the self-containment rule runs.
+The branch is selected from `provenance.window.kind`, whose declared kinds are `real_trace_window`, `generated_shape`. An absent kind reads as `real_trace_window`, because every scenario written before the generated kind existed is a real-trace window, so an absent kind reads as that branch rather than reclassifying files nobody edited. An UNKNOWN kind is refused, which is a different fact from an absent one. What the kind selects is which branch of the self-containment rule runs.
 
 ### The synthetic branch: regeneration from the seed
 
@@ -215,6 +215,7 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 
 | Key | Raised when |
 |---|---|
+| `a_generated_scenario_has_no_source_to_audit` | `--audit` re-cuts a window from the source archive, and a generated shape was never cut from one. Its self-containment is checked by REGENERATION, in the gate, on every checkout -- so auditing it against the trace it was fitted to would compare a synthetic series with real counts and report a disagreement that means nothing |
 | `a_generated_series_is_not_declared_as_one` | the file carries a `generation` block and does not declare the generated kind. Both directions are refused: a rule forbidding only the first is one a file satisfies by dropping the declaration |
 | `a_path_that_opens_is_not_a_record_that_resolves` | a dependency is offered a file path instead of a resolved record kind. Records resolve by kind against a closed registry |
 | `a_synthetic_scenario_cannot_be_regenerated` | the file's `(seed, shape, parameters)` could not be run back through the generator -- the generator is unreachable, or the shape or the parameters are not ones it declares. A series that cannot be regenerated is refused rather than accepted on its own word |
