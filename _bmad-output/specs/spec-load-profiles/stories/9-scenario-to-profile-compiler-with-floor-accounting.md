@@ -81,7 +81,7 @@ context: []
 - [ ] `Benchmark/profiles/test_profiles.py:788` -- widen the `golden/` autoscaler sweep from `.json` to include the new `.yaml` -- every existing golden sweep filters `.json`, so the expected profile would silently escape the thirteen-surface check.
 - [ ] `Benchmark/Makefile` -- add `test_compile.py` to `check-profiles` and extend the target's description and skip notice.
 - [ ] `Benchmark/profiles/README.md` -- document the compiler, the floor accounting, that the compiled profile is generated output, that CAP-7's labelled-control-stage clause is unexercised, and that one of the three accepted vectors is uncompilable because the runner cannot hold a zero rate.
-- [ ] `_bmad-output/implementation-artifacts/deferred-work.md` -- append two entries: the runner's inability to express a quiet stage (`rate > 0`, `main.go:571-593`), owned by the runner's own spec per CAP-7; and CAP-7's unexercised control-stage clause, which needs a declared schema field first -- a finding recorded nowhere is a finding lost.
+- [x] `_bmad-output/implementation-artifacts/deferred-work.md` -- **already filed 2026-12-22, do not duplicate**: the quiet-stage determination (entry 126) and CAP-7's unexercised control-stage clause (entry 127).
 
 **Acceptance Criteria:**
 - Given a committed accepted vector, when compiled twice into separate files, then both equal the hand-written expected profile byte for byte.
@@ -92,6 +92,12 @@ context: []
 - Given `python3` is absent, when `check-profiles` runs, then it prints the skip notice and exits 0.
 
 ## Implementation Notes
+
+**Do these three before writing any code — this spec was approved while Story 9.7 was still in flight (2026-12-22).**
+
+1. **Update the branch.** `feature/scenario-to-profile-compiler` was cut from `development` at `6bff2fb`, which carries only 9.7's *spec freeze* (PR #49), not its implementation. Merge the current `development` in once 9.7 has landed, and resolve against 9.7's files rather than around them.
+2. **Revalidate the schema contract before trusting this spec's line numbers.** Every claim here was read on 2026-12-22. Re-confirm, because 9.7 may move them: `anchoring.source_counts_per_capacity_unit` is still `{numerator, denominator}`; `scenario_schema.REFUSAL_KEYS` and the `== 11` exemption-length assertion at `test_scenario_schema.py:815` still hold; `COMMITTED_TOOLS` at `:54` still lists four tools; `test_profiles.py:788` is still the `golden/` sweep; and `scenario-schema.json`'s content hash has not moved. **If the schema's content hash moved, stop** — the three accepted golden vectors carry it inside their hashed bodies and would all refuse `content_hash_mismatch`, which is a human decision on a registered artifact, not an implementation fix.
+3. **Synchronise `sprint-status.yaml`.** `9-9-scenario-to-profile-compiler-with-floor-accounting` still reads `backlog` and should be `in-progress` when work starts. It was left untouched deliberately: 9.7's session held that file dirty in the main checkout and the `9-7` and `9-9` keys sit two lines apart, so editing it here would have forced a merge conflict over one line of bookkeeping.
 
 ## Spec Change Log
 
