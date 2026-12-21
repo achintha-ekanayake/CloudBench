@@ -66,6 +66,12 @@ KNOWN_SCENARIO_SCHEMA_VERSIONS = (1,)
 SCHEMA_VERSION = 1
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# The repository root, as one named constant rather than an inline expression
+# at each use. `--audit` is the only path that resolves an archive path under
+# it, and a test that exercises that path must be able to point it somewhere
+# the archive is NOT -- otherwise the test passes for a different reason on a
+# machine that happens to hold the 31 GB, and the gate reads it.
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 RECORDS_DIR = os.path.join(HERE, "characterization")
 VOCABULARY = os.path.join(HERE, "vocabulary.json")
 CRITERIA = os.path.join(HERE, "criteria.json")
@@ -2427,6 +2433,7 @@ def main(argv=None):
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
         try:
+            import characterize
             import extract
         except ImportError as exc:
             print("REFUSED: the window arithmetic `--audit` re-cuts with "
@@ -2439,15 +2446,18 @@ def main(argv=None):
             doc = json.load(open(args.audit, encoding="utf-8"))
             _validate_path(args.audit, records, vocabulary, schema_hash)
             record = records[doc["provenance"]["trace_key"]]
-            require_archive(record, os.path.dirname(os.path.dirname(HERE)))
-            recut = extract.recut_source_window(
-                doc, record, os.path.dirname(os.path.dirname(HERE)))
+            require_archive(record, REPO_ROOT)
+            recut = extract.recut_source_window(doc, record, REPO_ROOT)
             compared = audit_raw_counts(doc, recut)
             print("audited %s: %d raw buckets agree with the window re-cut "
                   "from the source through extract.cut_window"
                   % (args.audit, compared))
             return 0
-        except (Refusal, extract.Refusal) as exc:
+        except (Refusal, extract.Refusal, characterize.Refusal) as exc:
+            # `characterize.Refusal` is a third, unrelated class: the readers
+            # the re-cut goes through raise it, and without it here a
+            # malformed or truncated archive file surfaces as a traceback
+            # rather than as a named refusal.
             print("REFUSED: %s" % exc, file=sys.stderr)
             return 1
 

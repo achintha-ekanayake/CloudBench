@@ -60,6 +60,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6520937
@@ -220,6 +221,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6996297
@@ -380,6 +382,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6653442
@@ -540,6 +543,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6703449
@@ -700,6 +704,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6949051
@@ -860,6 +865,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6856453
@@ -1020,6 +1026,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6828035
@@ -1180,6 +1187,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6591354
@@ -1340,6 +1348,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6772302
@@ -1500,6 +1509,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6805850
@@ -1660,6 +1670,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6715947
@@ -1820,6 +1831,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7158091
@@ -1980,6 +1992,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7170188
@@ -2140,6 +2153,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6824160
@@ -2300,6 +2314,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6646515
@@ -2460,6 +2475,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6868797
@@ -2620,6 +2636,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6816618
@@ -2780,6 +2797,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6956240
@@ -2940,6 +2958,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7562725
@@ -3100,6 +3119,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7412525
@@ -3260,6 +3280,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6985953
@@ -3420,6 +3441,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6903473
@@ -3580,6 +3602,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6620008
@@ -3740,6 +3763,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6715886
@@ -3900,6 +3924,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6739708
@@ -4060,6 +4085,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7423533
@@ -4220,6 +4246,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7054263
@@ -4380,6 +4407,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6992144
@@ -4540,6 +4568,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6751900
@@ -4700,6 +4729,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6803482
@@ -4860,6 +4890,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6613781
@@ -5020,6 +5051,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6690561
@@ -5180,6 +5212,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7049841
@@ -5340,6 +5373,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6804389
@@ -5500,6 +5534,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6663386
@@ -5660,6 +5695,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6860698
@@ -5820,6 +5856,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6785112
@@ -5980,6 +6017,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6651574
@@ -6140,6 +6178,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6791932
@@ -6300,6 +6339,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7096891
@@ -6460,6 +6500,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6705825
@@ -6620,6 +6661,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6540755
@@ -6780,6 +6822,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6428645
@@ -6940,6 +6983,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6416890
@@ -7100,6 +7144,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6528131
@@ -7260,6 +7305,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6763490
@@ -7420,6 +7466,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6976115
@@ -7580,6 +7627,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7433077
@@ -7740,6 +7788,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6561164
@@ -7900,6 +7949,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6311331
@@ -8060,6 +8110,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6361331
@@ -8220,6 +8271,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6249189
@@ -8380,6 +8432,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6329093
@@ -8540,6 +8593,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6698814
@@ -8700,6 +8754,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6398135
@@ -8860,6 +8915,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6497644
@@ -9020,6 +9076,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6707245
@@ -9180,6 +9237,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6545036
@@ -9340,6 +9398,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6572076
@@ -9500,6 +9559,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6531406
@@ -9660,6 +9720,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6833667
@@ -9820,6 +9881,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6543943
@@ -9980,6 +10042,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6294587
@@ -10140,6 +10203,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6425864
@@ -10300,6 +10364,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6321861
@@ -10460,6 +10525,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6332761
@@ -10620,6 +10686,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6346047
@@ -10780,6 +10847,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6760009
@@ -10940,6 +11008,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6629139
@@ -11100,6 +11169,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6369303
@@ -11260,6 +11330,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6406645
@@ -11420,6 +11491,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6242798
@@ -11580,6 +11652,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6464088
@@ -11740,6 +11813,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6729538
@@ -11900,6 +11974,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 7164073
@@ -12060,6 +12135,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6637654
@@ -12220,6 +12296,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6511448
@@ -12380,6 +12457,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6684347
@@ -12540,6 +12618,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6480706
@@ -12700,6 +12779,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6276648
@@ -12860,6 +12940,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6522787
@@ -13020,6 +13101,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6894330
@@ -13180,6 +13262,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6810159
@@ -13340,6 +13423,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6469261
@@ -13500,6 +13584,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6368936
@@ -13660,6 +13745,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6537725
@@ -13820,6 +13906,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6283302
@@ -13980,6 +14067,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6669157
@@ -14140,6 +14228,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": true,
       "window_p05": 6955817
@@ -14300,6 +14389,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6506424
@@ -14460,6 +14550,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6326612
@@ -14620,6 +14711,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "3600s",
       "whole_trace_floor": 6562442,
       "window_is_at_or_above_it": false,
       "window_p05": 6376246
@@ -15134,7 +15226,7 @@
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "e9e52c3ce89dc41223a6df37d1540b1692d0faed77300ce394044dcd5a018af6",
+  "content_sha256": "d009bac65ba0895ea1a1b89ac2be892148ae485d256a5c15a2dbd36251984f0b",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },
@@ -15162,27 +15254,35 @@
    "what_it_is": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere."
   },
   "conclusion": "no corpus scenario file is writable by anyone until the capacity ladder lands. This story therefore emits candidate records; the emission step runs this same function against the real table and writes no new arithmetic",
+  "epoch_claim_limitation": null,
+  "first_bucket_is_a_bucket_index": null,
   "routes": [
    {
     "accepted": false,
+    "band_table_reached": false,
     "offered_at": "Benchmark/profiles/scenarios/tuning/wikipedia-pageviews--day-1--1782864000.json",
     "refusal_key": "missing_required_field",
     "refusal_message_verbatim": "the file carries no 'behaviour_label'",
-    "route": "the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label`"
+    "route": "the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label`",
+    "what_happened": "the band table was NOT reached: the schema refused this document at an earlier layer, with `missing_required_field`"
    },
    {
     "accepted": false,
+    "band_table_reached": true,
     "offered_at": "Benchmark/profiles/scenarios/tuning/wikipedia-pageviews--day-1--1782864000.json",
     "refusal_key": "fixture_capacity_table_outside_the_golden_vector_directory",
     "refusal_message_verbatim": "replica_bands.derived_from is flagged a fixture and the file is at 'Benchmark/profiles/scenarios/tuning/wikipedia-pageviews--day-1--1782864000.json', outside the golden-vector directory. A fixture is a test vector, not a measurement, and the flag and the path are both checked so neither alone admits one",
-    "route": "the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes"
+    "route": "the same document carrying a placeholder label, to reach the band table: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes",
+    "what_happened": "the band table was reached and this is its refusal"
    },
    {
     "accepted": false,
+    "band_table_reached": true,
     "offered_at": "Benchmark/profiles/scenarios/tuning/wikipedia-pageviews--day-1--1782864000.json",
     "refusal_key": "derived_from_claims_a_record_that_does_not_exist",
     "refusal_message_verbatim": "replica_bands.derived_from claims record kind 'capacity_ladder' without flagging a fixture, and that record does not exist: it is step 4 of the calibration order and has not been measured. Capacity means sustainable throughput under the declared SLO, never maximum achievable throughput, so the SLO threshold (step 3) has to land first and it has not either",
-    "route": "the same table with the fixture flag dropped, so the file claims the capacity ladder itself"
+    "route": "the same table with the fixture flag dropped, so the file claims the capacity ladder itself",
+    "what_happened": "the band table was reached and this is its refusal"
    }
   ]
  },

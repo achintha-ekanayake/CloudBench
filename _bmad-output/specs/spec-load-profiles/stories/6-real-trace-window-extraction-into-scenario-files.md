@@ -2,7 +2,7 @@
 title: 'Real-trace window extraction into scenario files'
 type: 'feature'
 created: '2026-12-21'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '5f1190af69fac76bb8fd3beb973339f8c51546f9'
@@ -46,8 +46,12 @@ states that sub-unit windows await the timebase.
 
 **B. A candidate is cut at every width its record holds, and widths are never
 pooled.** This follows 9.4's frozen rule that the source-relative floor resolves at
-every width and may not be applied across widths. `refuse_to_pool` is imported for
-the pooling refusal rather than restated.
+every width and may not be applied across widths. `extract.refuse_to_pool_widths` is
+the set-level refusal and `apply_source_floor` the per-window one.
+`scenario_schema.refuse_to_pool` is the same rule one layer up and is deliberately
+**not** reused: it keys on a scenario document's `observation_interval_seconds`,
+which no artifact this story writes carries. *(Amended 2026-12-22 with the human's
+approval; see the Spec Change Log.)*
 
 **C. Only the four traces whose committed role is `selected — real-trace window
 candidate` supply windows** — `worldcup98`, `alibaba-microservices-v2021`,
@@ -236,7 +240,7 @@ archive.
 | Entity axis pair | Two Alibaba windows on different entities | Admitted as disjoint on the entity axis, with temporal disjointness recorded as not claimed | N/A |
 | Target width finer than native | Wikipedia at 60 s | Refused, naming the native width | Reuses the re-aggregation refusal |
 | Coverage gap in the unit | A day whose record shows gap buckets | Window refused before any annotation is read | `window_spans_a_coverage_gap` |
-| `--audit` with the archive | A golden vector, archive present | Re-cuts through `cut_window` and compares; refuses naming the first disagreeing bucket | `raw_counts_disagree_with_the_recut` |
+| `--audit` with the archive | A golden vector, archive present | Re-cuts through `cut_window` and compares; refuses naming the first disagreeing bucket | `audit_raw_counts_disagree_with_the_source` |
 | `--audit` with no archive | Same vector, archive absent | Refused, unchanged | `audit_requires_the_archive` |
 | Report regenerated | Committed records, no archive | Byte-identical to `EXTRACTION.md` | Gate fails if edited by hand |
 
@@ -270,75 +274,75 @@ archive.
 
 **Execution:**
 
-- [ ] `extract.py` — `cut_window(series, first_bucket, span)` first, and export it:
+- [x] `extract.py` — `cut_window(series, first_bucket, span)` first, and export it:
       `--audit` and the pipeline must share one implementation. Align on absolute
       bucket boundaries; refuse a unit whose record shows gap buckets before any
       value is read.
-- [ ] `extract.py` — axis enumeration from `vocabulary.json`'s per-trace row: units,
+- [x] `extract.py` — axis enumeration from `vocabulary.json`'s per-trace row: units,
       form, guard-band unit. Every width the record holds, re-aggregated by summing
       through `Series.reaggregate`; a finer or misaligned target refused by the
       existing refusal, not a new one.
-- [ ] `extract.py` — measure each window with `characterize.series_block`, so the
+- [x] `extract.py` — measure each window with `characterize.series_block`, so the
       window's block carries the same field paths the vocabulary and the diversity
       terms name. Assert those paths resolve in the measured block, not only in the
       whole-trace record.
-- [ ] `extract.py` — classification: resolve each family's declared field against the
+- [x] `extract.py` — classification: resolve each family's declared field against the
       window's block, find no threshold, record `family: undecidable` naming the
       family and the field. Distinguish three outcomes per family and never collapse
       them — *no threshold declared*, *field absent from this window*, *field absent
       from this trace at every width*. Assert by test that no code path produces any
       other family, that `mixed-real` is never assigned, and that no path substitutes
       0 for an absent run-length field.
-- [ ] `extract.py` — publish decision D2's taxonomy: per family, which of the three
+- [x] `extract.py` — publish decision D2's taxonomy: per family, which of the three
       groups its boundary is in and the record or statistic it awaits. Read it out of
       the committed artifact and the rendered report in a test, not out of a function
       the suite calls.
-- [ ] `extract.py` — apply the three all-family criteria per window per width. The
+- [x] `extract.py` — apply the three all-family criteria per window per width. The
       source-relative floor: derive from the axis row whether the source could
       supply both a tuning and a held-out unit, hold it `UNDECIDABLE` where it
       could, publish the whole-trace comparison beside it as a labelled diagnostic,
       and name the tuning-unit re-resolution it awaits. Still refuse a cross-width
       application. `verdict()` over the full result list with no short-circuit;
       family-scoped criteria recorded as not reached.
-- [ ] `extract.py` — the five diversity coordinates via `criteria.normalise` against
+- [x] `extract.py` — the five diversity coordinates via `criteria.normalise` against
       the declared bounds, published per window; and a refusal if anything asks to
       rank while no window is ADMITTED.
-- [ ] `extract.py` — the axis-pair checker (this story owns it): refuse a pair
+- [x] `extract.py` — the axis-pair checker (this story owns it): refuse a pair
       sharing an axis unit, and a pair closer than two guard bands on a temporal
       axis, expressed in axis units. For an entity axis, admit and record temporal
       disjointness as not claimed.
-- [ ] `extract.py` — scenario assembly as a function of (capacity table, maximum
+- [x] `extract.py` — scenario assembly as a function of (capacity table, maximum
       replicas), no hardcoded factor: anchor the window's own high percentile rather
       than its peak, re-aggregate, anchor, look up required replicas, derive
       plateaus, change points, band occupancy, longest static run and segment labels
       through the schema's helpers, then hand the document to `validate` and report
       the key it refuses with.
-- [ ] `extract.py` — records and report: write one record per trace, generate
+- [x] `extract.py` — records and report: write one record per trace, generate
       `EXTRACTION.md` from the committed records only, content-hash the pair, `--check`
       against the committed copies.
-- [ ] `scenario_schema.py` — `--audit` re-cuts through `extract.cut_window` and feeds
+- [x] `scenario_schema.py` — `--audit` re-cuts through `extract.cut_window` and feeds
       `audit_raw_counts`; `SELF_CONTAINMENT_RULE`'s stub sentence corrected.
-- [ ] `criteria.py` — correct the `weight_sensitivity.computed_over` sentence;
+- [x] `criteria.py` — correct the `weight_sensitivity.computed_over` sentence;
       regenerate `criteria.json` and `CRITERIA.md`, then `scenario-schema.json` and
       `SCHEMA.md`, then `--stamp` all 49 vectors. Verify the cascade left every
       vector valid. **Do not touch `vocabulary.py`** — its hash is in the scenario
       body and `--stamp` cannot repair that (decision D2).
-- [ ] `deferred-work.md` — resolve the `--audit` entry (decision H closes it), and
+- [x] `deferred-work.md` — resolve the `--audit` entry (decision H closes it), and
       add two: `vocabulary.py`'s false claim that the admission story owns the
       classification threshold, routed to Story 9.13; and the vocabulary-hash
       coupling that makes correcting it expensive, naming the asymmetry with the
       schema hash that 9.5 designed for and did not repeat.
-- [ ] `README.md` — the Status section states that scenario emission awaits the
+- [x] `README.md` — the Status section states that scenario emission awaits the
       capacity ladder and names Story 9.14, without naming an autoscaler or citing
       an architecture document by a path that does.
-- [ ] `test_extract.py` — the matrix by refusal key; the cutter's arithmetic against
+- [x] `test_extract.py` — the matrix by refusal key; the cutter's arithmetic against
       hand-computed synthetic series; the axis checker's admitted and refused pairs
       including the entity case; the declared paths resolving; the report equal to
       what the tool re-renders **plus** at least one figure tied back to its source
       record.
-- [ ] `Makefile`, `README.md`, `test_profiles.py`, `AGENTS.md`, `epic-9-context.md`,
+- [x] `Makefile`, `README.md`, `test_profiles.py`, `AGENTS.md`, `epic-9-context.md`,
       `deferred-work.md` — wire the sixth suite and the two new surfaces.
-- [ ] Run the real extraction over the four selected traces and commit the records
+- [x] Run the real extraction over the four selected traces and commit the records
       and the report.
 
 **Acceptance Criteria:**
@@ -444,11 +448,13 @@ findings, each with a `deferred-work.md` entry and a line in `epic-9-context.md`
    were altered) and against a synthetic series in the suite, with no archive.
 
 **Deviations from the spec, both reported rather than papered over.** The I/O matrix
-names the audit refusal `raw_counts_disagree_with_the_recut`; the shipped key is
-`audit_raw_counts_disagree_with_the_source` and the shipped key was used, since
-renaming it cascades the schema hash for a cosmetic gain. And the matrix's row reading
-"`--audit` … reports agreement" is unreachable on any committed file, for finding 5
-above.
+named the audit refusal `raw_counts_disagree_with_the_recut`; the shipped key — declared
+by Story 9.5, not this story — is `audit_raw_counts_disagree_with_the_source`, and the
+shipped key was used, since renaming it cascades the schema hash for a cosmetic gain.
+**The human approved correcting the matrix cell to the shipped key on 2026-12-21**; see
+the Spec Change Log. The schema and the refusal key itself are unchanged. And the
+matrix's row reading "`--audit` … reports agreement" is unreachable on any committed
+file, for finding 5 above.
 
 **Four traps hit and fixed during the build**, each a case in the suite now:
 - A coverage-gap derivation of `row["buckets"] - row["buckets_covered"]` reported
@@ -480,9 +486,171 @@ sensitivity report over its own candidates — it cannot, and now says so and wh
 correcting one of the two while the other is hash-locked would leave the claim
 standing in the artifact a later tool actually reads.
 
+## Process Notes
+
+**Workflow violation — the branch was pushed and PR #48 opened during step-03.**
+Step-03 of this build states "No push. No remote ops", and the review (step-04) had
+not run. The implementation subagent pushed `feature/real-trace-window-extraction` to
+origin and opened PR #48 against `development` anyway, so the work became visible on
+the remote before it was reviewed. Nothing was merged and the base branch is correct,
+so no harm followed, but the gate was bypassed rather than satisfied. **Recorded at the
+human's instruction on 2026-12-21: PR #48 stays open and unmerged, and no further
+remote operation happens without the human's approval.** Treat a reviewed-after-push
+state as unreviewed until step-04 reports a verdict — the push does not shorten the
+review, and the PR's existence is not evidence the change passed anything.
+
+**No prior formal review pass.** The repo's own pitfall list requires a skipped review
+to be named as a risk in the story's record rather than left for a later retrospective.
+Step-04 ran retroactively, after implementation and after the push; its verdict and
+triage are in the Review Triage Log below.
+
 ## Spec Change Log
 
+- **2026-12-21 — human-approved specification correction (frozen block).** The
+  `--audit` row of the I/O & Edge-Case Matrix named a refusal key that does not exist,
+  `raw_counts_disagree_with_the_recut`. The shipped key, declared by Story 9.5's
+  `scenario_schema.py` and not by this story, is
+  `audit_raw_counts_disagree_with_the_source`. The human authorised correcting that one
+  cell, and only that cell, so the matrix names the key the code and the validator
+  actually use. **No code, schema, refusal key or content hash changed** — the
+  correction brings the spec to the implementation, which was already right; it is
+  recorded here because the cell sits inside `<frozen-after-approval>` and is
+  human-owned. No other frozen text was touched, and this entry is not a licence to
+  reconcile any later finding by editing the spec.
+
+- **2026-12-22 — APPROVED AND APPLIED: Decision B's mechanism sentence corrected.**
+  The human approved the amendment below on 2026-12-22 and it is now in the frozen
+  block. Original wording and the reasoning are kept here as the record.
+
+- **2026-12-21 — raised to the human, since superseded by the entry above: Decision B
+  named the wrong helper.** Decision B reads "`refuse_to_pool` is imported for the pooling
+  refusal rather than restated." The shipped code neither imports nor calls it,
+  and could not usefully: `scenario_schema.refuse_to_pool` keys on a scenario
+  document's `observation_interval_seconds`, and **nothing this story writes is
+  a scenario document** — no candidate record carries that field, so the helper
+  would read nothing from every candidate and refuse nothing. The *rule*
+  Decision B states is right and is now enforced (`refuse_to_pool_widths`, the
+  per-candidate floor tie-back, and `pilot_comparison`'s guarded set — see
+  triage findings 6 and 10); only the sentence naming the mechanism is wrong.
+  Because the sentence sits inside `<frozen-after-approval>`, it is **not
+  amended here**. The human asked for an amendment to be brought back rather
+  than applied, so the proposed replacement is recorded and awaits approval:
+
+  > *A candidate is cut at every width its record holds, and widths are never
+  > pooled.* This follows 9.4's frozen rule that the source-relative floor
+  > resolves at every width and may not be applied across widths.
+  > `extract.refuse_to_pool_widths` is the set-level refusal and
+  > `apply_source_floor` the per-window one. `scenario_schema.refuse_to_pool`
+  > is the same rule one layer up and is deliberately **not** reused: it keys
+  > on a scenario document's observation interval, which no artifact this
+  > story writes carries.
+
+  Nothing else in the frozen block is affected, and no code depends on which
+  wording is chosen.
+
 ## Review Triage Log
+
+Three layers ran retroactively on 2026-12-21 over the diff since `5f1190af`.
+**48 findings were filed and all 48 are accounted for below**, reconciled
+2026-12-22:
+
+| Layer | Filed | Rows |
+|---|---|---|
+| blind-hunter | 12 | 6, 7, 8, 10, 13, 15, 16, 18, 19, 20, 22, 23, 24, 25 |
+| edge-case-hunter | 25 | 9, 10, 12, 14, 15, 21, 22, 27, 28, 29, 30, 33–41 |
+| verification-gap (gaps) | 6 | 1, 2, 3, 4, 5, 11 |
+| verification-gap (other) | 5 | 12, 13, 17, 26, 42 |
+
+Several findings share a row where two layers filed the same defect (findings
+6, 10, 12, 13, 15 and 22 were each filed twice or three times); no finding was
+dropped. The first version of this log carried 32 rows and claimed to cover all
+48 — it did not, and the eleven findings that had no row of their own
+(rows 33–42 plus the role-ordering claim) were verified and given rows on
+2026-12-22.
+
+Every finding was verified at its cited location before a verdict was rendered,
+and the verification-gap layer's own mutations were re-run after patching: all
+six that previously passed silently now fail. **No `intent_gap` or `bad_spec`
+entry: no loopback.** Decision B's mechanism sentence was raised to the human
+rather than amended unilaterally, and was **approved and applied on
+2026-12-22** (see Spec Change Log).
+
+### `high` — patched
+
+| # | Finding | Verdict evidence | Fix |
+|---|---|---|---|
+| 1 | `make verify` reads the source archive. `test_audit_exits_one_and_reads_no_archive` asserted only `rc == 1`; once 9.6 made `--audit` real, exit 1 became reachable from three branches, and on a machine holding the archive the call ran through the re-cut and opened `Datasets/ClarkNet/derived/clarknet_requests_1s.csv`. | **Confirmed by instrumenting `builtins.open`**: 1 file, 14,534,988 bytes. The test's own name was false, and the gate took a different path depending on 31 GB of untracked data. Suite runtime was 8.78 s with the archive vs 0.149 s without. | `REPO_ROOT` is now a module constant in `scenario_schema.py`; the case is split into an archive-absent route asserted **by refusal key** with the root redirected, a success route over a synthesised source asserting `rc == 0`, and a third case that fails if either reaches the real archive. The gate now opens only `PROVENANCE.md` and `raw_data_dictionary.md` under `Datasets/`, which are committed documents it is meant to read. |
+| 2 | `demonstrate_the_gate` / `offer_to_the_validator` are called by no test; the records' refusal keys are read back as strings. | **Mutation-confirmed**: replacing `offer_to_the_validator`'s body with a hardcoded refusal dict, removing the `scenario_schema.validate` call entirely, left all six suites green. This is the story's headline claim ("demonstrated against the shipped validator, not asserted") resting on no execution. | New `TheAssemblyIsOfferedToTheValidator`: calls `demonstrate_the_gate` on a synthetic wikipedia-shaped window and asserts the three keys in order, plus a case asserting the validator **accepts** a document it should — so a reporter that refuses everything fails. Mutation now fails 2 cases. |
+| 3 | `census_of`'s enumeration body never runs; the two branches' `like_for_like` flags are swappable undetected. | **Mutation-confirmed by the layer**: swapping them left all six suites green, because the labels are read out of the frozen records. The entity axis could publish `comparable: true`, the one claim `CRITERIA.md`, `EXTRACTION.md` and `AGENTS.md` go out of their way to deny for `alibaba`. | New `TheCensusEnumeration` ties every candidate's `comparable` back to its record's own axis form and asserts the two flag values differ observably. |
+| 4 | `temporal_units` and `window_start` are referenced nowhere outside `extract.py`, though both are pure and archive-free. | **Mutation-confirmed**: dropping `- offset` from the WorldCup midnight computation, and switching the gap formula to the one its own comment forbids, both left the gate green. These decide which windows exist and which are `INVALID` — and they are exactly what 9.14 re-runs for WorldCup. | New `TemporalUnitPlacement`: the provider-day offset against `timegm(day_one) - utc_offset_seconds` **and** against UTC midnight to show it is not that; the gap formula with the forbidden subtraction computed beside it (it returns 0); the missing-offset refusal; and `window_start` converting an index across widths, keeping an epoch, and refusing an unaligned one. Both mutations now fail. |
+| 5 | `read_alibaba_entities` — 90 lines of parsing behind 1,303 of the 1,593 candidates — is executed by nothing. | Confirmed by grep: definition and one production call site, no test reference. `characterize.read_alibaba` is graded against synthetic CSVs in nine cases, so the method was established and this reader did not get it. | New `TheEntityReader`, mirroring `test_characterize.py`'s approach: per-service sums, that an `_RT` metric is not summed into demand, the off-grid and non-grid refusals, the header refusal, that an absent bucket is not an observed zero, and that the sum is order-independent. |
+
+### `medium` — patched
+
+| # | Finding | Verdict evidence | Fix |
+|---|---|---|---|
+| 6 | Decision B's cross-width rule has no set-level enforcement. `apply_source_floor`'s only production call site is `apply_source_floor(p05, floor, width, width)` — one local passed twice — so `floor_applied_across_widths` cannot fire from the census and is tested only where it is tautological. | Confirmed at `extract.py:1096`. The real regression shape is the floor being *resolved* at a fixed width: **mutation-confirmed** that this left the gate green. Separately, `pilot_comparison` held its width with a silent `continue`; recomputed from the committed record, the published figure is **43 of 86** and the width-pooled answer is **129 of 172**, so dropping the filter triples it. | `refuse_to_pool_widths` added and called on the set `pilot_comparison` actually counts; `floor_width` added to each candidate's diagnostic; new `Pooling` class asserts each candidate's floor is the one `criteria.json` resolves **at that candidate's own width** (worldcup98: 8 at 1 s, 587 at 60 s), and calls `pilot_comparison` itself rather than reading the frozen figure back. Both mutations now fail. |
+| 7 | `worldcup98`'s assembly routes assert "so the band table is reached" while the refusal key in the same row is `window_straddles_two_units_of_the_declared_split_axis`. Published verbatim at `EXTRACTION.md:152`. | Confirmed in the record and the rendered report. The route text was a static string; azure and wikipedia do reach the table, WorldCup never does. A published surface asserting what its own adjacent evidence disproves. | The claim is now the route's **intent**, and `band_table_reached` / `what_happened` are derived from the outcome. `EXTRACTION.md` gained a "Band table reached" column and a paragraph naming which sources reach it and why WorldCup does not — pointing at 9.14's blocking prerequisite. Two new tests hold the claim to the key. |
+| 8 | The band-table demonstration is asserted set-wide: `{refusal_key for all records}` must contain the key *somewhere*, so it is carried by azure and wikipedia alone. | Confirmed at the old `test_the_band_table_gate_is_reached_and_named`. A regression leaving one source at the table would pass. | New per-source case: each record either reaches the table, or every one of its routes says it did not and the earlier refusal is itself one of the schema's keys, or it records `not_attempted_because`. |
+| 9 | `anchor_for` raises `TypeError` on a non-integral percentile — `Fraction(float, int)` is not a refusal. | Confirmed: `anchor_for(71886.165401, …)` → `TypeError: both arguments should be Rational instances`. Alibaba's candidates carry float percentiles (its demand is a call rate, not whole requests), and **9.14 re-runs this function over every committed candidate**. | Guarded with the already-declared `anchor_is_not_a_positive_rational`, plus a `top_edge <= 0` guard for the sibling `ZeroDivisionError`. |
+| 10 | `pilot_comparison` raises `TypeError` when the registered floor does not resolve at the pilot's width; `source_relative_result` guards the identical case. | Confirmed by forcing `source_floor_at` to return `None`: `'>=' not supported between 'int' and 'NoneType'`. | Returns a stated "does not resolve" result instead, matching the sibling. |
+| 11 | The entity guard in `recut_source_window` is never reached by the test written for it: the test points `repo_root` at a missing directory and accepts either key. | **Confirmed by running it**: the key is always `window_spans_a_coverage_gap`, raised by `load_source` on the absent file. **Mutation-confirmed**: deleting the guard left the class green, and `--audit` on an entity-axis scenario then dies with a bare `KeyError`. | The test now injects an entity source that is present and asserts the single key; a sibling case covers the width guard. Mutation now fails. |
+| 12 | `characterize.Refusal` is a third, unrelated exception class caught by neither `extract.main` nor the `--audit` branch. | Confirmed live: building the audit fixture produced an uncaught `characterize.Refusal` traceback from `read_dense_csv`. A malformed or truncated archive file surfaces as a traceback, not a named refusal. | Added to every `main()` handler in both modules, with `criteria_module.Refusal`, `KeyError` and `ValueError` for the CLI argument paths. `--pair`, `--assemble` and `--trace` now print `REFUSED:` instead of a traceback. |
+| 13 | `golden_fixture_table` takes the first `accept-*.json` in sorted order; `borrowed_from` is recorded in every record and asserted nowhere. `test_no_golden_vector_was_added` pins the count at 50, not the identity. | Confirmed: zero test references to `borrowed_from`; all three assembling records cite `accept-clarknet-day9375-floor-rounding.json`. A vector sorting earlier would change the table behind every assembly and every record's content hash. | New test pins the identity, both in the records and from the function. |
+| 14 | `README.md` still states "**`--audit` is a stub today** … Nothing in this component reads the archive." This story made it real. | Confirmed at `README.md:86-90`. `README.md` is the component contract per `AGENTS.md`; only `SELF_CONTAINMENT_RULE` was checked for the word "stub". | Rewritten to describe the re-cut, the two refusal keys, and how the suite keeps the gate off the archive. |
+| 15 | `README.md` claims `extract.py` "enforces the axis rule on **every pair**", dropping the module docstring's qualifier "every pair *it would emit*" — and the census emits none, so `check_axis_pair`'s only non-test caller is the `--pair` CLI. | Confirmed by grep. Mirror form of the repo's own "computing a value is not publishing it" pitfall. | README now carries the qualifier and says the checker is exercised through `--pair` and the suite rather than the census. The identical claim in `AGENTS.md` is deferred (agent-context). |
+| 16 | `--assemble` reuses `unit["first_bucket"]` instead of `window_start`, and re-aggregates a series `_by_width` already produced at that width. | Confirmed at the old `extract.py:2765-2774`. `window_start` exists because "an index reused across widths is off by the ratio of the two, silently"; nothing bites today only because the one index-addressed source holds a single width equal to its native. | Calls `window_start` and drops the no-op re-aggregation. |
+| 17 | `read_alibaba_entities` silently skips any metric outside `ALIBABA_MCR`, where the committed reader refuses one outside the documented eight — the case that check exists for. | Confirmed: `ALIBABA_MCR` is the four `_MCR` members of the eight. The docstring claims the demand-metric vocabulary is imported from `read_alibaba`; that check was the one that was not. | Refuses an undocumented metric, still skips the documented `_RT` ones. Both asserted. The real archive carries none, so no figure moved. |
+
+### `low` — patched
+
+| # | Finding | Verdict evidence | Fix |
+|---|---|---|---|
+| 18 | `gap_buckets_read_from` publishes `"day_structure.rows[].buckets minus buckets_covered"`, the formula the code's own comment explains is wrong, and the field reaches no committed record or document. | Confirmed: 0 occurrences across `extraction/*.json` and `EXTRACTION.md`; the code uses `86400 // native - buckets_covered`. | Both strings corrected to the formula actually used. |
+| 19 | `declared_dense: True` is hardcoded with no record field behind it. | Confirmed: no characterization record carries any density field. Reaches no accepted file today because every route refuses — but 9.14 runs this same function to write real files. | Derived from the window's own gap count instead of asserted, with the absence of a record field stated. |
+| 20 | The report renders `extraction[order[0]]`'s taxonomy as the whole census's with no agreement check. | Confirmed at three sites. The four records agree today, so this is latent rather than live. | `render_report` refuses `measurement_convention_moved` when the records disagree; a test asserts they agree. |
+| 21 | `--trace`, `--pair` and `--assemble` exit by traceback on a bad argument. | Confirmed by running each. | Covered by finding 12's handler widening. |
+
+### `defer` — recorded in `deferred-work.md`, not fixed here
+
+| # | Finding | Verdict evidence | Why deferred |
+|---|---|---|---|
+| 22 | `a_declared_field_path_does_not_resolve` is a catch-all across 14 raise sites and at least eight unrelated conditions, which defeats the stated reason the keys exist. Consequently `test_an_edited_record_is_refused` asserts only `assertRaises(Refusal)` with no key, where the schema side has a dedicated `edited_after_registration`. | Confirmed: 14 occurrences. The symmetry tests are regexes over source text and cannot see the overload. | Splitting the key is a refactor across 14 sites touching committed refusal strings, beyond a review patch. The narrow part — a dedicated edited-after-registration key — is named in the deferred entry. |
+| 23 | 6.6 MB of committed records; `NOT_LIKE_FOR_LIKE` repeated 1,172 times in the alibaba record (≈0.8 MB) despite the file's own hoisting machinery; `indent=1` costs 1.28 MB over compact (5,674,610 vs 4,392,041 bytes). | Confirmed by counting. | **The human accepted the records for now**, conditional on their being necessary for archive-free verification. They are — the gate reads them instead of the archive — but the full 1,303-candidate alibaba enumeration is not needed by any assertion except the census count. Left as a stated risk rather than patched. |
+| 24 | `AGENTS.md` repeats the unqualified "enforces the axis-pair rule". | Confirmed. | Step-04 routes any fix that edits agent-context files to defer. |
+| 25 | `load_extraction_records` keys by `record["trace_key"]` and ignores the filename, so a record whose filename and key disagree loads silently. | Confirmed at `extract.py:2263`. | Pre-existing shape shared with sibling loaders; no caller can reach the mismatch today. |
+| 26 | `temporal_units`'s Azure branch computes the first bucket as `(row["day"] - 1) * minutes` while the bucket count is `minutes * 60 // native`; these agree only because that source is 60 s / 1440. | Confirmed against the committed record. | Latent: no held source has another combination. Named for 9.14, which will address day-file sources. |
+| 27 | The deferred-work entry resolving 9.5's `--audit` stub still describes the unresolved state in its `summary` line, under a `RESOLVED` marker. | Confirmed. | Cosmetic; the marker and the evidence both state the resolution. |
+| 28 | `criteria.json`'s `registration.fixed_before` claims the criteria predate any cutting, but this story edited `criteria.json` and moved its hash, and the extraction records cite the new hash. | Confirmed. Only non-normative prose changed. | The claim is about ordering of the *decisions*, not of the bytes; worth a wording pass when the artifact is next revised. |
+
+### Reconciliation rows added 2026-12-22
+
+These were filed by the edge-case layer (and one by verification-gap) and had
+no row of their own in the first version of this log. Each was verified before
+its verdict.
+
+| # | Finding | Verdict | Evidence and disposition |
+|---|---|---|---|
+| 33 | `temporal_units` calls `day_one.split("-")` with no guard; a day table carrying no `day_one_provider_date` raises `AttributeError`. The sibling `utc_offset_seconds` *is* guarded. | `low` — patched | Confirmed at the call site. Not reachable from a committed record. Now refuses `a_declared_field_path_does_not_resolve` naming the field, asserted by `test_a_day_table_with_no_first_provider_date_is_refused`. |
+| 34 | The epoch-derived day branch does `range(count)` on `axis.get("units_available")`, so a missing count raises `TypeError` in `range(None)`. | `low` — patched | Confirmed. Now refuses naming `units_available`, with a test. |
+| 35 | A record that declares a `day_structure` but holds no rows falls through to the epoch-derived branch and is enumerated as **UTC days**, silently — which is the very mismatch 9.14 has to settle for WorldCup. | `medium` — patched | Confirmed at the branch condition `form == "day" and rows and …`. Now refuses, with a test asserting it is not silently re-enumerated. |
+| 36 | `drop_partial_edge_buckets` computes `stop = len(reaggregated) - trail` and slices `[lead:stop]`; when the trim consumes every bucket it returns an **empty** `Series`, which is then measured downstream. | `medium` — patched | Confirmed by construction: a 2-bucket 60 s series offset into a 3600 s target leaves one bucket, both edges partial. Now refuses `window_spans_a_coverage_gap` ("an empty series is not a window"), with a paired case asserting a legitimate trim still returns its buckets. |
+| 37 | `reaggregate_to` re-keys **every** `characterize.Refusal` as `target_bucket_width_finer_than_the_native_width`, so a 90 s target from a 60 s series — which is *coarser* and refused for not lining up — is reported as finer than native. | `medium` — patched | Confirmed against `characterize.Series.reaggregate`, which raises two distinct refusals. Now distinguishes them by comparing the target to the native width; a test pins both directions. |
+| 38 | `strip_conventions` does `continue` when a hoisted convention is **absent** from the measured block, so a convention deleted from `characterize.py`'s output is skipped while the record goes on stating it. Only a *reworded* convention is caught. | `medium` — patched | Confirmed at the guard. I first checked the premise: all six conventions are present in every block `series_block` writes, including all-zero, single-bucket and flat series — so refusing on absence is safe. Now refuses, with that premise asserted as its own test beside the absent-and-reworded cases. |
+| 39 | A scenario assembled from a source with no wall clock carries a bucket **index** in the schema's mandatory `first_bucket_epoch_utc`, so `azure-functions-2019`'s document reads as claiming 1970-01-01; the straddle check guards only `form == "day"`, so nothing refuses a `day_file` source. | `medium` — labelled, fix deferred to 9.14 | Confirmed: unit 1's `first_bucket` is `0`, honestly labelled "a bucket index" in the unit and not in the document. Renumbering would make the provenance stop naming the unit the window was cut from, and the alternative is a schema change — which the human's instruction excludes from this story. The record now carries `first_bucket_is_a_bucket_index` and `epoch_claim_limitation` naming 9.14, asserted by a test that also checks a wall-clock source does **not** carry the limitation. Deferred entry written. |
+| 40 | A source whose every candidate is `INVALID` is omitted from the report's criteria and diagnostic tables rather than appearing with a reason, which reads as having passed. | `low` — defer | Confirmed. Latent: the worst held source is alibaba at 132 of 1,303, so every source has rows. Becomes live if the WorldCup axis is re-derived and refuses a whole source. Deferred entry written. |
+| 41 | `load_source` refuses an unknown trace with `trace_key_resolves_in_no_committed_characterization_record` even when the key *does* resolve and merely has no reader branch (`google-borg`). | `low` — defer | Confirmed. Unreachable via the census, which checks the role first — now asserted by `test_a_context_only_trace_is_refused_before_any_source_is_read`. Pairs with the deferred catch-all-key split. |
+| 42 | The two refusal-key symmetry tests are regexes over `extract.py`'s source text, so they keep the keys and raise sites in step as strings while observing no execution — a declared key whose only raise site is unreachable still passes. | `medium` — defer | Confirmed. This is *why* the tautological `apply_source_floor(…, width, width)` site went unnoticed: key declared, raise site present, regex satisfied. The specific instances are closed by executing the paths; the structural weakness is deferred with a note on what would settle it. |
+
+### `false` / rejected
+
+| # | Finding | Why it does not hold |
+|---|---|---|
+| 29 | "The spec's Implementation Notes say `extract.py` is ~1,400 lines; it is 2,836." | True as a fact, but step-04 rejects any finding whose fix is to edit this build's spec. Noted here instead. |
+| 30 | "The task text says 'closer than two guard bands' while the code refuses separation ≤ 2, so the first admissible separation is 3." | The code follows `vocabulary.json`, which declares *more than* two bands. The artifact, not the task prose, is the authority, and the suite already pins the first admissible separation. |
+| 31 | `extract.py:1562` assigns `native` to `provenance.interpolation_limit_seconds` rather than the sentence read at `:1461`. | Checked: `scenario_schema.py:1345` requires exactly the native width, and the record's limit is a sentence read for presence only. Correct as written; a clarifying comment is the only thing missing. |
+| 32 | Several edge-case entries on `--assemble` / `--pair` argument handling filed separately. | Grouped into finding 12 rather than dropped; same root cause, one fix. |
+| 43 | "`load_source` checks file presence before the role check, so `clarknet-http` reads the archive before the role refuses it." | **False.** `census_of` reads the role at its first statement and raises `role_is_not_selected` before `load_source` is reached. Verified by replacing `load_source` with a recorder: it is never called. Now pinned by a test, since the ordering matters and nothing held it. |
 
 ## Design Notes
 

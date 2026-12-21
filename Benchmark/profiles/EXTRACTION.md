@@ -140,17 +140,20 @@ A term absent from a window is a missing measurement, not a zero: a window too s
 
 The anchoring and annotation half is written as a function of (capacity table, maximum replicas) with no hardcoded factor, and then offered to the committed validator. What comes back is the schema's own refusal, quoted verbatim:
 
-| Source | Route | The schema's refusal |
-|---|---|---|
-| `azure-functions-2019` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` |
-| `azure-functions-2019` | the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `fixture_capacity_table_outside_the_golden_vector_directory` |
-| `azure-functions-2019` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `derived_from_claims_a_record_that_does_not_exist` |
-| `wikipedia-pageviews` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` |
-| `wikipedia-pageviews` | the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `fixture_capacity_table_outside_the_golden_vector_directory` |
-| `wikipedia-pageviews` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `derived_from_claims_a_record_that_does_not_exist` |
-| `worldcup98` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` |
-| `worldcup98` | the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `window_straddles_two_units_of_the_declared_split_axis` |
-| `worldcup98` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `window_straddles_two_units_of_the_declared_split_axis` |
+| Source | Route | The schema's refusal | Band table reached |
+|---|---|---|---|
+| `azure-functions-2019` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` | no |
+| `azure-functions-2019` | the same document carrying a placeholder label, to reach the band table: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `fixture_capacity_table_outside_the_golden_vector_directory` | yes |
+| `azure-functions-2019` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `derived_from_claims_a_record_that_does_not_exist` | yes |
+| `wikipedia-pageviews` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` | no |
+| `wikipedia-pageviews` | the same document carrying a placeholder label, to reach the band table: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `fixture_capacity_table_outside_the_golden_vector_directory` | yes |
+| `wikipedia-pageviews` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `derived_from_claims_a_record_that_does_not_exist` | yes |
+| `worldcup98` | the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label` | `missing_required_field` | no |
+| `worldcup98` | the same document carrying a placeholder label, to reach the band table: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes | `window_straddles_two_units_of_the_declared_split_axis` | no |
+| `worldcup98` | the same table with the fixture flag dropped, so the file claims the capacity ladder itself | `window_straddles_two_units_of_the_declared_split_axis` | no |
+
+
+**Not every source reaches the band table, and the ones that do not are stopped for a different reason.** `worldcup98` is refused at an earlier layer, so the capacity-ladder gate is demonstrated by `azure-functions-2019`, `wikipedia-pageviews`. Reading those rows as "awaiting the ladder" would be wrong: the earlier refusal has to be settled first, and for `worldcup98` that is the day-boundary and unit-numbering mismatch between the schema's UTC day and the provider's own, which Story 9.14 carries as a blocking prerequisite.
 
 > **`missing_required_field`** — the file carries no 'behaviour_label'
 
@@ -166,9 +169,9 @@ No corpus scenario file is writable by anyone until the capacity ladder lands. T
 
 | Record | Candidates | Content hash (first 16) |
 |---|---|---|
-| `extraction/alibaba-microservices-v2021.json` | 1303 | `5cac3ed2d98f8fe7` |
-| `extraction/azure-functions-2019.json` | 14 | `c773f179b4d0a1b1` |
-| `extraction/wikipedia-pageviews.json` | 92 | `e9e52c3ce89dc412` |
-| `extraction/worldcup98.json` | 184 | `58f1cfcb97dac5d9` |
+| `extraction/alibaba-microservices-v2021.json` | 1303 | `bc76e9de7cedb6ff` |
+| `extraction/azure-functions-2019.json` | 14 | `e52fd87f478e63a7` |
+| `extraction/wikipedia-pageviews.json` | 92 | `d009bac65ba0895e` |
+| `extraction/worldcup98.json` | 184 | `81db37a7718242e8` |
 
 Each record is hashed over itself with its `registration` block removed. This document is generated from those records alone and from no archive — regenerate it, never edit it, or `check-profiles` fails.

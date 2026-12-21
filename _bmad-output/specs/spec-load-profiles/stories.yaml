@@ -375,7 +375,10 @@
     outside the golden-vector directory -- so no corpus scenario file is
     writable by anyone today. Depends on Stories 6 and 7 and on the capacity
     ladder (AD-29 step 4); blocks Stories 8, 9, 10, 11 and 12, each of which
-    presupposes scenario files on disk.
+    presupposes scenario files on disk. Carries one BLOCKING PREREQUISITE
+    inherited from Story 6: the day-boundary and unit-numbering mismatch for
+    `worldcup98`, which refuses every WorldCup window at the axis layer before
+    the capacity table is ever reached.
   spec_checkpoint: true
   invoke_dev_with: >-
     Do not start this story until the capacity ladder exists as a record a
@@ -397,3 +400,26 @@
     band edges, hence required replica counts, occupancy, run lengths,
     trackability and family classification, so windows Story 6 recorded as
     candidates may fail and ones it refused may qualify.
+
+    BLOCKING PREREQUISITE -- the WorldCup day boundary. `scenario_schema.py`
+    derives the `day` axis unit as `epoch // 86400`, i.e. a day that begins at
+    UTC midnight and is numbered in whole days since the epoch. The registered
+    vocabulary draws `worldcup98`'s axis on the PROVIDER's own day, which
+    begins at 22:00 UTC -- Story 6's committed record shows day 6 starting at
+    epoch 893973600, 79200 s into UTC day 10346. Every provider-day window
+    therefore starts in one UTC day and ends in the next, and the validator
+    refuses it with `window_straddles_two_units_of_the_declared_split_axis`
+    before any band table is read. That refusal is CORRECT given the two
+    declarations and Story 6 deliberately did not paper over it: WorldCup's
+    three assembly routes in the committed record stop at the axis layer, not
+    at the capacity ladder, and that evidence must be preserved. Settle the
+    mismatch BEFORE emitting any WorldCup scenario, and settle it as a
+    declaration question, not in the emitter: either the schema's axis
+    derivation takes the source's declared day boundary and numbering from the
+    vocabulary instead of assuming UTC midnight, or the vocabulary's axis for
+    this source is re-derived onto UTC days -- which re-cuts the windows and
+    invalidates Story 6's unit indices for this trace. Both touch a registered
+    artifact under a content hash, so both are human decisions. Until one
+    lands, `worldcup98` emits no scenario file for a reason that has nothing
+    to do with the capacity ladder, and a run that reports WorldCup as merely
+    "awaiting the ladder" is wrong.

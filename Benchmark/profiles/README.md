@@ -83,11 +83,19 @@ any disagreement naming the first disagreeing bucket. That check runs inside
 that could only check reconstruction with the 31 GB present would check nothing
 in the gate. The archive supplies only the first link of the chain — that the
 carried counts really are the source's — and `--audit` is the only path that
-may read it. **`--audit` is a stub today:** it validates the file, resolves the
-source paths the record names and refuses when they are absent, then reports
-that the re-cut itself is not implemented and exits 1. Nothing in this
-component reads the archive; the comparison the re-cut would feed is pure and
-is graded directly. Recorded in `deferred-work.md`.
+may read it. **`--audit` is real as of Story 9.6:** it validates the file,
+resolves the source paths the record names and refuses with
+`audit_requires_the_archive` when they are absent, then re-cuts the window
+through the extraction tool's own `extract.cut_window` and compares the result
+against the carried raw counts, refusing
+`audit_raw_counts_disagree_with_the_source` and naming the first disagreeing
+bucket. One implementation of the window arithmetic serves both the extraction
+and the audit, which is what keeps the audit a round-trip of the extraction
+rather than a second reader. `make verify` never passes `--audit`, and the
+suite holds that line two ways: the archive-absent route is asserted by
+refusal key with the repository root redirected, and a case asserts that
+neither audit test opens anything under `Datasets/`. `characterize.py` and
+`extract.py` are the tools that read the archive, and neither is in the gate.
 
 Demand is carried in **replica-capacity units** — one unit is one pod's
 measured *sustainable* capacity under the declared SLO, never its maximum
@@ -297,7 +305,7 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `golden/*.json` | the golden vectors: accepted scenarios and one file per refusal. Inputs, not expectations |
 | `golden/expected.json` | the **hand-written** manifest: every vector's expected outcome with the arithmetic beside it. No tool in this repository writes it |
 | `test_scenario_schema.py` | the schema half of `check-profiles` — the reconstruction arithmetic against hand-computed series, every refusal by key against the manifest, that the vector set discriminates a lookup from a multiplication, the omission attack, and independence from the runner |
-| `extract.py` | cuts one candidate window per axis unit per width, measures it with the conventions above, classifies it against the declared vocabulary, judges it against the registered criteria, computes the declared diversity coordinates, enforces the axis rule on every pair, and assembles one scenario document to show what the validator says about it. Module API plus CLI (`--check`, `--report`, `--trace`, `--assemble`, `--pair`). **Not** run by `make verify`: it reads `Datasets/`, the same split `characterize.py` set |
+| `extract.py` | cuts one candidate window per axis unit per width, measures it with the conventions above, classifies it against the declared vocabulary, judges it against the registered criteria, computes the declared diversity coordinates, enforces the axis rule on every pair it would emit (it emits none today, so the checker is exercised through `--pair` and the suite rather than by the census), and assembles one scenario document to show what the validator says about it. Module API plus CLI (`--check`, `--report`, `--trace`, `--assemble`, `--pair`). **Not** run by `make verify`: it reads `Datasets/`, the same split `characterize.py` set |
 | `extraction/<trace-key>.json` | one committed candidate record per selected trace — the gate's input, so every check over the census runs with no archive |
 | `EXTRACTION.md` | the generated census report. Regenerate it with `--report`; never edit it |
 | `test_extract.py` | the extraction half of `check-profiles` — the cutter's arithmetic against hand-computed synthetic series, the axis checker's admitted and refused pairs including the entity case, every declared path resolving in a record *and* in a measured window block, that no path can yield a named family or substitute 0 for an absent run length, the floor's undecidability conditioned on the axis rather than switched off, the assembly's refusal keys read out of the committed records, and the report equal to what the tool re-renders |

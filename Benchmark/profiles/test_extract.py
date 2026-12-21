@@ -15,11 +15,14 @@ Runs on a checkout with NO archive: every arithmetic case is a synthetic series
 and every published case reads the committed candidate records.
 """
 
+import calendar
 import copy
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from array import array
 
@@ -844,6 +847,572 @@ class Ranking(unittest.TestCase):
                              % name)
 
 
+class TheEntityReader(unittest.TestCase):
+    """`read_alibaba_entities`, graded the way `read_alibaba` already is.
+
+    90 lines of parsing behind 1,303 of the census's candidates, executed by
+    nothing until this class. `test_characterize.py`'s `AlibabaAggregate`
+    establishes the method -- a small CSV in a temp dir -- and this reader
+    simply did not get it.
+    """
+
+    HEADER = "timestamp,msname,metric,sum_value,instance_count"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def record(self, first=0, last=120000, buckets=3, native=60):
+        return {"span": {"first_timestamp_ms": first,
+                         "last_timestamp_ms": last,
+                         "buckets": buckets},
+                "resolution": {"native_bucket_seconds": native}}
+
+    def write(self, rows, header=None):
+        path = os.path.join(self.tmp, "msrtqps_by_service.csv")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write((header if header is not None else self.HEADER) + "\n")
+            for row in rows:
+                handle.write(",".join(str(c) for c in row) + "\n")
+        return path
+
+    def test_each_service_gets_its_own_series_summed_over_demand_metrics(self):
+        path = self.write([
+            (0, "svc-a", "consumerRPC_MCR", "1.000000", 1),
+            (0, "svc-a", "HTTP_MCR", "2.500000", 1),
+            (60000, "svc-a", "providerRPC_MCR", "4.000000", 1),
+            (0, "svc-b", "consumerMQ_MCR", "7.000000", 1),
+        ])
+        out = extract.read_alibaba_entities(path, self.record())
+        self.assertEqual(["svc-a", "svc-b"], sorted(out))
+        self.assertEqual([3.5, 4.0, 0.0],
+                         list(out["svc-a"]["series"].values))
+        self.assertEqual([7.0, 0.0, 0.0],
+                         list(out["svc-b"]["series"].values))
+
+    def test_a_response_time_metric_is_not_summed_into_demand(self):
+        """Which metrics are demand, not merely that some are skipped."""
+        path = self.write([
+            (0, "svc-a", "consumerRPC_MCR", "1.000000", 1),
+            (0, "svc-a", "consumerRPC_RT", "900.000000", 1),
+        ])
+        out = extract.read_alibaba_entities(path, self.record())
+        self.assertEqual([1.0, 0.0, 0.0], list(out["svc-a"]["series"].values))
+
+    def test_an_undocumented_metric_is_refused_not_dropped(self):
+        path = self.write([(0, "svc-a", "somethingElse_MCR", "1.000000", 1)])
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.read_alibaba_entities(path, self.record())
+        self.assertEqual("a_declared_field_path_does_not_resolve",
+                         caught.exception.key)
+        self.assertIn("somethingElse_MCR", caught.exception.message)
+
+    def test_an_absent_bucket_is_not_an_observed_zero(self):
+        """A service reporting in one bucket has observed ONE bucket."""
+        path = self.write([(60000, "svc-a", "HTTP_MCR", "5.000000", 1)])
+        out = extract.read_alibaba_entities(path, self.record())
+        self.assertEqual(1, out["svc-a"]["observed_buckets"])
+        self.assertEqual(3, out["svc-a"]["buckets_in_span"])
+        self.assertEqual([0.0, 5.0, 0.0], list(out["svc-a"]["series"].values))
+
+    def test_an_off_grid_timestamp_is_refused(self):
+        path = self.write([(30000, "svc-a", "HTTP_MCR", "1.000000", 1)])
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.read_alibaba_entities(path, self.record())
+        self.assertEqual("window_is_not_aligned_to_the_series_bucket",
+                         caught.exception.key)
+
+    def test_a_span_that_is_not_a_grid_is_refused(self):
+        path = self.write([(0, "svc-a", "HTTP_MCR", "1.000000", 1)])
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.read_alibaba_entities(
+                path, self.record(last=125000, buckets=3))
+        self.assertEqual("a_declared_field_path_does_not_resolve",
+                         caught.exception.key)
+        self.assertIn("grid", caught.exception.message)
+
+    def test_a_wrong_header_is_refused(self):
+        path = self.write([], header="timestamp,msname,metric")
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.read_alibaba_entities(path, self.record())
+        self.assertEqual("a_declared_field_path_does_not_resolve",
+                         caught.exception.key)
+
+    def test_the_sum_does_not_depend_on_row_order(self):
+        """The fixed-point sum is why; this asserts the property it buys."""
+        rows = [(0, "svc-a", "consumerRPC_MCR", "0.100000", 1),
+                (0, "svc-a", "HTTP_MCR", "0.200000", 1),
+                (0, "svc-a", "consumerMQ_MCR", "0.300000", 1)]
+        first = extract.read_alibaba_entities(
+            self.write(rows), self.record())["svc-a"]["series"].values
+        second = extract.read_alibaba_entities(
+            self.write(list(reversed(rows))),
+            self.record())["svc-a"]["series"].values
+        self.assertEqual(list(first), list(second))
+        self.assertEqual(0.6, round(first[0], 9))
+
+
+class TheAssemblyIsOfferedToTheValidator(unittest.TestCase):
+    """`demonstrate_the_gate` executed, not read back out of a record.
+
+    Replacing `offer_to_the_validator`'s body with a hardcoded refusal dict --
+    removing the `scenario_schema.validate` call entirely -- left all six
+    suites green. The story's headline claim is that the refusals are the
+    shipped validator's; that claim needs the validator to be called.
+    """
+
+    def setUp(self):
+        self.state = Committed.state()
+
+    def subject(self):
+        """A wikipedia-shaped window: its day axis IS UTC-aligned."""
+        records = self.state["records"]
+        record = records["wikipedia-pageviews"]
+        vocabulary = self.state["vocabulary"]
+        axis = extract.axis_row(vocabulary, "wikipedia-pageviews")
+        units = extract.temporal_units("wikipedia-pageviews", record, axis)
+        unit = units[0]
+        raw = [100 + i for i in range(unit["span_seconds"] // 3600)]
+        series = characterize.Series(
+            list(raw), 3600, first_epoch=unit["first_bucket"])
+        return (record, vocabulary, records, unit,
+                raw, extract.measure(series))
+
+    def test_the_three_routes_come_back_with_the_schema_s_own_refusals(self):
+        record, vocabulary, records, unit, raw, block = self.subject()
+        report = extract.demonstrate_the_gate(
+            "wikipedia-pageviews", record, vocabulary, records, unit,
+            "3600s", raw, block)
+        keys = [route["refusal_key"] for route in report["routes"]]
+        self.assertEqual(
+            ["missing_required_field",
+             "fixture_capacity_table_outside_the_golden_vector_directory",
+             "derived_from_claims_a_record_that_does_not_exist"], keys)
+        for route in report["routes"]:
+            self.assertFalse(route["accepted"])
+            self.assertIn(route["refusal_key"], scenario_schema.REFUSAL_KEYS)
+
+    def test_the_validator_is_really_called_and_can_accept(self):
+        """A reporter that refuses everything proves nothing.
+
+        `offer_to_the_validator` must report `accepted: true` for a document
+        the shipped validator accepts, or a hardcoded refusal is
+        indistinguishable from a real one.
+        """
+        name = next(n for n in sorted(os.listdir(scenario_schema.GOLDEN_DIR))
+                    if n.startswith("accept-"))
+        path = os.path.join(scenario_schema.GOLDEN_DIR, name)
+        with open(path, encoding="utf-8") as handle:
+            doc = json.load(handle)
+        outcome = extract.offer_to_the_validator(
+            doc, path, self.state["records"], self.state["vocabulary"])
+        self.assertTrue(outcome["accepted"], outcome)
+
+
+class TemporalUnitPlacement(unittest.TestCase):
+    """`temporal_units` and `window_start`: pure, archive-free, untested.
+
+    Both decide which windows exist and which are INVALID, and until now
+    neither was referenced outside `extract.py`. Mutating the provider-day
+    offset or the gap formula left the whole gate green, because every figure
+    they produce is read back out of the frozen records.
+    """
+
+    def worldcup_record(self, covered=86400, day_buckets=None):
+        return {
+            "trace_key": "worldcup98",
+            "resolution": {"native_bucket_seconds": 1},
+            "series": {"1s": {}},
+            "day_structure": {
+                "utc_offset_seconds": 7200,
+                "day_one_provider_date": "1998-04-26",
+                "rows": [
+                    {"day": 1, "provider_date": "1998-04-26",
+                     "buckets": 86400, "buckets_covered": 86400},
+                    {"day": 2, "provider_date": "1998-04-27",
+                     "buckets": day_buckets if day_buckets is not None
+                     else covered,
+                     "buckets_covered": covered},
+                ],
+            },
+        }
+
+    def test_the_provider_day_is_placed_at_its_own_boundary_not_utc_midnight(
+            self):
+        units = extract.temporal_units(
+            "worldcup98", self.worldcup_record(), {"axis": "day"})
+        expected = calendar.timegm((1998, 4, 26, 0, 0, 0, 0, 0, 0)) - 7200
+        self.assertEqual(expected, units[0]["first_bucket"])
+        self.assertEqual(expected + 86400, units[1]["first_bucket"])
+        # The whole point: it is NOT the UTC midnight of that date.
+        self.assertNotEqual(
+            calendar.timegm((1998, 4, 26, 0, 0, 0, 0, 0, 0)),
+            units[0]["first_bucket"],
+            "the provider's day boundary was placed at UTC midnight")
+
+    def test_a_partly_covered_day_reports_the_gaps_the_other_formula_hides(
+            self):
+        """Which formula wins, with the forbidden one computed beside it.
+
+        A partial row's `buckets` is the count it was measured over, so
+        `buckets - buckets_covered` is zero for exactly the rows that have
+        gaps. That bug cost WorldCup one INVALID day during the build.
+        """
+        record = self.worldcup_record(covered=80000)
+        units = extract.temporal_units("worldcup98", record, {"axis": "day"})
+        row = record["day_structure"]["rows"][1]
+        self.assertEqual(86400 - 80000, units[1]["gap_buckets"])
+        self.assertEqual(0, row["buckets"] - row["buckets_covered"],
+                         "the forbidden subtraction no longer returns 0, so "
+                         "this case no longer shows which formula is right")
+        self.assertIn("86400 // native_bucket_seconds",
+                      units[1]["gap_buckets_read_from"])
+
+    def test_a_day_table_with_no_utc_offset_is_refused(self):
+        record = self.worldcup_record()
+        del record["day_structure"]["utc_offset_seconds"]
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.temporal_units("worldcup98", record, {"axis": "day"})
+        self.assertEqual("a_declared_field_path_does_not_resolve",
+                         caught.exception.key)
+
+    def test_window_start_converts_an_index_across_widths(self):
+        """An index reused across widths is off by the ratio, silently."""
+        native = 60
+        unit = {"index": 1, "first_bucket": 1440}
+        coarse = characterize.Series([0] * 100, 3600)
+        self.assertIsNone(coarse.first_epoch)
+        self.assertEqual(1440 * 60 // 3600,
+                         extract.window_start(unit, coarse, native))
+        self.assertNotEqual(unit["first_bucket"],
+                            extract.window_start(unit, coarse, native))
+
+    def test_window_start_keeps_an_epoch_addressed_series_as_it_is(self):
+        unit = {"index": 1, "first_bucket": 893973600}
+        series = characterize.Series([0] * 10, 60, first_epoch=893973600)
+        self.assertEqual(893973600,
+                         extract.window_start(unit, series, 60))
+
+    def test_an_unaligned_index_is_refused_rather_than_floored(self):
+        unit = {"index": 3, "first_bucket": 7}
+        coarse = characterize.Series([0] * 10, 3600)
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.window_start(unit, coarse, 60)
+        self.assertEqual("window_is_not_aligned_to_the_series_bucket",
+                         caught.exception.key)
+
+
+class GuardsOnTheDeclaredRecord(unittest.TestCase):
+    """Each of these reached a traceback or a silent fall-through before.
+
+    None is reachable from a committed record -- they guard what a MALFORMED
+    or future record would do -- so each is driven with a record built to be
+    missing exactly one declared field.
+    """
+
+    def record(self):
+        return {
+            "trace_key": "worldcup98",
+            "resolution": {"native_bucket_seconds": 1},
+            "series": {"1s": {"first_bucket_epoch_utc": 0}},
+            "day_structure": {
+                "utc_offset_seconds": 7200,
+                "day_one_provider_date": "1998-04-26",
+                "rows": [{"day": 1, "provider_date": "1998-04-26",
+                          "buckets": 86400, "buckets_covered": 86400}],
+            },
+        }
+
+    def refusal(self, record, axis=None):
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.temporal_units("worldcup98", record,
+                                   axis or {"axis": "day"})
+        return caught.exception
+
+    def test_a_day_table_with_no_first_provider_date_is_refused(self):
+        record = self.record()
+        del record["day_structure"]["day_one_provider_date"]
+        exc = self.refusal(record)
+        self.assertEqual("a_declared_field_path_does_not_resolve", exc.key)
+        self.assertIn("day_one_provider_date", exc.message)
+
+    def test_a_declared_day_table_with_no_rows_is_refused(self):
+        """Not silently enumerated as UTC days instead."""
+        record = self.record()
+        record["day_structure"]["rows"] = []
+        exc = self.refusal(record)
+        self.assertEqual("a_declared_field_path_does_not_resolve", exc.key)
+        self.assertIn("carries no rows", exc.message)
+
+    def test_an_axis_row_with_no_unit_count_is_refused(self):
+        record = self.record()
+        del record["day_structure"]
+        exc = self.refusal(record, {"axis": "day", "units_available": None})
+        self.assertEqual("a_declared_field_path_does_not_resolve", exc.key)
+        self.assertIn("units_available", exc.message)
+
+    def test_a_trim_that_would_leave_no_whole_bucket_is_refused(self):
+        """An empty series is not a window."""
+        base = characterize.Series([1, 2], 60, first_epoch=60)
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.drop_partial_edge_buckets(base, base.reaggregate(3600))
+        self.assertEqual("window_spans_a_coverage_gap", caught.exception.key)
+        self.assertIn("none whole", caught.exception.message)
+
+    def test_a_trim_that_leaves_a_whole_bucket_returns_it(self):
+        """The guard above must not refuse every trim."""
+        base = characterize.Series([1] * 121, 60, first_epoch=60)
+        trimmed, lead, trail = extract.drop_partial_edge_buckets(
+            base, base.reaggregate(3600))
+        self.assertGreater(len(trimmed), 0)
+        self.assertEqual(1, lead)
+
+    def test_a_coarser_misaligned_width_is_not_called_finer_than_native(self):
+        """Which refusal, not merely that one fired.
+
+        90 s from a 60 s series is COARSER than native and refused for not
+        lining up; reporting it as "finer than the native width" is a false
+        statement about the caller's request.
+        """
+        base = characterize.Series([1] * 10, 60, first_epoch=0)
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.reaggregate_to(base, 90)
+        self.assertEqual("window_is_not_aligned_to_the_series_bucket",
+                         caught.exception.key)
+        with self.assertRaises(extract.Refusal) as finer:
+            extract.reaggregate_to(base, 30)
+        self.assertEqual("target_bucket_width_finer_than_the_native_width",
+                         finer.exception.key)
+
+    def test_every_hoisted_convention_is_present_in_every_block_shape(self):
+        """The premise of refusing on absence, asserted rather than assumed."""
+        for values in ([5, 3, 8, 1, 9, 2], [0, 0, 0, 0], [7], [3, 3, 3, 3, 3]):
+            block = characterize.series_block(
+                characterize.Series(list(values), 60, first_epoch=0))
+            for name, path, _reader in extract.HOISTED_CONVENTIONS:
+                node = block
+                for part in path[:-1]:
+                    self.assertIsInstance(node, dict, "%s %s" % (values, name))
+                    node = node.get(part)
+                self.assertIn(path[-1], node or {},
+                              "%s is absent from a block of %r"
+                              % (name, values))
+
+    def test_a_convention_missing_from_the_block_is_refused(self):
+        block = characterize.series_block(
+            characterize.Series([5, 3, 8, 1], 60, first_epoch=0))
+        del block["percentile_rule"]
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.strip_conventions(block)
+        self.assertEqual("measurement_convention_moved", caught.exception.key)
+
+    def test_a_reworded_convention_is_still_refused(self):
+        """The case that already worked, kept beside the new one."""
+        block = characterize.series_block(
+            characterize.Series([5, 3, 8, 1], 60, first_epoch=0))
+        block["percentile_rule"] = "something else entirely"
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.strip_conventions(block)
+        self.assertEqual("measurement_convention_moved", caught.exception.key)
+
+    def test_a_context_only_trace_is_refused_before_any_source_is_read(self):
+        """Ordering, not merely the refusal.
+
+        `clarknet-http` is `context only`. The role check must come before
+        `load_source`, or the tool opens the archive for a trace it then
+        declines to use.
+        """
+        opened = []
+        real = extract.load_source
+        extract.load_source = lambda *a, **k: opened.append(a) or {}
+        try:
+            with self.assertRaises(extract.Refusal) as caught:
+                extract.census_of("clarknet-http", Committed.state()["records"],
+                                  Committed.state()["vocabulary"],
+                                  Committed.state()["criteria"])
+        finally:
+            extract.load_source = real
+        self.assertEqual("role_is_not_selected", caught.exception.key)
+        self.assertEqual([], opened,
+                         "load_source ran for a trace the role check refuses")
+
+
+class TheCensusEnumeration(unittest.TestCase):
+    """`census_of`'s per-unit branches, driven with a synthetic source.
+
+    Before this class the only call passed a `context only` trace, which the
+    role check refused before the enumeration body ran. Swapping the two
+    branches' `like_for_like` flags left all six suites green, because the
+    labels are read back out of the frozen records.
+    """
+
+    def setUp(self):
+        self.state = Committed.state()
+
+    def test_an_entity_axis_window_is_recorded_as_not_like_for_like(self):
+        """The claim CRITERIA.md, EXTRACTION.md and AGENTS.md all deny for
+        alibaba, asserted against the code rather than the frozen record."""
+        for key, record in self.state["extraction"].items():
+            form = record["axis"]["form"]
+            for candidate in record["candidates"]:
+                for result in candidate.get("criteria") or []:
+                    if result["key"] != "minimum_traffic_source_relative":
+                        continue
+                    diagnostic = result.get("diagnostic")
+                    if not diagnostic:
+                        continue
+                    self.assertEqual(
+                        form != "entity", diagnostic["comparable"],
+                        "%s is on a %r axis and its diagnostic reports "
+                        "comparable=%r" % (key, form,
+                                           diagnostic["comparable"]))
+
+    def test_the_two_flag_values_produce_different_results(self):
+        """So a swap of the two call sites is observable at all."""
+        criteria = self.state["criteria"]
+        block = {"p05": 1, "max": 10}
+        like = extract.source_relative_result(
+            criteria, "worldcup98", "1s", block, {"answer": True},
+            like_for_like=True)
+        unlike = extract.source_relative_result(
+            criteria, "worldcup98", "1s", block, {"answer": True},
+            like_for_like=False)
+        self.assertTrue(like["diagnostic"]["comparable"])
+        self.assertFalse(unlike["diagnostic"]["comparable"])
+        self.assertNotIn("not_comparable_because", like["diagnostic"])
+        self.assertIn("not_comparable_because", unlike["diagnostic"])
+
+
+class Pooling(unittest.TestCase):
+    """Decision B: widths are cut separately and never pooled."""
+
+    def setUp(self):
+        self.state = Committed.state()
+
+    def test_a_mixed_width_set_is_refused_naming_every_width(self):
+        with self.assertRaises(extract.Refusal) as caught:
+            extract.refuse_to_pool_widths(
+                [{"width": "1s"}, {"width": "60s"}, {"width": "1s"}])
+        self.assertEqual("widths_are_never_pooled", caught.exception.key)
+        self.assertIn("1s", caught.exception.message)
+        self.assertIn("60s", caught.exception.message)
+
+    def test_a_single_width_set_is_returned(self):
+        """A guard that refuses every set is no guard."""
+        self.assertEqual(
+            "60s", extract.refuse_to_pool_widths([{"width": "60s"}] * 3))
+
+    def test_an_empty_set_carries_no_width_rather_than_refusing(self):
+        self.assertIsNone(extract.refuse_to_pool_widths([]))
+
+    def test_the_pilot_figure_is_the_one_width_answer_not_the_pooled_one(self):
+        """The regression this guard exists for, with BOTH answers computed.
+
+        `pilot_comparison` counts axis units clearing a peak-and-floor test at
+        ONE width. Dropping that restriction does not merely widen the
+        denominator: a 60 s bucket holds about sixty times the demand of a 1 s
+        bucket, so every 60 s window clears a floor drawn at 1 s. This asserts
+        WHICH of the two answers the committed record publishes, so removing
+        the width restriction fails here instead of tripling a figure.
+        """
+        record = self.state["extraction"]["worldcup98"]
+        candidates = record["candidates"]
+        published = record["pilot_comparison"]["the_registered_threshold"]
+        width = record["pilot_comparison"]["width"]
+        floor = published["p05_floor"]
+        peak_floor = published["peak_floor"]
+
+        def count(subject):
+            considered = clearing = 0
+            for candidate in subject:
+                if candidate["verdict"] == "INVALID":
+                    continue
+                considered += 1
+                peak = criteria_module.dig(candidate["measured"], "max")
+                p05 = criteria_module.dig(candidate["measured"], "p05")
+                if peak >= peak_floor and p05 >= floor:
+                    clearing += 1
+            return clearing, considered
+
+        at_width = count([c for c in candidates if c["width"] == width])
+        pooled = count(candidates)
+        self.assertNotEqual(
+            at_width, pooled,
+            "this source carries one width only, so the case cannot show "
+            "that pooling changes the answer")
+
+        # The committed figure.
+        figure = (published["days_clearing"], published["axis_units_measured"])
+        self.assertEqual(at_width, figure,
+                         "the published pilot figure is not the "
+                         "single-width answer")
+        self.assertNotEqual(pooled, figure,
+                            "the published pilot figure is the width-pooled "
+                            "answer")
+
+        # And the FUNCTION, recomputed here rather than read back: pinning
+        # only the frozen record leaves `pilot_comparison` free to pool, since
+        # the record was written before any such change.
+        fresh = extract.pilot_comparison(
+            self.state["records"]["worldcup98"], candidates,
+            self.state["criteria"], "worldcup98")["the_registered_threshold"]
+        self.assertEqual(
+            at_width,
+            (fresh["days_clearing"], fresh["axis_units_measured"]),
+            "pilot_comparison pooled the widths: it counted %r where the "
+            "single-width answer is %r and the pooled one is %r"
+            % ((fresh["days_clearing"], fresh["axis_units_measured"]),
+               at_width, pooled))
+
+    def test_every_candidate_s_floor_is_the_one_registered_at_its_own_width(
+            self):
+        """The per-candidate tie-back, which no test made before.
+
+        `apply_source_floor` refuses a floor from another width, but its one
+        production call site passes the window's width for both arguments, so
+        that refusal cannot fire from the census: it is tested only where it
+        is tautological. What a regression would actually look like is the
+        floor being RESOLVED at a fixed width and applied to every window.
+        This reads each candidate's own published floor back against
+        `criteria.json` at that candidate's own width, where `worldcup98`
+        resolves to 8 at 1 s and 587 at 60 s -- so such a change fails here.
+        """
+        criteria = self.state["criteria"]
+        checked = 0
+        for key, record in self.state["extraction"].items():
+            for candidate in record["candidates"]:
+                for result in candidate.get("criteria") or []:
+                    if result["key"] != "minimum_traffic_source_relative":
+                        continue
+                    diagnostic = result.get("diagnostic")
+                    if not diagnostic:
+                        continue
+                    self.assertEqual(
+                        extract.source_floor_at(criteria, key,
+                                                candidate["width"]),
+                        diagnostic["whole_trace_floor"],
+                        "%s %s carries a floor that is not the one "
+                        "criteria.json resolves at %s"
+                        % (key, candidate["candidate_id"],
+                           candidate["width"]))
+                    self.assertEqual(candidate["width"],
+                                     diagnostic["floor_width"])
+                    checked += 1
+        self.assertGreater(checked, 0, "no candidate carries a diagnostic")
+
+    def test_the_census_summary_reports_widths_separately(self):
+        """`by_width` must partition the candidates, not aggregate them."""
+        for key, record in self.state["extraction"].items():
+            census = record["census"]
+            by_width = census["by_width"]
+            self.assertEqual(
+                census["candidates_total"],
+                sum(row["candidates"] for row in by_width.values()),
+                "%s: the per-width counts do not partition the census" % key)
+            self.assertEqual(sorted(by_width), sorted(census["widths_cut"]),
+                             "%s: a width was cut and not reported" % key)
+
+
 # ---------------------------------------------------------------------------
 # Scenario assembly: the gate, read out of the committed records
 # ---------------------------------------------------------------------------
@@ -875,6 +1444,110 @@ class Assembly(unittest.TestCase):
             self.assertIn(route["refusal_key"], scenario_schema.REFUSAL_KEYS,
                           "%s names a refusal the schema does not declare"
                           % key)
+
+    def test_each_route_s_claim_matches_what_happened_to_it(self):
+        """A route may not say the band table was reached when it was not.
+
+        `worldcup98` is refused at the axis layer, before the table. The route
+        text used to assert "so the band table is reached" as a static string
+        and the record published it beside the refusal key disproving it.
+        """
+        band = set(extract.BAND_TABLE_KEYS)
+        for key, route in self.routes():
+            reached = route["refusal_key"] in band
+            self.assertEqual(reached, route["band_table_reached"],
+                             "%s: %s" % (key, route))
+            if reached:
+                self.assertIn("was reached", route["what_happened"])
+            else:
+                self.assertIn("NOT reached", route["what_happened"])
+
+    def test_the_borrowed_fixture_table_is_the_expected_vector(self):
+        """Which vector the table came from, not merely that one did.
+
+        `golden_fixture_table` takes the FIRST accepted vector in sorted order
+        carrying a flagged fixture table, so adding a vector that sorts
+        earlier would silently change the table every assembly is run
+        against -- and every record's content hash with it.
+        """
+        expected = "profiles/golden/accept-clarknet-day9375-floor-rounding.json"
+        seen = set()
+        for _key, record in self.state["extraction"].items():
+            assembly = record.get("scenario_assembly") or {}
+            table = assembly.get("capacity_table")
+            if table:
+                seen.add(table["borrowed_from"])
+        self.assertEqual({expected}, seen)
+        self.assertEqual(expected,
+                         extract.golden_fixture_table()["borrowed_from"])
+
+    def test_every_record_carries_the_same_family_boundary_taxonomy(self):
+        """The report renders ONE record's taxonomy as the whole census's."""
+        blocks = {key: json.dumps(record["family_boundary_taxonomy"],
+                                  sort_keys=True)
+                  for key, record in self.state["extraction"].items()}
+        self.assertEqual(
+            1, len(set(blocks.values())),
+            "the records disagree on the taxonomy, and the report publishes "
+            "one of them as the census's: %s" % sorted(blocks))
+
+    def test_a_source_with_no_wall_clock_labels_its_epoch_claim(self):
+        """A bucket index carried in an epoch field is labelled, not hidden.
+
+        `azure-functions-2019` publishes no wall clock, so its unit's first
+        bucket is an INDEX -- 0 for unit 1. The schema's
+        `first_bucket_epoch_utc` is a mandatory integer and carries it, so the
+        document reads as claiming 1970-01-01, and the schema's straddle check
+        runs only for the `day` axis form so nothing refuses it. 9.14 owns the
+        fix; until then the record must say so rather than imply an epoch.
+        """
+        labelled = 0
+        for key, record in self.state["extraction"].items():
+            assembly = record.get("scenario_assembly") or {}
+            if not assembly.get("routes"):
+                continue
+            form = record["axis"]["form"]
+            if form == "day_file":
+                self.assertTrue(assembly.get("first_bucket_is_a_bucket_index"),
+                                "%s publishes no wall clock and its "
+                                "assembly does not say so" % key)
+                self.assertIn("Story 9.14",
+                              assembly["epoch_claim_limitation"])
+                labelled += 1
+            else:
+                self.assertIsNone(
+                    assembly.get("epoch_claim_limitation"),
+                    "%s carries a wall clock and the limitation is stated "
+                    "anyway" % key)
+        self.assertEqual(1, labelled)
+
+    def test_each_source_either_reaches_the_band_table_or_says_why_not(self):
+        """Set-wide is not per-source.
+
+        `test_the_band_table_gate_is_reached_and_named` collects keys across
+        ALL records and asserts the band-table refusal appears somewhere, so
+        it is carried by azure and wikipedia alone and a regression leaving
+        only one source at the table would pass. This holds each source
+        individually, and names the ones that stop earlier.
+        """
+        band = set(extract.BAND_TABLE_KEYS)
+        for key, record in self.state["extraction"].items():
+            assembly = record.get("scenario_assembly") or {}
+            routes = assembly.get("routes") or []
+            if not routes:
+                self.assertIn("not_attempted_because", assembly,
+                              "%s offers no route and no reason" % key)
+                continue
+            reached = [r for r in routes if r["refusal_key"] in band]
+            if reached:
+                continue
+            # Stopped earlier: every route must say so, and the earlier
+            # refusal must itself be one of the schema's own keys.
+            for route in routes:
+                self.assertFalse(route["band_table_reached"])
+                self.assertIn("NOT reached", route["what_happened"])
+                self.assertIn(route["refusal_key"],
+                              scenario_schema.REFUSAL_KEYS)
 
     def test_the_band_table_gate_is_reached_and_named(self):
         keys = {route["refusal_key"] for _k, route in self.routes()}
@@ -1244,16 +1917,49 @@ class TheAuditRoundTrip(unittest.TestCase):
         self.assertIn("RE-CUTS", rule)
 
     def test_an_entity_axis_source_is_not_addressed_by_an_epoch(self):
+        """The entity guard itself, reached with a source that is PRESENT.
+
+        This case used to point `repo_root` at a directory with no archive and
+        accept either `window_spans_a_coverage_gap` or the entity key. It got
+        the former every time -- `load_source` refused on the absent file and
+        control never reached the entity branch -- so deleting that branch
+        left the case green while `--audit` on an entity-axis scenario died
+        with a bare KeyError instead of a named refusal.
+        """
         doc = self.doc([1, 2, 3])
         doc["provenance"]["trace_key"] = "alibaba-microservices-v2021"
         records = Committed.state()["records"]
-        with self.assertRaises(extract.Refusal) as caught:
-            extract.recut_source_window(
-                doc, records["alibaba-microservices-v2021"],
-                repo_root=os.path.join(HERE, "no-such-archive"))
-        self.assertIn(caught.exception.key,
-                      ("window_spans_a_coverage_gap",
-                       "window_is_not_aligned_to_the_series_bucket"))
+        real = extract.load_source
+        extract.load_source = lambda *a, **k: {"kind": "entity",
+                                               "entities": {}}
+        try:
+            with self.assertRaises(extract.Refusal) as caught:
+                extract.recut_source_window(
+                    doc, records["alibaba-microservices-v2021"])
+        finally:
+            extract.load_source = real
+        self.assertEqual("window_is_not_aligned_to_the_series_bucket",
+                         caught.exception.key)
+        self.assertIn("entity", caught.exception.message)
+
+    def test_a_native_width_the_source_does_not_hold_is_refused(self):
+        """The sibling guard, also unreached before this case."""
+        doc = self.doc([1, 2, 3])
+        doc["provenance"]["trace_key"] = "worldcup98"
+        doc["provenance"]["native_bucket_seconds"] = 7
+        records = Committed.state()["records"]
+        real = extract.load_source
+        extract.load_source = lambda *a, **k: {
+            "kind": "temporal",
+            "series": {"1s": characterize.Series([1, 2, 3], 1,
+                                                 first_epoch=0)}}
+        try:
+            with self.assertRaises(extract.Refusal) as caught:
+                extract.recut_source_window(doc, records["worldcup98"])
+        finally:
+            extract.load_source = real
+        self.assertEqual("target_bucket_width_finer_than_the_native_width",
+                         caught.exception.key)
 
     def test_the_archive_is_not_present_on_the_gate_s_path(self):
         """The suite runs with no archive, and nothing here reads one."""

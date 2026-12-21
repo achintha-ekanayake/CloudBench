@@ -135,6 +135,11 @@ REFUSAL_KEYS = {
         "scenario assembly is a function of (capacity table, maximum "
         "replicas) and neither is invented here. A caller offering no table "
         "is refused rather than defaulted",
+    "widths_are_never_pooled":
+        "a set-level figure was asked for over candidates cut at more than "
+        "one bucket width. Per-bucket demand scales with the width, so a "
+        "figure pooled across widths compares quantities a factor of the "
+        "widths apart. Widths are cut separately and reported separately",
     "measurement_convention_moved":
         "a convention this tool hoists out of each window's measured block no "
         "longer equals the constant `characterize.py` declares, so the "
@@ -191,7 +196,17 @@ def strip_conventions(block):
             if node is None:
                 break
         if not isinstance(node, dict) or path[-1] not in node:
-            continue
+            # NOT `continue`: every one of the six is present in every block
+            # `characterize.series_block` writes, including degenerate ones
+            # (asserted in the suite). A convention that has disappeared from
+            # the measurement would otherwise be skipped here while the record
+            # went on stating it in the hoisted block.
+            raise Refusal("measurement_convention_moved",
+                          "the measured block carries no %s, and this tool "
+                          "hoists a sentence for it into every record. A "
+                          "convention the measurement no longer writes is not "
+                          "one a record may still state"
+                          % ".".join(path))
         found = node.pop(path[-1])
         if found != conventions[name]:
             raise Refusal("measurement_convention_moved",
@@ -529,6 +544,12 @@ def drop_partial_edge_buckets(base, reaggregated):
                       "leading bucket, which cannot happen: its buckets are "
                       "counted from its own start")
     stop = len(reaggregated) - trail
+    if stop - lead <= 0:
+        raise Refusal("window_spans_a_coverage_gap",
+                      "re-aggregating to %d s leaves %d bucket(s), and "
+                      "trimming the partly covered edge(s) leaves none whole. "
+                      "An empty series is not a window"
+                      % (reaggregated.bucket_seconds, len(reaggregated)))
     first = reaggregated.first_epoch
     if first is not None:
         first = first + lead * reaggregated.bucket_seconds
@@ -548,8 +569,14 @@ def reaggregate_to(series, width_seconds):
     try:
         return series.reaggregate(width_seconds)
     except characterize.Refusal as exc:
-        raise Refusal("target_bucket_width_finer_than_the_native_width",
-                      str(exc))
+        # Two different refusals come back from `reaggregate`, and reporting
+        # both as "finer than the native width" mislabels one of them: a 90 s
+        # target from a 60 s series is COARSER than native and refused for not
+        # lining up. The message is still the one `characterize.py` writes.
+        if width_seconds < series.bucket_seconds:
+            raise Refusal("target_bucket_width_finer_than_the_native_width",
+                          str(exc))
+        raise Refusal("window_is_not_aligned_to_the_series_bucket", str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -634,6 +661,14 @@ def temporal_units(trace_key, record, axis):
     structure = record.get("day_structure") or {}
     rows = structure.get("rows") or []
     units = []
+    if form == "day" and structure and not rows:
+        # Falling through to the epoch-derived branch here would enumerate
+        # UTC days for a source that declares its own day table, silently.
+        raise Refusal("a_declared_field_path_does_not_resolve",
+                      "%s declares a `day_structure` and carries no rows, so "
+                      "the provider's own days cannot be enumerated and the "
+                      "epoch-derived days are not this source's axis"
+                      % trace_key)
     if form == "day" and rows and "buckets_covered" in (rows[0] or {}):
         # WorldCup: the provider's own day boundary, which is not UTC
         # midnight. The offset is a field of the record, never assumed.
@@ -646,6 +681,11 @@ def temporal_units(trace_key, record, axis):
                           % trace_key)
         import calendar
         day_one = structure.get("day_one_provider_date")
+        if not day_one:
+            raise Refusal("a_declared_field_path_does_not_resolve",
+                          "%s carries a day table and no "
+                          "`day_structure.day_one_provider_date`, so the "
+                          "first provider day cannot be placed" % trace_key)
         midnight = calendar.timegm(
             tuple(int(p) for p in day_one.split("-")) + (0, 0, 0, 0, 0, 0)
         ) - offset
@@ -666,7 +706,12 @@ def temporal_units(trace_key, record, axis):
                 "first_bucket": start,
                 "span_seconds": 86400,
                 "gap_buckets": gaps,
-                "gap_buckets_read_from": "day_structure.rows[].buckets minus "
+                # NOT `rows[].buckets minus buckets_covered`: a partial row's
+                # `buckets` is the count it was measured over, so that
+                # subtraction reports zero for exactly the rows that have
+                # gaps. The whole unit is a day of native buckets.
+                "gap_buckets_read_from": "86400 // native_bucket_seconds "
+                                         "minus day_structure.rows[]."
                                          "buckets_covered",
                 "coverage_sentence": row.get("coverage"),
             })
@@ -689,6 +734,11 @@ def temporal_units(trace_key, record, axis):
                 "boundary, so a whole-day unit cut from its first bucket "
                 "would straddle two days" % (trace_key, first, first % 86400))
         count = axis.get("units_available")
+        if not isinstance(count, int):
+            raise Refusal("a_declared_field_path_does_not_resolve",
+                          "%s's axis row names no integer `units_available`, "
+                          "so there is no unit count to enumerate (got %r)"
+                          % (trace_key, count))
         for i in range(count):
             units.append({
                 "index": i + 1,
@@ -724,7 +774,9 @@ def temporal_units(trace_key, record, axis):
                                    "wall clock",
                 "span_seconds": minutes * 60,
                 "gap_buckets": gaps,
-                "gap_buckets_read_from": "day_structure.rows[].buckets minus "
+                "gap_buckets_read_from": "minutes_per_day_file * 60 // "
+                                         "native_bucket_seconds minus "
+                                         "day_structure.rows[]."
                                          "buckets_covered",
                 "coverage_sentence": row.get("coverage"),
             })
@@ -855,6 +907,16 @@ def read_alibaba_entities(path, record):
             where = "row %d" % number
             stamp_text, service, metric, value_text, _count = \
                 characterize.fields(line, 5, path, where)
+            if metric not in characterize.ALIBABA_METRICS:
+                # The committed reader refuses a metric outside the
+                # documented eight; this read imports its vocabulary and must
+                # refuse the same thing. Silently dropping it is exactly the
+                # case that check exists to catch.
+                raise Refusal("a_declared_field_path_does_not_resolve",
+                              "%s: %s names metric %r, which is not one of "
+                              "the documented metrics (%s)"
+                              % (path, where, metric,
+                                 ", ".join(characterize.ALIBABA_METRICS)))
             if metric not in characterize.ALIBABA_MCR:
                 continue
             stamp = characterize.whole_number(stamp_text, path,
@@ -1102,6 +1164,10 @@ def source_relative_result(criteria, trace_key, width, block, both_halves,
     result["diagnostic"] = {
         "window_p05": p05,
         "whole_trace_floor": floor,
+        # The width the floor was RESOLVED at, carried beside the figure so
+        # that "the floor and the window are at the same width" is checkable
+        # from the committed record rather than only from this code.
+        "floor_width": width,
         "window_is_at_or_above_it": clears,
         "comparable": like_for_like,
     }
@@ -1314,6 +1380,39 @@ def coordinates_of(block, width, terms=None):
     return coords, absent
 
 
+def refuse_to_pool_widths(candidates):
+    """The single width a set-level figure may be computed over, or a refusal.
+
+    Decision B: a candidate is cut at every width its record holds and the
+    widths are NEVER pooled. `apply_source_floor` holds that line for the one
+    per-window comparison this tool makes; this is the set-level half of the
+    same rule, for any figure computed OVER a collection of candidates.
+
+    Pooling is not a theoretical hazard here. `pilot_comparison` counts the
+    WorldCup axis units clearing a peak-and-floor test at ONE width. The
+    committed record holds 92 candidates at 1 s and 92 at 60 s; the published
+    figure is 43 of 86, and the same arithmetic over both widths gives 129 of
+    172, because a 60 s bucket holds about sixty times the demand of a 1 s
+    bucket and clears a 1 s floor trivially. The figure triples if the width
+    is not held fixed, so the guard runs on the set actually counted.
+
+    `scenario_schema.refuse_to_pool` is this rule one layer up, keyed on a
+    scenario document's `observation_interval_seconds`. It is deliberately NOT
+    reused: nothing this story writes is a scenario document and none carries
+    that field, so calling it would read nothing from every candidate and
+    refuse nothing. The rule is shared; the subject is not.
+    """
+    widths = sorted({c["width"] for c in candidates if "width" in c})
+    if len(widths) > 1:
+        raise Refusal(
+            "widths_are_never_pooled",
+            "the candidates offered for one set-level figure are cut at %s. "
+            "Per-bucket demand scales with the bucket width, so pooling them "
+            "compares quantities a factor of the widths apart. The figure is "
+            "refused rather than pooled" % ", ".join(widths))
+    return widths[0] if widths else None
+
+
 def refuse_to_rank(candidates, criteria):
     """Ranking is restricted to ADMITTED windows, and none is ADMITTED."""
     admitted = [c for c in candidates if c.get("verdict") == "ADMITTED"]
@@ -1422,6 +1521,22 @@ def anchor_for(high_percentile, capacity_table, maximum_replicas, scale):
                       "rather than a figure to reconcile here"
                       % (maximum_replicas, len(edges)))
     top_edge = edges[-1]
+    if not isinstance(high_percentile, int) or isinstance(high_percentile,
+                                                          bool):
+        # `Fraction(float, int)` is a TypeError, not a refusal. Story 9.14
+        # re-runs this function over every committed candidate, and the
+        # alibaba ones carry float percentiles (its demand is a call RATE
+        # summed over services, not a count of whole requests), so this is
+        # reached there rather than hypothetically.
+        raise Refusal("anchor_is_not_a_positive_rational",
+                      "the window's %s is %r, which is not a whole count of "
+                      "requests. An exact rational anchor is built from "
+                      "integers; nothing rounds one here"
+                      % (ANCHOR_PERCENTILE, high_percentile))
+    if top_edge <= 0:
+        raise Refusal("a_band_table_was_not_supplied",
+                      "the caller's table has top band edge %r, so there is "
+                      "no positive capacity to anchor against" % top_edge)
     if high_percentile <= 0:
         raise Refusal("anchor_is_not_a_positive_rational",
                       "the window's %s is %r, so no positive rational maps "
@@ -1539,7 +1654,12 @@ def assemble_scenario(trace_key, record, vocabulary, unit, width, raw_values,
                        "span_seconds": span},
             "coverage": {"observed_buckets": len(raw_values),
                          "gap_buckets": unit.get("gap_buckets", 0),
-                         "declared_dense": True},
+                         # Derived from the window this document carries, not
+                         # asserted: a window the validity layer admitted has
+                         # no gap buckets, and that -- not a constant -- is
+                         # what makes it dense. No committed record carries a
+                         # density field for this to read instead.
+                         "declared_dense": not unit.get("gap_buckets", 0)},
         },
         "provisional": True,
         "awaiting": [
@@ -1627,6 +1747,35 @@ def golden_fixture_table(golden_dir=None):
                   "to exercise the assembly arithmetic against")
 
 
+# The two refusals that mean the band table was actually reached. A route
+# whose refusal is neither of these stopped at an earlier layer, and says so.
+BAND_TABLE_KEYS = (
+    "fixture_capacity_table_outside_the_golden_vector_directory",
+    "derived_from_claims_a_record_that_does_not_exist",
+)
+
+
+def _route(intent, outcome):
+    """One assembly route, with its claim DERIVED from what happened.
+
+    The route text used to assert "so the band table is reached" as a static
+    string. For `worldcup98` that is false -- its windows are refused at the
+    axis layer first -- and the record published the claim next to the
+    refusal key disproving it, as did `EXTRACTION.md`. The claim is now the
+    route's INTENT, and whether the table was reached is read off the result.
+    """
+    key = outcome.get("refusal_key")
+    if outcome.get("accepted"):
+        reached = "the document was accepted, so the table was reached"
+    elif key in BAND_TABLE_KEYS:
+        reached = "the band table was reached and this is its refusal"
+    else:
+        reached = ("the band table was NOT reached: the schema refused this "
+                   "document at an earlier layer, with `%s`" % key)
+    return dict(route=intent, band_table_reached=key in BAND_TABLE_KEYS,
+                what_happened=reached, **outcome)
+
+
 def demonstrate_the_gate(trace_key, record, vocabulary, records, unit, width,
                          raw_values, block):
     """Assemble, offer, and report the keys the schema refuses with.
@@ -1649,21 +1798,21 @@ def demonstrate_the_gate(trace_key, record, vocabulary, records, unit, width,
         trace_key, record, vocabulary, unit, width, raw_values, block,
         table, table["maximum_replicas"], scale=table.get("scale"),
         behaviour_label=None)
-    routes.append(dict(
-        route="the honest document: this story classified the window "
-              "`undecidable`, the schema's label vocabulary declares no such "
-              "family, so the file carries no `behaviour_label`",
-        **offer_to_the_validator(doc0, path0, records, vocabulary)))
+    routes.append(_route(
+        "the honest document: this story classified the window "
+        "`undecidable`, the schema's label vocabulary declares no such "
+        "family, so the file carries no `behaviour_label`",
+        offer_to_the_validator(doc0, path0, records, vocabulary)))
 
     doc, path = assemble_scenario(
         trace_key, record, vocabulary, unit, width, raw_values, block,
         table, table["maximum_replicas"], scale=table.get("scale"),
         behaviour_label=placeholder)
-    routes.append(dict(
-        route="the same document carrying a placeholder label, so the band "
-              "table is reached: the fixture table carried as a fixture and "
-              "filed at the corpus path the schema's naming convention fixes",
-        **offer_to_the_validator(doc, path, records, vocabulary)))
+    routes.append(_route(
+        "the same document carrying a placeholder label, to reach the band "
+        "table: the fixture table carried as a fixture and filed at the "
+        "corpus path the schema's naming convention fixes",
+        offer_to_the_validator(doc, path, records, vocabulary)))
     plain = dict(table)
     plain["derived_from"] = {k: v for k, v in table["derived_from"].items()
                              if k not in ("fixture", "fixture_reason")}
@@ -1671,14 +1820,28 @@ def demonstrate_the_gate(trace_key, record, vocabulary, records, unit, width,
         trace_key, record, vocabulary, unit, width, raw_values, block,
         plain, plain["maximum_replicas"], scale=plain.get("scale"),
         behaviour_label=placeholder)
-    routes.append(dict(
-        route="the same table with the fixture flag dropped, so the file "
-              "claims the capacity ladder itself",
-        **offer_to_the_validator(doc2, path2, records, vocabulary)))
+    routes.append(_route(
+        "the same table with the fixture flag dropped, so the file claims "
+        "the capacity ladder itself",
+        offer_to_the_validator(doc2, path2, records, vocabulary)))
     return {
         "assembled_from": {"trace_key": trace_key,
                            "axis_unit": unit["index"], "width": width,
                            "buckets": len(doc["demand"]["values"])},
+        "first_bucket_is_a_bucket_index": unit.get("first_bucket_is"),
+        "epoch_claim_limitation":
+            ("this source publishes no wall clock, so the unit's first "
+             "bucket is a bucket INDEX. The schema's "
+             "`provenance.window.first_bucket_epoch_utc` is a mandatory "
+             "integer and carries that index, which therefore reads as an "
+             "epoch it is not. The schema's straddle check runs only for the "
+             "`day` axis form, so nothing refuses it for a `day_file` source. "
+             "Recorded rather than papered over: naming it an epoch is "
+             "wrong, and renumbering it to satisfy the validator would make "
+             "the provenance stop naming the unit the window was cut from. "
+             "Settling it is a schema question and belongs to Story 9.14, "
+             "alongside the WorldCup day-boundary mismatch")
+        if unit.get("first_bucket_is") else None,
         "capacity_table": {
             "borrowed_from": table["borrowed_from"],
             "what_it_is": table["derived_from"].get("fixture_reason"),
@@ -1933,11 +2096,25 @@ def pilot_comparison(record, candidates, criteria, trace_key):
         return None
     width = "%ds" % rule["resolution_seconds"]
     floor = source_floor_at(criteria, trace_key, width)
+    if floor is None:
+        # `source_relative_result` guards the identical case and this did not,
+        # so an unresolvable floor arrived at `p05 >= None` as a TypeError
+        # rather than as this component's own "it does not resolve" answer.
+        return {"what_is_compared": "nothing: the registered floor resolves "
+                                    "at no %s for %s, so the comparable "
+                                    "figure the pilot asked for cannot be "
+                                    "computed" % (width, trace_key),
+                "width": width,
+                "the_registered_threshold": None}
+    # The set this figure is counted over, established as ONE width before a
+    # single candidate is read. A silent `continue` filter is what the guard
+    # replaces: drop it and the published count triples with nothing failing.
+    at_this_width = [c for c in candidates
+                     if c["width"] == width and c["verdict"] != "INVALID"]
+    refuse_to_pool_widths(at_this_width)
     considered = 0
     clearing = 0
-    for candidate in candidates:
-        if candidate["width"] != width or candidate["verdict"] == "INVALID":
-            continue
+    for candidate in at_this_width:
         considered += 1
         peak = criteria_module.dig(candidate["measured"], "max")
         p05 = criteria_module.dig(candidate["measured"], "p05")
@@ -2365,6 +2542,16 @@ def render_report(extraction):
         "Publishing which group each is in is this story's job; choosing the "
         "numbers is the family-classification story's.")
     parts.append("")
+    # The taxonomy is rendered from ONE record as the whole census's, so the
+    # records have to agree on it first. A disagreement is a refusal, not a
+    # silent choice of whichever record sorts first.
+    taxonomies = {key: canonical(rec["family_boundary_taxonomy"])
+                  for key, rec in extraction.items()}
+    if len(set(taxonomies.values())) > 1:
+        raise Refusal("measurement_convention_moved",
+                      "the committed records disagree on the family boundary "
+                      "taxonomy (%s), and this report publishes one record's "
+                      "as the census's" % ", ".join(sorted(taxonomies)))
     groups_seen = extraction[order[0]]["family_boundary_taxonomy"]["groups"]
     for name in sorted(groups_seen):
         parts.append("- **`%s`** — %s."
@@ -2588,9 +2775,34 @@ def render_report(extraction):
                 "`%s`" % key,
                 route["route"],
                 "`%s`" % route.get("refusal_key", "accepted"),
+                "yes" if route.get("band_table_reached") else "no",
             ))
     if rows:
-        parts.append(table(["Source", "Route", "The schema's refusal"], rows))
+        parts.append(table(["Source", "Route", "The schema's refusal",
+                            "Band table reached"], rows))
+        parts.append("")
+        reached = sorted({key for key in order
+                          for route in ((extraction[key].get(
+                              "scenario_assembly") or {}).get("routes") or [])
+                          if route.get("band_table_reached")})
+        stopped = sorted({key for key in order
+                          if (extraction[key].get("scenario_assembly") or {}
+                              ).get("routes") and key not in reached})
+        if stopped:
+            parts.append(
+                "**Not every source reaches the band table, and the ones "
+                "that do not are stopped for a different reason.** %s "
+                "%s refused at an earlier layer, so the capacity-ladder gate "
+                "is demonstrated by %s. Reading those rows as \"awaiting the "
+                "ladder\" would be wrong: the earlier refusal has to be "
+                "settled first, and for `worldcup98` that is the day-boundary "
+                "and unit-numbering mismatch between the schema's UTC day and "
+                "the provider's own, which Story 9.14 carries as a blocking "
+                "prerequisite."
+                % (", ".join("`%s`" % k for k in stopped),
+                   "is" if len(stopped) == 1 else "are",
+                   ", ".join("`%s`" % k for k in reached) or "no source"))
+            parts.append("")
         quoted = False
         for key in order:
             if quoted:
@@ -2683,7 +2895,8 @@ def main(argv=None):
         records = load_records()
         vocabulary = load_vocabulary()
         criteria = load_criteria()
-    except (Refusal, scenario_schema.Refusal, OSError) as exc:
+    except (Refusal, scenario_schema.Refusal, characterize.Refusal,
+            criteria_module.Refusal, OSError) as exc:
         print("REFUSED: %s" % exc, file=sys.stderr)
         return 1
 
@@ -2741,7 +2954,7 @@ def main(argv=None):
             if is_temporal_axis(axis["axis"]):
                 unit_a, unit_b = int(unit_a), int(unit_b)
             result = check_axis_pair(vocabulary, axis, unit_a, unit_b)
-        except Refusal as exc:
+        except (Refusal, KeyError, ValueError) as exc:
             print("REFUSED: %s" % exc, file=sys.stderr)
             return 1
         print(json.dumps(result, indent=1, sort_keys=True, ensure_ascii=False))
@@ -2768,14 +2981,19 @@ def main(argv=None):
                                       "resolution.native_bucket_seconds")
             raw = cut_window(source["series"]["%ds" % native],
                              unit["first_bucket"], unit["span_seconds"])
-            series = reaggregate_to(source["series"][width],
-                                    int(width[:-1]))
-            block = measure(cut_window(series, unit["first_bucket"],
-                                       unit["span_seconds"]))
+            # `window_start`, exactly as the census does it: a unit index at
+            # the native width addresses a re-aggregated series differently,
+            # and reusing it is off by the ratio of the two SILENTLY. The
+            # re-aggregation the old code did here was also a no-op, since
+            # `_by_width` already produced this series at `width`.
+            series = source["series"][width]
+            first = window_start(unit, series, native)
+            block = measure(cut_window(series, first, unit["span_seconds"]))
             report = demonstrate_the_gate(trace_key, record, vocabulary,
                                           records, unit, width,
                                           list(raw.values), block)
-        except (Refusal, scenario_schema.Refusal, KeyError) as exc:
+        except (Refusal, scenario_schema.Refusal, characterize.Refusal,
+                criteria_module.Refusal, KeyError, ValueError) as exc:
             print("REFUSED: %s" % exc, file=sys.stderr)
             return 1
         print(json.dumps(report, indent=1, sort_keys=True, ensure_ascii=False))
@@ -2821,7 +3039,8 @@ def main(argv=None):
             path = write_record(built)
             print("   wrote %s (%d candidates)"
                   % (path, built["census"]["candidates_total"]))
-        except (Refusal, scenario_schema.Refusal) as exc:
+        except (Refusal, scenario_schema.Refusal, characterize.Refusal,
+                criteria_module.Refusal, KeyError, ValueError) as exc:
             print("REFUSED %s: %s" % (trace_key, exc), file=sys.stderr)
             rc = 1
     if rc == 0:

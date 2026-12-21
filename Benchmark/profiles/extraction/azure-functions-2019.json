@@ -60,6 +60,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": false,
       "window_p05": 115998
@@ -222,6 +223,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 123270
@@ -384,6 +386,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 125071
@@ -546,6 +549,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 134684
@@ -708,6 +712,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 120452
@@ -870,6 +875,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": false,
       "window_p05": 116727
@@ -1032,6 +1038,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": false,
       "window_p05": 113377
@@ -1194,6 +1201,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 121178
@@ -1356,6 +1364,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 123617
@@ -1518,6 +1527,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 127884
@@ -1680,6 +1690,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 120916
@@ -1842,6 +1853,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": true,
       "window_p05": 122168
@@ -2004,6 +2016,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": false,
       "window_p05": 117746
@@ -2166,6 +2179,7 @@
     {
      "diagnostic": {
       "comparable": true,
+      "floor_width": "60s",
       "whole_trace_floor": 118907,
       "window_is_at_or_above_it": false,
       "window_p05": 115279
@@ -2682,7 +2696,7 @@
   "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
  },
  "registration": {
-  "content_sha256": "c773f179b4d0a1b190f27eb9ca5398774f8eeae3b56ac821b4d2374df5915ca2",
+  "content_sha256": "e52fd87f478e63a783e83123e4af98c02c642657473438c5dd28d99c67c0f3ba",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_trace": "a candidate record is a census of one source. Pooling four sources under one hash would make a re-run over one trace move the other three, and the sources are read from four different archives at four different costs"
  },
@@ -2710,27 +2724,35 @@
    "what_it_is": "A TEST FIXTURE, not a measurement. These edges are invented numbers chosen so that a band lookup and a ceil(units) multiplication disagree over a stated range, which is the only way the lookup rule can be graded before the measured capacity ladder exists. They are not a capacity table, not a per-replica throughput figure, not a statement about this benchmark's application or its harness, and they are never quoted as capacity anywhere."
   },
   "conclusion": "no corpus scenario file is writable by anyone until the capacity ladder lands. This story therefore emits candidate records; the emission step runs this same function against the real table and writes no new arithmetic",
+  "epoch_claim_limitation": "this source publishes no wall clock, so the unit's first bucket is a bucket INDEX. The schema's `provenance.window.first_bucket_epoch_utc` is a mandatory integer and carries that index, which therefore reads as an epoch it is not. The schema's straddle check runs only for the `day` axis form, so nothing refuses it for a `day_file` source. Recorded rather than papered over: naming it an epoch is wrong, and renumbering it to satisfy the validator would make the provenance stop naming the unit the window was cut from. Settling it is a schema question and belongs to Story 9.14, alongside the WorldCup day-boundary mismatch",
+  "first_bucket_is_a_bucket_index": "a bucket index: this source publishes no wall clock",
   "routes": [
    {
     "accepted": false,
+    "band_table_reached": false,
     "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
     "refusal_key": "missing_required_field",
     "refusal_message_verbatim": "the file carries no 'behaviour_label'",
-    "route": "the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label`"
+    "route": "the honest document: this story classified the window `undecidable`, the schema's label vocabulary declares no such family, so the file carries no `behaviour_label`",
+    "what_happened": "the band table was NOT reached: the schema refused this document at an earlier layer, with `missing_required_field`"
    },
    {
     "accepted": false,
+    "band_table_reached": true,
     "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
     "refusal_key": "fixture_capacity_table_outside_the_golden_vector_directory",
     "refusal_message_verbatim": "replica_bands.derived_from is flagged a fixture and the file is at 'Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json', outside the golden-vector directory. A fixture is a test vector, not a measurement, and the flag and the path are both checked so neither alone admits one",
-    "route": "the same document carrying a placeholder label, so the band table is reached: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes"
+    "route": "the same document carrying a placeholder label, to reach the band table: the fixture table carried as a fixture and filed at the corpus path the schema's naming convention fixes",
+    "what_happened": "the band table was reached and this is its refusal"
    },
    {
     "accepted": false,
+    "band_table_reached": true,
     "offered_at": "Benchmark/profiles/scenarios/tuning/azure-functions-2019--day_file-1--0.json",
     "refusal_key": "derived_from_claims_a_record_that_does_not_exist",
     "refusal_message_verbatim": "replica_bands.derived_from claims record kind 'capacity_ladder' without flagging a fixture, and that record does not exist: it is step 4 of the calibration order and has not been measured. Capacity means sustainable throughput under the declared SLO, never maximum achievable throughput, so the SLO threshold (step 3) has to land first and it has not either",
-    "route": "the same table with the fixture flag dropped, so the file claims the capacity ladder itself"
+    "route": "the same table with the fixture flag dropped, so the file claims the capacity ladder itself",
+    "what_happened": "the band table was reached and this is its refusal"
    }
   ]
  },
