@@ -183,9 +183,16 @@ test-race: ## Run the Go tests under -race
 	go test -race $(GO_PKGS)
 
 # The five targets below test the Python tools that decide what may be quoted.
-# check-profiles alone runs nine suites. The count is graded against the
-# recipe's actual suite list by test_compile.py's and test_split.py's Wiring
-# cases, and by test_generate.py's, which reads the list rather than a word.
+# check-profiles alone runs ten suites. The count is graded against the
+# recipe's actual suite list -- never against a bare word -- by the Wiring
+# cases of test_generate.py, test_compile.py, test_split.py and
+# test_classification.py. All four derive the number from the list; TWO of
+# them -- test_compile.py and test_split.py -- carried a hardcoded literal
+# beside the derivation until Story 9.13 removed both, which is the
+# stale-count defect this component kept hitting. test_classification.py also
+# asserts the direction a derivation cannot see: every test_*.py in profiles/
+# must appear in this recipe, since a forgotten suite would simply lower the
+# derived count and agree with itself.
 # `go test` never sees them, and a grader that passes everything is
 # indistinguishable from no grader.
 #
@@ -214,8 +221,8 @@ check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }; \
 	cd conformance && python3 test_e1.py
 
-check-profiles: ## Test the load-profile invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction, the synthetic shape generator, the scenario-to-profile compiler and the split assignment
-	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction, the synthetic shape generator, the scenario-to-profile compiler and the split assignment are unverified in this run)"; exit 0; }; \
+check-profiles: ## Test the load-profile invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction, the synthetic shape generator, the scenario-to-profile compiler, the split assignment and the family classification boundaries
+	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction, the synthetic shape generator, the scenario-to-profile compiler, the split assignment and the family classification boundaries are unverified in this run)"; exit 0; }; \
 	cd profiles || exit 1; rc=0; \
 	python3 test_profiles.py || rc=1; \
 	python3 test_characterize.py || rc=1; \
@@ -226,4 +233,5 @@ check-profiles: ## Test the load-profile invariants, the characterization tool, 
 	python3 test_generate.py || rc=1; \
 	python3 test_compile.py || rc=1; \
 	python3 test_split.py || rc=1; \
+	python3 test_classification.py || rc=1; \
 	exit $$rc

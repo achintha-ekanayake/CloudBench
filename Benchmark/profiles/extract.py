@@ -228,6 +228,14 @@ def strip_conventions(block):
 # WHICH boundary is missing for WHICH reason is itself a measurable finding,
 # and publishing it is this story's job. Choosing the numbers is not: that is
 # Story 9.13's, which exists because this taxonomy showed the gap had no owner.
+#
+# UPDATE 2026-12-22: Story 9.13 landed and read this taxonomy rather than
+# restating it. A family boundary DECLARATION now exists -- `classification.py`
+# and `classification.json`, ten clause sets -- and not one of its clauses
+# resolves, so "every family measures to `undecidable`" is still the measured
+# outcome and these records are correct as committed. 9.13 deliberately did
+# not re-run this census; read `CLASSIFICATION.md` for which clause awaits
+# what.
 # ---------------------------------------------------------------------------
 
 BOUNDARY_GROUPS = {

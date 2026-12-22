@@ -8,10 +8,35 @@ exactly the skew registration exists to prevent.
 
 This tool **declares and derives; it does not threshold, classify, cut or
 admit.** It names the behaviour each family is scored on and the committed
-record field that behaviour is read from. The numeric threshold that behaviour
-must clear belongs to the window-admission story and appears nowhere here --
-not as a default, not as an example, not in a comment. `check_no_thresholds`
-is the check that keeps that true, and `test_vocabulary.py` gives it teeth.
+record field that behaviour is read from. The numeric boundary that behaviour
+must clear belongs to `classification.py` (Story 9.13) and appears nowhere
+here -- not as a default, not as an example, not in a comment.
+`check_no_thresholds` is the check that keeps that true, and
+`test_vocabulary.py` gives it teeth.
+
+CORRECTED 2026-12-22. This docstring used to say the boundary "belongs to the
+window-admission story", which was never true: Story 9.4 declared only the
+seven *admission* criteria and its frozen Never-list excluded classifying a
+window, so until Story 9.13 the family boundary was owned by no story at all --
+a gap Story 9.6's census found by applying the vocabulary and publishing the
+`family_boundary_taxonomy` block instead of filling it. The owner is now
+`classification.py`, which declares all ten families as clause sets.
+
+Two things that sentence's twin still owes, and why this edit is free of them.
+A module docstring is NOT part of the hashed body, so correcting it moves no
+content hash and re-stamps nothing. The same claim inside `registered_as()`
+(`declares_no_thresholds`, below) IS in the body: correcting that moves
+`vocabulary.json`'s hash, which every scenario records as
+`provenance.vocabulary_content_sha256` *inside its own* hashed body, so all 49
+golden vectors would need re-stamping and the three hand-transcribed hashes in
+their hand-written manifest re-transcribing by hand. (The manifest is not
+named here on purpose: `test_scenario_schema.py` refuses any tool in the
+repository that mentions it, because a tool that can write it is a tool the
+manifest no longer grades -- and the check cannot tell prose from a write.) `check_no_thresholds`'s
+refusal message carries the phrase too; that one is not published into the
+artifact either, so it costs only a `test_vocabulary.py` assertion. The
+in-body sentence is the whole of the migration debt and it is deliberately
+left unpaid here.
 
 Unlike `characterize.py`, this tool **does** run inside `make verify`: its
 input is the committed records under `characterization/`, not the 31 GB audit

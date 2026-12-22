@@ -43,9 +43,10 @@ report `CHARACTERIZATION.md`. Every trace now carries a terminal role, so the
 recorded-disagreements table below is empty.
 
 The schema, the criteria file, the window extraction, the **synthetic shape
-generator**, the **scenario-to-profile compiler** and the **split assignment**
-have landed. What is already binding is everything in this file: the role
-vocabulary, the audit path, and the measurement conventions below.
+generator**, the **scenario-to-profile compiler**, the **split assignment** and
+the **family classification boundaries** have landed. What is already binding
+is everything in this file: the role vocabulary, the audit path, and the
+measurement conventions below.
 
 **No set is frozen, and none can be.** The split's rules, its assignment and
 its freeze all ship and are exercised, and the freeze refuses every scenario
@@ -65,6 +66,33 @@ no non-provisional scenario is writable. None of the three is closable here,
 each names its owner, and each says how its resolution becomes observable in
 the suite. Reading "the freeze is implemented" as "CAP-6 is done" is the one
 misreading the conditions exist to prevent.
+
+**No family boundary resolves, and none of the ten families is classifiable.**
+`classification.py` declares all ten as clause sets, ships and exercises the
+fitting and stability machinery, and resolves nothing: eight families carry a
+clause awaiting the capacity ladder or the actuation-delay distribution, three
+carry one no committed field can express at all, two are the vocabulary's
+declared gaps, and the two sub-clauses that reduce to neither record were
+fitted by a derived cut and neither was adopted — one declined by a guard at
+both widths, one computed and held provisional on its own leave-one-out
+result. A family is counted once per reason it carries, so those figures
+overlap; the artifact derives them from its own clause blocks rather than
+stating them, and `CLASSIFICATION.md` renders the breakdown. Read the section
+below before quoting any figure from it; `classify` returns `undecidable` for
+every measured window the census committed.
+
+**Every open boundary is placed with an owner, or with a named vacancy.**
+`classification.json`'s `who_owes_what_is_missing` block places each gap, and
+the build refuses one it does not place — a clause awaiting a record no
+registry names, *and* a registry entry no clause awaits, so the assignment
+cannot go stale in either direction. The capacity ladder is Story 10.8 of
+`spec-calibration-records` and the per-condition delay distribution is Story
+10.9; neither is this epic's to measure. The signed change statistic the three
+direction clauses need is **unassigned** on purpose — it is a two-artifact
+migration across `characterize.py` and `vocabulary.py`, so no existing story
+can take it — and it is a hard precondition for emitting a `behaviour_label`
+or arguing discriminability, because while `|relative change|` is unsigned
+`step-up`'s clause set is a strict subset of `step-down`'s.
 
 The generator is `generate.py`, with one committed fit record per shape under
 `fits/` and the generated report `FITS.md`. Every parameter range it carries
@@ -234,7 +262,8 @@ component will refuse:
 - a shape parameter range with no source statistic — the range carries no value
   and the generator names the field path rather than substituting a plausible
   one;
-- a range fitted at one bucket width asked for at another, for the same
+- a range fitted at a bucket width asked for at another it was not fitted
+  at, for the same
   arithmetic reason a minimum-traffic floor may not cross widths;
 - a fit asked for over an axis unit the declared tuning-only sub-range does not
   name, or over a partly covered unit;
@@ -413,14 +442,18 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `split.py` | the split assignment: declares CAP-6's four disjointness rules, the near-duplicate rule and CAP-6's three open completion conditions, assigns scenarios to the three sets and freezes one by content hash. Imports the axis-pair checker, the barred-unit list and the provisionality derivation rather than restating any of them. Module API plus CLI (`--check`, `--assign`, `--freeze`, `--held-out`). `--assign` runs every rule over whatever corpus is on disk and reports without freezing; `--held-out` is required to reach the held-out set from either command. **Is** run by `make verify`: it reads no archive |
 | `split.json` | the registered artifact — the rules, the similarity metric and the freeze declaration, one hash. The file Story 9.12's freeze reads |
 | `SPLIT.md` | the generated document. Regenerate it; never edit it |
+| `classification.py` | the family classification boundaries: declares all ten families as CLAUSE SETS rather than one number each, routes every clause to a record it awaits, a declared gap, an enforcement upstream or a fit, applies the derived cut to the two sub-clauses that reduce to neither record, publishes a leave-one-out result beside any cut the rule resolves, and classifies one measured window. Module API plus CLI (`--check`, `--classify`). **Is** run by `make verify`: it reads no archive |
+| `classification.json` | the registered artifact — the ten clause sets, the cut rule and the fitted clauses, one hash. The file the admission layer dispatches on, once a clause resolves |
+| `CLASSIFICATION.md` | the generated document. Regenerate it; never edit it |
+| `test_classification.py` | the classification half of `check-profiles` — the cut rule against hand-computed distributions including the pair that discriminates a relative gap from an absolute one, both guards proved to bite and the extreme-index guard proved to admit a break one position inward, every published figure recomputed from the committed records by an independent walk, every declared path asserted to resolve in a characterization record **and** in a measured window block, `classify` graded on all 1,449 committed measured blocks plus the multi-match refusal, the unsourced-number check exercised in three directions, the census taxonomy read from the records with a disagreement refused, and every declared refusal key proved raised by some case |
 | `test_split.py` | the split half of `check-profiles` — every declared refusal key with none left unraised, the first admissible separation pinned off the committed vectors, the guard band proved to be *called* rather than restated, statistic disjointness in **four** directions (enforced, the leak, the known numbering mismatch and an unreadable axis row, which must not be reported as the mismatch), the exact/near duplicate split with `scale` proved load-bearing and two empty series proved not duplicates, the `[0, 1]` bound proved against the pairs that broke it, the resolved near-duplicate branch including which side of the boundary refuses, the freeze's **success** path — its hash over the members' own content hashes, unchanged by file order and changed by a swapped member — the threshold exemption proved scoped to a path rather than a key name, and CAP-6's three completion conditions read out of the committed artifact and the rendered document |
 
-Run from `Benchmark/` as `make check-profiles`, which runs all nine suites
+Run from `Benchmark/` as `make check-profiles`, which runs all ten suites
 and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
-four sibling targets use. All eight skip for real; the four siblings printed the
-notice and then failed with error 127 until that was fixed on 2026-12-20. See
-the comment above the targets in `../Makefile`.
+four sibling targets use. All five targets skip for real; four of them printed
+the notice and then failed with error 127 until that was fixed on 2026-12-20.
+See the comment above the targets in `../Makefile`.
 
 To regenerate the fitted ranges, from `Benchmark/profiles/`:
 
@@ -824,6 +857,84 @@ justifying one, and a row that names a source without the relationship is
 refused as unfinished rather than accepted as provisional. The relationship is
 derived from the observation convention rather than fitted, so establishing it
 read no scenario of any set.
+
+## The family boundaries, and why none of them resolves
+
+A window's family is a property of its measured content, and the boundary that
+assigns it is `classification.json`. It declares all ten families as **clause
+sets** rather than one number each: the census already splits `burst` into a
+duration clause and a magnitude clause, which one number cannot express, and a
+clause set is also what makes the two-sidedness `vocabulary.json` declares in
+each family's `degenerate_when` representable — each side is a clause, and a
+family with one side open is honestly undecidable rather than partly admitted.
+**A family resolves only when every clause of it resolves.**
+
+**Not one of the ten resolves today, and the artifact says so plainly rather
+than leaving it to be counted.** The reasons differ and the document gives one
+per clause:
+
+- **Seven families' clauses await a record.** Every hold length, settle time
+  and segment length is a percentile of the actuation-delay distribution; every
+  statement about whether the *required replica count* moves is the capacity
+  ladder. Neither record exists. Each clause names the record, the field and
+  the statistic, and carries no value — the same resolved-or-provisional model
+  `criteria.py` owns, imported rather than restated.
+- **Two are the vocabulary's own declared gaps.** `saturation` and `mixed-real`
+  name no field at all, and nothing here narrows them.
+- **Two sub-clauses reduce to neither record and were fitted.** Neither was
+  adopted. This is the part to read before quoting anything from this
+  declaration.
+
+**What may be quoted.** The clause sets, what each clause awaits, the cut rule
+and its guards, and the figures the fit published — each labelled as a computed
+cut that was *not* adopted. **A family boundary may not be quoted, because
+there is none.** No window may be reported as belonging to a family: `classify`
+returns `undecidable` for every one of the 1,449 measured windows the census
+committed, and names the open clauses for each.
+
+**The cut is derived, never chosen.** The boundary is the smallest value above
+the distribution's largest gap, measured **relatively** for a ratio statistic
+and **absolutely** for a bounded one, with the scale read from the statistic's
+own declared entry rather than picked per case. Two guards refuse rather than
+break: a **tie** between two largest gaps, and a break at an **extreme index**
+— between the single lowest or highest value and all the rest — because that
+separates an outlier rather than a population. **Both guards post-date the
+first look at the distribution** and the artifact records that: they were
+introduced after the bare rule had been run against the tuning sub-range and
+seen to put `periodic`'s cut between one outlier and the other thirteen. The
+data examined was tuning-only and each guard restates a constraint this
+component already held, which bounds the damage without removing it.
+
+**`periodic`'s strength clause is refused at both widths** by the extreme-index
+guard: at `1s` and `60s` alike the largest absolute gap in the sub-range's
+autocorrelation distribution sits between the single lowest value and the other
+thirteen, so the cut would call 13 of 14 windows periodic. It is **not** forced
+to a threshold and the sub-range is **not** widened to rescue it — widening
+would read held-out units, which the split's statistic-disjointness rule
+refuses.
+
+**`burst`'s magnitude clause computes a cut at both widths and is held
+provisional on the leave-one-out evidence published beside it.** At `1s` the
+largest gap is only slightly larger than the next and a single deletion moves
+the boundary by more than half. At `60s` the *value* is robust — no deletion
+moves it — but its *existence* rests on exactly two of fourteen windows, and
+removing either leaves the guard refusing. A boundary that exists only while
+both of its two supporting observations are present is an estimate with a
+source but not with standing. The `60s` case is the arguable one and the
+figures are published so it can be revisited rather than silently re-derived.
+
+A fitted clause is fitted at **one** bucket width. The declared tuning
+sub-range carries 14 measured windows at `1s` and 14 at `60s` and **none at
+`3600s`**, so a clause asked for at the third width refuses
+`clause_is_not_fitted_at_this_bucket_width` rather than borrowing another
+width's figure — the same one-width-at-a-time rule `FITS.md` records for the
+generator ranges.
+
+**The census is not rewritten.** This declaration classifies; it does not
+re-run the extraction. `extraction/*.json` and `EXTRACTION.md` are untouched
+and no existing content hash moves, which is what keeps `make verify` runnable
+on a checkout with no archive. The census keeps reporting `undecidable` until
+the emission story re-emits it.
 
 ## Measurement conventions
 

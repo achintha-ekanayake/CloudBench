@@ -21,7 +21,8 @@ Four things are deliberately NOT here.
     the validator refuses it with, verbatim.
 *   A classification boundary, a set assignment, a compiled profile or any
     judgement about a consumer. Those belong to Stories 9.13, 9.8, 9.9 and to
-    nothing in this component respectively.
+    nothing in this component respectively. All three have since landed, and
+    9.13's boundary resolves nothing: this tool still declares none.
 *   A reading of the archive on the gate's path. Like `characterize.py` and
     `extract.py`, `--fit` reads `Datasets/` and is NOT run by `make verify`;
     the gate reads the committed fit records under `fits/`, and the suite

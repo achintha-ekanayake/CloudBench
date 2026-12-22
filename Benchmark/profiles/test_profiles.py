@@ -27,9 +27,9 @@ own files rather than against fixtures copied in here:
     CRITERIA.md and criteria.json, SCHEMA.md and scenario-schema.json,
     EXTRACTION.md and the committed candidate records under extraction/,
     FITS.md and the committed fit records under fits/, SPLIT.md and
-    split.json, the golden vectors together with the expected compiled
-    profile committed beside them, the two dataset documents, and the
-    Datasets/ comment block of .gitignore. (A bare total used to stand here
+    split.json, CLASSIFICATION.md and classification.json, the golden vectors
+    together with the expected compiled profile committed beside them, the two
+    dataset documents, and the Datasets/ comment block of .gitignore. (A bare total used to stand here
     and went stale twice -- "fifteen" survived two stories that added
     surfaces. "Surface" is not a defined unit: a directory of records counts
     once and a document/artifact pair counts twice, so the number was always
@@ -66,6 +66,8 @@ FITS_DOC = os.path.join(HERE, "FITS.md")
 FITS_DIR = os.path.join(HERE, "fits")
 SPLIT_DOC = os.path.join(HERE, "SPLIT.md")
 SPLIT_ARTIFACT = os.path.join(HERE, "split.json")
+CLASSIFICATION_DOC = os.path.join(HERE, "CLASSIFICATION.md")
+CLASSIFICATION_ARTIFACT = os.path.join(HERE, "classification.json")
 GOLDEN_DIR = os.path.join(HERE, "golden")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
@@ -466,7 +468,8 @@ def check_must_stay_ignored(entries, tracked=None):
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
                    "test_vocabulary.py", "test_criteria.py",
                    "test_scenario_schema.py", "test_extract.py",
-                   "test_generate.py", "test_compile.py", "test_split.py")
+                   "test_generate.py", "test_compile.py", "test_split.py",
+                   "test_classification.py")
 
 
 def check_make_wiring(makefile_text):
@@ -592,6 +595,12 @@ class RepositoryState(unittest.TestCase):
                          if os.path.exists(SPLIT_DOC) else None)
         cls.split_artifact = (read(SPLIT_ARTIFACT)
                               if os.path.exists(SPLIT_ARTIFACT) else None)
+        cls.classification_doc = (read(CLASSIFICATION_DOC)
+                                  if os.path.exists(CLASSIFICATION_DOC)
+                                  else None)
+        cls.classification_artifact = (
+            read(CLASSIFICATION_ARTIFACT)
+            if os.path.exists(CLASSIFICATION_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -824,7 +833,11 @@ class RepositoryState(unittest.TestCase):
                 ("EXTRACTION.md", self.extraction_doc, "extract.py"),
                 ("FITS.md", self.fits_doc, "generate.py"),
                 ("SPLIT.md", self.split_doc, "split.py"),
-                ("split.json", self.split_artifact, "split.py")):
+                ("split.json", self.split_artifact, "split.py"),
+                ("CLASSIFICATION.md", self.classification_doc,
+                 "classification.py"),
+                ("classification.json", self.classification_artifact,
+                 "classification.py")):
             self.assertIsNotNone(
                 text,
                 "%s is not committed, so that declaration is held to "
