@@ -59,7 +59,8 @@ Recorded in `deferred-work.md` as its own entry on 2026-12-22. Owned here by **S
   as superseded. **No figure is carried across resolutions and none is re-stamped.**
 - **CAL-3 — A recorded reference load.** The absolute offered rate the latency
   baseline is measured at is ratified by the researcher and written into a hashed
-  record. AD-29 makes this configuration, not a derivation.
+  record. AD-29 makes this configuration, not a derivation. **Ratified 2026-12-22 at
+  200 req/s per pod**, with four binding conditions; Story 10.3 records it.
 - **CAL-4 — A measured latency baseline** at that reference load (AD-29 step 2),
   with a stated normal range rather than a point.
 - **CAL-5 — A derived SLO threshold and bounds** (AD-29 step 3, AD-25): latency
@@ -88,14 +89,16 @@ Recorded in `deferred-work.md` as its own entry on 2026-12-22. Owned here by **S
   records are autoscaler-agnostic and benchmark-facing documentation never names one.
 - The reward version (AD-29 step 9), which is outside CloudBench.
 
-## Proposed, awaiting approval: the reference load
+## RATIFIED 2026-12-22: the reference load is 200 req/s per pod
 
 AD-29 says the reference load "is configuration, chosen and recorded by the
-researcher", and AD-30 lists it as an open decision. It is therefore **proposed here,
-not decided.** Story 10.3 is blocked until it is ratified.
+researcher", and AD-30 lists it as an open decision. **The researcher ratified
+200 req/s per pod on 2026-12-22.** Story 10.3 records that decision; it no longer
+proposes one, and the reasoning below is kept as the record of why rather than as
+an open question.
 
-**Proposal: 200 req/s per pod**, under the condition set every existing calibration
-run already shares (250m CPU / 256Mi, single pod, single node with nothing else
+**Ratified value: 200 req/s per pod**, under the condition set every existing
+calibration run already shares (250m CPU / 256Mi, single pod, single node with nothing else
 scheduled, images pre-loaded, liveness runway widened to 180s/6, and the
 50+100+150 req/s warm-up ladder ahead of the measurement window).
 
@@ -122,8 +125,9 @@ Reasons to ratify it:
 Risks you should weigh before approving — stated because they are real, not as
 hedging:
 
-1. **200 req/s is roughly 23% of the implied per-pod knee.** `servedRatePerCPU` of
-   3505.2 at 250m implies a knee near 875 req/s. A normal range measured at a quarter
+1. **200 req/s is roughly 23% of the ESTIMATED per-pod knee.** `servedRatePerCPU` of
+   3505.2 at 250m extrapolates to a knee near 875 req/s — an estimate derived from a
+   200 req/s measurement, never a measured knee (condition 4 below). A normal range measured at a quarter
    of capacity may not describe latency behaviour near the SLO boundary, where the
    threshold actually bites. AD-25 asks for the *warm pods'* baseline, which is
    arguably a low-load figure by design — but this should be a conscious choice, not
@@ -135,14 +139,38 @@ hedging:
    path ceiling, which is uncomfortably close for a figure meant to represent normal
    operation.
 
-**Recommendation: ratify 200 req/s**, with two conditions that make the choice
-auditable after the fact rather than permanent — CAL-5 reports the sensitivity curve
-at neighbouring thresholds, which AD-25 requires anyway, and CAL-8 records the
-baseline's load as a fraction of the measured knee once the knee exists, so a future
-reader can see what 200 req/s turned out to mean.
+### Conditions attached to the ratification (researcher, 2026-12-22)
 
-If you prefer a different value, Story 10.3 records that one instead and nothing
-else in this spec changes.
+These are **binding acceptance requirements**, not advice. A measurement that does
+not carry them is not a measurement of this reference load, and a story that reports
+a baseline without them is incomplete regardless of what it measured.
+
+1. **Aggregate throughput is verified at the measurement.** The offered 200 req/s per
+   pod has to be shown to have been actually offered and actually served — achieved
+   rate and served share reported beside the baseline, never assumed from the request.
+   Carried by CAL-4, CAL-6 and CAL-8.
+2. **Per-pod load distribution is verified.** Wherever more than one pod is present,
+   the per-pod split is reported. The ledger already measured long-lived connections
+   pinning traffic unevenly — 555/408/239 req/s across three pods after a 1 → 3
+   scale-out — and a per-pod baseline measured while one pod carried twice its share
+   is not a per-pod baseline. Carried by CAL-4, CAL-6, CAL-7 and CAL-8.
+3. **Absence of harness saturation is verified, not assumed.** The generator, the
+   request path and the node must each be shown not to be the binding constraint in
+   the measurement window: achieved against offered, error counts, and the saturation
+   signals this project has already measured — TIME_WAIT climbing toward the port
+   range, conntrack, host load. This is the failure that would fold a harness limit
+   into the application's "normal range" and from there into AD-25's threshold.
+   Carried by CAL-4, CAL-6, CAL-7 and CAL-8.
+4. **The estimated knee stays provisional until measured.** The ~875 req/s per-pod
+   figure is `servedRatePerCPU` 3505.2 × 0.25 CPU — an **extrapolation from a
+   measurement taken at 200 req/s**, not a measurement of a knee. No story may cite it
+   as measured, derive a band edge from it, or size a sweep's upper bound on it
+   without stating what it is. CAL-8 settles it; until then every appearance of it is
+   labelled an estimate.
+
+AD-25's sensitivity curve at neighbouring thresholds (CAL-5) and CAL-8's record of
+what fraction of the measured knee 200 req/s turned out to be both stand as well, so
+the choice stays auditable after the fact rather than permanent.
 
 ## Assumptions
 

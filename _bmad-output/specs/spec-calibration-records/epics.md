@@ -40,9 +40,9 @@ failing, because no gate covers an absent record.
 **The chain is ordered and the order is AD-29's.** Story 10.1 blocks everything:
 `internal/metricsmw`'s default histogram buckets put every observed latency inside
 the first 5 ms bucket, so the published p95 is an interpolation artifact rather than
-a measurement, and AD-25's threshold cannot be derived from it. Story 10.3 is
-additionally blocked on a researcher decision -- SPEC.md proposes 200 req/s as the
-reference load and it has not been ratified.
+a measurement, and AD-25's threshold cannot be derived from it. The reference load is settled: 200 req/s
+per pod, ratified 2026-12-22, with four conditions recorded in SPEC.md that bind
+every measurement story in this epic.
 
 ### Story 10.1: Histogram resolution and the metric-series budget
 Bucket boundaries that resolve latency at the calibration rate, as an AD-4
@@ -55,7 +55,10 @@ superseded, with nothing carried across resolutions. Depends on 10.1.
 
 ### Story 10.3: Ratify and record the reference load
 The researcher's chosen rate written into a hashed record. Depends on 10.1.
-**Blocked pending approval** -- 200 req/s proposed, not decided.
+**Ratified 2026-12-22 at 200 req/s per pod**, with four binding conditions:
+aggregate throughput verified, per-pod distribution verified, harness saturation
+ruled out by evidence, and the ~875 req/s knee held provisional until 10.8
+measures it. The conditions bind 10.4, 10.6, 10.7 and 10.8, not just this story.
 
 ### Story 10.4: The latency baseline at the reference load
 AD-29 step 2, as a normal range rather than a point, per runtime. Depends on 10.1,

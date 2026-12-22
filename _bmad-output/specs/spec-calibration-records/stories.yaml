@@ -62,8 +62,16 @@
     the comment. Retained raw JSONL under `calibration/runs/` means most of this
     re-applies offline with no new cluster run; `runs/citable.txt` decides which
     runs may be pooled and three structurally similar runs are NOT citable, so
-    read it rather than globbing. Where a figure cannot be recovered offline, say
-    so and schedule the re-run; do not interpolate. If the `requestTime` ramp
+    read it rather than globbing. WHERE THE RETAINED EVIDENCE IS
+    INSUFFICIENT, RE-MEASURE -- researcher instruction, 2026-12-22.
+    "Insufficient" is a judgement to make explicitly per record, with the basis
+    written down: a retained series that never resolved the quantity at all --
+    every observation inside one bucket -- cannot be re-read at finer resolution
+    however it is replayed, because the resolution was lost at WRITE time, not at
+    read time. Do not interpolate, do not re-stamp, and never let a replay that
+    merely runs without error stand in for one that recovers the figure. A re-run
+    under the ratified reference load and its four conditions is the fallback, and
+    scheduling one is a normal outcome of this story rather than a failure of it. If the `requestTime` ramp
     becomes derivable, that is a finding for this story to report, not to
     implement -- `derive-preset.py` is Story 8.7's deliverable.
 
@@ -72,20 +80,23 @@
   description: >-
     Write the researcher's chosen reference load into a hashed calibration record
     that Story 4 cites (SPEC.md CAL-3, AD-29 step 2's configuration half).
-    Depends on Story 1. BLOCKED pending approval -- 200 req/s is proposed in
-    SPEC.md and has not been ratified.
+    Depends on Story 1. RATIFIED 2026-12-22 at 200 req/s per pod, with four
+    binding conditions; no longer blocked on a decision.
   spec_checkpoint: true
   invoke_dev_with: >-
-    This story RECORDS a decision; it does not make one. AD-29 is explicit that
-    the reference load "is configuration, chosen and recorded by the researcher"
-    and AD-30 lists it as an open decision. Do not start until the value is
-    ratified in writing, and do not default to 200 req/s because SPEC.md proposes
-    it -- a proposal recorded as a decision is exactly the hardcoded,
-    author-declared threshold AD-25 exists to prevent. The record must carry the
-    value, the full condition set it is to be measured under, who ratified it and
-    when. If the ratified value is not 200, nothing else in this spec changes
-    except that Story 10.2's comparison between old and new baselines stops being
-    like-for-like and must say so.
+    This story RECORDS a decision that has already been made; it does not make
+    one. The researcher ratified 200 req/s per pod on 2026-12-22. The record must
+    carry the value, the full condition set it is measured under (250m CPU /
+    256Mi, single pod, single node with nothing else scheduled, images pre-loaded,
+    liveness runway widened to 180s/6, and the 50+100+150 req/s warm-up ladder
+    ahead of the measurement window), who ratified it, when, and the FOUR BINDING
+    CONDITIONS attached to the ratification -- aggregate throughput verified,
+    per-pod distribution verified, harness saturation ruled out by evidence, and
+    the ~875 req/s knee held provisional until Story 8 measures it. Those
+    conditions belong IN the record, not in commentary around it: a later story
+    reading this record to decide how to measure has to find them there. Write no
+    measured figure here -- this record is configuration, and the baseline it
+    governs is Story 4's.
 
 - id: "4"
   title: The latency baseline at the reference load
@@ -104,6 +115,21 @@
     forbids in those words. Measure on WARM pods only, which means the warm
     criterion from Story 8.7 has to have reached its verdict first; if Story 10.2
     moved the warm verdicts, use the moved ones and say so.
+    THREE CONDITIONS FROM THE RATIFICATION ARE BINDING HERE, and a baseline
+    without them is incomplete however good its distribution looks. (1) AGGREGATE
+    THROUGHPUT: report achieved rate and served share beside the baseline, proving
+    200 req/s per pod was actually offered and actually served rather than merely
+    requested. (2) PER-POD DISTRIBUTION: wherever more than one pod is present,
+    report the per-pod split -- this project has measured 555/408/239 req/s across
+    three pods after a 1 -> 3 scale-out, because long-lived connections pin to the
+    original pod, and a per-pod baseline taken while one pod carried twice its
+    share is not a per-pod baseline. (3) NO HARNESS SATURATION: show the generator,
+    the request path and the node were each not the binding constraint in the
+    measurement window -- achieved against offered, error counts, and the
+    saturation signals already measured here (TIME_WAIT climbing toward the port
+    range, conntrack, host load). Folding a harness limit into the application's
+    normal range is the one error that propagates silently into AD-25's threshold
+    and from there into every violation verdict the benchmark ever reports.
 
 - id: "5"
   title: The SLO threshold, bounds and sensitivity curve
@@ -145,8 +171,10 @@
     against an in-process counting server, which is a bound on the pacer and not
     on the path. So: re-measure end to end on the current code, report served
     share and errors alongside the rate, and state the configuration. The number
-    that matters is whether the path clears the implied per-pod knee near 875
-    req/s; if it does not, Story 8 cannot measure a single pod's capacity and that
+    that matters is whether the path clears the ESTIMATED per-pod knee near 875
+    req/s -- an extrapolation from `servedRatePerCPU` at 200 req/s, never a
+    measured knee, and labelled as such wherever this story cites it
+    (ratification condition 4; Story 8 settles it); if it does not, Story 8 cannot measure a single pod's capacity and that
     is a finding to report, not a reason to lower the ladder's ambition. Watch for
     the uneven-redistribution effect the same ledger entry records: long-lived
     connections pinned to the original pod made per-pod rates 555/408/239 after a
@@ -192,7 +220,19 @@
     beside it, not a flag on it. Co-located replicas do NOT serve N times one
     pod's rate -- that is why the schema makes units-to-replicas a lookup rather
     than a multiplication -- so measure every row and interpolate none, and expect
-    the edges not to be the integers. The consumer is
+    the edges not to be the integers.
+    This story is what finally MEASURES the per-pod knee, so the ~875 req/s
+    estimate that stood in for it may be cited only as the prior it was, and the
+    record must state what the measured knee turned out to be against it --
+    including the baseline's load as a fraction of it, which is what makes the
+    200 req/s ratification auditable after the fact. The ratification's three
+    measurement conditions bind every rung of the sweep and not merely the
+    baseline: report aggregate achieved-against-offered and served share, report
+    the per-pod split at every replica count above one, and show the harness was
+    not the binding constraint at the rate where each rung was declared to fail. A
+    rung that failed because the generator or the path ran out is a measurement of
+    the harness, and recording it as capacity is exactly how a ladder comes to read
+    as capacity the benchmark does not have. The consumer is
     `scenario_schema.py`'s `capacity_ladder` record kind: read its `what_it_is`
     text and emit what it describes, including whatever `derived_from` the schema
     needs to stop refusing a non-fixture table. Expect Story 9.14's pool to MOVE
