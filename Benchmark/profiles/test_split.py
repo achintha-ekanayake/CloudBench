@@ -63,6 +63,7 @@ mentions it by name to a closed allow-list, and a mention in prose counts.
 import contextlib
 import copy
 import glob
+import hashlib
 import io
 import json
 import os
@@ -316,6 +317,36 @@ class DeclaredPathsResolve(Case):
             refuses(self, lambda: split.occupancy_distribution(doc),
                     "a_scenario_carries_no_band_occupancy")
 
+    def test_a_count_must_be_a_cardinality(self):
+        """A negative count can sum to the right total and break the bound.
+
+        `{"1": -5, "2": 15}` over 10 buckets measured 1.5 against a real
+        vector -- a number the declaration says cannot occur -- and the
+        counts-sum check alone passed it.
+        """
+        for how, counts, total in (
+                ("a negative count", {"1": -5, "2": 15}, 10),
+                ("a fractional count", {"1": 2.5, "2": 7.5}, 10),
+                ("a boolean denominator", {"1": True}, True)):
+            with self.subTest(how=how):
+                doc = golden(LOOKUP_GAP)
+                doc["band_occupancy"] = {
+                    "buckets_by_required_replicas": counts,
+                    "total_buckets": total}
+                refuses(self, lambda: split.occupancy_distribution(doc),
+                        "a_scenario_carries_no_band_occupancy")
+
+    def test_a_negative_count_cannot_reach_the_metric(self):
+        """The bound, proved against the pair that broke it."""
+        left, right = golden(LOOKUP_GAP), golden(CLARKNET)
+        left["band_occupancy"] = {
+            "buckets_by_required_replicas": {"1": -5, "2": 15},
+            "total_buckets": 10}
+        right["band_occupancy"] = {
+            "buckets_by_required_replicas": {"9": 10}, "total_buckets": 10}
+        refuses(self, lambda: split.band_occupancy_distance(left, right),
+                "a_scenario_carries_no_band_occupancy")
+
     def test_the_declared_bound_cannot_be_exceeded(self):
         """The published `[0, 1]` claim, enforced rather than asserted.
 
@@ -344,6 +375,32 @@ class DeclaredPathsResolve(Case):
         self.assertEqual("UNDECIDABLE",
                          split.near_duplicate_result(bare_left,
                                                      bare_right)["state"])
+
+    def test_two_empty_series_are_not_an_identical_series(self):
+        """`[] == []` is the same absence of evidence as `None == None`."""
+        left, right = golden(LOOKUP_GAP), golden(CLARKNET)
+        for doc in (left, right):
+            doc["demand"] = {"values": [], "scale": 1000}
+        self.assertFalse(split.is_exact_duplicate(left, right))
+
+    def test_equal_values_at_unequal_scales_are_not_duplicates(self):
+        """`scale` is load-bearing, and no case varied it.
+
+        The series is fixed-point: 1900 at scale 1000 is 1.900 capacity units
+        and at scale 100 it is 19.00. Dropping the scale term from the
+        comparison left all nine suites green while two genuinely different
+        windows would be refused as identical.
+        """
+        left = golden(LOOKUP_GAP)
+        right = copy.deepcopy(left)
+        right["scenario_id"] = "same-values-other-scale"
+        right["demand"]["scale"] = left["demand"]["scale"] // 2
+        self.assertEqual(left["demand"]["values"],
+                         right["demand"]["values"],
+                         "this case no longer varies scale alone")
+        self.assertFalse(split.is_exact_duplicate(left, right))
+        self.assertEqual("UNDECIDABLE",
+                         split.near_duplicate_result(left, right)["state"])
 
     def test_an_imported_refusal_cannot_escape_under_a_foreign_key(self):
         """Every refusal out of this module is one it declares.
@@ -534,6 +591,19 @@ class StatisticDisjointness(Case):
                       "the explanation does not quote the declared unit "
                       "count it was derived from")
 
+    def test_the_fitted_units_argument_has_no_default(self):
+        """A default of `previous_units` silently disabled the rule.
+
+        The units a fit READ are a committed fact; the units the tuning set
+        currently holds are not the same thing, and defaulting one to the
+        other made `removed` always empty for any caller that omitted it.
+        """
+        refuses(self,
+                lambda: split.check_tuning_change(
+                    previous_units=[6, 7, 8], proposed_units=[6],
+                    held_out_allocated=False),
+                "narrowing_invalidates_every_fitted_range")
+
     def test_widening_before_allocation_is_permitted(self):
         change = split.check_tuning_change([6, 7], [6, 7, 8], False,
                                            fitted_units=[6, 7])
@@ -544,6 +614,38 @@ class StatisticDisjointness(Case):
                 lambda: split.check_tuning_change([6, 7], [6, 7, 8], True,
                                                    fitted_units=[6, 7]),
                 "tuning_widened_after_held_out_allocation")
+
+    def test_an_unidentifiable_numbering_is_not_the_known_mismatch(self):
+        """Two different undecidables must not share one key.
+
+        `if same is not True` folded both together, so an unreadable axis row
+        was reported as Story 9.14's registered provider-day/UTC question --
+        hiding a broken input behind a known gap. Changing the branch to
+        `is False` left all nine suites green, and an entity-axis source at
+        unit 999 then reported a clean ENFORCED.
+        """
+        voc = vocabulary()
+        entity_trace = "alibaba-microservices-v2021"
+        row = extract.axis_row(voc, entity_trace)
+        self.assertIsNone(row.get("units_available"),
+                          "this trace now carries units_available, so the "
+                          "case no longer reaches the branch it was written "
+                          "for -- pick another row with none")
+        verdict, _ = split.units_are_commensurable(voc, entity_trace, [6], 10)
+        self.assertIsNone(verdict)
+        doc = at_unit(golden(LOOKUP_GAP), 999, "entity-axis")
+        doc["provenance"]["trace_key"] = entity_trace
+        refuses(self,
+                lambda: split.check_statistic_disjointness(
+                    [doc], [6], voc, trace_key=entity_trace),
+                "statistic_disjointness_numbering_cannot_be_identified")
+
+    def test_an_empty_barred_list_cannot_police_anything(self):
+        """An empty list would make the rule unfireable while passing."""
+        voc = vocabulary()
+        verdict, why = split.units_are_commensurable(voc, "worldcup98", [], 10)
+        self.assertIsNone(verdict)
+        self.assertIn("empty", why)
 
     def test_narrowing_is_refused_whenever_it_happens(self):
         for allocated in (False, True):
@@ -620,6 +722,64 @@ class NearDuplicates(Case):
         self.assertIsNone(threshold["value"])
 
 
+class ResolvedThreshold(Case):
+    """Resolving the threshold must be a DATA change, not a code change.
+
+    With no resolved branch, a threshold that had acquired its value was
+    still reported UNDECIDABLE "because it carries no value" -- a sentence
+    contradicted by the value sitting beside it.
+    """
+
+    @staticmethod
+    def resolved(value):
+        threshold = dict(split.NEAR_DUPLICATE_THRESHOLD)
+        threshold["state"] = "resolved"
+        threshold["value"] = value
+        return threshold
+
+    def test_a_pair_beyond_the_threshold_is_admitted(self):
+        row = split.near_duplicate_result(golden(LOOKUP_GAP), golden(CLARKNET),
+                                          threshold=self.resolved(0.1))
+        self.assertEqual("ADMITTED", row["state"])
+        self.assertEqual(0.1, row["threshold"])
+        self.assertGreater(row["distance"], 0.1)
+
+    def test_a_pair_at_or_under_the_threshold_is_refused(self):
+        caught = refuses(
+            self,
+            lambda: split.near_duplicate_result(
+                golden(LOOKUP_GAP), golden(CLARKNET),
+                threshold=self.resolved(0.9)),
+            "near_duplicate_across_sets")
+        self.assertIn("0.9", caught.message)
+
+    def test_the_boundary_belongs_to_the_refusal_side(self):
+        """Which alternative wins at exactly the threshold."""
+        distance = split.band_occupancy_distance(golden(LOOKUP_GAP),
+                                                  golden(CLARKNET))
+        refuses(self,
+                lambda: split.near_duplicate_result(
+                    golden(LOOKUP_GAP), golden(CLARKNET),
+                    threshold=self.resolved(distance)),
+                "near_duplicate_across_sets")
+
+    def test_a_resolved_threshold_with_no_value_is_refused(self):
+        for value in (None, "0.1", True):
+            with self.subTest(value=value):
+                refuses(self,
+                        lambda: split.near_duplicate_result(
+                            golden(LOOKUP_GAP), golden(CLARKNET),
+                            threshold=self.resolved(value)),
+                        "relationship_to_the_calibration_statistic_is_not_"
+                        "declared")
+
+    def test_the_committed_threshold_still_takes_the_provisional_branch(self):
+        """The resolved branch must not fire for the shipped declaration."""
+        row = split.near_duplicate_result(golden(LOOKUP_GAP), golden(CLARKNET))
+        self.assertEqual("UNDECIDABLE", row["state"])
+        self.assertNotIn("threshold", row)
+
+
 class NoInventedThreshold(Case):
     """A similarity threshold cannot be typed in while describing one."""
 
@@ -648,6 +808,41 @@ class NoInventedThreshold(Case):
         self.assertTrue(errors,
                         "a threshold nested under an exempt key was accepted")
         self.assertIn("secret_threshold", errors[0])
+
+    def test_an_exemption_is_scoped_to_its_path_not_its_name(self):
+        """`units` is a count in one place and a threshold in another.
+
+        Exempting the bare name exempted it at every depth, so
+        `near_duplicate_threshold.units = 0.05` was an invented threshold the
+        gate could not see -- an acceptance criterion defeated by a key name.
+        """
+        registered = json.loads(read(split.ARTIFACT))
+        registered["near_duplicate_threshold"]["units"] = 0.05
+        errors = split.check_no_similarity_threshold(registered)
+        self.assertTrue(errors, "a number under a borrowed count name passed")
+        self.assertTrue(
+            any("near_duplicate_threshold.units" in e for e in errors),
+            "the error does not name the path the number sits at: %s" % errors)
+
+    def test_an_exemption_that_covers_nothing_is_refused(self):
+        """A dead exemption is an open door, and one was shipped.
+
+        `entities` was exempt and no value in the artifact sat under it.
+        """
+        registered = json.loads(read(split.ARTIFACT))
+        self.assertEqual([], split.check_no_similarity_threshold(registered))
+        with mock.patch.dict(split.THRESHOLD_CHECK_EXEMPT_PATHS,
+                             {"nothing.sits.here": "a dead hatch"}):
+            errors = split.check_no_similarity_threshold(registered)
+        self.assertTrue(errors, "an exemption covering nothing was accepted")
+        self.assertIn("nothing.sits.here", errors[0])
+
+    def test_every_shipped_exemption_covers_a_real_value(self):
+        """The committed artifact, held to the same rule."""
+        registered = json.loads(read(split.ARTIFACT))
+        present = {split.normalize_path(p)
+                   for p in split._exempt_paths_present(registered)}
+        self.assertEqual(set(split.THRESHOLD_CHECK_EXEMPT_PATHS), present)
 
     def test_the_exemption_admits_the_count_it_names(self):
         """The other direction: the mechanism must actually exempt."""
@@ -747,6 +942,78 @@ class Freeze(Case):
                                                    corpus_root=root))
 
 
+class FreezeSucceeds(Case):
+    """The one positive output the freeze exists to produce.
+
+    Every other Freeze case ends in a refusal, so line-for-line the hash
+    itself was observed by nothing: replacing it with a sha256 of the empty
+    string and a member count of zero left all nine suites green.
+    """
+
+    @staticmethod
+    def _non_provisional():
+        """Make the corpus freezable without weakening the real derivation."""
+        return mock.patch.object(
+            ss, "derive_dependencies",
+            lambda doc: {"provisional": False, "unresolved": []})
+
+    def test_the_hash_is_over_the_members_own_content_hashes(self):
+        docs = [golden(LOOKUP_GAP), golden(CLARKNET)]
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tuning"))
+            with self._non_provisional():
+                result = split.freeze("tuning", docs, corpus_root=root)
+        expected = hashlib.sha256(json.dumps(
+            sorted(ss.scenario_content_hash(d) for d in docs),
+            separators=(",", ":")).encode("utf-8")).hexdigest()
+        self.assertEqual(expected, result["content_sha256"])
+        self.assertEqual(len(docs), result["members"])
+        self.assertEqual("tuning", result["set"])
+        self.assertNotEqual(hashlib.sha256(b"").hexdigest(),
+                            result["content_sha256"])
+
+    def test_swapping_a_member_changes_the_hash(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tuning"))
+            with self._non_provisional():
+                one = split.freeze("tuning", [golden(LOOKUP_GAP)],
+                                    corpus_root=root)["content_sha256"]
+                two = split.freeze("tuning", [golden(CLARKNET)],
+                                    corpus_root=root)["content_sha256"]
+                both = split.freeze("tuning", [golden(LOOKUP_GAP),
+                                               golden(CLARKNET)],
+                                    corpus_root=root)["content_sha256"]
+        self.assertNotEqual(one, two, "the hash ignores which member it has")
+        self.assertNotEqual(one, both, "the hash ignores how many it has")
+
+    def test_the_hash_is_over_membership_not_file_order(self):
+        """`os.listdir` order must not move a frozen set's hash.
+
+        The payload was unsorted, so renaming a scenario file would have
+        changed a frozen hash without changing one member -- and an analysis
+        plan citing the old hash would read as falsified.
+        """
+        docs = [golden(LOOKUP_GAP), golden(CLARKNET)]
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tuning"))
+            with self._non_provisional():
+                forward = split.freeze("tuning", docs, corpus_root=root)
+                backward = split.freeze("tuning", list(reversed(docs)),
+                                         corpus_root=root)
+        self.assertEqual(forward["content_sha256"],
+                         backward["content_sha256"])
+
+    def test_a_corpus_member_that_is_not_an_object_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tuning"))
+            with open(os.path.join(root, "tuning", "bad.json"), "w",
+                      encoding="utf-8") as handle:
+                handle.write('["not an object"]')
+            refuses(self,
+                    lambda: split.load_corpus("tuning", corpus_root=root),
+                    "no_corpus_to_freeze")
+
+
 class Assignment(Case):
     """The whole run, over the real vectors and commensurable moves."""
 
@@ -794,6 +1061,15 @@ class Assignment(Case):
         self.assertIn("tuning set is", one["scope"],
                       "the result does not say which sets the rule reads, so "
                       "a reader cannot tell the tuning set was not one")
+
+    def test_a_keyless_scenario_is_not_a_second_source(self):
+        """`None` counted as a source and `sorted` then raised TypeError."""
+        keyless = golden(LOOKUP_GAP)
+        keyless["provenance"].pop("trace_key")
+        refuses(self,
+                lambda: split.source_disjointness(
+                    {"selection": [keyless], split.HELD_OUT: [golden(CLARKNET)]}),
+                "a_scenario_carries_no_split_axis")
 
     def test_the_source_rule_does_not_claim_to_cover_tuning(self):
         """Scoped as CAP-6 scopes it, and saying so rather than implying it."""
@@ -911,6 +1187,29 @@ class CommandLine(Case):
                          "the held-out set was read without being named")
         self.assertFalse(report["held_out_requested_by_name"])
 
+    def test_assign_and_freeze_are_two_commands(self):
+        """Supplying both ran the report and silently skipped the freeze."""
+        with tempfile.TemporaryDirectory() as root:
+            corpus_of(root, {"tuning": [LOOKUP_GAP]})
+            code, _, err = cli_output(
+                ["--assign", "--freeze", "tuning", "--corpus", root])
+        self.assertEqual(1, code)
+        self.assertIn("two commands", err)
+
+    def test_a_malformed_corpus_file_prints_refused_not_a_traceback(self):
+        """The uniform contract, for the failures that reach arithmetic."""
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tuning"))
+            with open(os.path.join(root, "tuning", "bad.json"), "w",
+                      encoding="utf-8") as handle:
+                handle.write('["not an object"]')
+            code, _, err = cli_output(["--freeze", "tuning", "--corpus", root])
+        self.assertEqual(1, code)
+        self.assertTrue(err.startswith("REFUSED:"),
+                        "the command printed something other than this "
+                        "component's uniform refusal line: %r" % err[:120])
+        self.assertNotIn("Traceback", err)
+
     def test_the_band_violation_is_refused_from_the_command_line(self):
         """The two committed WorldCup vectors, as a user would hit it."""
         with tempfile.TemporaryDirectory() as root:
@@ -956,6 +1255,54 @@ class PublishedOutput(Case):
             "cap_6_is_not_complete_on_this_story"]
         self.assertIn("provisional", claim)
         self.assertIn(claim, self.document)
+
+    def test_cap_6_is_held_on_both_open_checks_not_only_one(self):
+        """CAP-6 stays incomplete until BOTH checks resolve (user direction).
+
+        `additionally_blocked_by` named the near-duplicate threshold alone,
+        which left statistic disjointness published as a consequence and not
+        as a thing that holds the capability open.
+        """
+        blocked = self.registered["freeze"]["additionally_blocked_by"]
+        self.assertIn("near-duplicate", blocked)
+        self.assertIn("statistic disjointness", blocked)
+        self.assertIn("neither substitutes for the other", blocked.lower())
+        self.assertIn(blocked, self.document)
+
+    def test_every_completion_condition_is_open_and_says_why(self):
+        conditions = self.registered["freeze"]["cap_6_completion_conditions"]
+        self.assertEqual(3, len(conditions))
+        self.assertEqual([], [c for c in conditions if c["met"]],
+                         "a condition reports met: true, so CAP-6 would be "
+                         "claimable -- nothing in this story closes one")
+        for condition in conditions:
+            with self.subTest(condition=condition["condition"]):
+                for field in ("because", "awaits", "owned_by",
+                              "observable_when_fixed"):
+                    self.assertTrue(condition[field].strip(),
+                                    "%s is empty" % field)
+                # Published, not merely computed.
+                self.assertIn(condition["condition"], self.document)
+                self.assertIn(condition["observable_when_fixed"],
+                              self.document)
+
+    def test_the_two_measured_conditions_name_their_owners(self):
+        """The statistic one is 9.14's; the duplicate one is 9.12's."""
+        by_owner = {c["condition"]: c["owned_by"]
+                    for c in self.registered["freeze"][
+                        "cap_6_completion_conditions"]}
+        statistic = [v for k, v in by_owner.items()
+                     if "statistic disjointness" in k]
+        duplicate = [v for k, v in by_owner.items()
+                     if "near-duplicate" in k]
+        self.assertEqual(1, len(statistic))
+        self.assertEqual(1, len(duplicate))
+        self.assertIn("9.14", statistic[0])
+        self.assertIn("BEFORE ADMISSION", statistic[0])
+        self.assertIn("9.12", duplicate[0])
+
+    def test_the_document_reports_how_many_conditions_are_met(self):
+        self.assertIn("0 of 3 met. CAP-6 is INCOMPLETE.", self.document)
 
     def test_the_incompleteness_statement_is_greppable_as_cap_6(self):
         """`capitalize()` rendered the label "Cap 6" and hid the sentence."""
@@ -1038,9 +1385,31 @@ class Wiring(Case):
                          % (len(suites), suites))
         self.assertEqual(sorted(set(suites)), sorted(suites),
                          "a suite is listed twice in the recipe")
-        self.assertIn("nine suites", makefile,
-                      "check-profiles runs %d suites and the Makefile's own "
-                      "description does not say so" % len(suites))
+        # Every count sentence in the file, not just one somewhere in it:
+        # `assertIn` over the whole Makefile passed while a SECOND, stale
+        # count sentence sat elsewhere in the same file.
+        words = {8: "eight", 9: "nine", 10: "ten", 11: "eleven",
+                 12: "twelve"}
+        self.assertIn(len(suites), words,
+                      "the suite count reached %d and this table stops short "
+                      "of it. Add the word rather than deleting the "
+                      "assertion" % len(suites))
+        expected = "%s suites" % words[len(suites)]
+        # Only NUMBER words: "the Python suites" on the verify target is a
+        # description, not a count, and must not be read as one.
+        number_words = set(words.values()) | {
+            "two", "three", "four", "five", "six", "seven", "thirteen",
+            "fourteen", "fifteen"}
+        stated = [w for w in re.findall(r"(\w+) suites", makefile)
+                  if w.lower() in number_words]
+        self.assertTrue(stated,
+                        "the Makefile states no suite count at all")
+        wrong = [w for w in stated if "%s suites" % w != expected]
+        self.assertEqual([], wrong,
+                         "check-profiles runs %d suites (%s) and the Makefile "
+                         "also says %s somewhere in it"
+                         % (len(suites), expected,
+                            ", ".join("%r suites" % w for w in wrong)))
         for suite in suites:
             self.assertTrue(os.path.exists(os.path.join(HERE, suite)), suite)
 

@@ -47,6 +47,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -122,7 +123,18 @@ REFUSAL_KEYS = {
         "source",
     "exact_duplicate_across_sets":
         "two scenarios in different sets carry an identical demand series. No "
-        "threshold is needed to call this a duplicate and none is used",
+        "threshold is needed to call this a duplicate and none is used. An "
+        "absent or empty series is not an identical one: this refusal rests "
+        "on positive evidence, and `scale` is part of it, because the series "
+        "is fixed-point and equal values at unequal scales are different "
+        "demand",
+    "near_duplicate_across_sets":
+        "two scenarios in different sets are at or under the RESOLVED "
+        "near-duplicate threshold. Unreachable today, because the threshold "
+        "is provisional and carries no value -- it is declared and "
+        "implemented so that resolving the threshold is a data change rather "
+        "than a code change, and so that the resolved branch cannot be "
+        "written later under time pressure",
     "freeze_refuses_a_provisional_scenario":
         "a scenario offered to the freeze is provisional. Provisionality is "
         "DERIVED from the file's own content and never read from its carried "
@@ -139,6 +151,12 @@ REFUSAL_KEYS = {
         "a threshold names the statistic it awaits but not WHY that statistic "
         "bounds this metric. Naming a source is not justifying one, so the "
         "row is unfinished rather than provisional",
+    "statistic_disjointness_numbering_cannot_be_identified":
+        "the axis row carries no `units_available`, or the barred list is "
+        "empty or lies outside the declared range, so the numbering cannot be "
+        "identified at all. Distinct from the mismatch below, which IS "
+        "identified: attributing an unreadable input to Story 9.14's known "
+        "question would hide a broken input behind a known gap",
     "statistic_disjointness_is_undecidable_the_numberings_differ":
         "a scenario's axis unit index and the barred-unit list are not in the "
         "same numbering, so no comparison between them is meaningful. The "
@@ -382,7 +400,9 @@ def occupancy_distribution(doc):
     counts = block.get("buckets_by_required_replicas")
     total = block.get("total_buckets")
     where = doc.get("scenario_id")
-    if not isinstance(total, int) or total <= 0:
+    # `bool` is a subclass of `int`, so `True` passed the old test and was
+    # used as a denominator of 1.
+    if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
         raise Refusal("a_scenario_carries_no_band_occupancy",
                       "scenario %r carries no usable `band_occupancy."
                       "total_buckets`, so its occupancy distribution cannot "
@@ -393,6 +413,20 @@ def occupancy_distribution(doc):
                       "buckets_by_required_replicas`, so there is nothing for "
                       "the metric to read. An absent block is not an empty "
                       "distribution" % where)
+    # Negative counts can sum to the right total and still break the bound:
+    # `{"1": -5, "2": 15}` over 10 buckets measured 1.5 against a real vector,
+    # and the declaration says 1.0 is the maximum. A count is a cardinality.
+    bad = {k: v for k, v in counts.items()
+           if isinstance(v, bool) or not isinstance(v, int) or v < 0}
+    if bad:
+        raise Refusal("a_scenario_carries_no_band_occupancy",
+                      "scenario %r carries %s under `band_occupancy."
+                      "buckets_by_required_replicas`. A bucket count is a "
+                      "cardinality: a negative or non-integer one can still "
+                      "sum to the stated total and break the metric's "
+                      "declared [0, 1] bound"
+                      % (where, ", ".join("%s: %r" % kv
+                                          for kv in sorted(bad.items()))))
     counted = sum(counts.values())
     if counted != total:
         raise Refusal("a_scenario_carries_no_band_occupancy",
@@ -427,6 +461,13 @@ def is_exact_duplicate(left, right):
     if not isinstance(a.get("values"), list) \
             or not isinstance(b.get("values"), list):
         return False
+    # Two EMPTY series are not an identical series either: `[] == []` is the
+    # same absence of evidence as `None == None`, one level down.
+    if not a["values"] or not b["values"]:
+        return False
+    # `scale` is load-bearing, not decoration: the series is fixed-point, so
+    # 1900 at scale 1000 is 1.900 capacity units and 1900 at scale 100 is
+    # 19.00. Equal values at unequal scales are different demand.
     return (a["values"] == b["values"] and a.get("scale") == b.get("scale"))
 
 
@@ -442,17 +483,46 @@ def near_duplicate_result(left, right, threshold=None):
             "%r and %r carry an identical demand series. No threshold is "
             "needed to call this a duplicate and none was used"
             % (left_id, right_id))
-    check_relationship_is_declared(threshold)
-    return {
+    distance = band_occupancy_distance(left, right)
+    row = {
         "pair": [left_id, right_id],
         "metric": SIMILARITY_METRIC["name"],
-        "distance": band_occupancy_distance(left, right),
-        "state": "UNDECIDABLE",
-        "because": "the near-duplicate threshold is provisional: it awaits "
-                   "%s and carries no value, so the distance is reported and "
-                   "nothing is concluded from it"
-                   % threshold["awaits_record"],
+        "distance": distance,
     }
+    # The resolved branch exists so that resolving the threshold is a data
+    # change and not a code change. Without it, a threshold that had acquired
+    # its value would still have been reported UNDECIDABLE "because it
+    # carries no value" -- a sentence contradicted by the value beside it.
+    if threshold.get("state") != "provisional":
+        value = threshold.get("value")
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise Refusal(
+                "relationship_to_the_calibration_statistic_is_not_declared",
+                "the near-duplicate threshold states %r rather than "
+                "`provisional`, so it must carry a numeric value, and it "
+                "carries %r" % (threshold.get("state"), value))
+        row["threshold"] = value
+        # `<=` is the near-duplicate side: a distance at or under the
+        # threshold is too similar to sit in two sets.
+        row["state"] = "REFUSED" if distance <= value else "ADMITTED"
+        row["because"] = (
+            "distance %s against a resolved threshold of %s"
+            % (distance, value))
+        if row["state"] == "REFUSED":
+            raise Refusal(
+                "near_duplicate_across_sets",
+                "%r and %r are %s apart under `%s`, at or under the resolved "
+                "threshold %s. Two sets may not hold near-duplicates"
+                % (left_id, right_id, distance,
+                   SIMILARITY_METRIC["name"], value))
+        return row
+    check_relationship_is_declared(threshold)
+    row["state"] = "UNDECIDABLE"
+    row["because"] = ("the near-duplicate threshold is provisional: it awaits "
+                      "%s and carries no value, so the distance is reported "
+                      "and nothing is concluded from it"
+                      % threshold["awaits_record"])
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -520,6 +590,14 @@ def barred_units_from_fits(fit_records):
                 "fit record %r carries no `barred_from_the_held_out_set`. "
                 "The list is the committed statement of what the fit read "
                 "and a record without one cannot be honoured" % name)
+        if not barred:
+            raise Refusal(
+                "the_barred_list_cannot_be_read",
+                "fit record %r carries an EMPTY `barred_from_the_held_out_"
+                "set`. Every fit read some window, so an empty list is an "
+                "unwritten record rather than a fit that read nothing -- and "
+                "it would make the rule unfireable while reporting ENFORCED"
+                % name)
         seen[name] = tuple(barred)
     distinct = set(seen.values())
     if len(distinct) > 1:
@@ -546,7 +624,15 @@ def units_are_commensurable(vocabulary, trace_key, barred, unit):
     and a UTC day number does not, so the incommensurability is read from the
     registered axis row rather than asserted about one trace.
     """
-    axis = extract.axis_row(vocabulary, trace_key)
+    if not barred:
+        # `min()`/`max()` below would raise, and more importantly an empty
+        # list makes the whole rule unfireable while reporting ENFORCED.
+        return None, ("the barred list is empty, so there is no numbering to "
+                      "identify and nothing for the rule to police")
+    # `extract.axis_row` raises its own type; every refusal leaving this
+    # module is one it declares.
+    with reraising_extract_refusals():
+        axis = extract.axis_row(vocabulary, trace_key)
     available = axis.get("units_available")
     if not isinstance(available, int):
         return None, ("the axis row carries no `units_available`, so the two "
@@ -579,14 +665,22 @@ def check_statistic_disjointness(scenarios, barred, vocabulary,
         trace_key = generate.TUNING_SUB_RANGE["trace_key"]
     offending = []
     undecidable = []
+    unidentifiable = []
     for doc in scenarios:
         if trace_key_of(doc) != trace_key:
             continue
         _, unit = scenario_axis(doc)
         same, why = units_are_commensurable(vocabulary, trace_key, barred,
                                             unit)
-        if same is not True:
+        if same is False:
             undecidable.append((doc.get("scenario_id"), unit, why))
+            continue
+        if same is None:
+            # A DIFFERENT undecidable: the axis row or the barred list is
+            # unreadable, so we cannot even say the numberings differ.
+            # Reporting it as Story 9.14's known mismatch would attribute a
+            # broken input to a registered declaration question.
+            unidentifiable.append((doc.get("scenario_id"), unit, why))
             continue
         if unit in barred:
             offending.append((doc.get("scenario_id"), unit))
@@ -599,6 +693,19 @@ def check_statistic_disjointness(scenarios, barred, vocabulary,
             % (set_name,
                ", ".join("%r (unit %s)" % pair for pair in offending),
                trace_key, barred))
+    if unidentifiable:
+        raise Refusal(
+            "statistic_disjointness_numbering_cannot_be_identified",
+            "%s offers %s of %s and the numbering of the barred list cannot "
+            "be identified at all: %s. This is NOT the registered "
+            "provider-day/UTC mismatch Story 9.14 carries -- that one is "
+            "identified and refused under its own key -- it is an unreadable "
+            "axis row or an unusable barred list, and attributing it to the "
+            "known question would hide a broken input behind a known gap"
+            % (set_name,
+               ", ".join("%r (unit %s)" % (i, u)
+                         for i, u, _ in unidentifiable),
+               trace_key, unidentifiable[0][2]))
     if undecidable:
         raise Refusal(
             "statistic_disjointness_is_undecidable_the_numberings_differ",
@@ -632,16 +739,29 @@ def check_statistic_disjointness(scenarios, barred, vocabulary,
                          "`barred_from_the_held_out_set`"}
 
 
+_REQUIRED = object()
+
+
 def check_tuning_change(previous_units, proposed_units, held_out_allocated,
-                        fitted_units=None):
+                        fitted_units=_REQUIRED):
     """Story 9.7's first and third carried rules, enforced here.
 
     Widening is permitted ONLY before held-out allocation; narrowing below the
     units the fits read is refused outright, whenever it happens.
     """
+    # No default. `fitted_units` defaulting to `previous_units` silently
+    # disabled the narrowing refusal for any caller that omitted it, and the
+    # units a fit READ are not the units the tuning set currently holds.
+    if fitted_units is _REQUIRED:
+        raise Refusal(
+            "narrowing_invalidates_every_fitted_range",
+            "`fitted_units` was not supplied. The narrowing rule is about the "
+            "units the FITS read, which is a committed fact, not about "
+            "whatever the tuning set happens to hold now -- so there is no "
+            "safe default and guessing one disables the rule")
     previous = set(previous_units)
     proposed = set(proposed_units)
-    fitted = set(fitted_units if fitted_units is not None else previous_units)
+    fitted = set(fitted_units)
     removed = sorted(fitted - proposed)
     if removed:
         raise Refusal(
@@ -662,6 +782,25 @@ def check_tuning_change(previous_units, proposed_units, held_out_allocated,
             "held_out_allocated": bool(held_out_allocated)}
 
 
+def require_trace_keys(scenarios_by_set, *set_names):
+    """Every scenario in the named sets names its source, or refuse.
+
+    `sorted()` over a set holding `None` raises a TypeError, and before that
+    `None` counted as a second source and made source disjointness report
+    SATISFIED on two keyless files.
+    """
+    missing = [(name, doc.get("scenario_id"))
+               for name in set_names
+               for doc in scenarios_by_set.get(name, [])
+               if trace_key_of(doc) is None]
+    if missing:
+        raise Refusal(
+            "a_scenario_carries_no_split_axis",
+            "%s declare no `provenance.trace_key`, so the source they were "
+            "cut from is unknown. An unknown source is not a second source"
+            % ", ".join("%r in %r" % (sid, name) for name, sid in missing))
+
+
 def source_disjointness(scenarios_by_set):
     """CAP-6's fourth rule: available or stated, never silently skipped.
 
@@ -669,6 +808,7 @@ def source_disjointness(scenarios_by_set):
     wording. Where one source qualifies, the non-availability is reported as a
     stated limitation rather than passed over.
     """
+    require_trace_keys(scenarios_by_set, "selection", HELD_OUT)
     selection = {trace_key_of(d)
                  for d in scenarios_by_set.get("selection", [])}
     held = {trace_key_of(d) for d in scenarios_by_set.get(HELD_OUT, [])}
@@ -848,9 +988,13 @@ def freeze(set_name, scenarios, named_explicitly=(), corpus_root=None):
                 "`awaiting` list was not read"
                 % (doc.get("scenario_id"),
                    ", ".join("`%s`" % k for k in derivation["unresolved"])))
+    # Sorted, because the hash must be over the set's MEMBERSHIP. The list
+    # arrives in `os.listdir` order, so renaming a file would otherwise change
+    # a frozen set's hash without changing a single member -- and an analysis
+    # plan citing the old hash would look falsified.
     payload = json.dumps(
-        [scenario_schema.scenario_content_hash(d) for d in scenarios],
-        sort_keys=True, separators=(",", ":")).encode("utf-8")
+        sorted(scenario_schema.scenario_content_hash(d) for d in scenarios),
+        separators=(",", ":")).encode("utf-8")
     return {"set": set_name, "members": len(scenarios),
             "content_sha256": hashlib.sha256(payload).hexdigest()}
 
@@ -972,6 +1116,67 @@ RULES = [
     },
 ]
 
+# CAP-6 is held INCOMPLETE until each of these reports met: true (user
+# direction, 2026-12-22). Two of the three are open for reasons this story
+# measured rather than inherited, and the third is the structural one. None
+# of them is closable here.
+CAP_6_COMPLETION_CONDITIONS = [
+    {
+        "condition": "a non-provisional scenario is writable at all",
+        "met": False,
+        "state": "UNDECIDABLE",
+        "because": "the discriminability block is mandatory and "
+                   "provisionality is derived from a file's own content, so "
+                   "every scenario anyone can write is `provisional: true` "
+                   "and the freeze refuses each one",
+        "awaits": "the capacity ladder record and the delay distribution",
+        "owned_by": "Story 10.8 of spec-calibration-records, then Story 9.14",
+        "observable_when_fixed": "`freeze` stops raising "
+                                 "`freeze_refuses_a_provisional_scenario` "
+                                 "over the real corpus",
+    },
+    {
+        "condition": "statistic disjointness can be CHECKED for every source "
+                     "in the corpus, not merely declared",
+        "met": False,
+        "state": "UNDECIDABLE",
+        "because": "the barred-unit list is in the vocabulary's provider-day "
+                   "numbering while a scenario's `unit_index` is the "
+                   "schema's UTC `epoch // 86400`, and both are labelled "
+                   "`day`. A membership test between them can never fire, so "
+                   "the rule that keeps tuning evidence out of the held-out "
+                   "set cannot run for `worldcup98` at all. Refused, never "
+                   "reported as a pass",
+        "awaits": "one numbering for the `day` axis form -- a declaration "
+                  "change to either the schema or the vocabulary, both of "
+                  "which move a registered content hash",
+        "owned_by": "Story 9.14, which carries this as a blocking "
+                    "prerequisite BEFORE ADMISSION, not only before emission",
+        "observable_when_fixed": "`units_are_commensurable` stops returning "
+                                 "false and the UNDECIDABLE case becomes "
+                                 "either ENFORCED or "
+                                 "`held_out_unit_supplied_fitting_data`",
+    },
+    {
+        "condition": "a merely-similar scenario pair can be judged a "
+                     "near-duplicate or not",
+        "met": False,
+        "state": "UNDECIDABLE",
+        "because": "the threshold is provisional and carries no value, so "
+                   "only the exact-duplicate half of the rule bites and "
+                   "every non-identical pair is UNDECIDABLE",
+        "awaits": "the delay distribution record, through the relationship "
+                  "declared in `near_duplicate_threshold`. No further "
+                  "measurement is needed here: the relationship is analytic",
+        "owned_by": "Story 9.12, blocked on it in addition to the three "
+                    "calibration records (user decision, 2026-12-22)",
+        "observable_when_fixed": "`near_duplicate_result` returns ADMITTED "
+                                 "or REFUSED instead of UNDECIDABLE for a "
+                                 "pair at a measured distance",
+    },
+]
+
+
 FREEZE_DECLARATION = {
     "what_freezing_is": "recording one content hash over the content hashes "
                         "of a set's members, so an analysis plan can cite the "
@@ -996,46 +1201,83 @@ FREEZE_DECLARATION = {
                                            "implemented, exercised and "
                                            "refused -- it is not deferred",
     "additionally_blocked_by": "the near-duplicate threshold, which is "
-                               "provisional. A corpus cannot be shown free of "
-                               "near-duplicates while every comparison is "
-                               "UNDECIDABLE, so this is a Story 9.12 "
-                               "prerequisite beyond the three calibration "
-                               "records",
+                               "provisional, AND statistic disjointness, "
+                               "which is UNDECIDABLE for `worldcup98`. "
+                               "Neither is a missing feature and neither "
+                               "substitutes for the other: a corpus cannot "
+                               "be shown free of near-duplicates while every "
+                               "comparison is UNDECIDABLE, and a set cannot "
+                               "be shown free of tuning leakage while the "
+                               "rule that would catch one cannot run. Both "
+                               "are Story 9.12 prerequisites beyond the "
+                               "three calibration records",
+    # CAP-6 is a capability, not a file. Stating "not complete" in prose
+    # leaves a reader to guess what would complete it, so the conditions are
+    # carried as data: each names what it awaits and which story owns it.
+    # A consumer that wants to know whether CAP-6 is claimable reads this,
+    # and `all_conditions_met` is False while any `met` is False.
+    "cap_6_completion_conditions": CAP_6_COMPLETION_CONDITIONS,
+    "cap_6_may_be_claimed_when": "every condition below reports `met: true`. "
+                                 "Until then CAP-6 is INCOMPLETE, whatever "
+                                 "else has shipped. The freeze being "
+                                 "implemented and exercised is not one of "
+                                 "the conditions -- it is what makes the "
+                                 "incompleteness demonstrable rather than "
+                                 "asserted",
 }
 
 # Numbers that are COUNTS READ FROM UPSTREAM rather than figures chosen here.
 # Everything else numeric in the artifact fails the check, which is what keeps
 # a similarity threshold from being typed in while describing one.
-THRESHOLD_CHECK_EXEMPT_KEYS = {
+#
+# Keyed by FULL PATH, with `[]` standing for any list index -- not by bare key
+# name. A bare name exempted the key wherever it appeared at any depth, so
+# `near_duplicate_threshold.units = 0.05` was an invented threshold the gate
+# could not see. The name of a count is not a licence to write a number.
+THRESHOLD_CHECK_EXEMPT_PATHS = {
     "schema_version": "this artifact's own version",
-    "minimum_guard_bands": "read from vocabulary.json, not chosen here",
-    "units": "the tuning sub-range's membership, read from generate.py",
-    "first_unit": "read from generate.py's declaration",
-    "last_unit": "read from generate.py's declaration",
-    "unit_count": "read from generate.py's declaration",
-    "barred_from_the_held_out_set": "read from the committed fit records",
     "set_count": "how many sets the schema declares",
+    "barred_from_the_held_out_set": "read from the committed fit records",
+    "minimum_guard_bands": "read from vocabulary.json, not chosen here",
+    "tuning_sub_range.units": "the tuning sub-range's membership, read from "
+                              "generate.py",
+    "tuning_sub_range.first_unit": "read from generate.py's declaration",
+    "tuning_sub_range.last_unit": "read from generate.py's declaration",
+    "tuning_sub_range.unit_count": "read from generate.py's declaration",
+    "axis_table_read_from_the_vocabulary[].could_supply_both_halves."
+    "minimum_guard_bands": "read from vocabulary.json's axis row",
+    "axis_table_read_from_the_vocabulary[].could_supply_both_halves."
     "units_available": "read from vocabulary.json's axis row",
+    "axis_table_read_from_the_vocabulary[].could_supply_both_halves."
     "units_needed": "derived by extract.could_supply_both_halves from the "
                     "guard band, not chosen here",
-    "entities": "read from vocabulary.json's axis row",
 }
+
+# Kept as a name so the generated document can still list the reasons.
+THRESHOLD_CHECK_EXEMPT_KEYS = THRESHOLD_CHECK_EXEMPT_PATHS
+
+
+def normalize_path(path):
+    """`a[3].b` -> `a[].b`, so one exemption covers a list of rows."""
+    return re.sub(r"\[\d+\]", "[]", path)
 
 
 def iter_numbers(node, path="", exempt=None):
     """Every int or float the artifact carries that is not an exempt LEAF.
 
-    An exempt key exempts the scalar under it and never the subtree: skipping
+    An exemption covers one scalar at one path and never a subtree: skipping
     the subtree let `similarity_metric.units.secret_threshold` through,
-    because `units` is exempt and the walk stopped there. A number nested
-    under an exempt key is not the count that key names.
+    because `units` was exempt and the walk stopped there. Matching on the
+    full path closes the second half of the same hole -- a number written at
+    `near_duplicate_threshold.units` is not the tuning sub-range's membership.
     """
     if exempt is None:
-        exempt = THRESHOLD_CHECK_EXEMPT_KEYS
+        exempt = THRESHOLD_CHECK_EXEMPT_PATHS
     if isinstance(node, dict):
         for key, value in node.items():
             here = "%s.%s" % (path, key) if path else key
-            if key in exempt and _is_scalar_or_scalar_list(value):
+            if normalize_path(here) in exempt \
+                    and _is_scalar_or_scalar_list(value):
                 continue
             yield from iter_numbers(value, here, exempt)
     elif isinstance(node, list):
@@ -1059,6 +1301,19 @@ def _is_scalar_or_scalar_list(value):
     return False
 
 
+def _exempt_paths_present(node, path=""):
+    """Every path in the artifact that an exemption names."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = "%s.%s" % (path, key) if path else key
+            if normalize_path(here) in THRESHOLD_CHECK_EXEMPT_PATHS:
+                yield here
+            yield from _exempt_paths_present(value, here)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _exempt_paths_present(value, "%s[%d]" % (path, index))
+
+
 def check_no_similarity_threshold(registered):
     """No bare number under a key this artifact does not exempt.
 
@@ -1067,6 +1322,15 @@ def check_no_similarity_threshold(registered):
     component refuses, and prose alone would not catch it.
     """
     errors = []
+    # An exemption that covers nothing is an escape hatch waiting for a
+    # number: `entities` was exempt and no value in the artifact sat under it.
+    used = {normalize_path(p) for p in _exempt_paths_present(registered)}
+    for path in sorted(set(THRESHOLD_CHECK_EXEMPT_PATHS) - used):
+        errors.append(
+            "%s is exempted from the similarity-threshold check and no value "
+            "in the artifact sits at that path. An exemption that covers "
+            "nothing is an open door: remove it, or the first number written "
+            "there ships unchecked" % path)
     for path, value in iter_numbers(registered):
         errors.append(
             "%s carries the bare number %r under a key this artifact does "
@@ -1110,8 +1374,17 @@ def load_corpus(set_name, corpus_root=None):
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".json"):
             continue
-        with open(os.path.join(directory, name), encoding="utf-8") as handle:
-            scenarios.append(json.load(handle))
+        path = os.path.join(directory, name)
+        with open(path, encoding="utf-8") as handle:
+            doc = json.load(handle)
+        if not isinstance(doc, dict):
+            raise Refusal(
+                "no_corpus_to_freeze",
+                "%s holds a %s where a scenario object was expected. Every "
+                "later step indexes it by field name, so this is refused "
+                "here rather than surfacing as a traceback from the hasher"
+                % (os.path.join(set_name, name), type(doc).__name__))
+        scenarios.append(doc)
     return scenarios
 
 
@@ -1351,8 +1624,31 @@ def render(registered):
             ("held_out_requested_by_name", "The held-out set, by name"),
             ("cap_6_is_not_complete_on_this_story",
              "CAP-6 is not complete on this story"),
-            ("additionally_blocked_by", "Additionally blocked by")):
+            ("additionally_blocked_by", "Additionally blocked by"),
+            ("cap_6_may_be_claimed_when", "CAP-6 may be claimed when")):
         lines += ["- **%s:** %s" % (label, registered["freeze"][key])]
+    conditions = registered["freeze"]["cap_6_completion_conditions"]
+    met = sum(1 for c in conditions if c["met"])
+    lines += [
+        "",
+        "### CAP-6's completion conditions",
+        "",
+        "**%d of %d met. CAP-6 is INCOMPLETE.** Each condition names what it "
+        "awaits, who owns it, and how its resolution becomes observable -- "
+        "so that closing one is a change someone can verify rather than "
+        "assert." % (met, len(conditions)),
+        "",
+    ]
+    lines += table(
+        ["Condition", "Met", "State", "Awaits", "Owned by",
+         "Observable when fixed"],
+        [[c["condition"], cell(c["met"]), "`%s`" % c["state"], c["awaits"],
+          c["owned_by"], c["observable_when_fixed"]]
+         for c in conditions])
+    lines += ["", "Why each is open:", ""]
+    for condition in conditions:
+        lines += ["- **%s** — %s" % (condition["condition"],
+                                     condition["because"])]
     lines += [
         "",
         "## The axis table, read from the registered vocabulary",
@@ -1423,11 +1719,25 @@ def main(argv=None):
                              "unreachable without this")
     args = parser.parse_args(argv)
 
+    if args.assign and args.freeze:
+        # Without this the assign path ran and returned, and the freeze the
+        # caller asked for was silently skipped.
+        print("REFUSED: --assign and --freeze are two commands. --assign "
+              "reports without freezing and --freeze freezes one set; "
+              "running both in one invocation would report one and skip the "
+              "other", file=sys.stderr)
+        return 1
+
     # Every exception type the imported modules raise, plus a malformed JSON
     # file: a traceback where every other tool in this component prints
     # `REFUSED: ...` and exits 1 is a different contract for the same failure.
+    # TypeError/ValueError/AttributeError/KeyError are here because a
+    # malformed scenario file reaches arithmetic and indexing before any
+    # declared check can see it -- a list where an object belongs used to
+    # print an AttributeError traceback where this comment promises `REFUSED`.
     refusals = (Refusal, extract.Refusal, scenario_schema.Refusal,
-                json.JSONDecodeError, OSError)
+                json.JSONDecodeError, OSError, TypeError, ValueError,
+                AttributeError, KeyError)
     try:
         vocabulary = scenario_schema.load_vocabulary()
         fit_records = load_fit_records(args.fits)

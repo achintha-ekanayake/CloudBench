@@ -4,7 +4,7 @@
 
 The leakage rules a scenario-to-set assignment is refused by, the similarity metric a near-duplicate is measured with, and what freezing a set means. It cuts no window, fits no range and classifies nothing.
 
-Registered `1e680f471d77ef468d83b7ebbf5a067117ca37114df203a89db5af61799711c8`.
+Registered `4e94ef73d4202c24743c66d64f332b7dfe865801b9832c77e4add4cae3f10346`.
 
 ## The three sets
 
@@ -56,7 +56,24 @@ The threshold is **provisional** and carries **no value**.
 - **Refuses a provisional scenario:** provisionality is DERIVED from each file's own content by `scenario_schema.derive_dependencies` and the carried `awaiting` list is never read to decide it. A tool that read the list would reinstate the hole Story 9.5 closed
 - **The held-out set, by name:** the held-out set is produced only when it is named. There is no `--all-sets`, iteration over the set names does not reach it, and a freeze that was not given `--held-out` does not write, hash or report it. A set that can be reached by accident is a set that will be
 - **CAP-6 is not complete on this story:** no set is freezable today, and the reason is structural rather than a missing feature: the discriminability block is mandatory, so every scenario anyone can write is `provisional: true` awaiting the capacity ladder and the delay distribution. The freeze is implemented, exercised and refused -- it is not deferred
-- **Additionally blocked by:** the near-duplicate threshold, which is provisional. A corpus cannot be shown free of near-duplicates while every comparison is UNDECIDABLE, so this is a Story 9.12 prerequisite beyond the three calibration records
+- **Additionally blocked by:** the near-duplicate threshold, which is provisional, AND statistic disjointness, which is UNDECIDABLE for `worldcup98`. Neither is a missing feature and neither substitutes for the other: a corpus cannot be shown free of near-duplicates while every comparison is UNDECIDABLE, and a set cannot be shown free of tuning leakage while the rule that would catch one cannot run. Both are Story 9.12 prerequisites beyond the three calibration records
+- **CAP-6 may be claimed when:** every condition below reports `met: true`. Until then CAP-6 is INCOMPLETE, whatever else has shipped. The freeze being implemented and exercised is not one of the conditions -- it is what makes the incompleteness demonstrable rather than asserted
+
+### CAP-6's completion conditions
+
+**0 of 3 met. CAP-6 is INCOMPLETE.** Each condition names what it awaits, who owns it, and how its resolution becomes observable -- so that closing one is a change someone can verify rather than assert.
+
+| Condition | Met | State | Awaits | Owned by | Observable when fixed |
+|---|---|---|---|---|---|
+| a non-provisional scenario is writable at all | no | `UNDECIDABLE` | the capacity ladder record and the delay distribution | Story 10.8 of spec-calibration-records, then Story 9.14 | `freeze` stops raising `freeze_refuses_a_provisional_scenario` over the real corpus |
+| statistic disjointness can be CHECKED for every source in the corpus, not merely declared | no | `UNDECIDABLE` | one numbering for the `day` axis form -- a declaration change to either the schema or the vocabulary, both of which move a registered content hash | Story 9.14, which carries this as a blocking prerequisite BEFORE ADMISSION, not only before emission | `units_are_commensurable` stops returning false and the UNDECIDABLE case becomes either ENFORCED or `held_out_unit_supplied_fitting_data` |
+| a merely-similar scenario pair can be judged a near-duplicate or not | no | `UNDECIDABLE` | the delay distribution record, through the relationship declared in `near_duplicate_threshold`. No further measurement is needed here: the relationship is analytic | Story 9.12, blocked on it in addition to the three calibration records (user decision, 2026-12-22) | `near_duplicate_result` returns ADMITTED or REFUSED instead of UNDECIDABLE for a pair at a measured distance |
+
+Why each is open:
+
+- **a non-provisional scenario is writable at all** — the discriminability block is mandatory and provisionality is derived from a file's own content, so every scenario anyone can write is `provisional: true` and the freeze refuses each one
+- **statistic disjointness can be CHECKED for every source in the corpus, not merely declared** — the barred-unit list is in the vocabulary's provider-day numbering while a scenario's `unit_index` is the schema's UTC `epoch // 86400`, and both are labelled `day`. A membership test between them can never fire, so the rule that keeps tuning evidence out of the held-out set cannot run for `worldcup98` at all. Refused, never reported as a pass
+- **a merely-similar scenario pair can be judged a near-duplicate or not** — the threshold is provisional and carries no value, so only the exact-duplicate half of the rule bites and every non-identical pair is UNDECIDABLE
 
 ## The axis table, read from the registered vocabulary
 
@@ -87,16 +104,18 @@ Barred from the held-out set, permanently: `6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 
 | `a_scenario_carries_no_split_axis` | a scenario's provenance declares no split axis, so it cannot be placed on one and no disjointness claim about it can be checked |
 | `an_imported_check_refused` | a check this tool imports rather than restates refused, under a key this module does not itself declare. Re-raised under this module's exception type so a caller matching on it cannot miss the escape, with the original key quoted in the message |
 | `edited_after_registration` | the artifact carries no registration block, or none with a stated content hash, so there is nothing to compare a recomputation against. A hash that is PRESENT and does not recompute is not raised here: `verify_registration` returns the stated hash, the recomputed one and a boolean, so a caller reports both figures rather than one -- the same contract `vocabulary.py` and `criteria.py` hold |
-| `exact_duplicate_across_sets` | two scenarios in different sets carry an identical demand series. No threshold is needed to call this a duplicate and none is used |
+| `exact_duplicate_across_sets` | two scenarios in different sets carry an identical demand series. No threshold is needed to call this a duplicate and none is used. An absent or empty series is not an identical one: this refusal rests on positive evidence, and `scale` is part of it, because the series is fixed-point and equal values at unequal scales are different demand |
 | `freeze_refuses_a_provisional_scenario` | a scenario offered to the freeze is provisional. Provisionality is DERIVED from the file's own content and never read from its carried `awaiting` list, so omitting the list does not help |
 | `guard_band_violated` | two scenarios of one source sit closer than the declared guard band, and adjacent units of an autocorrelated trace are near-duplicates. RAISED BY `extract.check_axis_pair`, re-raised here unchanged |
 | `held_out_not_requested_by_name` | the held-out set was reached without being named. It is never produced by default, by iteration order, or by an all-sets flag |
 | `held_out_unit_supplied_fitting_data` | a scenario offered to the held-out set sits on an axis unit that supplied fitting data. The bar is a property of what was read, not of what the set is called, and the list is read from the committed fit records rather than re-derived |
 | `incomparable_observation_intervals` | one set holds scenarios at two observation intervals. A figure at one interval is not a figure at another, so a frozen set that mixes them cannot be summarised at all. RAISED BY `scenario_schema.refuse_to_pool`, re-raised here unchanged |
 | `narrowing_invalidates_every_fitted_range` | the tuning set was narrowed below the units the committed fits read. A range fitted over those units is a measurement of them; narrowing does not make the range narrower, it makes it a figure with no source |
+| `near_duplicate_across_sets` | two scenarios in different sets are at or under the RESOLVED near-duplicate threshold. Unreachable today, because the threshold is provisional and carries no value -- it is declared and implemented so that resolving the threshold is a data change rather than a code change, and so that the resolved branch cannot be written later under time pressure |
 | `no_corpus_to_freeze` | the freeze was asked to operate on a corpus that does not exist. An empty corpus is never an empty success |
 | `relationship_to_the_calibration_statistic_is_not_declared` | a threshold names the statistic it awaits but not WHY that statistic bounds this metric. Naming a source is not justifying one, so the row is unfinished rather than provisional |
 | `statistic_disjointness_is_undecidable_the_numberings_differ` | a scenario's axis unit index and the barred-unit list are not in the same numbering, so no comparison between them is meaningful. The barred list is in the vocabulary's provider-day numbering and a scenario's index is the schema's UTC `epoch // 86400`; both call the form `day`. Neither satisfied nor violated -- undecidable, because a comparison that cannot fire must never be reported as a pass |
+| `statistic_disjointness_numbering_cannot_be_identified` | the axis row carries no `units_available`, or the barred list is empty or lies outside the declared range, so the numbering cannot be identified at all. Distinct from the mismatch below, which IS identified: attributing an unreadable input to Story 9.14's known question would hide a broken input behind a known gap |
 | `the_barred_list_cannot_be_read` | the committed fit records cannot supply one barred-unit list: none was offered, a record carries none, or the records disagree with each other. Distinct from a scenario actually sitting on a barred unit -- a broken fits directory and a leak are different facts |
 | `tuning_widened_after_held_out_allocation` | the tuning set was widened after the held-out set was allocated. By then the comparison that would detect a leak has already been made, and adding units cannot be distinguished from choosing units that flattered the held-out figures |
 | `unknown_set_name` | a set outside the three the schema declares |

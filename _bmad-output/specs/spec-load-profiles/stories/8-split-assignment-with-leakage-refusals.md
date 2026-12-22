@@ -4,7 +4,7 @@ type: 'feature'
 created: '2026-12-22'
 status: 'done'
 route: 'dispatch'
-review_loop_iteration: 1
+review_loop_iteration: 2
 context: []
 baseline_commit: '7189339b1010fccd8b05088f907b7bc63cea0e04'
 ---
@@ -27,8 +27,12 @@ nothing compares series *across* sets, and nothing freezes a set by content hash
 **Approach:** One module, `split.py`, that **declares** CAP-6's four disjointness rules
 plus the near-duplicate rule as a registered, content-hashed artifact (`split.json` and a
 generated `SPLIT.md`), and **assigns and freezes** against them — reusing
-`extract.check_axis_pair`, `extract.could_supply_both_halves`, `generate.barred_units`
-and `scenario_schema.derive_dependencies` rather than restating any of them. The refusals
+`extract.check_axis_pair`, `extract.could_supply_both_halves`,
+`generate.TUNING_SUB_RANGE` and `scenario_schema.derive_dependencies` rather than
+restating any of them. (This line first named `generate.barred_units`, which does not
+exist: the barred list is read from the committed fit records' own
+`barred_from_the_held_out_set` by `barred_units_from_fits`, deliberately, so the answer
+does not depend on re-running a fit.) The refusals
 are the deliverable. The freeze is **structurally impossible today** because every
 scenario anyone can write is `provisional: true`, and that is demonstrated against the
 shipped validator on real routes, the way Stories 9.6, 9.7 and 9.9 demonstrated their
@@ -254,11 +258,14 @@ and carries no value. Four things follow, and all four bind:
 
 ## Implementation Notes
 
-**Implemented 2026-12-22. `make verify` passes, exit 0; `check-profiles` runs nine suites,
-792 tests, zero skips. `test_split.py` is 76 of those.**
+**Implemented 2026-12-22, and re-measured after the review pass. `make verify` passes,
+exit 0; `check-profiles` runs nine suites. `test_split.py` contributes 117 tests, zero
+skips. The earlier figures in this section (792 tests, 76 of them, 1,335 and 818 lines)
+were written before the review and were stale by the time the story closed; a later story
+grading a count against them would have failed for the wrong reason.**
 
-**Shipped.** `split.py` (1,335 lines), `split.json` + the generated `SPLIT.md` registered
-under one hash, `test_split.py` (818 lines). Imported and not restated:
+**Shipped.** `split.py` (1826 lines), `split.json` + the generated `SPLIT.md` registered
+under one hash, `test_split.py` (1418 lines). Imported and not restated:
 `extract.check_axis_pair`, `extract.could_supply_both_halves`,
 `extract.minimum_guard_bands`, the committed fit records' `barred_from_the_held_out_set`,
 `scenario_schema.derive_dependencies`, `scenario_schema.refuse_to_pool`,
@@ -370,6 +377,46 @@ cites it. Fixed by `units_are_commensurable()`, which derives the mismatch from 
 registered axis row's `units_available` rather than hard-coding either numbering, and by a
 third state: `statistic_disjointness_is_undecidable_the_numberings_differ`. All three
 directions are graded, and the mismatch is filed to the ledger as Story 9.14's to close.
+
+### Second pass — the two mandatory layers that were skipped
+
+**The skip itself is the first finding, and it is mine.** This project's pitfall list says a
+skipped review pass must be flagged as a named risk in the story's own record. The dispatch
+route configures **three** review layers (`blind-hunter`, `edge-case-hunter`,
+`verification-gap`); the first pass ran only `blind-hunter`, because the step file I followed
+was a second render of the same workflow carrying the one-shot route's single layer. I did not
+check the layer list against `manifest.json`, and reported the story as reviewed. The two
+outstanding layers were run on 2026-12-22 at the user's direction, before merge. They returned
+**24 and 7 findings**; **23 were real**, and they include two that defeat an acceptance
+criterion and one that made the freeze's only positive output unobserved. A single-layer review
+is not this workflow's review, and the figures below are what the missing two found.
+
+| # | Finding | Layer | Verdict | Evidence | Disposition |
+|---|---|---|---|---|---|
+| R1 | A negative bucket count can sum to the stated total and still break the published `[0, 1]` bound | edge-case | CONFIRMED | `{"1": -5, "2": 15}` over 10 buckets measured **1.5** against a real vector | A count must be a cardinality: negative, fractional and boolean counts refused. Graded by the pair that broke it |
+| R2 | `total_buckets: True` was accepted as a denominator of 1 — `bool` is a subclass of `int` | edge-case | CONFIRMED | reproduced `{1: 1.0}` | Refused explicitly |
+| R3 | Two scenarios whose `demand.values` are both `[]` were called an identical series | edge-case | CONFIRMED | `is_exact_duplicate` returned `True` | `[] == []` is the same absence of evidence as `None == None`, one level down. Refused |
+| R4 | **`scale` was compared but no test varied it** | verification-gap | CONFIRMED (pre-verified) | dropping the scale term left all nine suites green; `grep -n scale test_split.py` returned nothing | The series is fixed-point, so 1900@1000 and 1900@100 are different demand. Case added that varies scale alone |
+| R5 | An **empty** `barred_from_the_held_out_set` in a fit record was accepted, making the rule unfireable while reporting ENFORCED; `min()` on it then raised | edge-case | CONFIRMED | `barred_units_from_fits({"a": {...: []}})` returned `[]` | Refused `the_barred_list_cannot_be_read`. Every fit read some window, so an empty list is an unwritten record |
+| R6 | `extract.Refusal` escaped `units_are_commensurable` under a key this module does not declare | edge-case | CONFIRMED | an unregistered trace raised the bare imported type | Wrapped in `reraising_extract_refusals()` |
+| R7 | A scenario with no `provenance.trace_key` made `sorted()` raise a TypeError, and before that `None` counted as a **second source** | edge-case | CONFIRMED | reproduced the TypeError | `require_trace_keys` refuses first: an unknown source is not a second source |
+| R8 | **No resolved branch existed**: a threshold carrying a value still reported UNDECIDABLE "because it carries no value" | edge-case | CONFIRMED | `state: "resolved", value: 0.1` → `UNDECIDABLE` | Resolved branch written and graded, with the boundary on the refusal side and a new key `near_duplicate_across_sets`. Resolving the threshold is now a data change, not a code change |
+| R9 | A corpus file whose top-level value is not an object produced an `AttributeError` traceback where the code promises `REFUSED:` | edge-case | CONFIRMED | reproduced from the CLI | Refused in `load_corpus`; `main`'s except tuple widened to the four exception types a malformed file reaches arithmetic through |
+| R10 | **The no-invented-threshold check was still bypassable** — exemption by bare key *name* at any depth | edge-case | CONFIRMED — **defeats an acceptance criterion, second time** | `near_duplicate_threshold.units = 0.05` → `[]` | Exemptions are now keyed by **full path** with `[]` for any index. The first pass fixed the subtree half of this hole; this is the other half |
+| R11 | `entities` was exempt and **no value in the artifact sits under it** — a dead escape hatch in the one mechanism that stops a threshold being typed in | verification-gap | CONFIRMED (pre-verified) | removing each key in turn, `entities` alone produced no error | Removed, and `check_no_similarity_threshold` now refuses any exemption that covers nothing |
+| R12 | **A frozen set's hash depended on `os.listdir` order** | edge-case | CONFIRMED | the payload was unsorted | Sorted. Renaming a scenario file would have moved a frozen hash without changing one member, making a cited hash read as falsified |
+| R13 | **The freeze's success path — its content hash — was observed by no assertion** | verification-gap | CONFIRMED (pre-verified) | replacing it with `sha256(b"")` and `members: 0` left all nine suites OK; every `Freeze` case ends in a refusal | Four cases added: the hash over the members' own content hashes, changed by a swapped member, unchanged by file order, and a non-object member refused |
+| R14 | `if same is not True` folded **two different undecidables** into one key, so an unreadable axis row was reported as Story 9.14's registered mismatch | verification-gap | CONFIRMED (pre-verified) | changing it to `is False` left all nine suites green, and an entity-axis source at unit 999 then reported a clean `ENFORCED`; three traces in `vocabulary.json` carry `units_available: null` | Split into `statistic_disjointness_numbering_cannot_be_identified`. A broken input must not hide behind a known gap |
+| R15 | `check_tuning_change`'s `fitted_units=None` default silently disabled the narrowing refusal | verification-gap | CONFIRMED (pre-verified) | changing the default to `proposed_units` left the whole gate green | Default removed. The units a fit *read* are a committed fact and there is no safe guess for them |
+| R16 | `--assign` and `--freeze` together ran the report and **silently skipped the freeze** | edge-case | CONFIRMED | reproduced | Refused as two commands |
+| R17 | `test_profiles.py`'s docstring still said "Fifteen surfaces" after two stories added surfaces | verification-gap | CONFIRMED (pre-verified) | the list it iterates holds more | **Not** fixed by writing "seventeen": "surface" has no defined unit here — a directory of records counts once, a doc/artifact pair twice — so any total is guessable and the last two were wrong. The bare count is **removed** from the docstring and from `AGENTS.md`; a case now asserts the enumeration is complete against the module's own constants and that no bare total comes back |
+| R18 | The suite-count assertions use `assertIn` over the whole Makefile, so a second stale count sentence elsewhere would pass | verification-gap | CONFIRMED (pre-verified) | nothing stale today | Tightened in `test_split.py` to check **every** number-word count sentence in the file. "the Python suites" on the `verify` target is a description, not a count, and is excluded by name |
+| R19 | `check_tuning_change` is reachable from no command line — its two refusal keys are enforced only by the suite calling it | both layers | CONFIRMED | `grep -rn tuning_change --include=*.py .` reaches only `split.py` and `test_split.py` | **Filed, not fixed.** Unlike `--assign`, this rule has no corpus-shaped input: it compares a *proposed* tuning range against the previous one, which means a command that takes two ranges and a flag. Inventing that CLI with no caller is worse than recording the gap. Ledger entry added, owned by Story 9.12, which is the first story that can change a tuning range |
+| R20 | Two keyless scenarios in one pair were treated as one source | edge-case | PARTLY FALSE | `check_pair` already refused them, under `an_imported_check_refused` | The refusal was right and its key was generic. Now caught by `require_trace_keys` under `a_scenario_carries_no_split_axis`, which names the actual problem |
+| R21 | Implementation Notes stated 792 tests, 76 of them, and 1,335 / 818 lines | edge-case | CONFIRMED | actual: 834 in `check-profiles`, 117 in this suite, 1,826 / 1,418 lines | Corrected, with the stale figures named so a later story grading against them sees why they moved |
+| R22 | The Intent names `generate.barred_units` as reused — **no such function exists** | edge-case | CONFIRMED | the barred list is read from the committed fit records by `barred_units_from_fits` | Corrected, with the reason the records are read rather than a fit re-run |
+| R23 | `check_no_similarity_threshold` walks the built artifact and cannot see a literal used in a comparison but never serialized | edge-case | CONFIRMED, by design | the check is over the *artifact*, which is what consumers read | **Scope stated rather than widened.** A code-level literal scan would flag every loop bound in the file. The threshold's absence is additionally held by `check_relationship_is_declared`, which refuses a provisional row carrying any value |
+| R24 | The number-word tables stop at twelve / twenty | both layers | REJECTED, again | each fails loudly naming the number it could not spell | A table spanning every integer is a different guess. Unchanged from the first pass's reasoning |
 
 ## Design Notes
 

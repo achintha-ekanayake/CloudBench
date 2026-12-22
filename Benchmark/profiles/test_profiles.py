@@ -22,13 +22,19 @@ own files rather than against fixtures copied in here:
   * the benchmark-facing documents stay benchmark-facing: they never name an
     autoscaler, an autoscaler product, or a specific scaling policy (SPEC.md,
     Constraint "Benchmark-facing documentation never names an autoscaler").
-    Fifteen surfaces are held to it -- README.md, CHARACTERIZATION.md,
-    VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
-    SCHEMA.md and scenario-schema.json, EXTRACTION.md and the committed
-    candidate records under extraction/, FITS.md and the committed fit
-    records under fits/, the golden vectors together with the expected
-    compiled profile committed beside them, the two dataset documents, and
-    the Datasets/ comment block of .gitignore. The registered artifacts, the
+    Every surface named here is held to it, and the list is the count:
+    README.md, CHARACTERIZATION.md, VOCABULARY.md and vocabulary.json,
+    CRITERIA.md and criteria.json, SCHEMA.md and scenario-schema.json,
+    EXTRACTION.md and the committed candidate records under extraction/,
+    FITS.md and the committed fit records under fits/, SPLIT.md and
+    split.json, the golden vectors together with the expected compiled
+    profile committed beside them, the two dataset documents, and the
+    Datasets/ comment block of .gitignore. (A bare total used to stand here
+    and went stale twice -- "fifteen" survived two stories that added
+    surfaces. "Surface" is not a defined unit: a directory of records counts
+    once and a document/artifact pair counts twice, so the number was always
+    guessable. The enumeration is checked against this module's own
+    constants instead.) The registered artifacts, the
     candidate records, the fit records and the vectors are checked as well as
     the documents, because a term that reaches one of those reaches every
     consumer of the declaration and not only a human reader.
@@ -743,6 +749,40 @@ class RepositoryState(unittest.TestCase):
                 if not ignored:
                     errors.append("%s is data and is no longer ignored" % rel)
         self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_docstring_enumerates_every_surface_it_is_counting(self):
+        """The count in this class's own docstring, held to the constants.
+
+        It read "Fifteen surfaces" for two stories after SPLIT.md and
+        split.json joined the sweep, because nothing asserted it -- the same
+        class of stale count that `test_generate.py`'s `seven suites` was.
+        Derived from the module's own document and artifact constants, so the
+        next surface added makes this fail rather than quietly drift.
+        """
+        named = sorted({os.path.basename(value)
+                        for key, value in sorted(globals().items())
+                        if (key.endswith("_DOC") or key.endswith("_ARTIFACT"))
+                        and isinstance(value, str)})
+        # The enumeration lives in the MODULE docstring, not this class's.
+        docstring = __doc__ or ""
+        for basename in named:
+            self.assertIn(basename, docstring,
+                          "%s is loaded by this class and swept, and the "
+                          "docstring does not name it" % basename)
+        # No bare total is asserted, because none is stated: a count of
+        # "surfaces" has no defined unit here and went stale twice. What is
+        # asserted is that the enumeration is COMPLETE with respect to the
+        # constants this module loads, which is the part that can rot
+        # silently.
+        self.assertNotIn(
+            "surfaces are held to it -- README", docstring,
+            "a bare surface total is back in the docstring. It went stale "
+            "twice; name the surfaces and let the list be the count")
+        for surface in ("README.md", "CHARACTERIZATION.md", ".gitignore",
+                        "golden"):
+            self.assertIn(surface, docstring,
+                          "%s is swept and the docstring does not name it"
+                          % surface)
 
     def test_readme_never_names_an_autoscaler(self):
         errors = check_no_autoscaler_terms(self.readme)
