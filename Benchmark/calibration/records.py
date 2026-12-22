@@ -890,6 +890,117 @@ def derive_baseline(registered, runtime):
     }
 
 
+def baseline_yaml(derived, registered):
+    """The `validity` block for a derived baseline, as YAML.
+
+    Emitted by the tool rather than hand-written, because every field in it
+    is checked by recomputation and a hand-typed one is a transcription error
+    waiting to be caught by the gate instead of by the author."""
+    h = registered["registration"]["content_sha256"]
+    buckets = registered["monitoring_configuration"][
+        "histogram_boundaries_sha256"]
+    cond = registered["reference_load"]["condition_set"]
+    lines = [
+        "  validity:",
+        "    evidence:",
+        "      runs:",
+    ]
+    for r in derived["runs"]:
+        lines.append('        - "%s"' % r)
+    lines += [
+        "      sampleCount: %d" % derived["sample_count"],
+        '      selectionRuleSha256: "%s"' % h,
+        '      steadinessState: "PASS"',
+        "    measuredUnder:",
+        '      histogramBucketsSha256: "%s"' % buckets,
+        '      cpuLimit: "%s"' % cond["cpu_limit"],
+        '      memoryLimit: "%s"' % cond["memory_limit"],
+        "      perPodRate: %g" % derived["per_pod_rate"],
+        '      imageDigest: "%s"' % derived["image_digest"],
+        '      referenceLoadSha256: "%s"' % h,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def apply_baseline(path, derived, registered):
+    """Write one derived baseline into its thresholds file, surgically.
+
+    Line-targeted rather than a YAML round trip: these files carry more
+    explanatory comment than data -- the whole SUPERSEDED header, the reason
+    each figure is what it is -- and a round trip would discard all of it.
+    """
+    with open(path) as fh:
+        lines = fh.read().split("\n")
+    out, in_baseline, replaced = [], False, set()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("warmBaseline:"):
+            in_baseline = True
+            out.append(line)
+            i += 1
+            continue
+        if in_baseline and line and not line.startswith((" ", "\t", "#")):
+            # left the block: emit the validity block before whatever follows
+            out.append(baseline_yaml(derived, registered).rstrip("\n"))
+            replaced.add("validity")
+            in_baseline = False
+            out.append(line)
+            i += 1
+            continue
+        if in_baseline:
+            stripped = line.strip()
+            if stripped.startswith("p95LatencyMs:"):
+                out.append("  p95LatencyMs: %.4f" % derived["p95_latency_ms"])
+                replaced.add("p95LatencyMs")
+                i += 1
+                continue
+            if stripped.startswith("p95LatencyMsValid:"):
+                out.append("  p95LatencyMsValid: true")
+                replaced.add("p95LatencyMsValid")
+                i += 1
+                continue
+            if stripped.startswith("servedRatePerCPU:"):
+                out.append("  servedRatePerCPU: %.1f"
+                           % derived["served_rate_per_cpu"])
+                replaced.add("servedRatePerCPU")
+                i += 1
+                continue
+            if stripped.startswith("recordedFrom:"):
+                out.append('  recordedFrom: "%s (pooled selected windows; '
+                           '%s catalog, image %s, %g req/s, %s)"'
+                           % (" + ".join(derived["runs"]), derived["runtime"],
+                              derived["image_digest"], derived["per_pod_rate"],
+                              derived["cpu_limit"]))
+                replaced.add("recordedFrom")
+                i += 1
+                continue
+            if stripped.startswith("validity:"):
+                # drop any existing block; it is re-emitted from the fit
+                i += 1
+                while i < len(lines) and (lines[i].startswith("    ")
+                                          or lines[i].strip() == ""):
+                    i += 1
+                continue
+        out.append(line)
+        i += 1
+    if in_baseline:
+        out.append(baseline_yaml(derived, registered).rstrip("\n"))
+        replaced.add("validity")
+    required = {"p95LatencyMs", "p95LatencyMsValid", "servedRatePerCPU",
+                "recordedFrom", "validity"}
+    missing = sorted(required - replaced)
+    if missing:
+        raise Refusal(
+            "the_thresholds_file_was_not_fully_updated",
+            "%s: these fields were not written (%s), so the file would be "
+            "left half-stamped -- refusing rather than writing a baseline "
+            "whose figures and evidence disagree" % (path, ", ".join(missing)))
+    with open(path, "w") as fh:
+        fh.write("\n".join(out))
+    return sorted(replaced)
+
+
 def discover_tuning_runs():
     """Every run whose OWN record declares it a tuning run, grouped by
     runtime. Read from the records rather than passed on a command line, so a
@@ -1788,6 +1899,13 @@ def main(argv=None):
                          "it writes nothing, because a band reaches the "
                          "record through --write with the run named in "
                          "`fitted_from`, where the guard recomputes it.")
+    ap.add_argument("--derive-baseline", metavar="RUNTIME",
+                    help="derive one runtime's warm baseline from its two "
+                         "declared baseline runs and report it.")
+    ap.add_argument("--apply", action="store_true",
+                    help="with --derive-baseline, write the derived figures "
+                         "and the full validity block into the runtime's "
+                         "thresholds file.")
     ap.add_argument("--register-band", action="store_true",
                     help="fit every runtime's band from its own declared "
                          "tuning runs, write band.json, and bar those runs "
@@ -1808,6 +1926,38 @@ def main(argv=None):
             fh.write(render(registered))
         print("wrote records.json and RECORDS.md (%s)"
               % registered["registration"]["content_sha256"][:12])
+        return 0
+
+    if args.derive_baseline:
+        with open(ARTIFACT) as fh:
+            registered = json.load(fh)
+        try:
+            d = derive_baseline(registered, args.derive_baseline)
+        except Refusal as exc:
+            print("REFUSED %s" % exc.key, file=sys.stderr)
+            print("        %s" % exc.detail, file=sys.stderr)
+            return 1
+        print("%s: p95 %.4f ms, servedRatePerCPU %.1f, from %d pooled samples"
+              % (d["runtime"], d["p95_latency_ms"], d["served_rate_per_cpu"],
+                 d["sample_count"]))
+        for r in d["runs"]:
+            v = d["gate"][r]
+            print("   %-44s gate %s (suffix %s <= %s)"
+                  % (r, v["state"], v["steady_suffix_start_index"],
+                     v["selected_window_start_index"]))
+        if args.apply:
+            path = os.path.join(HERE, "thresholds",
+                                "%s.yaml" % args.derive_baseline)
+            try:
+                wrote = apply_baseline(path, d, registered)
+            except Refusal as exc:
+                print("REFUSED %s" % exc.key, file=sys.stderr)
+                print("        %s" % exc.detail, file=sys.stderr)
+                return 1
+            print("   wrote %s: %s" % (path, ", ".join(wrote)))
+        else:
+            print()
+            print(baseline_yaml(d, registered))
         return 0
 
     if args.register_band:

@@ -573,10 +573,6 @@ class TheShippedThresholdFilesStillDeclareThemselvesInvalid(unittest.TestCase):
                 "provisional, so no file may claim it yet" % name)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class EveryRecordLevelDisagreementIsRefused(unittest.TestCase):
     """One case per condition the verifier checks against a RUN RECORD.
 
@@ -1256,3 +1252,41 @@ def tearDownModule():
         raise AssertionError(
             "these declared refusal keys are raised by no case in this "
             "suite, so nobody has seen them fire: " + ", ".join(missing))
+
+
+class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
+    """The Makefile runs this file as a SCRIPT, so a class defined after the
+    main guard never exists during a gate run."""
+
+    def test_the_main_guard_is_the_last_statement_in_this_file(self):
+        src = open(os.path.abspath(__file__)).read()
+        guard = src.index('if __name__ == "__main__":')
+        after = src[guard:]
+        for offender in ("\nclass ", "\ndef "):
+            self.assertNotIn(
+                offender, after,
+                "a class or function is defined AFTER the main guard, so "
+                "`python3 test_records.py` -- how the Makefile runs this "
+                "suite -- will not define it and its cases will not run")
+
+    def test_every_test_class_is_reachable_as_a_script(self):
+        """Counts the classes in the source and compares to the classes the
+        module actually defines, which differ exactly when something sits
+        below the guard."""
+        src = open(os.path.abspath(__file__)).read()
+        declared = src.count("\nclass ")
+        defined = sum(1 for v in list(globals().values())
+                      if isinstance(v, type) and issubclass(v, unittest.TestCase))
+        self.assertEqual(declared, defined,
+                         "%d test classes are written in this file and %d are "
+                         "defined at run time" % (declared, defined))
+
+
+# The main guard goes LAST, after every class and after tearDownModule.
+# It sat mid-file for one commit, and `python3 test_records.py` -- which is
+# how the Makefile runs this suite -- then defined only the classes above it:
+# 42 of 94 cases ran under the gate while `unittest discover` ran all 94, so
+# the gate was green on half the suite. A test that does not run proves
+# nothing, and the two invocations must agree.
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
