@@ -330,6 +330,24 @@ component's whole design is a closed, published key set.
 byte-unchanged, so those are the same bytes already verified to decode under
 `yaml.UnmarshalStrict`.
 
+**Decisions taken on the review, 2026-12-22 (user).**
+
+- **The five new refusal keys are accepted.** They are the one place this round added public
+  surface, and the alternative was overloading `bucket_carries_no_demand` to carry four
+  unrelated meanings. Each is in `COMPILER_REFUSAL_KEYS`, published in `README.md`'s key table
+  and raised by some case, which the coverage teardown enforces.
+- **Both deferrals are accepted, and both are now binding acceptance gates on Story 9.10**
+  rather than advisory ledger notes: runner-decoder compatibility must be demonstrated by an
+  automated check (entry 130), and a replay artifact must be machine-traceable to the scenario
+  it replayed (entry 131). No replay-fidelity result may be accepted until both are met. The
+  gates are recorded against Story 9.10 in `epic-9-context.md` as well as in the ledger, so the
+  directing artifact carries them and not the ledger alone.
+- **CAP-7 remains explicitly incomplete.** Its labelled-control-stage clause is unexercised
+  because no schema field declares one, and shipping this compiler does not close it. Entry 127
+  stands, `README.md` and `AGENTS.md` both state the clause unexercised, and
+  `ControlStageClauseIsUnexercised` fails if a control-stage field ever appears without this
+  being revisited. CAP-7 must not be marked done on the strength of this story.
+
 **Process note carried out of this pass:** two of the earlier round's triage rows (6 and, partly, 7–8)
 were written from the implementation's report rather than from the file, and row 6 was wrong as a
 result — the clause it recorded as corrected in two files was corrected in one. Every row above was
