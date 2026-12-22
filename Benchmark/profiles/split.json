@@ -1,0 +1,291 @@
+{
+ "axis_table_read_from_the_vocabulary": [
+  {
+   "axis": "entity",
+   "could_supply_both_halves": {
+    "answer": true,
+    "because": "on an entity axis any two distinct entities are a disjoint pair, so two units are enough",
+    "units_available": 1303
+   },
+   "temporal_disjointness": "not claimed",
+   "trace_key": "alibaba-microservices-v2021"
+  },
+  {
+   "axis": "day_file",
+   "could_supply_both_halves": {
+    "answer": true,
+    "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+    "minimum_guard_bands": 2,
+    "units_available": 14,
+    "units_needed": 4
+   },
+   "temporal_disjointness": "claimed",
+   "trace_key": "azure-functions-2019"
+  },
+  {
+   "axis": "none",
+   "could_supply_both_halves": {
+    "answer": null,
+    "because": "the axis row carries neither `units_available` nor `entities`, so the question cannot be derived from it"
+   },
+   "temporal_disjointness": "not applicable",
+   "trace_key": "bitbrains-gwa-t-12"
+  },
+  {
+   "axis": "day",
+   "could_supply_both_halves": {
+    "answer": true,
+    "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+    "minimum_guard_bands": 2,
+    "units_available": 13,
+    "units_needed": 4
+   },
+   "temporal_disjointness": "claimed",
+   "trace_key": "clarknet-http"
+  },
+  {
+   "axis": "none",
+   "could_supply_both_halves": {
+    "answer": null,
+    "because": "the axis row carries neither `units_available` nor `entities`, so the question cannot be derived from it"
+   },
+   "temporal_disjointness": "not applicable",
+   "trace_key": "google-borg"
+  },
+  {
+   "axis": "day",
+   "could_supply_both_halves": {
+    "answer": true,
+    "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+    "minimum_guard_bands": 2,
+    "units_available": 92,
+    "units_needed": 4
+   },
+   "temporal_disjointness": "claimed",
+   "trace_key": "wikipedia-pageviews"
+  },
+  {
+   "axis": "day",
+   "could_supply_both_halves": {
+    "answer": true,
+    "because": "on a temporal axis the pair checker admits two units separated by MORE than 2 guard bands, so the first admissible pair is unit i and unit i+3 and a source needs at least 4 units to hold one",
+    "minimum_guard_bands": 2,
+    "units_available": 92,
+    "units_needed": 4
+   },
+   "temporal_disjointness": "claimed",
+   "trace_key": "worldcup98"
+  }
+ ],
+ "barred_from_the_held_out_set": [
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19
+ ],
+ "declares": "the leakage rules a scenario-to-set assignment is refused by, the similarity metric a near-duplicate is measured with, and what freezing a set means. It cuts no window, fits no range and classifies nothing",
+ "freeze": {
+  "additionally_blocked_by": "the near-duplicate threshold, which is provisional, AND statistic disjointness, which is UNDECIDABLE for `worldcup98`. Neither is a missing feature and neither substitutes for the other: a corpus cannot be shown free of near-duplicates while every comparison is UNDECIDABLE, and a set cannot be shown free of tuning leakage while the rule that would catch one cannot run. Both are Story 9.12 prerequisites beyond the three calibration records",
+  "cap_6_completion_conditions": [
+   {
+    "awaits": "the capacity ladder record and the delay distribution",
+    "because": "the discriminability block is mandatory and provisionality is derived from a file's own content, so every scenario anyone can write is `provisional: true` and the freeze refuses each one",
+    "condition": "a non-provisional scenario is writable at all",
+    "met": false,
+    "observable_when_fixed": "`freeze` stops raising `freeze_refuses_a_provisional_scenario` over the real corpus",
+    "owned_by": "Story 10.8 of spec-calibration-records, then Story 9.14",
+    "state": "UNDECIDABLE"
+   },
+   {
+    "awaits": "one numbering for the `day` axis form -- a declaration change to either the schema or the vocabulary, both of which move a registered content hash",
+    "because": "the barred-unit list is in the vocabulary's provider-day numbering while a scenario's `unit_index` is the schema's UTC `epoch // 86400`, and both are labelled `day`. A membership test between them can never fire, so the rule that keeps tuning evidence out of the held-out set cannot run for `worldcup98` at all. Refused, never reported as a pass",
+    "condition": "statistic disjointness can be CHECKED for every source in the corpus, not merely declared",
+    "met": false,
+    "observable_when_fixed": "`units_are_commensurable` stops returning false and the UNDECIDABLE case becomes either ENFORCED or `held_out_unit_supplied_fitting_data`",
+    "owned_by": "Story 9.14, which carries this as a blocking prerequisite BEFORE ADMISSION, not only before emission",
+    "state": "UNDECIDABLE"
+   },
+   {
+    "awaits": "the delay distribution record, through the relationship declared in `near_duplicate_threshold`. No further measurement is needed here: the relationship is analytic",
+    "because": "the threshold is provisional and carries no value, so only the exact-duplicate half of the rule bites and every non-identical pair is UNDECIDABLE",
+    "condition": "a merely-similar scenario pair can be judged a near-duplicate or not",
+    "met": false,
+    "observable_when_fixed": "`near_duplicate_result` returns ADMITTED or REFUSED instead of UNDECIDABLE for a pair at a measured distance",
+    "owned_by": "Story 9.12, blocked on it in addition to the three calibration records (user decision, 2026-12-22)",
+    "state": "UNDECIDABLE"
+   }
+  ],
+  "cap_6_is_not_complete_on_this_story": "no set is freezable today, and the reason is structural rather than a missing feature: the discriminability block is mandatory, so every scenario anyone can write is `provisional: true` awaiting the capacity ladder and the delay distribution. The freeze is implemented, exercised and refused -- it is not deferred",
+  "cap_6_may_be_claimed_when": "every condition below reports `met: true`. Until then CAP-6 is INCOMPLETE, whatever else has shipped. The freeze being implemented and exercised is not one of the conditions -- it is what makes the incompleteness demonstrable rather than asserted",
+  "held_out_requested_by_name": "the held-out set is produced only when it is named. There is no `--all-sets`, iteration over the set names does not reach it, and a freeze that was not given `--held-out` does not write, hash or report it. A set that can be reached by accident is a set that will be",
+  "refuses_a_provisional_scenario": "provisionality is DERIVED from each file's own content by `scenario_schema.derive_dependencies` and the carried `awaiting` list is never read to decide it. A tool that read the list would reinstate the hole Story 9.5 closed",
+  "what_freezing_is": "recording one content hash over the content hashes of a set's members, so an analysis plan can cite the set before any run"
+ },
+ "minimum_guard_bands": 2,
+ "near_duplicate_threshold": {
+  "awaits_field": "a named percentile of the scale-up actuation delay",
+  "awaits_record": "delay_distribution",
+  "awaits_statistic": "the delay percentile the timebase names, expressed in observation buckets",
+  "blocks": "Story 9.12's freeze. Until this threshold resolves, every near-duplicate comparison is UNDECIDABLE and the corpus cannot be shown free of near-duplicates. That is a freeze prerequisite in addition to the capacity ladder, the delay percentile and the timebase, and it is recorded in the deferred-work ledger and in this spec's directing artifacts rather than here alone",
+  "evidence_used_to_establish_it": "none from any set. Were a future revision to need fitting evidence, it comes from the declared tuning sub-range and nowhere else",
+  "no_value_because": "this threshold's value is read from the actuation delay distribution, which does not exist. The declaration is complete apart from the number, and the number is not invented",
+  "relationship": "the smallest occupancy difference any consumer can ACT on is one replica transition sustained for one actuation. Expressed as a fraction of a window, that is the delay percentile divided by the observation interval, over the window's own bucket count. Two scenarios whose occupancy distributions differ by less than that differ by less than a single provisioning action: no consumer can behave differently on them, so they are near-duplicates whatever their hashes say. The same quantity sets the far end, where the distributions share no band within one actuation of each other",
+  "state": "provisional",
+  "value": null,
+  "why_this_relationship_and_not_a_fitted_one": "it is derived from the observation convention and the delay, not fitted to any window. Establishing it therefore read no scenario of any set -- stronger than the tuning-only rule requires, and recorded so a later reader does not look for fitting evidence that was never needed"
+ },
+ "reads": {
+  "extract.py": "the axis-pair checker and the both-halves derivation",
+  "fits/*.json": "the barred-unit list, read and never re-derived",
+  "scenario_schema.py": "the set directories, the provisionality derivation and the pooling refusal",
+  "vocabulary.json": "the registered split axis and guard band"
+ },
+ "refusal_keys": {
+  "a_scenario_carries_no_band_occupancy": "a scenario carries no usable band-occupancy block, so the similarity metric has nothing to read. The metric is computed only from quantities a scenario already carries and derives none of them",
+  "a_scenario_carries_no_observation_interval": "a scenario declares no `observation_interval_seconds`. The schema carries the interval as data rather than assuming it, so a file without one cannot be compared with any other",
+  "a_scenario_carries_no_split_axis": "a scenario's provenance declares no split axis, so it cannot be placed on one and no disjointness claim about it can be checked",
+  "an_imported_check_refused": "a check this tool imports rather than restates refused, under a key this module does not itself declare. Re-raised under this module's exception type so a caller matching on it cannot miss the escape, with the original key quoted in the message",
+  "edited_after_registration": "the artifact carries no registration block, or none with a stated content hash, so there is nothing to compare a recomputation against. A hash that is PRESENT and does not recompute is not raised here: `verify_registration` returns the stated hash, the recomputed one and a boolean, so a caller reports both figures rather than one -- the same contract `vocabulary.py` and `criteria.py` hold",
+  "exact_duplicate_across_sets": "two scenarios in different sets carry an identical demand series. No threshold is needed to call this a duplicate and none is used. An absent or empty series is not an identical one: this refusal rests on positive evidence, and `scale` is part of it, because the series is fixed-point and equal values at unequal scales are different demand",
+  "freeze_refuses_a_provisional_scenario": "a scenario offered to the freeze is provisional. Provisionality is DERIVED from the file's own content and never read from its carried `awaiting` list, so omitting the list does not help",
+  "guard_band_violated": "two scenarios of one source sit closer than the declared guard band, and adjacent units of an autocorrelated trace are near-duplicates. RAISED BY `extract.check_axis_pair`, re-raised here unchanged",
+  "held_out_not_requested_by_name": "the held-out set was reached without being named. It is never produced by default, by iteration order, or by an all-sets flag",
+  "held_out_unit_supplied_fitting_data": "a scenario offered to the held-out set sits on an axis unit that supplied fitting data. The bar is a property of what was read, not of what the set is called, and the list is read from the committed fit records rather than re-derived",
+  "incomparable_observation_intervals": "one set holds scenarios at two observation intervals. A figure at one interval is not a figure at another, so a frozen set that mixes them cannot be summarised at all. RAISED BY `scenario_schema.refuse_to_pool`, re-raised here unchanged",
+  "narrowing_invalidates_every_fitted_range": "the tuning set was narrowed below the units the committed fits read. A range fitted over those units is a measurement of them; narrowing does not make the range narrower, it makes it a figure with no source",
+  "near_duplicate_across_sets": "two scenarios in different sets are at or under the RESOLVED near-duplicate threshold. Unreachable today, because the threshold is provisional and carries no value -- it is declared and implemented so that resolving the threshold is a data change rather than a code change, and so that the resolved branch cannot be written later under time pressure",
+  "no_corpus_to_freeze": "the freeze was asked to operate on a corpus that does not exist. An empty corpus is never an empty success",
+  "relationship_to_the_calibration_statistic_is_not_declared": "a threshold names the statistic it awaits but not WHY that statistic bounds this metric. Naming a source is not justifying one, so the row is unfinished rather than provisional",
+  "statistic_disjointness_is_undecidable_the_numberings_differ": "a scenario's axis unit index and the barred-unit list are not in the same numbering, so no comparison between them is meaningful. The barred list is in the vocabulary's provider-day numbering and a scenario's index is the schema's UTC `epoch // 86400`; both call the form `day`. Neither satisfied nor violated -- undecidable, because a comparison that cannot fire must never be reported as a pass",
+  "statistic_disjointness_numbering_cannot_be_identified": "the axis row carries no `units_available`, or the barred list is empty or lies outside the declared range, so the numbering cannot be identified at all. Distinct from the mismatch below, which IS identified: attributing an unreadable input to Story 9.14's known question would hide a broken input behind a known gap",
+  "the_barred_list_cannot_be_read": "the committed fit records cannot supply one barred-unit list: none was offered, a record carries none, or the records disagree with each other. Distinct from a scenario actually sitting on a barred unit -- a broken fits directory and a leak are different facts",
+  "tuning_widened_after_held_out_allocation": "the tuning set was widened after the held-out set was allocated. By then the comparison that would detect a leak has already been made, and adding units cannot be distinguished from choosing units that flattered the held-out figures",
+  "unknown_set_name": "a set outside the three the schema declares",
+  "windows_share_an_axis_unit": "two scenarios fall in the same unit of their source's declared axis, so they share source data and could not be assigned to different sets. RAISED BY `extract.check_axis_pair`, re-raised here unchanged"
+ },
+ "registration": {
+  "content_sha256": "4e94ef73d4202c24743c66d64f332b7dfe865801b9832c77e4add4cae3f10346",
+  "covers": "the leakage rules, the similarity metric and the freeze declaration together, because a consumer that reads one must know which version of the others it was fixed against",
+  "derived_from": "vocabulary.json and the committed fit records under fits/, which is why check-profiles can rebuild and compare this artifact without the source archives",
+  "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
+ },
+ "rules": [
+  {
+   "enforced_by": "extract.check_axis_pair, imported and not restated",
+   "not_claimed_where": "a source whose axis is the entity. The vocabulary states the limitation and this tool records it rather than enforcing a property that does not hold",
+   "other_side": "a band so wide that one source supplies only one window leaves the set with no second source and no pool to select from. The band is read from the registered axis rather than widened here, and `extract.could_supply_both_halves` derives whether a source can still supply both halves under it",
+   "read_from": "vocabulary.json, split_axis.guard_band and split_axis.minimum_guard_bands_for_a_temporal_axis",
+   "refusal_key": "guard_band_violated",
+   "refuses": "two windows of one source closer than the declared guard band, because adjacent windows of an autocorrelated trace are near-duplicates",
+   "rule": "temporal disjointness"
+  },
+  {
+   "enforced_by": "extract.check_axis_pair, same call as the temporal rule, because the registered axis IS the event structure for a source that has one",
+   "other_side": "an axis drawn so finely that every window is its own unit makes the rule vacuous. The axis is registered before any window is cut, which is what stops it being chosen to fit the windows that were",
+   "read_from": "vocabulary.json, split_axis.per_trace[].axis -- the three concrete forms are `day`, `day_file` and `entity`",
+   "refusal_key": "windows_share_an_axis_unit",
+   "refuses": "two windows sharing one unit of their source's declared axis, so that two near-identical windows of one day cannot straddle two sets",
+   "rule": "event-structure disjointness"
+  },
+  {
+   "also_enforces": "the tuning set may be WIDENED only before held-out allocation, and NARROWING it invalidates every fitted range. Both are Story 9.7's carried rules and both are refusals here",
+   "enforced_by": "this tool, from the committed list. It is never re-derived, because re-deriving would make the answer depend on re-running the fit",
+   "other_side": "barring so much that the held-out set has nothing left is a refusal too, not a success. The tuning sub-range is confined to fourteen of this source's ninety-two units for exactly that reason",
+   "read_from": "the committed fit records' `barred_from_the_held_out_set`, which Story 9.7 carries in every one of them for this purpose",
+   "refusal_key": "held_out_unit_supplied_fitting_data",
+   "refuses": "a held-out scenario on any axis unit that supplied fitting data, whether or not the tuning set is later widened",
+   "rule": "statistic disjointness",
+   "undecidable_today_for_worldcup98": "the barred list is in the vocabulary's PROVIDER-day numbering (units 6..19 of 92) and a scenario's `provenance.split_axis.unit_index` is the schema's UTC `epoch // 86400`. Both call the form `day` and they are two numberings of it, so a bare membership test between them could never fire. This tool derives the mismatch from the registered axis row and refuses `statistic_disjointness_is_undecidable_the_numberings_differ` rather than reporting a pass. Settling it is the registered day-boundary question Story 9.14 carries: it edits a content-hashed artifact either way and is a human decision"
+  },
+  {
+   "enforced_by": "this tool",
+   "other_side": "requiring it where only one source qualifies would empty the held-out set. CAP-6's own wording is 'where it is available', so where it is not the tool records a STATED LIMITATION and does not pretend the property holds",
+   "read_from": "each scenario's own provenance.trace_key",
+   "refusal_key": null,
+   "refuses": "a held-out set drawn from the same source as the selection set wherever more than one source qualifies",
+   "rule": "source disjointness where it is available"
+  },
+  {
+   "enforced_by": "this tool",
+   "other_side": "see the metric's own two-sidedness: a distance near one means the sets share no replica band and measure extrapolation rather than generalisation",
+   "read_from": "each scenario's own band_occupancy block",
+   "refusal_key": "exact_duplicate_across_sets",
+   "refuses": "an identical demand series in two sets outright; a merely similar one is UNDECIDABLE while the threshold is provisional",
+   "rule": "near-duplicate refusal across sets",
+   "why_an_axis_is_not_enough": "two windows from different days, or two synthetic draws from different seeds, can be statistically near-identical while every hash and every seed differs. Distinct bytes are not independence"
+  }
+ ],
+ "schema_version": 1,
+ "set_count": 3,
+ "sets": {
+  "held-out": {
+   "ad_27_name": "test",
+   "composition_rule": "as the selection set, with every unit that supplied fitting data permanently barred",
+   "what_it_is": "the set a reported result is measured on, requested explicitly by name and never reachable by default"
+  },
+  "selection": {
+   "ad_27_name": "validation",
+   "composition_rule": "a selection scenario composes MORE than one behaviour in sequence, because selection is where a consumer meets a demand series it was not tuned on. The rule DIFFERS from the tuning set's deliberately, and the difference is recorded rather than implied",
+   "what_it_is": "the set a consumer is compared on while choices are still being made. Statistics are not fitted here"
+  },
+  "tuning": {
+   "ad_27_name": "training",
+   "composition_rule": "a tuning scenario composes a single declared behaviour, so one fitted shape per file and the whole window carries that family. A tuning file exists to move one parameter at a time",
+   "what_it_is": "the set every parameter, range and scaling factor may be fitted on. It is the ONLY set a statistic may be read from"
+  }
+ },
+ "similarity_metric": {
+  "computed_from": "`band_occupancy.buckets_by_required_replicas` and `band_occupancy.total_buckets`, both of which a scenario already carries. Nothing is re-derived from the series and no source archive is read",
+  "exact_duplicates_need_no_threshold": "two identical demand series are refused outright, before the metric is consulted at all. That refusal is resolved today and is the only half of this rule that bites",
+  "is": "half the L1 distance between two scenarios' band-occupancy distributions -- the fraction of a window's buckets sitting at each required replica count -- which places the result in [0, 1]",
+  "name": "band_occupancy_distance",
+  "threshold_free": "the metric maps two scenarios to a number and decides nothing. Every decision is the threshold's, and the threshold is provisional",
+  "two_sided": "a distance near ZERO means the two windows ask for the same thing and one of them is redundant; a distance near ONE means they share no replica band at all, which makes them not independent but INCOMPARABLE -- a held-out set that exercises bands the tuning set never reaches measures extrapolation rather than generalisation. Both ends are refusals and the rule names both",
+  "why_this_quantity": "occupancy is the quantity a consumer's behaviour actually turns on, and it is a distribution over replica counts rather than a time series, so it is comparable across windows of different lengths and across sources at different observation intervals. Comparing raw series would make two windows look different for carrying different numbers of buckets"
+ },
+ "states": {
+  "precedence": [
+   "INVALID",
+   "REFUSED",
+   "UNDECIDABLE",
+   "ADMITTED"
+  ],
+  "read_from": "criteria.py's STATE_PRECEDENCE, imported rather than restated. criteria.json already says an UNDECIDABLE window is 'refused by the freeze', so that sentence and this tool are one declaration",
+  "undecidable_means": "the rule applies and its threshold does not resolve. Neither a pass nor a failure, and never silently admitted"
+ },
+ "tuning_sub_range": {
+  "axis_form": "day",
+  "first_unit": 6,
+  "last_unit": 19,
+  "ratified_here": "Story 9.7 made this split decision provisionally, on this story's behalf, and said so in the artifact. This story ratifies it and enforces its three rules",
+  "trace_key": "worldcup98",
+  "unit_count": 14,
+  "units": [
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ]
+ },
+ "writes_no_scenario_file": "no scenario is writable by anyone until the capacity ladder exists and Story 9.14 emits one. This tool assigns and freezes; it authors nothing"
+}

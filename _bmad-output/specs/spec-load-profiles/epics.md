@@ -38,13 +38,17 @@ behaviour from reasonable behaviour before anything is frozen. Tracked as a foll
 (`_bmad-output/specs/spec-load-profiles/SPEC.md`), not part of the Reference
 Benchmark's original six epics.
 
-Stories 9.1-9.11 need none of AD-29's missing calibration records and can run
-now, in order. Story 9.12 is deliberately gated on the capacity ladder, a G3
-percentile and the timebase; Stories 9.6 and 9.7 emit provisional scenarios
-until it runs. Those three records are **Epic 10**
-(`_bmad-output/specs/spec-calibration-records/`), created 2026-12-22 because
-AD-29 steps 2, 3, 4, 6 and 7 were owned by no epic, spec or story at all. This
-epic consumes them and must not measure any of them.
+Stories 9.1-9.11 can all be *run* without AD-29's missing calibration records,
+in order, and Stories 9.1-9.9 have been. Running is not the same as finishing:
+Stories 9.6 and 9.7 write no scenario file at all -- not a provisional one --
+because the band table a scenario must carry has no record behind it, and
+Story 9.8's freeze therefore ships exercised and refuses every scenario that
+exists, so CAP-6 is not complete on it. Story 9.12 is deliberately gated on the
+capacity ladder, a G3 percentile and the timebase, and additionally on the
+near-duplicate threshold Story 9.8 left provisional. Those records are
+**Epic 10** (`_bmad-output/specs/spec-calibration-records/`), created
+2026-12-22 because AD-29 steps 2, 3, 4, 6 and 7 were owned by no epic, spec or
+story at all. This epic consumes them and must not measure any of them.
 
 ### Story 9.1: Dataset hygiene, roles and the component skeleton
 
@@ -92,7 +96,7 @@ Replays each scenario's own annotated series against trivial declared policies a
 
 ### Story 9.12: Freeze the first three sets
 
-Re-derives every scenario against the real calibration records once the capacity ladder, a G3 percentile and the timebase exist, reclassifies and reselects where the corrected band edges change the answer, revalidates, and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half). Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7, which are outside this spec.
+Re-derives every scenario against the real calibration records once the capacity ladder, a G3 percentile and the timebase exist, reclassifies and reselects where the corrected band edges change the answer, revalidates, and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half). Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7, which are outside this spec (Epic 10, `spec-calibration-records`). **Additionally blocked as of 2026-12-22 by the near-duplicate threshold Story 9.8 left provisional** — every merely-similar scenario pair is UNDECIDABLE until it resolves, so the corpus cannot be shown free of near-duplicates and the freeze may not complete on the three calibration records alone. The threshold needs no further measurement here: its relationship to the delay percentile is declared in `split.json`, so it resolves when Epic 10's delay record lands.
 
 ### Story 9.13: Family classification rules
 
@@ -103,3 +107,5 @@ Declares the numeric boundary that assigns a window to each of the ten families 
 The gated step that turns Story 9.6's committed candidate records and Story 9.7's shape declarations into validated, annotated scenario files on disk. Separated from Story 9.6 because emission is a **calibration dependency, not a tooling one**: `replica_bands` is a mandatory schema field whose `derived_from` must name the capacity ladder, a non-fixture table is refused because that record does not exist, and a fixture table is refused outside the golden-vector directory — verified against the shipped validator in Story 9.6, five escape routes and five refusals. No corpus scenario file is writable by anyone until the ladder lands. Depends on Stories 6 and 7 and on AD-29 step 4, which is **Story 10.8** (`spec-calibration-records`, created 2026-12-22) and was unowned before it; **blocks Stories 9.8, 9.9, 9.10, 9.11 and 9.12**, each of which presupposes scenario files on disk. It writes no new arithmetic — Story 9.6 ships the anchoring and annotation as a function of (capacity table, maximum replicas). **This story CITES the measured capacity ladder; it does not produce one.** Corrected 2026-12-22: the earlier wording "this story supplies the real table" read as if 9.14 measures the ladder, which this spec's own scope exclusions forbid — measuring it is AD-29 step 4 and `spec-load-profiles/SPEC.md` states that this spec is step 8 and "consumes their records and does not produce them". What 9.14 does is read the ladder record Story 10.8 writes, run Story 9.6's function over the committed candidate records, hand each document to `scenario_schema.validate`, and file the survivors. Reaching this story before 10.8 lands means reporting the gate and stopping — never flagging a fixture table to get a file written.
 
 **Blocking prerequisite — the WorldCup day boundary and unit numbering.** `scenario_schema.py` derives a `day` axis unit as `epoch // 86400`: a day beginning at UTC midnight, numbered in whole days since the epoch. The registered vocabulary draws `worldcup98`'s axis on the *provider's* day, which begins at 22:00 UTC — Story 9.6's committed record has day 6 starting at epoch 893973600, 79200 s into UTC day 10346. Every provider-day window therefore straddles two UTC days and the validator refuses it with `window_straddles_two_units_of_the_declared_split_axis` before the band table is reached. WorldCup is blocked at the **axis layer, not the capacity ladder**, and Story 9.6's three assembly routes record exactly that. Resolve it before emitting any WorldCup scenario, as a declaration change (the schema reads the source's declared day boundary from the vocabulary, or the vocabulary re-derives the axis onto UTC days and Story 9.6's unit indices for this trace are re-cut) — both touch a content-hashed registered artifact, so both are human decisions. The existing refusal evidence is preserved, not replaced.
+
+**The same mismatch blocks admission as well as emission, and that is the stricter gate.** Story 9.8 measured the second consequence on 2026-12-22: the barred-unit list every fit record carries is in the vocabulary's *provider*-day numbering (units 6..19 of 92) while a scenario's `provenance.split_axis.unit_index` is the schema's UTC `epoch // 86400`. Both call the axis form `day`, so a membership test between them can never fire — CAP-6's statistic-disjointness rule, the one that keeps tuning evidence out of the held-out set, cannot run for this source at all. `split.py` refuses `statistic_disjointness_is_undecidable_the_numberings_differ` rather than reporting the pass. Emitting a WorldCup file and admitting it to a set are two gates: the day boundary fails the first, the numbering fails the second. **No WorldCup window may be admitted to any set, and CAP-6's statistic-disjointness rule may not be reported as enforced for this source, until the numberings agree.** Settling one half does not settle the other, and a Story 9.14 run that fixes the straddle and emits WorldCup files has cleared emission only.

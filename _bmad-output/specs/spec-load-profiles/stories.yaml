@@ -305,7 +305,12 @@
     reselects where the corrected band edges change the answer, revalidates,
     and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half).
     Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7,
-    which are outside this spec.
+    which are outside this spec (they are Epic 10,
+    `spec-calibration-records`). **Additionally blocked, as of 2026-12-22, by
+    the near-duplicate threshold Story 8 left provisional**: every
+    merely-similar scenario pair is UNDECIDABLE until it resolves, so the
+    corpus cannot be shown free of near-duplicates and the freeze may not
+    complete on the three calibration records alone.
   spec_checkpoint: true
   invoke_dev_with: >-
     Do not start this story until the capacity ladder, the G3 percentile and
@@ -376,9 +381,16 @@
     writable by anyone today. Depends on Stories 6 and 7 and on the capacity
     ladder (AD-29 step 4); blocks Stories 8, 9, 10, 11 and 12, each of which
     presupposes scenario files on disk. Carries one BLOCKING PREREQUISITE
-    inherited from Story 6: the day-boundary and unit-numbering mismatch for
-    `worldcup98`, which refuses every WorldCup window at the axis layer before
-    the capacity table is ever reached.
+    inherited from Story 6 and confirmed by Story 8: the day-boundary and
+    unit-numbering mismatch for `worldcup98`. It has TWO halves with two
+    different gates. The day boundary refuses every WorldCup window at the
+    axis layer before the capacity table is ever reached, so it blocks
+    EMISSION. The unit numbering makes statistic disjointness UNDECIDABLE for
+    this source -- the barred list is in provider-day numbering and
+    `provenance.split_axis.unit_index` is UTC `epoch // 86400` -- so it blocks
+    ADMISSION: no WorldCup window may be admitted to any set while the rule
+    that would catch a tuning leak cannot run. Settle BOTH before admission,
+    not merely before emission.
   spec_checkpoint: true
   invoke_dev_with: >-
     Do not start this story until the capacity ladder exists as a record a
@@ -425,3 +437,23 @@
     lands, `worldcup98` emits no scenario file for a reason that has nothing
     to do with the capacity ladder, and a run that reports WorldCup as merely
     "awaiting the ladder" is wrong.
+
+    The SAME mismatch has a second consequence, measured by Story 8 on
+    2026-12-22, and it is the one that gates ADMISSION rather than emission.
+    The barred-unit list every fit record carries is in the vocabulary's
+    PROVIDER-day numbering (units 6..19 of 92); a scenario's
+    `provenance.split_axis.unit_index` is the schema's UTC `epoch // 86400`
+    (e.g. 10360). Both call the axis form `day`. A membership test between
+    them can therefore never fire, so `split.py` refuses
+    `statistic_disjointness_is_undecidable_the_numberings_differ` rather than
+    reporting a pass it has not performed -- the rule that keeps tuning
+    evidence out of the held-out set cannot run for this source at all. That
+    makes the mismatch a BLOCKING PREREQUISITE BEFORE ADMISSION, not only
+    before emission: emitting a WorldCup file and admitting it to a set are
+    two gates, and this half fails the later one. Do not admit any WorldCup
+    window to any set, and do not report CAP-6's statistic-disjointness rule
+    as enforced for this source, until the numberings agree. When they do,
+    `split.units_are_commensurable` stops returning false and the existing
+    three-way grading in `test_split.py` turns the UNDECIDABLE case into
+    either ENFORCED or `held_out_unit_supplied_fitting_data` -- so the fix is
+    observable in the suite rather than silent.

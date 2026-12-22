@@ -1172,12 +1172,11 @@ class Provisionality(Case):
 class Wiring(Case):
     """That the gate actually runs this suite, and names what it runs.
 
-    The suite COUNT is graded here rather than only in the Makefile's prose:
-    Story 9.7's own wiring case pins the string `seven suites`, which was the
-    count before this story and will keep matching whatever the real number
-    becomes. That case is another story's file and is not edited here, so the
-    current count is asserted in this one -- against the recipe's actual suite
-    list, which is the thing that can go stale, not against a number on its own.
+    The suite COUNT is graded here rather than only in the Makefile's prose,
+    against the recipe's actual suite list -- the thing that can go stale --
+    rather than against a number on its own. Story 9.7's own wiring case used
+    to pin the stale string `seven suites`; Story 9.8 changed it to read the
+    list too, so the count is now graded in two places and neither is a word.
     """
 
     def recipe(self):
@@ -1195,12 +1194,12 @@ class Wiring(Case):
         makefile = read(os.path.join(BENCHMARK, "Makefile"))
         recipe = self.recipe()
         suites = re.findall(r"python3 (test_\w+\.py)", recipe)
-        self.assertEqual(8, len(suites),
+        self.assertEqual(9, len(suites),
                          "check-profiles runs %d suites: %s"
                          % (len(suites), suites))
         self.assertEqual(sorted(set(suites)), sorted(suites),
                          "a suite is listed twice in the recipe")
-        self.assertIn("eight suites", makefile,
+        self.assertIn("nine suites", makefile,
                       "check-profiles runs %d suites and the Makefile's own "
                       "description does not say so" % len(suites))
         for suite in suites:
