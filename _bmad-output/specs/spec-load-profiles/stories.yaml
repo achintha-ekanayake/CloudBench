@@ -390,10 +390,12 @@
     re-aggregation, band lookup, plateau and change-point annotation, band
     occupancy, the longest static run and segment labels as a function of
     (capacity table, maximum replicas) with no hardcoded factor, graded
-    against a caller-supplied table. What this story does is supply the real
-    table, run that function over the committed candidate records, hand each
-    document to `scenario_schema.validate`, and file the survivors under the
-    layout Story 5 fixed. Every scenario it writes is still `provisional: true`
+    against a caller-supplied table. What this story does is CITE the measured
+    capacity ladder -- Story 10.8 of `spec-calibration-records` produces it and
+    this story must never produce one itself -- run that function over the
+    committed candidate records, hand each document to
+    `scenario_schema.validate`, and file the survivors under the layout Story 5
+    fixed. Every scenario it writes is still `provisional: true`
     until the delay distribution lands as well, and Story 8's freeze refuses
     those -- that is correct and is not a reason to weaken either. Expect the
     pool to move, not merely to materialise: a corrected capacity table shifts

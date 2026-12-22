@@ -1,0 +1,238 @@
+# Source of truth for spec-calibration-records' stories.
+# Spec story N is sprint-status story 10.N; commit subjects say
+# `(Story N, spec-calibration-records)`.
+#
+# Order is AD-29's calibration order and is NOT negotiable: each step writes a
+# hashed record the next one cites, and the whole point of AD-29 is to prevent
+# circular dependencies between them. A story that reaches forward for a record
+# a later story produces has broken the order, and the answer is to stop and
+# report, never to assume a value.
+
+- id: "1"
+  title: Histogram resolution and the metric-series budget
+  description: >-
+    Give `cloudbench_request_duration_seconds` bucket boundaries that resolve
+    latency at the calibration rate, record the change as an architecture note
+    against AD-4, and hold the resulting metric-series count against Story 8.3's
+    Prometheus limits before it ships (SPEC.md CAL-1). Depends on nothing.
+    BLOCKS every other story in this spec.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The defect is measured, not suspected: p95 reads ~4.75 ms whatever the
+    service does, because the first default bucket edge is 5 ms and 94,594 of
+    94,597 observations in one calibration run fell inside it. Do NOT pick
+    boundaries by taste. Derive them from the latency range already observed in
+    the retained runs under `calibration/runs/`, which are committed and need no
+    cluster, and state in the note what range each boundary resolves. This is an
+    AD-4 change -- `calibration/thresholds/go.yaml` says so in those words -- so
+    it needs an architecture note, not a quiet edit to a bucket list. Cardinality
+    is a hard gate, not a footnote: every added boundary multiplies series by
+    service and route, Story 8.3 set the Prometheus limits and allowlist, and a
+    change that resolves latency by blowing the series budget has traded one
+    unusable metric for an unusable scrape. Measure the series count before and
+    after and put both in the note. `internal/scaleout/sampler.go` reimplements
+    `histogram_quantile` over bucket deltas and has a known `+Inf`-only edge case
+    (epic-8 retro); check it against the new boundaries rather than assuming it
+    is boundary-agnostic. Verification is that p95 moves OFF 4.75 under unchanged
+    load -- a run where it does not has not demonstrated the fix. Touch no
+    threshold file and re-stamp no figure: that is Story 10.2's work and doing it
+    here would carry a figure across resolutions.
+
+- id: "2"
+  title: Reassess the committed records against the new resolution
+  description: >-
+    Re-examine every committed record carrying a bucket-dependent figure and
+    either re-measure it or record it as superseded, with no figure carried
+    across resolutions (SPEC.md CAL-2). Depends on Story 1.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    The blast radius is enumerated in the ledger entry and in SPEC.md; work that
+    list rather than grepping for `p95` and hoping. It is: the four
+    `calibration/thresholds/*.yaml` `warmBaseline.p95LatencyMs` fields;
+    `internal/warmjudge`, which REQUIRES `p95LatencyMs > 0` and applies
+    `latencyEpsilon` to it, so the latency half of every warm verdict is today
+    satisfied by an artifact and may become a live discriminator at real
+    resolution; `calibration/derive-preset.py`, which omits a `requestTime` ramp
+    entirely and says why; `internal/scaleout/sampler.go`;
+    `probe/runs/matrix-20261214T142353Z.json`; and the E1 conformance table's
+    Metrics row. The reassessment's VERDICT is the deliverable and it may legitimately
+    be "unchanged": go.yaml already states warm detection rests on
+    `servedRatePerCPU` alone, so the warm verdicts may survive untouched -- but
+    that has to be DEMONSTRATED by replaying the retained runs, not assumed from
+    the comment. Retained raw JSONL under `calibration/runs/` means most of this
+    re-applies offline with no new cluster run; `runs/citable.txt` decides which
+    runs may be pooled and three structurally similar runs are NOT citable, so
+    read it rather than globbing. Where a figure cannot be recovered offline, say
+    so and schedule the re-run; do not interpolate. If the `requestTime` ramp
+    becomes derivable, that is a finding for this story to report, not to
+    implement -- `derive-preset.py` is Story 8.7's deliverable.
+
+- id: "3"
+  title: Ratify and record the reference load
+  description: >-
+    Write the researcher's chosen reference load into a hashed calibration record
+    that Story 4 cites (SPEC.md CAL-3, AD-29 step 2's configuration half).
+    Depends on Story 1. BLOCKED pending approval -- 200 req/s is proposed in
+    SPEC.md and has not been ratified.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    This story RECORDS a decision; it does not make one. AD-29 is explicit that
+    the reference load "is configuration, chosen and recorded by the researcher"
+    and AD-30 lists it as an open decision. Do not start until the value is
+    ratified in writing, and do not default to 200 req/s because SPEC.md proposes
+    it -- a proposal recorded as a decision is exactly the hardcoded,
+    author-declared threshold AD-25 exists to prevent. The record must carry the
+    value, the full condition set it is to be measured under, who ratified it and
+    when. If the ratified value is not 200, nothing else in this spec changes
+    except that Story 10.2's comparison between old and new baselines stops being
+    like-for-like and must say so.
+
+- id: "4"
+  title: The latency baseline at the reference load
+  description: >-
+    Measure the warm pods' latency baseline at the ratified reference load under
+    the benchmark's monitoring configuration, and record a normal RANGE rather
+    than a point (SPEC.md CAL-4, AD-29 step 2). Depends on Stories 1, 2 and 3.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    AD-25 wants a normal range, because the threshold and the error and
+    unmet-demand bounds all derive from its shape. A single p95 is not a range: it
+    is the figure whose unavailability blocked this chain in the first place.
+    Record the distribution, the sample count, the run ids and the condition set,
+    and measure all four runtimes -- the baseline is per-runtime by design and
+    copying one runtime's figures to another is what the thresholds README
+    forbids in those words. Measure on WARM pods only, which means the warm
+    criterion from Story 8.7 has to have reached its verdict first; if Story 10.2
+    moved the warm verdicts, use the moved ones and say so.
+
+- id: "5"
+  title: The SLO threshold, bounds and sensitivity curve
+  description: >-
+    Derive the latency threshold, the error-rate bound and the unmet-demand
+    margin from the baseline's normal range, and report the violation rate at
+    neighbouring thresholds as the sensitivity curve AD-25 requires (SPEC.md
+    CAL-5, AD-29 step 3). Depends on Story 4.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Baseline-derived means derived: no hand-picked round number, and the record
+    must show the derivation from Story 4's range. AD-25 defines a violation as
+    ANY of latency above its threshold, error rate above its bound, or served
+    throughput below offered by more than a margin -- so all three come from this
+    story and the ladder's SLO predicate needs all three. The declared SLO is
+    reported only as the author's claim and never as a measurement. Note the
+    standing caveat on the error term: the ledger records that `error_rate` is
+    reliable at steady state and unreliable during load transitions, because
+    offered is counted at request start and served on completion. A ladder sweep
+    is mostly transitions, so either the bound is defined over steady-state
+    windows only, or that entry gets closed first -- decide it here and write it
+    into the record, because Story 8 will otherwise inherit the ambiguity.
+
+- id: "6"
+  title: End-to-end load-path verification
+  description: >-
+    Establish the offered rate the four-service request path sustains at served
+    share 1.0000 under the CURRENT connection-lifetime configuration, as a
+    prerequisite for any capacity sweep (SPEC.md CAL-6). Depends on Story 1.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    This exists because a sweep cannot find a pod's knee through a path that
+    saturates first, and the path's proven figure is stale in both directions.
+    The probe proved 400 req/s at served share 1.0000. A 2026-09-21 ledger
+    measurement reached ~5978 req/s end to end, but under `idle=2000` on both
+    hops -- a connection configuration Story 7.8 subsequently REPLACED with
+    connection-lifetime bounding, so that figure does not describe today's code.
+    The generator's own pacer is separately proven to 3000 and 6000 req/s, but
+    against an in-process counting server, which is a bound on the pacer and not
+    on the path. So: re-measure end to end on the current code, report served
+    share and errors alongside the rate, and state the configuration. The number
+    that matters is whether the path clears the implied per-pod knee near 875
+    req/s; if it does not, Story 8 cannot measure a single pod's capacity and that
+    is a finding to report, not a reason to lower the ladder's ambition. Watch for
+    the uneven-redistribution effect the same ledger entry records: long-lived
+    connections pinned to the original pod made per-pod rates 555/408/239 after a
+    1 -> 3 scale-out.
+
+- id: "7"
+  title: The replica ceiling on one machine
+  description: >-
+    Measure how many replicas of the domain service under test one machine
+    sustains, as the ladder's last row and the bound every saturation scenario is
+    read against (SPEC.md CAL-7, AD-30's open decision). Depends on Stories 1 and 6.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    AD-30 lists this as an open decision to be measured in the pilot, with a
+    fallback required if the wall-clock budget is exceeded. The ceiling is a
+    MEASUREMENT of what the machine sustains while still meeting the SLO, not the
+    largest number of pods that reach Ready -- a node that schedules twelve pods
+    and serves none of them at the threshold has a ceiling below twelve. Record
+    the machine, its cores and memory, and what was co-scheduled, because the
+    figure is not portable and a later reader on different hardware has to know
+    that at a glance. The vocabulary's `saturation` family is a declared gap
+    partly because this number does not exist; producing it does not close that
+    gap, which is Epic 9's to close, and this story must not reach into
+    `Benchmark/profiles/`.
+
+- id: "8"
+  title: The capacity ladder
+  description: >-
+    Per replica count up to the measured ceiling, the maximum offered rate
+    sustained while meeting the SLO -- the per-replica capacity table whose rows
+    are the band edges a demand series is looked up in (SPEC.md CAL-8, AD-29 step
+    4). Depends on Stories 5, 6 and 7. UNBLOCKS Story 9.14 and the five stories
+    behind it.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Capacity is sustainable throughput while meeting the declared SLO, NEVER
+    maximum achievable throughput: a pod past its latency budget is still serving
+    requests, and a table built from that reads as capacity the benchmark does not
+    have. The SLO predicate is Story 5's three conditions together, not latency
+    alone. This needs new machinery: `run-calibration.sh` requires a single
+    `--rate` because "CAP-8 compares runtimes at ONE offered rate" and offers only
+    `bootstrap|scale` modes, so a per-replica-count rate search is a new tool
+    beside it, not a flag on it. Co-located replicas do NOT serve N times one
+    pod's rate -- that is why the schema makes units-to-replicas a lookup rather
+    than a multiplication -- so measure every row and interpolate none, and expect
+    the edges not to be the integers. The consumer is
+    `scenario_schema.py`'s `capacity_ladder` record kind: read its `what_it_is`
+    text and emit what it describes, including whatever `derived_from` the schema
+    needs to stop refusing a non-fixture table. Expect Story 9.14's pool to MOVE
+    rather than merely materialise -- a corrected table shifts band edges, hence
+    required replica counts, occupancy, run lengths, trackability and family
+    classification.
+
+- id: "9"
+  title: G3 as a per-condition delay distribution
+  description: >-
+    Replace the two Ready-to-warmed point gaps with a per-condition distribution
+    carrying percentiles, as every delay-relative rule in `criteria.json` awaits
+    (SPEC.md CAL-9, AD-29 step 6). Depends on Stories 2 and 8.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    What exists today is two Ready-to-warmed gaps under two warm-up presets, 3
+    repeats each (`probe/runs/matrix-20261214T142353Z.json`). Two points under two
+    presets are not a distribution and carry no percentiles, which is why
+    `criteria.json` records the trackability floor and every delay-relative rule
+    as provisional awaiting this record. The recorder and the HTML timeline exist
+    from Stories 8.5 and 8.12; what is missing is coverage and repeats across
+    conditions, not tooling. Depends on Story 2 because the gap is measured from
+    the warm verdict, so a moved verdict moves every gap. Depends on Story 8
+    because the conditions worth sampling include replica counts the ladder
+    defines.
+
+- id: "10"
+  title: The timebase
+  description: >-
+    Fix the observation interval and the forecast horizon from a G3 percentile
+    (SPEC.md CAL-10, AD-29 step 7, AD-8). Depends on Story 9.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    AD-8 fixes the observation interval as no finer than the metric window or the
+    scrape interval -- today 10 s and 5 s. `spec-load-profiles/SPEC.md` records the
+    open question directly: a 1 s series is finer than both, a 10 s series discards
+    WorldCup98's native resolution, and the timebase settles it. The scenario
+    schema already carries the interval as DATA and refuses a file without it, so
+    this story changes no schema; it supplies the value that makes one choice
+    defensible. Story 9.7's floor identification measured the pilot's convention at
+    1 req/s and its figures are stated at that resolution, so a timebase that moves
+    the observation interval has consequences for the committed profiles work --
+    report them, and leave the profiles side to Epic 9.
