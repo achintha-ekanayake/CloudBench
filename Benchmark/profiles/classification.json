@@ -140,11 +140,11 @@
      "role": "floor_on_the_behaviour",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the hold-length percentile for the scale-up condition",
       "evidence_class": "application",
       "name": "static.hold_length",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "how long a run at one level must be to count as HELD is a length measured against the actuation delay: a level held for less than the delay was never held as far as any consumer of this demand could tell"
      },
@@ -154,10 +154,7 @@
      "admits_when": "<=",
      "clause": "level_does_not_move",
      "declared_by": [
-      "ramp.field",
-      "static.supporting_fields",
-      "step-down.supporting_fields",
-      "step-up.supporting_fields"
+      "static.supporting_fields"
      ],
      "read_as": "relative_change.p50",
      "reads": "series.{width}.relative_change.p50",
@@ -311,41 +308,40 @@
      "admits_when": ">=",
      "clause": "transition_moves_the_count",
      "declared_by": [
-      "step-down.field",
       "step-up.field"
      ],
-     "read_as": "relative_change.p99",
-     "reads": "series.{width}.relative_change.p99",
+     "read_as": "signed_change.rise_p99",
+     "reads": "series.{width}.signed_change.rise_p99",
      "reducer": "value",
      "resolution": "awaits_record",
      "resolves": false,
      "resolves_in": [
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "alibaba-microservices-v2021"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "azure-functions-2019"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.rise_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.3600s.relative_change.p99",
+       "resolved_as": "series.3600s.signed_change.rise_p99",
        "trace_key": "wikipedia-pageviews"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.rise_p99",
        "trace_key": "worldcup98"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "worldcup98"
       }
      ],
@@ -366,52 +362,51 @@
      "admits_when": "<=",
      "clause": "transition_is_followable",
      "declared_by": [
-      "step-down.field",
       "step-up.field"
      ],
-     "read_as": "relative_change.p99",
-     "reads": "series.{width}.relative_change.p99",
+     "read_as": "signed_change.rise_p99",
+     "reads": "series.{width}.signed_change.rise_p99",
      "reducer": "value",
      "resolution": "awaits_record",
      "resolves": false,
      "resolves_in": [
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "alibaba-microservices-v2021"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "azure-functions-2019"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.rise_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.3600s.relative_change.p99",
+       "resolved_as": "series.3600s.signed_change.rise_p99",
        "trace_key": "wikipedia-pageviews"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.rise_p99",
        "trace_key": "worldcup98"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.rise_p99",
        "trace_key": "worldcup98"
       }
      ],
      "role": "excludes_the_degenerate_case",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-up actuation-delay percentile",
       "evidence_class": "application",
       "name": "step-up.transition_is_followable",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case: a transition faster than provisioning can follow measures the provisioning delay rather than responsiveness to a step"
      },
@@ -461,11 +456,11 @@
      "role": "floor_on_the_behaviour",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the settle-time percentile for the scale-up condition",
       "evidence_class": "application",
       "name": "step-up.levels_are_held",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the second half of the declared degenerate case: a level not held long enough either side of the transition never lets the response settle, so the window measures the transient and not the step"
      },
@@ -473,15 +468,49 @@
     },
     {
      "admits_when": ">=",
+     "boundary": 1,
+     "boundary_source": "not a fitted threshold and not a record: a family declared as a single UPWARD transition requires at least one upward transition, which is a reading of the declaration rather than a measured cut. One is the smallest count that makes the declaration true and no distribution was consulted to choose it",
      "clause": "the_transition_is_upward",
-     "declared_by": null,
-     "needs": "a SIGNED change statistic, or a trend/direction statistic, measured per window. The characterization measures `|relative change|` -- its own docstring says so in the first line -- so every field this family and `step-down` are scored on is a magnitude with the sign already discarded",
-     "read_as": null,
-     "reads": null,
-     "resolution": "unexpressible_from_the_committed_fields",
-     "resolves": false,
+     "declared_by": [
+      "step-up.supporting_fields"
+     ],
+     "read_as": "signed_change.transitions_upward",
+     "reads": "series.{width}.signed_change.transitions_upward",
+     "reducer": "value",
+     "resolution": "resolved_by_measurement",
+     "resolves": true,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.signed_change.transitions_upward",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_upward",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.transitions_upward",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_upward",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.signed_change.transitions_upward",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.transitions_upward",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_upward",
+       "trace_key": "worldcup98"
+      }
+     ],
      "role": "floor_on_the_behaviour",
-     "why": "the family is a single UPWARD transition and nothing in the committed fields carries the sign of a transition. Without this clause `step-up`'s clause set is a strict SUBSET of `step-down`'s -- the same paths with the same relations, minus `step-down`'s `landing_above_idle`, for which `step-up` has no counterpart. So the day the ladder and the delay record land, every window satisfying `step-down` also satisfies `step-up` and `classify` refuses `a_window_matches_more_than_one_family` for it. (Not the reverse: a step window whose minimum sits below the first band edge satisfies `step-up` alone, so the overlap runs one way rather than both.) Declaring the gap is what keeps that from arriving as a surprise: the two families are not separable yet, and the artifact says so rather than implying a separation the fields cannot make"
+     "why": "RESOLVED 2026-12-23 by Story 9.15, which measured the sign. Until then nothing in the committed fields carried the direction of a transition, so this clause read `None` and `step-up`'s clause set was a strict SUBSET of `step-down`'s -- the same paths with the same relations, minus `step-down`'s `landing_above_idle`. Every window satisfying `step-down` would also have satisfied `step-up` and `classify` would have refused `a_window_matches_more_than_one_family` for it, which reads as a tool defect rather than as the missing measurement it was. The two families now read opposite halves of the same transition distribution -- `rise_*` against `fall_*` -- and are separable on measured evidence"
     }
    ],
    "clauses_beyond_the_census_groups": [
@@ -489,7 +518,7 @@
    ],
    "degenerate_when": "the transition is faster than provisioning can follow, which measures the provisioning delay rather than responsiveness to a step, or the level either side is not held long enough for the response to settle",
    "extends_shape": "step",
-   "field": "series.{width}.relative_change.p99",
+   "field": "series.{width}.signed_change.rise_p99",
    "name": "step-up",
    "scored_on": "a single upward transition between two levels, each held either side of it, read from the bucket-to-bucket relative-change distribution's upper tail against a body that is otherwise quiet",
    "state": "UNDECIDABLE",
@@ -514,8 +543,7 @@
    "unresolved_clauses": [
     "transition_moves_the_count",
     "transition_is_followable",
-    "levels_are_held",
-    "the_transition_is_upward"
+    "levels_are_held"
    ]
   },
   {
@@ -537,41 +565,40 @@
      "admits_when": ">=",
      "clause": "transition_moves_the_count",
      "declared_by": [
-      "step-down.field",
-      "step-up.field"
+      "step-down.field"
      ],
-     "read_as": "relative_change.p99",
-     "reads": "series.{width}.relative_change.p99",
+     "read_as": "signed_change.fall_p99",
+     "reads": "series.{width}.signed_change.fall_p99",
      "reducer": "value",
      "resolution": "awaits_record",
      "resolves": false,
      "resolves_in": [
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "alibaba-microservices-v2021"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "azure-functions-2019"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.fall_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.3600s.relative_change.p99",
+       "resolved_as": "series.3600s.signed_change.fall_p99",
        "trace_key": "wikipedia-pageviews"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.fall_p99",
        "trace_key": "worldcup98"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "worldcup98"
       }
      ],
@@ -592,52 +619,51 @@
      "admits_when": "<=",
      "clause": "transition_is_followable",
      "declared_by": [
-      "step-down.field",
-      "step-up.field"
+      "step-down.field"
      ],
-     "read_as": "relative_change.p99",
-     "reads": "series.{width}.relative_change.p99",
+     "read_as": "signed_change.fall_p99",
+     "reads": "series.{width}.signed_change.fall_p99",
      "reducer": "value",
      "resolution": "awaits_record",
      "resolves": false,
      "resolves_in": [
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "alibaba-microservices-v2021"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "azure-functions-2019"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.fall_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "clarknet-http"
       },
       {
-       "resolved_as": "series.3600s.relative_change.p99",
+       "resolved_as": "series.3600s.signed_change.fall_p99",
        "trace_key": "wikipedia-pageviews"
       },
       {
-       "resolved_as": "series.1s.relative_change.p99",
+       "resolved_as": "series.1s.signed_change.fall_p99",
        "trace_key": "worldcup98"
       },
       {
-       "resolved_as": "series.60s.relative_change.p99",
+       "resolved_as": "series.60s.signed_change.fall_p99",
        "trace_key": "worldcup98"
       }
      ],
      "role": "excludes_the_degenerate_case",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-DOWN actuation-delay percentile, which the delay record states separately from scale-up",
       "evidence_class": "application",
       "name": "step-down.transition_is_followable",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the delay record is per condition and scale-down is its own condition. A clause that reused the scale-up percentile here would be asserting the two are equal"
      },
@@ -687,11 +713,11 @@
      "role": "floor_on_the_behaviour",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the settle-time percentile for the scale-down condition",
       "evidence_class": "application",
       "name": "step-down.levels_are_held",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the same hold length as `step-up`, read on the scale-down side, which the delay record states separately"
      },
@@ -753,15 +779,49 @@
     },
     {
      "admits_when": ">=",
+     "boundary": 1,
+     "boundary_source": "a reading of the declaration, as `step-up`'s mirror: a family declared as a single DOWNWARD transition requires at least one. No distribution was consulted",
      "clause": "the_transition_is_downward",
-     "declared_by": null,
-     "needs": "the same signed change statistic `step-up` awaits, read on the other side. One statistic settles both clauses and they are declared separately because the vocabulary reports the two families separately -- recovery is not the mirror of response",
-     "read_as": null,
-     "reads": null,
-     "resolution": "unexpressible_from_the_committed_fields",
-     "resolves": false,
+     "declared_by": [
+      "step-down.supporting_fields"
+     ],
+     "read_as": "signed_change.transitions_downward",
+     "reads": "series.{width}.signed_change.transitions_downward",
+     "reducer": "value",
+     "resolution": "resolved_by_measurement",
+     "resolves": true,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.signed_change.transitions_downward",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_downward",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.transitions_downward",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_downward",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.signed_change.transitions_downward",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.transitions_downward",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.transitions_downward",
+       "trace_key": "worldcup98"
+      }
+     ],
      "role": "floor_on_the_behaviour",
-     "why": "the mirror of `step-up`'s direction clause, and the reason neither family can be separated from the other today. `landing_above_idle` does not separate them: an upward step also lands above idle, so it excludes this family's own degenerate case and says nothing about direction"
+     "why": "RESOLVED 2026-12-23 by Story 9.15. The stated reason for reporting the two step families separately was always that `recovery is not the mirror of response`; before the sign was measured the component could not honour it, because both families named the same unsigned field. They now read opposite halves of the transition distribution, and on `worldcup98` at 60 s those halves differ -- rise_p99 0.552182 against fall_p99 0.355217, where the unsigned p99 was a single 0.462217 lying between them. The separation is measured, not assumed"
     }
    ],
    "clauses_beyond_the_census_groups": [
@@ -769,7 +829,7 @@
    ],
    "degenerate_when": "the step down lands at zero, making the window an idle-to-active case in reverse rather than a recovery to a lower level",
    "extends_shape": "step",
-   "field": "series.{width}.relative_change.p99",
+   "field": "series.{width}.signed_change.fall_p99",
    "name": "step-down",
    "scored_on": "a single downward transition between two held levels, read the same way as step-up and reported separately because recovery is not the mirror of response",
    "state": "UNDECIDABLE",
@@ -796,8 +856,7 @@
     "transition_moves_the_count",
     "transition_is_followable",
     "levels_are_held",
-    "landing_above_idle",
-    "the_transition_is_downward"
+    "landing_above_idle"
    ]
   },
   {
@@ -807,6 +866,7 @@
    ],
    "census_groups_answered_by": {
     "resolves_when_the_two_missing_records_land": [
+     "movement_is_sustained_in_one_direction",
      "slope_moves_the_count",
      "slope_is_followable"
     ]
@@ -816,23 +876,62 @@
     {
      "admits_when": ">=",
      "clause": "movement_is_sustained_in_one_direction",
-     "declared_by": null,
-     "needs": "a monotonicity or trend statistic -- the fraction of transitions in the dominant direction, or the slope of a fit across the window. The committed fields carry distribution and run-length statistics of an UNSIGNED change series and nothing that says the movement goes anywhere",
-     "read_as": null,
-     "reads": null,
-     "resolution": "unexpressible_from_the_committed_fields",
+     "declared_by": [
+      "ramp.field"
+     ],
+     "read_as": "signed_change.longest_directional_run_transitions",
+     "reads": "series.{width}.signed_change.longest_directional_run_transitions",
+     "reducer": "value",
+     "resolution": "awaits_record",
      "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.signed_change.longest_directional_run_transitions",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.longest_directional_run_transitions",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.longest_directional_run_transitions",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.longest_directional_run_transitions",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.signed_change.longest_directional_run_transitions",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.signed_change.longest_directional_run_transitions",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.signed_change.longest_directional_run_transitions",
+       "trace_key": "worldcup98"
+      }
+     ],
      "role": "floor_on_the_behaviour",
-     "why": "the family's own defining behaviour, and the one clause of it that cannot be written: `scored_on` reads 'sustained movement in ONE DIRECTION across many buckets' and no declared field expresses direction. Without this clause the family's whole set is its two degenerate ends, so a bounded oscillation with the same p50 and p90 satisfies every clause -- which is `fluctuation`, not a ramp. Declared so the gap is visible rather than hidden behind a role label"
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
+      "awaits_statistic": "the actuation-delay percentile, in buckets",
+      "evidence_class": "application",
+      "name": "ramp.movement_is_sustained_in_one_direction",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "EXPRESSIBLE as of 2026-12-23 (Story 9.15) and still awaiting a record, which are two different gaps and the artifact now distinguishes them. The behaviour is a RUN of same-signed transitions and the declaration does not say which direction, so the field is the direction-agnostic run: the longer of the two sides, never their sum, because a rise of three followed by a fall of three is two runs of three and summing them would assert sustained movement straight through a reversal. How long a run has to be to be a ramp rather than a step is the delay record's to say: a run no consumer could have followed is a step wearing a ramp's name, which is this family's own declared degenerate case"
+     },
+     "why": "EXPRESSIBLE as of 2026-12-23 (Story 9.15) and still awaiting a record, which are two different gaps and the artifact now distinguishes them. The behaviour is a RUN of same-signed transitions and the declaration does not say which direction, so the field is the direction-agnostic run: the longer of the two sides, never their sum, because a rise of three followed by a fall of three is two runs of three and summing them would assert sustained movement straight through a reversal. How long a run has to be to be a ramp rather than a step is the delay record's to say: a run no consumer could have followed is a step wearing a ramp's name, which is this family's own declared degenerate case"
     },
     {
      "admits_when": ">=",
      "clause": "slope_moves_the_count",
      "declared_by": [
-      "ramp.field",
-      "static.supporting_fields",
-      "step-down.supporting_fields",
-      "step-up.supporting_fields"
+      "static.supporting_fields"
      ],
      "read_as": "relative_change.p50",
      "reads": "series.{width}.relative_change.p50",
@@ -886,8 +985,7 @@
      "admits_when": "<=",
      "clause": "slope_is_followable",
      "declared_by": [
-      "fluctuation.field",
-      "ramp.supporting_fields"
+      "fluctuation.field"
      ],
      "read_as": "relative_change.p90",
      "reads": "series.{width}.relative_change.p90",
@@ -927,23 +1025,21 @@
      "role": "excludes_the_degenerate_case",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-up actuation-delay percentile, as a rate the climb is measured against",
       "evidence_class": "application",
       "name": "ramp.slope_is_followable",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case at the high end: a ramp steep enough that provisioning cannot keep up is a step wearing a ramp's name"
      },
      "why": "the declared degenerate case at the high end: a ramp steep enough that provisioning cannot keep up is a step wearing a ramp's name"
     }
    ],
-   "clauses_beyond_the_census_groups": [
-    "movement_is_sustained_in_one_direction"
-   ],
+   "clauses_beyond_the_census_groups": [],
    "degenerate_when": "the ramp is so gradual that the required replica count never changes -- a static window with a slope -- or so steep that it is a step wearing a ramp's name",
    "extends_shape": "ramp",
-   "field": "series.{width}.relative_change.p50",
+   "field": "series.{width}.signed_change.longest_directional_run_transitions",
    "name": "ramp",
    "scored_on": "sustained movement in one direction across many buckets, each step small, read from a relative-change body that is consistently non-zero without an excursion-sized tail",
    "state": "UNDECIDABLE",
@@ -958,13 +1054,12 @@
      "rests_on_a_clause_that_can_bite": true
     },
     "floor_on_the_behaviour": {
-     "clauses_that_can_bite": [],
-     "limitation": "this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance, while the other role does rest on a clause that can bite. The clause naming what would have to be measured is in the set above",
-     "rests_on_a_clause_that_can_bite": false
+     "clauses_that_can_bite": [
+      "movement_is_sustained_in_one_direction"
+     ],
+     "rests_on_a_clause_that_can_bite": true
     },
-    "roles_that_cannot_bite": [
-     "floor_on_the_behaviour"
-    ]
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "movement_is_sustained_in_one_direction",
@@ -1091,11 +1186,11 @@
      "taxonomy_clause": "duration",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-up actuation-delay percentile",
       "evidence_class": "application",
       "name": "burst.duration_floor",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case at the low end: an excursion of one bucket is a SAMPLE rather than a burst and cannot be followed at any provisioning speed. How many buckets make it reachable is a delay percentile"
      },
@@ -1147,11 +1242,11 @@
      "taxonomy_clause": "duration",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the settle-time percentile for the scale-up condition",
       "evidence_class": "application",
       "name": "burst.duration_ceiling",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case at the high end: an excursion long enough to be the window's new level is a `step-up`. The two ends are one taxonomy clause and two boundaries, which is why both are declared rather than one"
      },
@@ -1298,11 +1393,11 @@
      "role": "excludes_the_degenerate_case",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-up actuation-delay percentile",
       "evidence_class": "application",
       "name": "periodic.period_is_followable",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case: a period shorter than provisioning can follow makes the window a fluctuation case, which is another family's question"
      },
@@ -1404,8 +1499,7 @@
      "admits_when": ">=",
      "clause": "movement_moves_the_count",
      "declared_by": [
-      "fluctuation.field",
-      "ramp.supporting_fields"
+      "fluctuation.field"
      ],
      "read_as": "relative_change.p90",
      "reads": "series.{width}.relative_change.p90",
@@ -1499,11 +1593,11 @@
      "role": "excludes_the_degenerate_case",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the percentile below which a segment is untrackable",
       "evidence_class": "application",
       "name": "fluctuation.crossings_are_not_thrash",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "the declared degenerate case at the high end: movement that crosses a band edge repeatedly makes the window a thrash test rather than a resistance test. How short a segment must be to be untrackable is the delay percentile this family is defined against"
      },
@@ -1644,11 +1738,11 @@
      "role": "floor_on_the_behaviour",
      "threshold": {
       "awaits_field": "the measured actuation delay, per scaling condition",
-      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
       "awaits_statistic": "the scale-up actuation-delay percentile, measured from a scaled-to-zero or minimum-replica start",
       "evidence_class": "application",
       "name": "idle-to-active.quiet_length",
-      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
       "state": "provisional",
       "why": "how long the quiet stretch must be for the return to demand to be the question is a delay percentile. A quiet stretch shorter than the delay is a gap in traffic, not an idle period a consumer could have scaled into"
      },
@@ -2412,7 +2506,7 @@
    "statistic": "the measured distribution of the strongest tested autocorrelation over the declared tuning sub-range"
   }
  ],
- "how_many_of_the_ten_resolve": "NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, 3 declare a clause no committed field can express, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted (`burst.magnitude` computes a cut at 1s, 60s and is held provisional on its own stability result; `periodic.strength` is declined by `break_at_an_extreme_index` at 1s, 60s). This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten",
+ "how_many_of_the_ten_resolve": "NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted (`burst.magnitude` computes a cut at 1s, 60s and is held provisional on its own stability result; `periodic.strength` is declined by `break_at_an_extreme_index` at 1s, 60s). No family any longer declares a clause no committed field can express: Story 9.15 measured the sign on 2026-12-23 and the three direction clauses that did now read it. This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten",
  "negative_tested_lags": {
   "counted_from": "every `tested: true` lag of every measured window the census committed, walked here rather than quoted, so the figures cannot drift when the census is re-emitted",
   "lowest": -0.564775,
@@ -2460,16 +2554,6 @@
    "family_count": 2,
    "means": "the boundary reduces to no record at all and is fitted to a measured distribution by the declared cut rule, over the declared tuning-only sub-range. A fit the guards decline, or one the stability result does not support, carries no value either",
    "resolution": "fitted"
-  },
-  {
-   "families": [
-    "step-up",
-    "step-down",
-    "ramp"
-   ],
-   "family_count": 3,
-   "means": "the clause's own behaviour is not expressible from any field the vocabulary declares, and no calibration record supplies it either. It is a gap of the same kind `saturation` and `mixed-real` are, reached from the other direction: those two are declared gaps because the vocabulary names no field for the FAMILY, while these are families whose field exists and whose defining behaviour the field cannot carry. The clause names the statistic that would have to be measured and carries no value",
-   "resolution": "unexpressible_from_the_committed_fields"
   }
  ],
  "reducers": {
@@ -2494,7 +2578,7 @@
   "the_statistics_scale_is_not_declared": "a clause was fitted on a statistic whose scale this tool does not declare. Whether a gap is measured relatively or absolutely follows from the statistic's own scale, and reading it from a registry is what keeps that from becoming a per-case choice"
  },
  "registration": {
-  "content_sha256": "06bca3753d3614180af370dbd3a03b7afac0c91f912602c52646b05c3744fd03",
+  "content_sha256": "58ff6749bce5b6433ac905702c2be1ae0d64c6454df4bd2a883dc81a03fb6b91",
   "covers": "the ten clause sets, the cut rule and the fitted clauses together, because a consumer that reads one boundary must know which version of the rule the others were drawn under",
   "derived_from": "vocabulary.json, the committed characterization records and the committed candidate records, which is why check-profiles can rebuild and compare this artifact without the source archives",
   "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
@@ -2504,7 +2588,7 @@
   "declared_gap": "`vocabulary.json` declares this family a gap and names no field, so there is no statistic to draw a boundary over. Nothing here narrows it",
   "enforced_elsewhere": "the declared degenerate case is not a boundary: it is already refused upstream, by the validity layer or by a measurement convention. The clause names where, and counts as resolved because no window reaching classification can be in it",
   "fitted": "the boundary reduces to no record at all and is fitted to a measured distribution by the declared cut rule, over the declared tuning-only sub-range. A fit the guards decline, or one the stability result does not support, carries no value either",
-  "unexpressible_from_the_committed_fields": "the clause's own behaviour is not expressible from any field the vocabulary declares, and no calibration record supplies it either. It is a gap of the same kind `saturation` and `mixed-real` are, reached from the other direction: those two are declared gaps because the vocabulary names no field for the FAMILY, while these are families whose field exists and whose defining behaviour the field cannot carry. The clause names the statistic that would have to be measured and carries no value"
+  "resolved_by_measurement": "the clause reads a field that resolves in every committed record and its boundary follows from the family's own DECLARATION rather than from a record or a fitted cut. Added 2026-12-23 with the two direction clauses: `a single upward transition` requires at least one upward transition, which is a reading of the declaration and not a measured threshold -- no distribution was consulted to choose it, which is why it is not `fitted`. A clause here is RESOLVED: it contributes no open dependency to any downstream story, and a family all of whose clauses resolve stops being UNDECIDABLE"
  },
  "resolved_family_count": 0,
  "schema_version": 1,
@@ -2569,11 +2653,11 @@
    {
     "ad_29_step": "step 6",
     "becomes_observable_here_as": "every clause reading a delay, settle-time or hold-length percentile resolves, including `periodic`'s degenerate case, which is a period shorter than provisioning can follow",
-    "inherited_attribution_is_wrong_and_is_not_corrected_here": "the record STRING above is imported verbatim from `criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. That is step 7's record, not this one: SPEC.md fixes CAL-9, the per-condition delay distribution, at step 6 (Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing the string is sent to the wrong story. It is imported rather than restated on purpose, so this tool does not fork the wording, and correcting it moves `criteria.json`'s content hash -- a migration this story does not perform. The step number here is the correct one and the defect is published beside it",
+    "inherited_attribution_was_corrected_upstream_2026_12_23": "the record STRING above is imported verbatim from `criteria.DELAY_RECORD` and named `AD-29 step 7, the timebase` until 2026-12-23 -- step 7's record, not this one. SPEC.md fixes CAL-9, the per-condition delay distribution, at step 6 (Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10), so a reader chasing the string was sent to the wrong story. Story 9.13 published the correct step beside the wrong string rather than forking the wording, and asserted that the string still carried `step 7` so this note would be flagged stale the day it was fixed. Story 9.15 fixed it upstream, in the same pass as the other hash-moving corrections, and this note records the history rather than an open defect",
     "owner_capability": "CAL-9",
     "owner_is_not_this_epic": "same exclusion as the ladder: this epic consumes delay percentiles and measures none",
     "owner_story": "Story 10.9 of spec-calibration-records",
-    "record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)"
+    "record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)"
    },
    {
     "ad_29_step": "step 4",
@@ -2586,23 +2670,7 @@
    }
   ],
   "ownership_is_checked_not_asserted": "`check_every_gap_has_an_owner` runs inside the build in both directions: a clause awaiting an unplaced record refuses, and an owner claiming a clause that is no longer unexpressible refuses too, so this block cannot come to describe work nobody owes",
-  "unexpressible_statistics": [
-   {
-    "becomes_observable_here_as": "these three clauses change resolution from `unexpressible_from_the_committed_fields` to `fitted` or `awaits_record`, and `step-up` and `step-down` stop being indistinguishable",
-    "blocks": "any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open",
-    "clauses": [
-     "step-up.the_transition_is_upward",
-     "step-down.the_transition_is_downward",
-     "ramp.movement_is_sustained_in_one_direction"
-    ],
-    "owner_spec": "spec-load-profiles",
-    "owner_story": "Story 9.15 of spec-load-profiles, scheduled 2026-12-23. Its number is not its order: it runs BEFORE Story 9.14 and before Story 9.11, the two stories this gap blocks. It was UNASSIGNED when this registry first shipped, on the ground that the field is `characterize.py`'s to measure and the vocabulary's to declare -- both registered under content hashes, so closing it is a two-artifact migration and not an edit. That reasoning is unchanged and is why the story is its own story rather than a task inside 9.14; what changed is that an unassigned gap in front of two scheduled stories is a dependency hole rather than a declaration",
-    "owner_story_id": "15",
-    "statistic_needed": "a SIGNED change statistic",
-    "what_would_have_to_exist": "a signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it",
-    "why_it_cannot_be_worked_around_here": "deriving a sign from the committed fields is not possible and guessing one is worse than declaring the gap: `step-up` and `step-down` would otherwise declare the SAME clause set and `classify` would report a multi-match refusal for any window satisfying either, which reads as a tool defect rather than as the missing measurement it is"
-   }
-  ],
+  "unexpressible_statistics": [],
   "why_this_block_exists": "declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed here, each with the story that owes it; as of 2026-12-23 none is unassigned, the signed change statistic having been scheduled as Story 9.15 rather than left as a named vacancy. The build refuses a clause whose gap this block does not place, so a downstream story inherits an addressee or a named vacancy rather than an open dependency"
  },
  "writes_no_scenario_and_no_census": "this tool declares and classifies. It does not re-run the census, rewrite a candidate record or move an existing content hash, so the gate stays runnable on a checkout with no archive. The census keeps reporting `undecidable` until the emission story re-emits it"

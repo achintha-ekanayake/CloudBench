@@ -350,6 +350,128 @@ class Series:
             previous = value
         return hist, excluded_zero, excluded_floor
 
+    def signed_change(self, reference_floor=0):
+        """The DIRECTION of each transition, under `relative_change`'s rules.
+
+        `relative_change` divides by the earlier bucket and takes `abs`, so
+        the sign is discarded before any record is written and no reader
+        downstream can recover it. Three declared family behaviours reduce to
+        a direction and to nothing else -- `step-up`'s transition is upward,
+        `step-down`'s is downward, `ramp`'s movement is sustained in one
+        direction -- so until this statistic existed `step-up` and
+        `step-down` declared the SAME clause set and `classify` returned a
+        multi-match refusal for any window satisfying either.
+
+        Conventions, every one of them shared with `relative_change` so the
+        two are comparable, and the figures stated rather than implied:
+
+        * The sign is the sign of `value - previous`: the LATER bucket minus
+          the earlier one. A transition is upward when the series rises.
+        * The magnitude is `abs(value - previous) / previous` -- divided by
+          the REFERENCE bucket, the earlier one -- exactly as the unsigned
+          statistic computes it. The two halves are therefore a partition of
+          it: `rise` and `fall` together hold every value the unsigned
+          histogram holds, which is the invariant the suite grades rather
+          than a property it assumes.
+        * The floor applies to the REFERENCE bucket, the one the ratio
+          divides by, which is the side `relative_change` floors. Stating
+          which side is not pedantry: flooring the later bucket would admit
+          a transition out of a bucket too small to divide by, which is the
+          whole reason the floor exists.
+        * A transition out of an empty bucket is excluded AND counted, and a
+          transition out of a bucket at or below the floor is excluded and
+          counted separately -- the same two facts, kept separate for the
+          same reason: the first is arithmetic and the second is a reading.
+        * A transition of exactly zero is neither upward nor downward. It is
+          counted FLAT rather than folded into either side, because folding
+          it would make "sustained in one direction" true across a stretch
+          that does not move at all.
+
+        A DIRECTIONAL RUN is a maximal run of consecutive transitions sharing
+        one sign. A flat transition BREAKS a run, and so does an excluded
+        one: a run claimed across a transition this statistic did not measure
+        would be a claim about buckets it cannot see. That is the strict
+        reading, and it is the one a `ramp` clause needs -- the alternative,
+        carrying a run through an unmeasured transition, would let a ramp be
+        asserted over a gap.
+
+        Returns a dict. `rise` and `fall` are magnitude histograms; `up`,
+        `down` and `flat` are transition counts; the run figures are the
+        longest and median directional runs on each side.
+        """
+        if reference_floor < 0:
+            raise Refusal("a reference-bucket floor of %r is not a floor"
+                          % (reference_floor,))
+        rise = Histogram()
+        fall = Histogram()
+        rising_runs = Histogram()
+        falling_runs = Histogram()
+        up = down = flat = 0
+        excluded_zero = 0
+        excluded_floor = 0
+        run_sign = 0
+        run_length = 0
+
+        def close_run():
+            if run_length:
+                (rising_runs if run_sign > 0 else falling_runs).add(
+                    run_length)
+
+        previous = None
+        for value in self.values:
+            if previous is not None:
+                if previous == 0:
+                    excluded_zero += 1
+                    close_run()
+                    run_sign, run_length = 0, 0
+                elif previous <= reference_floor:
+                    excluded_floor += 1
+                    close_run()
+                    run_sign, run_length = 0, 0
+                else:
+                    magnitude = abs(value - previous) / previous
+                    sign = (value > previous) - (value < previous)
+                    if sign > 0:
+                        up += 1
+                        rise.add(magnitude)
+                    elif sign < 0:
+                        down += 1
+                        fall.add(magnitude)
+                    else:
+                        flat += 1
+                    if sign == 0 or sign != run_sign:
+                        close_run()
+                        run_sign = sign
+                        run_length = 1 if sign else 0
+                    else:
+                        run_length += 1
+            previous = value
+        close_run()
+
+        # `ramp` is declared as sustained movement in ONE direction and does
+        # not say which, so it needs a direction-agnostic run figure. The
+        # longest directional run is the longer of the two sides, never their
+        # sum: a rise of three followed by a fall of three is two runs of
+        # three, not one of six, and summing them would report sustained
+        # movement across a reversal.
+        directional = Histogram()
+        for half in (rising_runs, falling_runs):
+            for length, times in half.counts.items():
+                directional.add(length, times)
+
+        return {
+            "rise": rise,
+            "fall": fall,
+            "up": up,
+            "down": down,
+            "flat": flat,
+            "rising_runs": rising_runs,
+            "falling_runs": falling_runs,
+            "directional_runs": directional,
+            "excluded_zero_previous": excluded_zero,
+            "excluded_at_or_below_the_floor": excluded_floor,
+        }
+
     def runs_above(self, level):
         """Lengths of the maximal runs of buckets strictly above `level`."""
         lengths = Histogram()
@@ -668,6 +790,76 @@ def series_block(series, levels=RUN_LEVEL_PERCENTILES, exact_total=None):
             "p99": q(change.percentile(99)),
             "max": q(change.maximum()),
             "mean": q(change.mean()),
+        })
+
+    signed = series.signed_change()
+    block["signed_change"] = {
+        "definition": "the sign of (value - previous) between consecutive "
+                      "buckets; magnitude is abs(value - previous) / "
+                      "previous, divided by the REFERENCE bucket, exactly as "
+                      "relative_change computes it",
+        "sign_is_attributed_to": "the later bucket minus the earlier one, so "
+                                 "a transition is upward when the series "
+                                 "rises",
+        "floor_applies_to": "the reference bucket, the earlier one, which is "
+                            "the side the ratio divides by and the side "
+                            "relative_change floors",
+        "zero_previous_convention": "excluded and counted, as in "
+                                    "relative_change",
+        "flat_convention": "a transition of exactly zero is neither upward "
+                           "nor downward and is counted flat, never folded "
+                           "into a side: folding it would make `sustained in "
+                           "one direction` true across a stretch that does "
+                           "not move",
+        "directional_run_rule": "a maximal run of consecutive transitions "
+                                "sharing one sign. A flat transition breaks "
+                                "a run and so does an excluded one, because "
+                                "a run claimed across a transition this "
+                                "statistic did not measure would be a claim "
+                                "about buckets it cannot see",
+        "partitions_relative_change": "rise and fall together hold every "
+                                      "value the unsigned histogram holds",
+        "transitions_total": max(n - 1, 0),
+        "transitions_upward": signed["up"],
+        "transitions_downward": signed["down"],
+        "transitions_flat": signed["flat"],
+        "transitions_excluded_zero_previous":
+            signed["excluded_zero_previous"],
+        "directional_run_side_rule": "the longest directional run is the "
+                                     "longer of the two sides, never their "
+                                     "sum: a rise of three followed by a "
+                                     "fall of three is two runs of three, "
+                                     "and summing them would report "
+                                     "sustained movement across a reversal",
+    }
+    if signed["directional_runs"].n:
+        block["signed_change"].update({
+            "longest_directional_run_transitions":
+                signed["directional_runs"].maximum(),
+            "p50_directional_run_transitions":
+                signed["directional_runs"].percentile(50),
+        })
+    if signed["up"]:
+        block["signed_change"].update({
+            "rise_p50": q(signed["rise"].percentile(50)),
+            "rise_p90": q(signed["rise"].percentile(90)),
+            "rise_p99": q(signed["rise"].percentile(99)),
+            "rise_max": q(signed["rise"].maximum()),
+            "longest_rising_run_transitions":
+                signed["rising_runs"].maximum(),
+            "p50_rising_run_transitions":
+                signed["rising_runs"].percentile(50),
+        })
+    if signed["down"]:
+        block["signed_change"].update({
+            "fall_p50": q(signed["fall"].percentile(50)),
+            "fall_p90": q(signed["fall"].percentile(90)),
+            "fall_p99": q(signed["fall"].percentile(99)),
+            "fall_max": q(signed["fall"].maximum()),
+            "longest_falling_run_transitions":
+                signed["falling_runs"].maximum(),
+            "p50_falling_run_transitions":
+                signed["falling_runs"].percentile(50),
         })
 
     block["run_rule"] = RUN_RULE

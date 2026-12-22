@@ -143,11 +143,11 @@
     "target_bucket_seconds": 5
   },
   "registration": {
-    "characterization_record_sha256": "0470e520aca53478b4d24a34c05d7cca4413616787c0f9e24926aab0d54f973c",
+    "characterization_record_sha256": "ae16b6666cbb9031146bb9a9e172924b341bd0a361be319eda89f4da9d585add",
     "content_sha256": "8f523292ecfc9b967ad9dc161e81a3314a8ddd015d39cbf3eb4f5a11a31f1742",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
-    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
+    "scenario_schema_content_sha256": "cb041eb02da6ed4af874391cdb42218c83089c5ad58e93158b3814dde59cc789",
+    "vocabulary_content_sha256": "5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965"
   },
   "replica_bands": {
     "derived_from": {

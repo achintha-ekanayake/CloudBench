@@ -766,7 +766,7 @@ CLAUSES = [
     {
         "family": "step-up", "clause": "transition_moves_the_count",
         "role": FLOOR,
-        "reads": "series.{width}.relative_change.p99",
+        "reads": "series.{width}.signed_change.rise_p99",
         "reducer": "value", "admits_when": ">=",
         "resolution": "awaits_record", "record": LADDER_RECORD,
         "statistic": "the demand span of one replica band",
@@ -777,7 +777,7 @@ CLAUSES = [
     {
         "family": "step-up", "clause": "transition_is_followable",
         "role": EXCLUDES,
-        "reads": "series.{width}.relative_change.p99",
+        "reads": "series.{width}.signed_change.rise_p99",
         "reducer": "value", "admits_when": "<=",
         "resolution": "awaits_record", "record": DELAY_RECORD,
         "statistic": "the scale-up actuation-delay percentile",
@@ -799,35 +799,36 @@ CLAUSES = [
     {
         "family": "step-up", "clause": "the_transition_is_upward",
         "role": FLOOR,
-        "reads": None, "reducer": None, "admits_when": ">=",
-        "resolution": UNEXPRESSIBLE,
-        "needs": "a SIGNED change statistic, or a trend/direction statistic, "
-                 "measured per window. The characterization measures "
-                 "`|relative change|` -- its own docstring says so in the "
-                 "first line -- so every field this family and `step-down` "
-                 "are scored on is a magnitude with the sign already "
-                 "discarded",
-        "why": "the family is a single UPWARD transition and nothing in the "
-               "committed fields carries the sign of a transition. Without "
-               "this clause `step-up`'s clause set is a strict SUBSET of "
-               "`step-down`'s -- the same paths with the same relations, "
-               "minus `step-down`'s `landing_above_idle`, for which `step-up` "
-               "has no counterpart. So the day the ladder and the delay "
-               "record land, every window satisfying `step-down` also "
-               "satisfies `step-up` and `classify` refuses "
-               "`a_window_matches_more_than_one_family` for it. (Not the "
-               "reverse: a step window whose minimum sits below the first "
-               "band edge satisfies `step-up` alone, so the overlap runs one "
-               "way rather than both.) Declaring the gap is what keeps that "
-               "from arriving as a surprise: the two families are not "
-               "separable yet, and the artifact says so rather than implying "
-               "a separation the fields cannot make",
+        "reads": "series.{width}.signed_change.transitions_upward",
+        "reducer": "value", "admits_when": ">=",
+        "resolution": "resolved_by_measurement",
+        "boundary": 1,
+        "boundary_source": "not a fitted threshold and not a record: a "
+                           "family declared as a single UPWARD transition "
+                           "requires at least one upward transition, which "
+                           "is a reading of the declaration rather than a "
+                           "measured cut. One is the smallest count that "
+                           "makes the declaration true and no distribution "
+                           "was consulted to choose it",
+        "why": "RESOLVED 2026-12-23 by Story 9.15, which measured the sign. "
+               "Until then nothing in the committed fields carried the "
+               "direction of a transition, so this clause read `None` and "
+               "`step-up`'s clause set was a strict SUBSET of `step-down`'s "
+               "-- the same paths with the same relations, minus "
+               "`step-down`'s `landing_above_idle`. Every window satisfying "
+               "`step-down` would also have satisfied `step-up` and "
+               "`classify` would have refused "
+               "`a_window_matches_more_than_one_family` for it, which reads "
+               "as a tool defect rather than as the missing measurement it "
+               "was. The two families now read opposite halves of the same "
+               "transition distribution -- `rise_*` against `fall_*` -- and "
+               "are separable on measured evidence",
     },
     # --- step-down --------------------------------------------------------
     {
         "family": "step-down", "clause": "transition_moves_the_count",
         "role": FLOOR,
-        "reads": "series.{width}.relative_change.p99",
+        "reads": "series.{width}.signed_change.fall_p99",
         "reducer": "value", "admits_when": ">=",
         "resolution": "awaits_record", "record": LADDER_RECORD,
         "statistic": "the demand span of one replica band",
@@ -838,7 +839,7 @@ CLAUSES = [
     {
         "family": "step-down", "clause": "transition_is_followable",
         "role": EXCLUDES,
-        "reads": "series.{width}.relative_change.p99",
+        "reads": "series.{width}.signed_change.fall_p99",
         "reducer": "value", "admits_when": "<=",
         "resolution": "awaits_record", "record": DELAY_RECORD,
         "statistic": "the scale-DOWN actuation-delay percentile, which the "
@@ -870,39 +871,45 @@ CLAUSES = [
     {
         "family": "step-down", "clause": "the_transition_is_downward",
         "role": FLOOR,
-        "reads": None, "reducer": None, "admits_when": ">=",
-        "resolution": UNEXPRESSIBLE,
-        "needs": "the same signed change statistic `step-up` awaits, read on "
-                 "the other side. One statistic settles both clauses and they "
-                 "are declared separately because the vocabulary reports the "
-                 "two families separately -- recovery is not the mirror of "
-                 "response",
-        "why": "the mirror of `step-up`'s direction clause, and the reason "
-               "neither family can be separated from the other today. "
-               "`landing_above_idle` does not separate them: an upward step "
-               "also lands above idle, so it excludes this family's own "
-               "degenerate case and says nothing about direction",
+        "reads": "series.{width}.signed_change.transitions_downward",
+        "reducer": "value", "admits_when": ">=",
+        "resolution": "resolved_by_measurement",
+        "boundary": 1,
+        "boundary_source": "a reading of the declaration, as `step-up`'s "
+                           "mirror: a family declared as a single DOWNWARD "
+                           "transition requires at least one. No "
+                           "distribution was consulted",
+        "why": "RESOLVED 2026-12-23 by Story 9.15. The stated reason for "
+               "reporting the two step families separately was always that "
+               "`recovery is not the mirror of response`; before the sign "
+               "was measured the component could not honour it, because "
+               "both families named the same unsigned field. They now read "
+               "opposite halves of the transition distribution, and on "
+               "`worldcup98` at 60 s those halves differ -- rise_p99 "
+               "0.552182 against fall_p99 0.355217, where the unsigned p99 "
+               "was a single 0.462217 lying between them. The separation is "
+               "measured, not assumed",
     },
-    # --- ramp -------------------------------------------------------------
     {
         "family": "ramp", "clause": "movement_is_sustained_in_one_direction",
         "role": FLOOR,
-        "reads": None, "reducer": None, "admits_when": ">=",
-        "resolution": UNEXPRESSIBLE,
-        "needs": "a monotonicity or trend statistic -- the fraction of "
-                 "transitions in the dominant direction, or the slope of a "
-                 "fit across the window. The committed fields carry "
-                 "distribution and run-length statistics of an UNSIGNED "
-                 "change series and nothing that says the movement goes "
-                 "anywhere",
-        "why": "the family's own defining behaviour, and the one clause of it "
-               "that cannot be written: `scored_on` reads 'sustained movement "
-               "in ONE DIRECTION across many buckets' and no declared field "
-               "expresses direction. Without this clause the family's whole "
-               "set is its two degenerate ends, so a bounded oscillation with "
-               "the same p50 and p90 satisfies every clause -- which is "
-               "`fluctuation`, not a ramp. Declared so the gap is visible "
-               "rather than hidden behind a role label",
+        "reads": "series.{width}.signed_change."
+                 "longest_directional_run_transitions",
+        "reducer": "value", "admits_when": ">=",
+        "resolution": "awaits_record", "record": DELAY_RECORD,
+        "statistic": "the actuation-delay percentile, in buckets",
+        "why": "EXPRESSIBLE as of 2026-12-23 (Story 9.15) and still awaiting "
+               "a record, which are two different gaps and the artifact now "
+               "distinguishes them. The behaviour is a RUN of same-signed "
+               "transitions and the declaration does not say which "
+               "direction, so the field is the direction-agnostic run: the "
+               "longer of the two sides, never their sum, because a rise of "
+               "three followed by a fall of three is two runs of three and "
+               "summing them would assert sustained movement straight "
+               "through a reversal. How long a run has to be to be a ramp "
+               "rather than a step is the delay record's to say: a run no "
+               "consumer could have followed is a step wearing a ramp's "
+               "name, which is this family's own declared degenerate case",
     },
     {
         "family": "ramp", "clause": "slope_moves_the_count",
@@ -1167,15 +1174,26 @@ CLAUSES = [
 ]
 
 RESOLUTIONS = {
-    "unexpressible_from_the_committed_fields":
-        "the clause's own behaviour is not expressible from any field the "
-        "vocabulary declares, and no calibration record supplies it either. "
-        "It is a gap of the same kind `saturation` and `mixed-real` are, "
-        "reached from the other direction: those two are declared gaps "
-        "because the vocabulary names no field for the FAMILY, while these "
-        "are families whose field exists and whose defining behaviour the "
-        "field cannot carry. The clause names the statistic that would have "
-        "to be measured and carries no value",
+    "resolved_by_measurement":
+        "the clause reads a field that resolves in every committed record "
+        "and its boundary follows from the family's own DECLARATION rather "
+        "than from a record or a fitted cut. Added 2026-12-23 with the two "
+        "direction clauses: `a single upward transition` requires at least "
+        "one upward transition, which is a reading of the declaration and "
+        "not a measured threshold -- no distribution was consulted to "
+        "choose it, which is why it is not `fitted`. A clause here is "
+        "RESOLVED: it contributes no open dependency to any downstream "
+        "story, and a family all of whose clauses resolve stops being "
+        "UNDECIDABLE",
+    # `unexpressible_from_the_committed_fields` was declared here until
+    # 2026-12-23 and is REMOVED, not retained as an unused word: Story 9.15
+    # measured the sign and no clause carries that resolution any more. The
+    # machinery stays -- the UNEXPRESSIBLE constant, and
+    # `check_every_gap_has_an_owner` in both directions -- so the kind
+    # re-arms the moment a clause needs it, and the suite injects a stand-in
+    # to keep both guards graded while nothing live uses them. Declaring a
+    # resolution kind nothing uses is how this artifact would come to
+    # describe states it cannot reach.
     "awaits_record": "the boundary follows from a calibration record that "
                      "does not exist. The clause names the record, the field "
                      "and the statistic and carries NO value. It resolves by "
@@ -1239,74 +1257,41 @@ AWAITED_RECORD_OWNERS = {
             "every clause reading a delay, settle-time or hold-length "
             "percentile resolves, including `periodic`'s degenerate case, "
             "which is a period shorter than provisioning can follow",
-        "inherited_attribution_is_wrong_and_is_not_corrected_here":
+        "inherited_attribution_was_corrected_upstream_2026_12_23":
             "the record STRING above is imported verbatim from "
-            "`criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. "
-            "That is step 7's record, not this one: SPEC.md fixes CAL-9, the "
-            "per-condition delay distribution, at step 6 (Story 10.9) and "
-            "CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing "
-            "the string is sent to the wrong story. It is imported rather "
-            "than restated on purpose, so this tool does not fork the "
-            "wording, and correcting it moves `criteria.json`'s content hash "
-            "-- a migration this story does not perform. The step number "
-            "here is the correct one and the defect is published beside it",
+            "`criteria.DELAY_RECORD` and named `AD-29 step 7, the timebase` "
+            "until 2026-12-23 -- step 7's record, not this one. SPEC.md "
+            "fixes CAL-9, the per-condition delay distribution, at step 6 "
+            "(Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10), "
+            "so a reader chasing the string was sent to the wrong story. "
+            "Story 9.13 published the correct step beside the wrong string "
+            "rather than forking the wording, and asserted that the string "
+            "still carried `step 7` so this note would be flagged stale the "
+            "day it was fixed. Story 9.15 fixed it upstream, in the same "
+            "pass as the other hash-moving corrections, and this note "
+            "records the history rather than an open defect"
     },
 }
 
 # The three clauses that await no record at all, because the statistic their
 # behaviour needs is measured nowhere. These are not waiting on Epic 10; they
 # are waiting on a characterization field that does not exist.
-UNEXPRESSIBLE_OWNERS = {
-    "a SIGNED change statistic": {
-        "clauses": ["step-up.the_transition_is_upward",
-                    "step-down.the_transition_is_downward",
-                    "ramp.movement_is_sustained_in_one_direction"],
-        # The owner as a FIELD, not as a story id spelled inside prose. The
-        # prose below also names 9.14 and 9.11 -- the stories this gap
-        # BLOCKS -- so a checker regexing the sentence for "Story 9.N" finds
-        # those and passes on an owner field that says UNASSIGNED. Measured,
-        # not supposed: the first version of this registry's test did exactly
-        # that and passed the vacancy it was written to catch.
-        "owner_story_id": "15",
-        "owner_spec": "spec-load-profiles",
-        "owner_story":
-            "Story 9.15 of spec-load-profiles, scheduled 2026-12-23. Its "
-            "number is not its order: it runs BEFORE Story 9.14 and before "
-            "Story 9.11, the two stories this gap blocks. It was UNASSIGNED "
-            "when this registry first shipped, on the ground that the field "
-            "is `characterize.py`'s to measure and the vocabulary's to "
-            "declare -- both registered under content hashes, so closing it "
-            "is a two-artifact migration and not an edit. That reasoning is "
-            "unchanged and is why the story is its own story rather than a "
-            "task inside 9.14; what changed is that an unassigned gap in "
-            "front of two scheduled stories is a dependency hole rather "
-            "than a declaration",
-        "what_would_have_to_exist":
-            "a signed per-bucket change statistic, or a direction/trend "
-            "statistic, measured per window. `characterize.py` measures "
-            "`|relative change|` -- its own docstring says so in its first "
-            "line -- so the sign is discarded before any record is written "
-            "and no reader downstream can recover it",
-        "why_it_cannot_be_worked_around_here":
-            "deriving a sign from the committed fields is not possible and "
-            "guessing one is worse than declaring the gap: `step-up` and "
-            "`step-down` would otherwise declare the SAME clause set and "
-            "`classify` would report a multi-match refusal for any window "
-            "satisfying either, which reads as a tool defect rather than as "
-            "the missing measurement it is",
-        "becomes_observable_here_as":
-            "these three clauses change resolution from "
-            "`unexpressible_from_the_committed_fields` to `fitted` or "
-            "`awaits_record`, and `step-up` and `step-down` stop being "
-            "indistinguishable",
-        "blocks":
-            "any downstream work that needs a NAMED family rather than "
-            "`undecidable`: 9.14's emission writes `behaviour_label` into a "
-            "scenario, and 9.11's discriminability argument rests on windows "
-            "being distinguishable by family. Neither can treat `step-up` "
-            "and `step-down` as separable while this is open",
-    },
-}
+# CLOSED 2026-12-23 by Story 9.15, and closed BY THE BUILD rather than by
+# anyone remembering to come back. `check_every_gap_has_an_owner` refuses an
+# owner entry for a gap no clause declares unexpressible, so the moment the
+# three direction clauses started reading `signed_change` the build refused
+# until this entry was deleted. That direction of the check was written when
+# the entry was added, for exactly this: a registry that keeps describing
+# work nobody owes is worse than no registry.
+#
+# What closed it: `characterize.py` now measures `signed_change` beside
+# `|relative change|`, under identical exclusion rules, and the vocabulary
+# declares the `rise_*`, `fall_*` and directional-run fields. `step-up` and
+# `step-down` read opposite halves of one transition distribution and are no
+# longer the same clause set. `ramp`'s run is expressible and still awaits
+# the delay record -- an `awaits_record` gap, which is a different kind of
+# gap and is placed with Story 10.9 above.
+UNEXPRESSIBLE_OWNERS = {}
 
 
 def check_every_gap_has_an_owner(clauses):
@@ -1968,6 +1953,16 @@ def clause_block(clause, vocabulary, records, declared, fits):
     elif clause["resolution"] == "enforced_elsewhere":
         out["where_enforced"] = clause["where_enforced"]
         out["resolves"] = True
+    elif clause["resolution"] == "resolved_by_measurement":
+        # The boundary is carried here rather than referenced, because it
+        # comes from the family's DECLARATION and not from a record or a
+        # fitted distribution -- there is no upstream path to point at. It
+        # must still name where it came from: `boundary_source` is required,
+        # so a bare number cannot arrive under this resolution, and the
+        # unsourced-number gate reads it like any other.
+        out["boundary"] = clause["boundary"]
+        out["boundary_source"] = clause["boundary_source"]
+        out["resolves"] = True
     else:
         raise Refusal(
             "the_clause_declaration_is_inconsistent",
@@ -2169,10 +2164,12 @@ def build(vocabulary, records, extraction):
             "%s. %s of the ten families %s a resolvable boundary today, and "
             "the reasons differ: %s await a record that does not exist yet "
             "(the per-pod capacity ladder or the actuation-delay "
-            "distribution), %s %s the vocabulary's own declared gaps, %s "
-            "declare a clause no committed field can express, and %s %s a "
-            "sub-clause that reduces to neither record, fitted by the "
-            "declared cut rule and not adopted (%s). This sentence is "
+            "distribution), %s %s the vocabulary's own declared gaps, and %s "
+            "%s a sub-clause that reduces to neither record, fitted by the "
+            "declared cut rule and not adopted (%s). No family any longer "
+            "declares a clause no committed field can express: Story 9.15 "
+            "measured the sign on 2026-12-23 and the three direction "
+            "clauses that did now read it. This sentence is "
             "stated rather than left to be "
             "counted, because a reader counting `UNDECIDABLE` rows could "
             "mistake an incomplete artifact for a partly resolved one. Its "
@@ -2186,7 +2183,6 @@ def build(vocabulary, records, extraction):
                reason_counts["awaits_record"],
                reason_counts["declared_gap"],
                "is" if reason_counts["declared_gap"] == 1 else "are",
-               reason_counts["unexpressible_from_the_committed_fields"],
                reason_counts["fitted"],
                "carries" if reason_counts["fitted"] == 1 else "carry",
                # DERIVED from the judgements. This tail used to be a literal
@@ -2621,6 +2617,18 @@ THRESHOLD_CHECK_EXEMPT_PATHS = {
         "how many of the ten resolve, counted from the clause states",
     "families[].clause_count":
         "how many clauses this family declares, counted from them",
+    "families[].clauses[].boundary":
+        "only reachable under `resolved_by_measurement`, where the boundary "
+        "follows from the family's own DECLARATION rather than from a record "
+        "or a fitted cut -- `a single upward transition` requires at least "
+        "one upward transition, and no distribution was consulted to choose "
+        "it. The exemption is narrow in the way this gate demands: the "
+        "branch REQUIRES `boundary_source` beside the number, so a bare "
+        "figure cannot arrive under it, and every other resolution reaches "
+        "its boundary through `threshold` or "
+        "`boundary_from_fitted_clause` and is checked there. It is not a "
+        "licence for a number nobody sourced; it is the one place where the "
+        "source is a sentence rather than a path",
     "tuning_sub_range.first_unit":
         "read from generate.py's declaration",
     "tuning_sub_range.last_unit":

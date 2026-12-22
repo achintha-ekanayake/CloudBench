@@ -970,6 +970,23 @@ record carries its own definition.
 - **Run lengths are reported above the series' own percentiles**, all three of
   them, so no threshold enters from outside the series. They are descriptive:
   they are not an excursion criterion and carry no admission meaning.
+- **The sign of a transition is a separate statistic from its magnitude, and
+  both are divided by the reference bucket.** `relative_change` reports
+  `|value − previous| / previous` and discards the sign; `signed_change`
+  (added 2026-12-23) reports the direction under *identical* exclusion rules,
+  so the two are comparable. The sign is that of `value − previous`, the later
+  bucket minus the earlier, and the magnitude divides by the **reference**
+  bucket — the earlier one — exactly as the unsigned statistic does. The floor
+  likewise applies to the reference bucket, the side the ratio divides by:
+  flooring the later bucket would admit a transition out of a bucket too small
+  to divide by, which is what the floor is for. `rise` and `fall` are a
+  **partition** of the unsigned histogram, which the suite grades against the
+  unsigned statistic rather than assuming. A transition of exactly zero is
+  counted **flat** and folded into neither side, and a **directional run** — a
+  maximal run of consecutive transitions sharing one sign — is broken both by
+  a flat transition and by an excluded one, because a run claimed across a
+  transition nothing measured would be a claim about buckets the statistic
+  cannot see.
 - **Periodicity is tested at named calendar lags only** — hourly, daily,
   weekly — and only where the lag is a whole multiple of the bucket width and
   fits in half the series. No spectral analysis is performed, so the strongest

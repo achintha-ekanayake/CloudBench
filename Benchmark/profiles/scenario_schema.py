@@ -2680,7 +2680,22 @@ def main(argv=None):
                       file=sys.stderr)
                 rc = 1
                 continue
+            # Refresh EVERY upstream-artifact hash, not just the schema's.
+            # Safe only because Story 9.15 moved them all out of the hashed
+            # body: refreshing a field inside `registration` cannot change
+            # `actual`, so the guard above still means what it says and this
+            # is not a way to bless an edit. Before the relocation the
+            # vocabulary and record hashes were inside the body, so --stamp
+            # could not touch them and an upstream revision meant rebuilding
+            # all 49 vectors by hand. That is the whole of what the
+            # relocation bought, and it is spent here.
             registration["scenario_schema_content_sha256"] = schema_hash
+            registration["vocabulary_content_sha256"] = \
+                (vocabulary.get("registration") or {}).get("content_sha256")
+            trace_key = (doc.get("provenance") or {}).get("trace_key")
+            if trace_key in records:
+                registration["characterization_record_sha256"] = \
+                    sha256_of(records[trace_key])
             registration["content_sha256"] = actual
             with open(target, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(doc, indent=2, sort_keys=True,

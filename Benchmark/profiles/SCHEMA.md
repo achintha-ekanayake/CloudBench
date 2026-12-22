@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2`.
+Registered under content hash `cb041eb02da6ed4af874391cdb42218c83089c5ad58e93158b3814dde59cc789`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -304,5 +304,5 @@ Checked by: the suite parses the runner's own json tags and asserts the two name
 - Any threshold. This story adds none: every parameter in a scenario names the record it came from, and one with no source is refused rather than warned about.
 - Whether a window is admissible. That is the declared admission criteria's question and a later story applies them.
 
-Read under the registered vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739` and the registered criteria `ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0`.
+Read under the registered vocabulary `5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965` and the registered criteria `3b5abfce0ca57c5c254a315a3f442395310084d4d3c0c5ebbff3b7a5bbff0d4c`.
 

@@ -1248,3 +1248,143 @@ class CommittedArtifacts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# ---------------------------------------------------------------------------
+# The signed change statistic (Story 9.15)
+# ---------------------------------------------------------------------------
+class SignedChange(unittest.TestCase):
+    """The sign `relative_change` discards, against hand-computed series.
+
+    These grade the arithmetic, not its self-consistency: every expected
+    figure below is worked out by hand in the comment that precedes it, and
+    the partition case ties the new statistic to the existing unsigned one
+    rather than to another call of itself.
+    """
+
+    def test_the_sign_is_the_later_bucket_minus_the_earlier(self):
+        # 10 -> 20 -> 5. Transitions: 10->20 up (|20-10|/10 = 1.0),
+        # 20->5 down (|5-20|/20 = 0.75). Nothing flat, nothing excluded.
+        out = series_of([10, 20, 5]).signed_change()
+        self.assertEqual(1, out["up"])
+        self.assertEqual(1, out["down"])
+        self.assertEqual(0, out["flat"])
+        self.assertEqual([1.0], sorted(out["rise"].counts))
+        self.assertEqual([0.75], sorted(out["fall"].counts))
+
+    def test_the_magnitude_divides_by_the_reference_not_the_later_bucket(self):
+        """The case that discriminates which bucket the ratio divides by.
+
+        10 -> 20 divided by the reference is 10/10 = 1.0; divided by the
+        later bucket it would be 10/20 = 0.5. A tool dividing by the wrong
+        side passes a symmetric fixture and fails this one.
+        """
+        out = series_of([10, 20]).signed_change()
+        self.assertEqual([1.0], sorted(out["rise"].counts))
+        self.assertNotIn(0.5, out["rise"].counts)
+
+    def test_rise_and_fall_partition_the_unsigned_histogram(self):
+        """Ties the new statistic to the old one, not to itself.
+
+        Every magnitude the unsigned statistic holds appears in exactly one
+        of the two signed halves, with the same multiplicity. A sign bug that
+        mislabels a transition still passes the two count assertions above if
+        it mislabels one in each direction; it cannot pass this.
+        """
+        values = [7, 3, 3, 11, 11, 2, 19, 19, 4, 4, 4, 25]
+        series = series_of(values)
+        unsigned, _z, _f = series.relative_change()
+        out = series.signed_change()
+        combined = {}
+        for half in ("rise", "fall"):
+            for value, times in out[half].counts.items():
+                combined[value] = combined.get(value, 0) + times
+        self.assertEqual(unsigned.counts, combined)
+        # And the flat transitions are exactly the ones the unsigned
+        # histogram records as a change of zero.
+        self.assertEqual(unsigned.counts.get(0.0, 0), out["flat"])
+
+    def test_a_flat_transition_is_neither_up_nor_down(self):
+        # 5 -> 5 -> 5: two transitions, both exactly zero.
+        out = series_of([5, 5, 5]).signed_change()
+        self.assertEqual(0, out["up"])
+        self.assertEqual(0, out["down"])
+        self.assertEqual(2, out["flat"])
+        self.assertEqual(0, out["rise"].n)
+        self.assertEqual(0, out["fall"].n)
+
+    def test_a_flat_transition_breaks_a_directional_run(self):
+        """The reason flat is not folded into a side.
+
+        1 -> 2 -> 3 -> 3 -> 4 -> 5. Signs: up, up, flat, up, up. With the
+        flat transition breaking the run the rising runs are 2 and 2; folding
+        flat into `up` would report a single run of 5 and make `movement is
+        sustained in one direction` true across a stretch that stops.
+        """
+        out = series_of([1, 2, 3, 3, 4, 5]).signed_change()
+        self.assertEqual(2, out["rising_runs"].maximum())
+        self.assertEqual({2: 2}, out["rising_runs"].counts)
+        self.assertEqual(1, out["flat"])
+
+    def test_an_excluded_transition_breaks_a_directional_run(self):
+        """A run may not be claimed across a transition nothing measured.
+
+        4 -> 5 -> 0 -> 1 -> 2. Signs: up, down(5->0 is measured: |0-5|/5),
+        then 0->1 is EXCLUDED (x/0), then 1->2 up. The rising runs are 1 and
+        1, never a single run of 2 carried across the exclusion.
+        """
+        out = series_of([4, 5, 0, 1, 2]).signed_change()
+        self.assertEqual(1, out["excluded_zero_previous"])
+        self.assertEqual({1: 2}, out["rising_runs"].counts)
+        self.assertEqual(1, out["rising_runs"].maximum())
+
+    def test_the_floor_applies_to_the_reference_bucket(self):
+        """Which side the floor reads, graded by a pair that disagrees.
+
+        2 -> 100: the reference is 2, the later bucket is 100. Under a floor
+        of 2 the reference is at the floor, so the transition is excluded. A
+        tool flooring the LATER bucket would include it, because 100 is far
+        above 2.
+        """
+        out = series_of([2, 100]).signed_change(reference_floor=2)
+        self.assertEqual(1, out["excluded_at_or_below_the_floor"])
+        self.assertEqual(0, out["up"])
+        # And the mirrored pair proves the reading is not simply "exclude
+        # everything": 100 -> 2 has a reference of 100, well above the floor.
+        mirrored = series_of([100, 2]).signed_change(reference_floor=2)
+        self.assertEqual(0, mirrored["excluded_at_or_below_the_floor"])
+        self.assertEqual(1, mirrored["down"])
+
+    def test_the_two_exclusion_counts_stay_separate(self):
+        # 0 -> 5 is zero-previous; 1 -> 9 is at-or-below a floor of 1.
+        out = series_of([0, 5, 0, 1, 9]).signed_change(reference_floor=1)
+        self.assertEqual(2, out["excluded_zero_previous"])
+        self.assertEqual(1, out["excluded_at_or_below_the_floor"])
+
+    def test_a_negative_floor_is_refused(self):
+        with self.assertRaises(C.Refusal):
+            series_of([1, 2]).signed_change(reference_floor=-1)
+
+    def test_a_falling_run_is_measured_on_its_own_side(self):
+        # 9 -> 6 -> 4 -> 5: down, down, up. Falling run of 2, rising of 1.
+        out = series_of([9, 6, 4, 5]).signed_change()
+        self.assertEqual({2: 1}, out["falling_runs"].counts)
+        self.assertEqual({1: 1}, out["rising_runs"].counts)
+        self.assertEqual(2, out["down"])
+        self.assertEqual(1, out["up"])
+
+    def test_the_longest_directional_run_is_the_longer_side_not_the_sum(self):
+        """The case that discriminates a max from a sum across a reversal.
+
+        1 -> 2 -> 3 -> 4 -> 3 -> 2 -> 1. Signs: up, up, up, down, down, down.
+        The rising run is 3 and the falling run is 3. The longest directional
+        run is 3; a tool summing the two sides reports 6 and would assert
+        sustained movement straight through the reversal.
+        """
+        out = series_of([1, 2, 3, 4, 3, 2, 1]).signed_change()
+        self.assertEqual(3, out["rising_runs"].maximum())
+        self.assertEqual(3, out["falling_runs"].maximum())
+        self.assertEqual(3, out["directional_runs"].maximum())
+        self.assertNotEqual(6, out["directional_runs"].maximum())
+        # Both runs are present as separate observations, not merged.
+        self.assertEqual({3: 2}, out["directional_runs"].counts)

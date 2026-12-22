@@ -129,9 +129,16 @@ FAMILIES = [
                      "held either side of it, read from the bucket-to-bucket "
                      "relative-change distribution's upper tail against a "
                      "body that is otherwise quiet",
-        "field": "series.{width}.relative_change.p99",
+        # Reads the UPWARD half. Until 2026-12-23 this named
+        # `relative_change.p99`, which is unsigned, and `step-down` named the
+        # same field -- so the two families declared an identical clause set
+        # and `classify` returned a multi-match refusal for any window
+        # satisfying either. Story 9.15 measured the sign; this is the field
+        # that makes the two families distinguishable at all.
+        "field": "series.{width}.signed_change.rise_p99",
         "supporting_fields": [
-            "series.{width}.relative_change.p50",
+            "series.{width}.signed_change.rise_p50",
+            "series.{width}.signed_change.transitions_upward",
             "series.{width}.peak_shape.buckets_above_p99",
         ],
         "degenerate_when": "the transition is faster than provisioning can "
@@ -149,9 +156,15 @@ FAMILIES = [
         "scored_on": "a single downward transition between two held levels, "
                      "read the same way as step-up and reported separately "
                      "because recovery is not the mirror of response",
-        "field": "series.{width}.relative_change.p99",
+        # Reads the DOWNWARD half, which is why it is no longer the same
+        # declaration as `step-up`'s. "Recovery is not the mirror of
+        # response" was always the stated reason for reporting the two
+        # separately, and before the sign existed the component could not
+        # honour it.
+        "field": "series.{width}.signed_change.fall_p99",
         "supporting_fields": [
-            "series.{width}.relative_change.p50",
+            "series.{width}.signed_change.fall_p50",
+            "series.{width}.signed_change.transitions_downward",
             "series.{width}.minimum",
         ],
         "degenerate_when": "the step down lands at zero, making the window an "
@@ -169,9 +182,17 @@ FAMILIES = [
                      "buckets, each step small, read from a relative-change "
                      "body that is consistently non-zero without an "
                      "excursion-sized tail",
-        "field": "series.{width}.relative_change.p50",
+        # "Sustained movement in one direction" is a RUN of same-signed
+        # transitions, and the declaration does not say which direction, so
+        # the field is the direction-agnostic run: the longer of the two
+        # sides, never their sum. The per-step magnitude stays a supporting
+        # field, because a ramp is small steps AND a long run, and before
+        # 2026-12-23 only the magnitude half was expressible.
+        "field": "series.{width}.signed_change."
+                 "longest_directional_run_transitions",
         "supporting_fields": [
-            "series.{width}.relative_change.p90",
+            "series.{width}.signed_change.rise_p50",
+            "series.{width}.signed_change.p50_directional_run_transitions",
             "series.{width}.peak_to_mean",
         ],
         "degenerate_when": "the ramp is so gradual that the required replica "
@@ -766,8 +787,16 @@ def build(records):
             "here are properties the committed records already measured, and "
             "the one arithmetic constant -- two guard bands to a temporal "
             "axis -- follows from the guard-band rule rather than being "
-            "chosen. What a behaviour must clear is the window-admission "
-            "story's to set",
+            "chosen. What a behaviour must clear is "
+            "`classification.py`'s to set (Story 9.13), which declares all "
+            "ten families as clause sets. CORRECTED 2026-12-23: this read "
+            "`the window-admission story's to set`, which was never true -- "
+            "Story 9.4 IS that story and its frozen Never-list excluded "
+            "classifying a window, so until 9.13 the family boundary was "
+            "owned by no story at all. The correction waited for Story "
+            "9.15's relocation of the upstream hashes out of a scenario's "
+            "hashed body, which is what made moving this artifact's hash "
+            "cost one --stamp instead of a hand rebuild of 49 vectors",
         "family_vocabulary": {
             "source": "the spec's CAP-4 family clause; the ten names are "
                       "fixed there and this artifact refuses any departure "
@@ -1004,8 +1033,9 @@ def check_no_thresholds(registered):
                 errors.append(
                     "%s carries %s (%r), which this story's boundary forbids: "
                     "the numeric threshold a behaviour must clear belongs to "
-                    "the window-admission story. Describe the behaviour and "
-                    "name the field; let that story attach the number"
+                    "`classification.py` (Story 9.13). Describe the "
+                    "behaviour and name the field; let that tool attach the "
+                    "number"
                     % (path, what, match.group(0).strip()))
                 break
     return errors

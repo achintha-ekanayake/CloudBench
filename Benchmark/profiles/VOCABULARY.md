@@ -4,9 +4,9 @@
 
 The workload family vocabulary and the leakage-split axis, declared as one artifact and fixed before any window is cut or any shape generated. It declares and derives; it sets no threshold, classifies nothing, and admits nothing.
 
-Content hash `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`, over this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
+Content hash `5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965`, over this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
 
-**This artifact declares no thresholds.** No number in this artifact is a threshold. The counts and spans here are properties the committed records already measured, and the one arithmetic constant -- two guard bands to a temporal axis -- follows from the guard-band rule rather than being chosen. What a behaviour must clear is the window-admission story's to set.
+**This artifact declares no thresholds.** No number in this artifact is a threshold. The counts and spans here are properties the committed records already measured, and the one arithmetic constant -- two guard bands to a temporal axis -- follows from the guard-band rule rather than being chosen. What a behaviour must clear is `classification.py`'s to set (Story 9.13), which declares all ten families as clause sets. CORRECTED 2026-12-23: this read `the window-admission story's to set`, which was never true -- Story 9.4 IS that story and its frozen Never-list excluded classifying a window, so until 9.13 the family boundary was owned by no story at all. The correction waited for Story 9.15's relocation of the upstream hashes out of a scenario's hashed body, which is what made moving this artifact's hash cost one --stamp instead of a hand rebuild of 49 vectors.
 
 ## The ten families
 
@@ -19,9 +19,9 @@ They extend `step`, `ramp`, `periodic cycle`, `plateau`, `bounded random walk`. 
 | Family | Extends | Scored on the field | Traces | Resolutions |
 |---|---|---|---|---|
 | `static` | `plateau` | `series.{width}.runs_above.above_p50.longest_run_buckets` | 5 | 7 |
-| `step-up` | `step` | `series.{width}.relative_change.p99` | 5 | 7 |
-| `step-down` | `step` | `series.{width}.relative_change.p99` | 5 | 7 |
-| `ramp` | `ramp` | `series.{width}.relative_change.p50` | 5 | 7 |
+| `step-up` | `step` | `series.{width}.signed_change.rise_p99` | 5 | 7 |
+| `step-down` | `step` | `series.{width}.signed_change.fall_p99` | 5 | 7 |
+| `ramp` | `ramp` | `series.{width}.signed_change.longest_directional_run_transitions` | 5 | 7 |
 | `burst` | `step` | `series.{width}.peak_shape.peak_over_p99` | 5 | 7 |
 | `periodic` | `periodic cycle` | `series.{width}.periodicity.lags` | 5 | 7 |
 | `fluctuation` | `bounded random walk` | `series.{width}.relative_change.p90` | 5 | 7 |
@@ -47,9 +47,9 @@ Supporting: `series.{width}.relative_change.p50`; `series.{width}.peak_to_mean`.
 
 **Scored on.** A single upward transition between two levels, each held either side of it, read from the bucket-to-bucket relative-change distribution's upper tail against a body that is otherwise quiet.
 
-**Field.** `series.{width}.relative_change.p99`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
+**Field.** `series.{width}.signed_change.rise_p99`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
 
-Supporting: `series.{width}.relative_change.p50`; `series.{width}.peak_shape.buckets_above_p99`.
+Supporting: `series.{width}.signed_change.rise_p50`; `series.{width}.signed_change.transitions_upward`; `series.{width}.peak_shape.buckets_above_p99`.
 
 **Degenerate when.** The transition is faster than provisioning can follow, which measures the provisioning delay rather than responsiveness to a step, or the level either side is not held long enough for the response to settle.
 
@@ -59,9 +59,9 @@ Supporting: `series.{width}.relative_change.p50`; `series.{width}.peak_shape.buc
 
 **Scored on.** A single downward transition between two held levels, read the same way as step-up and reported separately because recovery is not the mirror of response.
 
-**Field.** `series.{width}.relative_change.p99`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
+**Field.** `series.{width}.signed_change.fall_p99`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
 
-Supporting: `series.{width}.relative_change.p50`; `series.{width}.minimum`.
+Supporting: `series.{width}.signed_change.fall_p50`; `series.{width}.signed_change.transitions_downward`; `series.{width}.minimum`.
 
 **Degenerate when.** The step down lands at zero, making the window an idle-to-active case in reverse rather than a recovery to a lower level.
 
@@ -71,9 +71,9 @@ Supporting: `series.{width}.relative_change.p50`; `series.{width}.minimum`.
 
 **Scored on.** Sustained movement in one direction across many buckets, each step small, read from a relative-change body that is consistently non-zero without an excursion-sized tail.
 
-**Field.** `series.{width}.relative_change.p50`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
+**Field.** `series.{width}.signed_change.longest_directional_run_transitions`, which resolves in `alibaba-microservices-v2021`, `azure-functions-2019`, `clarknet-http`, `wikipedia-pageviews`, `worldcup98`.
 
-Supporting: `series.{width}.relative_change.p90`; `series.{width}.peak_to_mean`.
+Supporting: `series.{width}.signed_change.rise_p50`; `series.{width}.signed_change.p50_directional_run_transitions`; `series.{width}.peak_to_mean`.
 
 **Degenerate when.** The ramp is so gradual that the required replica count never changes -- a static window with a slope -- or so steep that it is a step wearing a ramp's name.
 

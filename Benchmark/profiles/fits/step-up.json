@@ -68,8 +68,8 @@
  "declared_gap": null,
  "determinism": "the numerical-recipes 32-bit linear congruential generator, `state = (1664525 * state + 1013904223) mod 2**32`, with `unit() = next_u32() / 2**32`. Declared in this tool and never `random`: `random`'s stream is stable in practice and is not a documented wire format, and a generated series is compared byte for byte against the one a validator regenerates from the same seed. The suite pins this stream against `trace-replay/gen-trace.py`'s by reading both files and asserting the same sequence, so a drift in either is a failure naming both sites",
  "extends_shape": "step",
- "fit_target_field": "series.{width}.relative_change.p99",
- "fit_target_resolved_as": "series.60s.relative_change.p99",
+ "fit_target_field": "series.{width}.signed_change.rise_p99",
+ "fit_target_resolved_as": "series.60s.signed_change.rise_p99",
  "generatable": true,
  "jitter_bound_rule": "a level's jitter bound is its own distance to the NEARER of the two edges bounding it, less one, so a jittered value never reaches an edge either. Derived per level from the table because the bands are not unit-width: the same absolute jitter that sits well inside a wide band crosses a narrow one",
  "native_expansion_rule": "one bucket at the fit width becomes `factor` buckets at the native width, carrying the target value divided as evenly as the integers allow with the remainder on the EARLIEST buckets. Declared, not fitted: the fit is at the fit width and this component measures no statistic below it, so a shape has no sub-bucket structure to be fitted to. Summing the native buckets of one target bucket returns the target value exactly",
@@ -108,7 +108,7 @@
  ],
  "ramp_ceiling_rule": "a ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed",
  "registration": {
-  "content_sha256": "180ef5cb53c51dfa871012069f929308a0039f826d68a5f5b3e774b9fdaa0c5f",
+  "content_sha256": "27783d96e182046698d441d92e3d8c78f51ec589d51e207f273e1d545c0abf4d",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_shape": "a fit record is the fit of ONE shape. Pooling the shapes under one hash would make re-fitting one of them move the rest, and a shape whose range has no source has nothing to re-fit"
  },

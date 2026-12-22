@@ -28,7 +28,7 @@
     "saturation",
     "mixed-real"
   ],
-  "criteria_content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
+  "criteria_content_sha256": "3b5abfce0ca57c5c254a315a3f442395310084d4d3c0c5ebbff3b7a5bbff0d4c",
   "declares": "the shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile",
   "discriminability_block": {
     "computed_once_by_the_builder": "a consumer that re-derives these has computed something else and may not report it as the scenario's",
@@ -368,7 +368,7 @@
   },
   "registration": {
     "an_old_format_file_is_refused_not_accepted": "a file still carrying either hash under `provenance` is refused `upstream_hash_in_the_old_location`. Accepting it would leave a value sitting where nothing reads it, which looks checked and is not -- the precise failure this relocation exists to make impossible for the NEXT revision",
-    "content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
+    "content_sha256": "cb041eb02da6ed4af874391cdb42218c83089c5ad58e93158b3814dde59cc789",
     "every_upstream_hash_lives_here_as_of_2026_12_23": "`registration` is the home of EVERY upstream-artifact hash a scenario records -- the schema's, the characterization record's and the vocabulary's -- and `provenance` is the home of facts about the window itself. The two record hashes were relocated out of `provenance` by Story 9.15. Until then they sat inside the hashed body, so re-measuring a characterization statistic or declaring one vocabulary field invalidated all 49 vectors' own body hashes and forced a HAND rebuild, because `--stamp` refuses to bless a file whose stated hash no longer matches its body. Story 9.5 had already designed that away for the schema hash and the asymmetry for these two was undeclared anywhere. The rule now reads: a scenario's content hash is a function of the scenario's own content, and no upstream revision rewrites it",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "where_a_scenario_records_it": "`registration.scenario_schema_content_sha256`, inside the block the scenario's own content hash excludes. That is deliberate: a scenario's content hash stays a function of the scenario's own content, so revising this schema does not rewrite every frozen scenario hash. The freeze pins the PAIR",
@@ -480,7 +480,7 @@
       "what": "the required record set derived from the fields the file carries and each required record resolved by kind; then the `provisional` flag compared against that derivation, in both directions and BEFORE the carried list is read, so a `false` claim is refused whether or not the list mentions the missing record; then the carried `awaiting` list checked entry by entry and against the derived set, which it must be a superset of"
     }
   ],
-  "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
+  "vocabulary_content_sha256": "5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965",
   "what_this_schema_does_not_decide": [
     "the observation interval. It is carried as data and a file without it is refused; the timebase record settles its value and does not exist",
     "the band edges. They are rows of the capacity ladder and this schema declares only how they are looked up",
