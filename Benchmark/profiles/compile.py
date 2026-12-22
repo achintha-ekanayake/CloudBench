@@ -302,9 +302,16 @@ def floor_check(index, rate, duration_seconds, previous_rate, floors_module):
 
     Which of the three can actually fire from a VALIDATED scenario, today:
 
-    *   the request interval, yes. An observation interval of 1 s puts every
-        stage on this floor for any rate below 1 req/s, which is exactly where
-        an anchored-down quiet stretch lands.
+    *   the request interval, yes -- but through the ANCHOR, not through the
+        observation resolution. The schema pins the target bucket width to the
+        observation interval, so rate * duration reduces to the bucket's own
+        source count, and this floor fires exactly where the ANCHORING floor
+        has already rounded a bucket below one count. That needs a numerator
+        that does not divide scale * denominator: a 300-count anchor at scale
+        1000 floors one count to 3 milli-units (0.18 req/s over 5 s, against a
+        5.56 s interval), while a 200-count anchor divides exactly and cannot
+        put a non-zero bucket here. An anchored-down quiet stretch is where
+        this lands, and the rounding loss is what puts it there.
     *   the wake period, no. The interval is a whole number of seconds and the
         wake period is 100 ms, so every compiled stage clears it ten times
         over. The predicate is kept and graded directly; it is not reachable

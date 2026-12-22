@@ -428,6 +428,91 @@ class Floors(unittest.TestCase):
                          "a stage below the request interval is suppressed, "
                          "not reported as a composed-floor stage")
 
+    def validating_floor_a_fixture(self):
+        """A floor-A breach the SCHEMA accepts, built from a committed vector.
+
+        The fixtures above mutate `demand.values` without touching
+        `source_counts`, so the validator would refuse them -- which is fine
+        for grading the predicate but leaves the harder question open: can a
+        genuinely VALIDATED scenario reach floor A at all, or is the floor
+        unreachable the way the wake period is? It can, and the reachability
+        turns on the anchor rather than on the interval.
+
+        `clarknet`'s anchor is 300 source counts per capacity unit at a scale
+        of 1000, so one count floors to `floor(1000/300) = 3` milli-units and
+        the floor loses 1/3 of a count. Three milli-units over a 5 s bucket is
+        0.18 req/s, whose request interval is 5.56 s -- longer than the 5 s the
+        stage is held for. The schema pins `target_bucket_seconds` to
+        `observation_interval_seconds` (`scenario_schema.py:1595`), so rate
+        times duration is just the bucket's own count: floor A fires exactly
+        where the ANCHORING floor has eaten a bucket down below one count.
+        With `worldcup98`'s 200-count anchor, 1000 divides evenly, nothing is
+        lost, and the floor cannot fire for any non-zero bucket -- which is
+        why this fixture is built from clarknet and not from the lookup-gap
+        vector the other cases use.
+
+        Only `source_counts`, `demand.values` and the hash move; the band
+        lookup puts 3 milli-units in the same `[0, 1000)` band the original
+        666 sat in, so `required_replicas`, `band_occupancy`,
+        `longest_static_run` and `replica_bounds` are all unchanged.
+        """
+        doc = copy.deepcopy(golden(CLARKNET))
+        factor = doc["reaggregation"]["factor"]
+        doc["source_counts"]["values"][-factor:] = [1] + [0] * (factor - 1)
+        doc["demand"]["values"][-1] = 3
+        doc["registration"]["content_sha256"] = ss.scenario_content_hash(doc)
+        return doc
+
+    def test_a_validated_scenario_can_reach_the_request_interval_floor(self):
+        """The floor is reachable from a file, not only from a mutation.
+
+        Asserted in both halves: the schema ACCEPTS this document, and the
+        compiler then refuses it on floor A. Without the first half the case
+        would prove only what the other fixtures already prove -- that the
+        predicate fires on a document nothing would have accepted.
+
+        The path handed to `validate` is inside `golden/` and no file is
+        written there: `replica_bands.derived_from` is flagged a fixture, and
+        the schema admits a fixture capacity table only on a golden-vector
+        path (checked on the flag AND the path). That is also why this case
+        stops at `compile_document` rather than running the CLI -- a
+        floor-breaching scenario FILE would have to be committed under
+        `golden/`, and this story commits no scenario.
+        """
+        doc = self.validating_floor_a_fixture()
+        ss.validate(doc, os.path.join(GOLDEN, "probe-floor-a.json"))
+        self.assertFalse(
+            os.path.exists(os.path.join(GOLDEN, "probe-floor-a.json")),
+            "the reachability probe wrote a scenario file into golden/")
+        exc = refuses(self, lambda: compiler.compile_document(doc),
+                      "measurement_stage_below_the_request_interval_floor")
+        self.assertIn("0.18 req/s", exc.message)
+        self.assertIn("stage 8 (bucket 7)", exc.message)
+
+    def test_no_profile_is_written_when_a_floor_refuses(self):
+        """The refusal's other half: nothing is left on disk.
+
+        The rendered profile is built whole before any file is opened, so a
+        refusal cannot leave a partial one behind. Driven here in the order
+        `main()` performs it -- compile, then render, then write -- over a
+        document the schema accepts, so the no-partial-file guarantee is
+        shown for a FLOOR refusal and not only for the zero-demand one.
+        """
+        out = os.path.join(self.tmp, "never-written.yaml")
+        doc = self.validating_floor_a_fixture()
+        with self.assertRaises(ss.Refusal) as caught:
+            compiler.write_profile(
+                compiler.render_profile(compiler.compile_document(doc)), out)
+        self.assertEqual("measurement_stage_below_the_request_interval_floor",
+                         caught.exception.key)
+        RAISED.add(caught.exception.key)
+        self.assertFalse(os.path.exists(out),
+                         "a floor-refused scenario left a profile behind")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
     def test_every_stage_of_every_accepted_vector_clears_every_floor(self):
         for name in accepted_vectors():
             if name == ON_THE_EDGE:

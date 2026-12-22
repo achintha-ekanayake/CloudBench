@@ -133,6 +133,30 @@ frozen intent; the approach, the boundaries and the matrix all held.**
    `test_the_wake_period_floor_is_unreachable_from_a_validated_file` asserts the
    unreachability from both sides rather than leaving it implied. Floors A and C are both
    reachable and are driven end to end from a mutated real vector.
+5. **Floor A's reachability turns on the ANCHOR, not on the interval — and the suite now
+   proves it from a validated file.** The Design Notes below said a 1 s resolution "sits on
+   floor A for any rate below 1 req/s". True of the predicate, but incomplete about what can
+   reach it: the schema pins `reaggregation.target_bucket_seconds` to
+   `observation_interval_seconds` (`scenario_schema.py:1595`), so a stage's rate times its
+   duration is exactly its bucket's own source count, and floor A fires precisely where the
+   *anchoring* floor has eaten a bucket below one count. That needs an anchor whose numerator
+   does not divide `scale * denominator`: with `worldcup98`'s 200-count anchor at scale 1000
+   nothing is lost and floor A cannot fire for any non-zero bucket, while `clarknet`'s
+   300-count anchor floors one count to 3 milli-units and loses a third of it. Added during
+   verification: `test_a_validated_scenario_can_reach_the_request_interval_floor` builds that
+   breach from the committed clarknet vector, asserts the **schema accepts it**, and then
+   asserts the compiler refuses it — the other floor cases mutate a document the validator
+   would reject, so none of them showed the floor was reachable from a real file at all.
+   Its companion `test_no_profile_is_written_when_a_floor_refuses` drives the same document
+   through the compile-render-write order `main()` uses, closing the second half of the
+   acceptance criterion ("and the output file is not written"), which until then was driven
+   only for the zero-demand refusal. Both were mutation-checked. One consequence worth
+   carrying forward: a floor-breaching scenario **file** cannot be placed anywhere but
+   `golden/`, because the only capacity table in the repository is a fixture and the schema
+   admits a fixture table on a golden path alone — so the CLI cannot be driven onto a floor
+   refusal while this story commits no scenario, and the case says so rather than implying
+   the CLI was tested.
+
 4. **The Makefile's suite count collides with Story 9.7's wiring check, and 9.7's files were
    not edited.** `test_generate.py:1662` asserts the Makefile contains the literal string
    `seven suites`; this story's own Never-list forbids modifying that file. The Makefile
@@ -158,6 +182,8 @@ The conversion is exact integer arithmetic, verified against a committed vector:
 **One of the three accepted vectors is uncompilable, and that is the honest result.** `accept-worldcup98-day10362-on-the-edge.json` opens with ten genuinely zero source counts, so bucket 0 is zero demand; `validatePositiveRate` rejects `rate <= 0` outright, with no lower bound beneath it. The runner has no way to express "hold no traffic for one bucket". Compiling it would require inventing a floor rate, which this component forbids, or dropping the bucket, which would silently shorten the window and change what was measured. So it is refused and the gap is reported upward — CAP-7 already says a runner that cannot carry a compiled scenario is a finding for the runner's own spec. Expect roughly a third of real quiet-stretch windows to hit this once a corpus exists; that frequency is itself worth reporting.
 
 Why the floors bite here and not in `trace-replay/`: a 1 s observation resolution makes every stage 1 s, which clears floor B (100 ms) but sits on floor A for any rate below 1 req/s. An anchored-down quiet stretch is therefore exactly where this refuses — the refusal is the story's point, not an edge case.
+
+**Corrected during verification (2026-12-22): which floor a *validated* file can reach.** Because the schema pins the target bucket width to the observation interval, `rate * duration` reduces to the bucket's own source count, so the two reachability questions answer differently. Floor B is unreachable from any validated scenario (the interval is a whole number of seconds; the wake period is 100 ms). Floor A is reachable, but only through an anchor whose numerator does not divide `scale * denominator` — `clarknet`'s 300 against a scale of 1000 floors one source count to 3 milli-units and so to 0.18 req/s over a 5 s stage, where the request interval is 5.56 s. Under `worldcup98`'s 200-count anchor the division is exact, nothing is lost, and no non-zero bucket can breach floor A. So the anchored-down quiet stretch the frozen note points at is real, and it is the *anchoring floor's rounding loss* that puts it below the pacing floor, not the observation resolution on its own.
 
 **Implemented, 2026-12-22. What the implementation found, beyond the spec's own predictions.**
 
@@ -214,7 +240,10 @@ Why the floors bite here and not in `trace-replay/`: a 1 s observation resolutio
 - `cd Benchmark && make check-profiles` -- expected: **eight** suites pass (seven before this story added its own -- see the Spec Change Log); with `python3` absent, the skip notice and exit 0.
 
 **Run 2026-12-22, all green:**
-- `make verify` -- exit 0. 13 `OK` lines: the Go build, vet, gofmt and test, then the nine Python suites across the five check targets, `check-profiles` running eight of them (703 tests).
+- `make verify` -- exit 0. 13 `OK` lines: the Go build, vet, gofmt and test, then the nine Python suites across the five check targets, `check-profiles` running eight of them (705 tests).
+- Re-run 2026-12-22 after the two cases added during task verification (`test_compile.py` 50 -> 52): `make verify` exit 0 again, 13 `OK` lines. Both added cases were mutation-checked -- dropping the fixture's hash re-stamp makes the schema refuse it and the reachability case error, and raising the fixture's demand back above the floor fails both.
+- `go run ./cmd/profile-runner --profile profiles/golden/expected-profile-worldcup98-day10360.yaml --control-plane-addr http://127.0.0.1:9` re-run independently: the profile loads and validates, failing only at the first HTTP call. Negative control with one stray `bucket: 0` key: `json: unknown field "bucket"`.
+- `env PATH=<dir with no python3> make check-profiles` re-run independently: prints the skip notice naming the scenario-to-profile compiler, exit 0.
 - `make check-profiles` with `python3` removed from `PATH` -- prints the skip notice naming the compiler, exit 0.
 - `python3 -I profiles/compile.py profiles/golden/accept-worldcup98-day10360-lookup-gap.json -o <tmp>` twice into separate files -- byte-identical to each other and to `profiles/golden/expected-profile-worldcup98-day10360.yaml`.
 - `go run ./cmd/profile-runner --profile profiles/golden/expected-profile-worldcup98-day10360.yaml --control-plane-addr http://127.0.0.1:9` -- the compiled profile loads and validates with **no** unknown-field error and **no** short-stage warning; the run fails only at the first HTTP call, which is after the client-side load/validate loop. Negative control: injecting one stray key (`bucket: 0`) into a stage makes the same command fail with `json: unknown field "bucket"`, so the strict-unmarshalling check is live rather than vacuous. Nothing under `cmd/` was changed to run this.

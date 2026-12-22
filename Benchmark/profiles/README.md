@@ -604,12 +604,24 @@ composed floor is always a *may*, because whether anything fires depends on
 where the wake-up lands, and the **first** stage adds a second, independent
 hedge, because the rate in effect before a run is not knowable to the runner at
 all and the worst case is assumed. Which of the three can fire from a validated
-scenario today: the request interval yes (a 1 s interval puts every stage on it
-below 1 req/s), the composed floor yes but narrowly (a 1 s interval and a rate
-in `[1, 1.111)`), and the wake period **no** — the observation interval is a
-whole number of seconds, so every compiled stage clears 100 ms ten times over.
-The check is kept and graded directly, and this says so rather than implying it
-guards something.
+scenario today: the request interval yes, the composed floor yes but narrowly
+(a 1 s interval and a rate in `[1, 1.111)`), and the wake period **no** — the
+observation interval is a whole number of seconds, so every compiled stage
+clears 100 ms ten times over. The check is kept and graded directly, and this
+says so rather than implying it guards something.
+
+**Which floor a validated file can reach turns on the anchor, not on the
+observation resolution.** The schema pins `reaggregation.target_bucket_seconds`
+to `observation_interval_seconds`, so a stage's rate times its duration reduces
+to that bucket's own source count — and the request-interval floor therefore
+fires exactly where the *anchoring* floor has already rounded a bucket down
+below one count. That needs an anchor whose numerator does not divide
+`demand.scale * denominator`: a 300-count anchor at a scale of 1000 floors one
+source count to 3 milli-units, which is 0.18 req/s over a 5 s stage against a
+5.56 s request interval, while a 200-count anchor at the same scale divides
+exactly, loses nothing, and cannot put any non-zero bucket below the floor. So
+an anchored-down quiet stretch is where this refuses, and it is the rounding
+loss that puts it there.
 
 **CAP-7's labelled-control-stage clause is unexercised, and this story does not
 claim it.** CAP-7 permits a stage *explicitly labelled a control stage* to sit
