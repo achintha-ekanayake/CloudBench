@@ -77,6 +77,11 @@ type EvidenceContext struct {
 	// judged -- another runtime's band is NOT a substitute, which is what
 	// "no figure is inferred from another runtime" means mechanically.
 	BandsPerRuntime map[string]float64
+	// RangeBoundsPerRuntime is the second half of the amended criterion
+	// (2026-12-22): a bound on the selected window's (max-min)/min. The step
+	// bound is blind to gradual drift, so a runtime carrying one bound and
+	// not the other is carrying half a criterion and is refused.
+	RangeBoundsPerRuntime map[string]float64
 	// SteadinessBandResolved reports whether the registered steadiness band
 	// carries a value. While it does not, the gate cannot be satisfied by
 	// anyone and every validity claim is refused -- whatever the baseline's
@@ -222,6 +227,9 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	// Per runtime. Another runtime's band is not a substitute.
 	if _, ok := ctx.BandsPerRuntime[runtime]; !ok {
 		return fmt.Errorf("the steadiness band is resolved but carries no value for runtime %q, so this runtime's baseline cannot be judged; a band fitted for another runtime is NOT a substitute", runtime)
+	}
+	if _, ok := ctx.RangeBoundsPerRuntime[runtime]; !ok {
+		return fmt.Errorf("runtime %q carries a step band and no range bound; both halves of the amended criterion are required, because the step bound alone is blind to gradual drift", runtime)
 	}
 	return nil
 }
