@@ -87,7 +87,6 @@
   "observation_interval_seconds": 3600,
   "provenance": {
     "characterization_record": "characterization/wikipedia-pageviews.json",
-    "characterization_record_sha256": "b1ae343a20a47598d65d1933262a0531fb94344a308fd1fe741de29b79bfd074",
     "coverage": {
       "declared_dense": true,
       "gap_buckets": 0,
@@ -105,7 +104,6 @@
       "unit_label": "day 20635"
     },
     "trace_key": "wikipedia-pageviews",
-    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
     "window": {
       "first_bucket_epoch_utc": 1782864000,
       "last_bucket_epoch_utc": 1782871200,
@@ -120,9 +118,11 @@
     "target_bucket_seconds": 3600
   },
   "registration": {
-    "content_sha256": "b84419a3e27dfdbcd3521af7d3ee82c8d2970e0744cbbe50c7b75b7bf5ea216f",
+    "characterization_record_sha256": "b1ae343a20a47598d65d1933262a0531fb94344a308fd1fe741de29b79bfd074",
+    "content_sha256": "c3c4074151f922d1455a86c59fc690d30a2ade8b6552e5b7aa6b29aa68e60055",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d"
+    "scenario_schema_content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
   },
   "replica_bands": {
     "derived_from": {

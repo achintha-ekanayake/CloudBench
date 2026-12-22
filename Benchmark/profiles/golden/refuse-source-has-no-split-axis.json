@@ -87,7 +87,6 @@
   "observation_interval_seconds": 10,
   "provenance": {
     "characterization_record": "characterization/google-borg.json",
-    "characterization_record_sha256": "e33c02166c7f5084f580c2d8178fb2b2b61b3da39e721cfc5bf54c12617447f9",
     "coverage": {
       "declared_dense": true,
       "gap_buckets": 0,
@@ -103,7 +102,6 @@
       "unit_label": "none 0"
     },
     "trace_key": "google-borg",
-    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
     "window": {
       "first_bucket_epoch_utc": 895104000,
       "last_bucket_epoch_utc": 895104020,
@@ -118,9 +116,11 @@
     "target_bucket_seconds": 10
   },
   "registration": {
-    "content_sha256": "ec587896fb8350f1cbbd97e7fcb669be3465ed5a768b5abffc3ba9dd203832e6",
+    "characterization_record_sha256": "e33c02166c7f5084f580c2d8178fb2b2b61b3da39e721cfc5bf54c12617447f9",
+    "content_sha256": "574fa1f8a3a31c684ffec505056b49fdb14e251bedf71784591fabbd6cf283fc",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d"
+    "scenario_schema_content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
   },
   "replica_bands": {
     "derived_from": {

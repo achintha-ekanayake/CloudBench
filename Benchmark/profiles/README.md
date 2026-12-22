@@ -81,6 +81,8 @@ stating them, and `CLASSIFICATION.md` renders the breakdown. Read the section
 below before quoting any figure from it; `classify` returns `undecidable` for
 every measured window the census committed.
 
+**Where a scenario's upstream hashes live, and why it changed.** As of 2026-12-23 (Story 9.15) `registration` holds **every** upstream-artifact hash a scenario records — the schema's, the characterization record's and the vocabulary's — and `provenance` holds facts about the window itself. The two record hashes used to sit in `provenance`, *inside* the hashed body, so re-measuring one characterization statistic or declaring one vocabulary field invalidated all 49 vectors' own content hashes and forced a **hand** rebuild, because `--stamp` refuses to bless a file whose stated hash no longer matches its body. Story 9.5 had already designed that away for the schema hash and the asymmetry for these two was undeclared anywhere. A scenario's content hash is now a function of the scenario's own content, and no upstream revision rewrites it. A file still carrying either hash under `provenance` is refused `upstream_hash_in_the_old_location` — an error and not a fallback, since a value sitting where nothing reads it looks checked and is not, which is the exact failure the relocation exists to prevent for the next revision. The golden set is **50** vectors plus the hand-written manifest: the relocation added one, for that refusal.
+
 **Every open boundary is placed with an owner.**
 `classification.json`'s `who_owes_what_is_missing` block places each gap, and
 the build refuses one it does not place — a clause awaiting a record no

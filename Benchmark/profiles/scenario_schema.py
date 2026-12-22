@@ -631,6 +631,11 @@ REFUSAL_KEYS = {
         "match that record",
     "vocabulary_content_hash_mismatch":
         "the recorded vocabulary hash is not the registered vocabulary's",
+    "upstream_hash_in_the_old_location":
+        "an upstream-artifact hash sits in `provenance`, its pre-2026-12-23 "
+        "home, instead of in `registration`. Both are read from "
+        "`registration` now, so a file leaving one in `provenance` would "
+        "carry a value nobody checks",
     "behaviour_label_outside_the_declared_vocabulary":
         "the behaviour label is not one of the ten declared families",
     "source_has_no_declared_split_axis":
@@ -1409,7 +1414,38 @@ def validate(doc, path, records=None, vocabulary=None,
             "declared path is asserted to resolve, not merely refused when "
             "unresolvable" % (trace_key, ", ".join(sorted(records))))
     record = records[trace_key]
-    stated_record_hash = provenance.get("characterization_record_sha256")
+
+    # The two upstream-artifact hashes live in `registration`, NOT here.
+    # Relocated 2026-12-23 (Story 9.15): while they sat inside `provenance`
+    # they were inside the hashed body, so revising `characterize.py` or the
+    # vocabulary invalidated all 49 vectors' own body hashes and forced a
+    # hand rebuild -- the asymmetry Story 9.5 had already designed away for
+    # the SCHEMA hash by keeping it in `registration`, and did not repeat for
+    # these two. `registration` is now the home of every upstream-artifact
+    # hash and `provenance` the home of facts about the window itself.
+    #
+    # An old-format file must REFUSE rather than pass. Finding the field in
+    # the old place and ignoring it is how a migration silently stops
+    # verifying what it was checking: the value would sit there, unread,
+    # looking checked.
+    for moved in ("characterization_record_sha256",
+                  "vocabulary_content_sha256"):
+        if moved in provenance:
+            raise Refusal(
+                "upstream_hash_in_the_old_location",
+                "`provenance.%s` is the pre-2026-12-23 location. It now "
+                "belongs in `registration`, which is outside the hashed "
+                "body. Move it rather than deleting it: a file that merely "
+                "drops it is refused for the missing field instead" % moved)
+
+    registration_block = doc.get("registration")
+    if not isinstance(registration_block, dict):
+        raise Refusal("missing_required_field",
+                      "the file carries no `registration` block, which is "
+                      "where the upstream-artifact hashes live")
+
+    stated_record_hash = registration_block.get(
+        "characterization_record_sha256")
     actual_record_hash = sha256_of(record)
     if stated_record_hash != actual_record_hash:
         raise Refusal("characterization_record_hash_mismatch",
@@ -1418,11 +1454,11 @@ def validate(doc, path, records=None, vocabulary=None,
                       % (stated_record_hash, trace_key, actual_record_hash))
 
     vocab_hash = (vocabulary.get("registration") or {}).get("content_sha256")
-    if provenance.get("vocabulary_content_sha256") != vocab_hash:
+    if registration_block.get("vocabulary_content_sha256") != vocab_hash:
         raise Refusal("vocabulary_content_hash_mismatch",
                       "the file records vocabulary hash %r and the registered "
                       "vocabulary is %s"
-                      % (provenance.get("vocabulary_content_sha256"),
+                      % (registration_block.get("vocabulary_content_sha256"),
                          vocab_hash))
 
     families = family_names(vocabulary)
@@ -2192,6 +2228,27 @@ def register(registered):
             "scenario's content hash stays a function of the scenario's own "
             "content, so revising this schema does not rewrite every frozen "
             "scenario hash. The freeze pins the PAIR",
+        "every_upstream_hash_lives_here_as_of_2026_12_23":
+            "`registration` is the home of EVERY upstream-artifact hash a "
+            "scenario records -- the schema's, the characterization "
+            "record's and the vocabulary's -- and `provenance` is the home "
+            "of facts about the window itself. The two record hashes were "
+            "relocated out of `provenance` by Story 9.15. Until then they "
+            "sat inside the hashed body, so re-measuring a characterization "
+            "statistic or declaring one vocabulary field invalidated all 49 "
+            "vectors' own body hashes and forced a HAND rebuild, because "
+            "`--stamp` refuses to bless a file whose stated hash no longer "
+            "matches its body. Story 9.5 had already designed that away for "
+            "the schema hash and the asymmetry for these two was undeclared "
+            "anywhere. The rule now reads: a scenario's content hash is a "
+            "function of the scenario's own content, and no upstream "
+            "revision rewrites it",
+        "an_old_format_file_is_refused_not_accepted":
+            "a file still carrying either hash under `provenance` is refused "
+            "`upstream_hash_in_the_old_location`. Accepting it would leave a "
+            "value sitting where nothing reads it, which looks checked and "
+            "is not -- the precise failure this relocation exists to make "
+            "impossible for the NEXT revision",
     }
     return registered
 

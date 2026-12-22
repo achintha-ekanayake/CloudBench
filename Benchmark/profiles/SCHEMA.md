@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d`.
+Registered under content hash `b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -276,6 +276,7 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | `trace_key_resolves_in_no_committed_characterization_record` | the named trace key is not a committed record |
 | `unknown_scenario_schema_version` | the file declares a version this tool does not know |
 | `unknown_window_kind` | `provenance.window.kind` is not one of the declared kinds. A kind this validator does not know selects no self-containment branch, so the file is refused rather than validated down the default one |
+| `upstream_hash_in_the_old_location` | an upstream-artifact hash sits in `provenance`, its pre-2026-12-23 home, instead of in `registration`. Both are read from `registration` now, so a file leaving one in `provenance` would carry a value nobody checks |
 | `vocabulary_content_hash_mismatch` | the recorded vocabulary hash is not the registered vocabulary's |
 | `window_spans_a_coverage_gap` | the window spans buckets the source does not observe. A missing observation is never an observed zero |
 | `window_straddles_two_units_of_the_declared_split_axis` | the window's first and last buckets fall in different units of its source's axis |

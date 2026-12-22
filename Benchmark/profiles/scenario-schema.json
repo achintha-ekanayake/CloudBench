@@ -361,12 +361,15 @@
     "trace_key_resolves_in_no_committed_characterization_record": "the named trace key is not a committed record",
     "unknown_scenario_schema_version": "the file declares a version this tool does not know",
     "unknown_window_kind": "`provenance.window.kind` is not one of the declared kinds. A kind this validator does not know selects no self-containment branch, so the file is refused rather than validated down the default one",
+    "upstream_hash_in_the_old_location": "an upstream-artifact hash sits in `provenance`, its pre-2026-12-23 home, instead of in `registration`. Both are read from `registration` now, so a file leaving one in `provenance` would carry a value nobody checks",
     "vocabulary_content_hash_mismatch": "the recorded vocabulary hash is not the registered vocabulary's",
     "window_spans_a_coverage_gap": "the window spans buckets the source does not observe. A missing observation is never an observed zero",
     "window_straddles_two_units_of_the_declared_split_axis": "the window's first and last buckets fall in different units of its source's axis"
   },
   "registration": {
-    "content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d",
+    "an_old_format_file_is_refused_not_accepted": "a file still carrying either hash under `provenance` is refused `upstream_hash_in_the_old_location`. Accepting it would leave a value sitting where nothing reads it, which looks checked and is not -- the precise failure this relocation exists to make impossible for the NEXT revision",
+    "content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
+    "every_upstream_hash_lives_here_as_of_2026_12_23": "`registration` is the home of EVERY upstream-artifact hash a scenario records -- the schema's, the characterization record's and the vocabulary's -- and `provenance` is the home of facts about the window itself. The two record hashes were relocated out of `provenance` by Story 9.15. Until then they sat inside the hashed body, so re-measuring a characterization statistic or declaring one vocabulary field invalidated all 49 vectors' own body hashes and forced a HAND rebuild, because `--stamp` refuses to bless a file whose stated hash no longer matches its body. Story 9.5 had already designed that away for the schema hash and the asymmetry for these two was undeclared anywhere. The rule now reads: a scenario's content hash is a function of the scenario's own content, and no upstream revision rewrites it",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "where_a_scenario_records_it": "`registration.scenario_schema_content_sha256`, inside the block the scenario's own content hash excludes. That is deliberate: a scenario's content hash stays a function of the scenario's own content, so revising this schema does not rewrite every frozen scenario hash. The freeze pins the PAIR",
     "why_one_hash": "the schema and its generated document register together, as the vocabulary and the criteria do. A scenario records this hash as well as the schema version, so a scenario paired with a later schema is detectable by anyone holding both files and the freeze has something to pin"

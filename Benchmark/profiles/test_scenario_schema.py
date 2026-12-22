@@ -1043,9 +1043,16 @@ class UpstreamArtifacts(unittest.TestCase):
             doc = golden(name)
             key = doc["provenance"]["trace_key"]
             self.assertIn(key, self.state["records"], name)
+            # Relocated 2026-12-23: the upstream-artifact hashes live in
+            # `registration`, outside the hashed body, so an upstream
+            # revision no longer rewrites every vector's own content hash.
             self.assertEqual(
                 ss.sha256_of(self.state["records"][key]),
-                doc["provenance"]["characterization_record_sha256"], name)
+                doc["registration"]["characterization_record_sha256"], name)
+            self.assertNotIn(
+                "characterization_record_sha256", doc["provenance"],
+                "%s still carries the hash in the pre-relocation place, "
+                "where nothing reads it" % name)
             self.assertTrue(os.path.exists(os.path.join(
                 HERE, doc["provenance"]["characterization_record"])), name)
 

@@ -104,7 +104,6 @@
   "observation_interval_seconds": 10,
   "provenance": {
     "characterization_record": "characterization/worldcup98.json",
-    "characterization_record_sha256": "75f26b349e3231442b7aef9ab40155b2cc7377bfc6c59ef3df024e6c38e24ab4",
     "coverage": {
       "declared_dense": true,
       "gap_buckets": 0,
@@ -123,7 +122,6 @@
       "unit_label": "day 10362"
     },
     "trace_key": "worldcup98",
-    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
     "window": {
       "first_bucket_epoch_utc": 895276800,
       "last_bucket_epoch_utc": 895276850,
@@ -138,9 +136,11 @@
     "target_bucket_seconds": 10
   },
   "registration": {
-    "content_sha256": "d7051445961d04de5fd50195b6ef51e1752e9a2584096ab5f130e0638c974a75",
+    "characterization_record_sha256": "75f26b349e3231442b7aef9ab40155b2cc7377bfc6c59ef3df024e6c38e24ab4",
+    "content_sha256": "c18191c1f58321f5607d0ace1e394341c03c7e9451ba2a82cba8ba82fb3db27a",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d"
+    "scenario_schema_content_sha256": "b4dc7c78de2bcd6b6826914496af32eb87bdf6a75919cdb84e7376032c5781f2",
+    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
   },
   "replica_bands": {
     "derived_from": {
