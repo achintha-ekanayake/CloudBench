@@ -22,13 +22,19 @@ own files rather than against fixtures copied in here:
   * the benchmark-facing documents stay benchmark-facing: they never name an
     autoscaler, an autoscaler product, or a specific scaling policy (SPEC.md,
     Constraint "Benchmark-facing documentation never names an autoscaler").
-    Fifteen surfaces are held to it -- README.md, CHARACTERIZATION.md,
-    VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
-    SCHEMA.md and scenario-schema.json, EXTRACTION.md and the committed
-    candidate records under extraction/, FITS.md and the committed fit
-    records under fits/, the golden vectors together with the expected
-    compiled profile committed beside them, the two dataset documents, and
-    the Datasets/ comment block of .gitignore. The registered artifacts, the
+    Every surface named here is held to it, and the list is the count:
+    README.md, CHARACTERIZATION.md, VOCABULARY.md and vocabulary.json,
+    CRITERIA.md and criteria.json, SCHEMA.md and scenario-schema.json,
+    EXTRACTION.md and the committed candidate records under extraction/,
+    FITS.md and the committed fit records under fits/, SPLIT.md and
+    split.json, the golden vectors together with the expected compiled
+    profile committed beside them, the two dataset documents, and the
+    Datasets/ comment block of .gitignore. (A bare total used to stand here
+    and went stale twice -- "fifteen" survived two stories that added
+    surfaces. "Surface" is not a defined unit: a directory of records counts
+    once and a document/artifact pair counts twice, so the number was always
+    guessable. The enumeration is checked against this module's own
+    constants instead.) The registered artifacts, the
     candidate records, the fit records and the vectors are checked as well as
     the documents, because a term that reaches one of those reaches every
     consumer of the declaration and not only a human reader.
@@ -58,6 +64,8 @@ EXTRACTION_DOC = os.path.join(HERE, "EXTRACTION.md")
 EXTRACTION_DIR = os.path.join(HERE, "extraction")
 FITS_DOC = os.path.join(HERE, "FITS.md")
 FITS_DIR = os.path.join(HERE, "fits")
+SPLIT_DOC = os.path.join(HERE, "SPLIT.md")
+SPLIT_ARTIFACT = os.path.join(HERE, "split.json")
 GOLDEN_DIR = os.path.join(HERE, "golden")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
@@ -458,7 +466,7 @@ def check_must_stay_ignored(entries, tracked=None):
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
                    "test_vocabulary.py", "test_criteria.py",
                    "test_scenario_schema.py", "test_extract.py",
-                   "test_generate.py", "test_compile.py")
+                   "test_generate.py", "test_compile.py", "test_split.py")
 
 
 def check_make_wiring(makefile_text):
@@ -580,6 +588,10 @@ class RepositoryState(unittest.TestCase):
         cls.extraction_doc = (read(EXTRACTION_DOC)
                               if os.path.exists(EXTRACTION_DOC) else None)
         cls.fits_doc = (read(FITS_DOC) if os.path.exists(FITS_DOC) else None)
+        cls.split_doc = (read(SPLIT_DOC)
+                         if os.path.exists(SPLIT_DOC) else None)
+        cls.split_artifact = (read(SPLIT_ARTIFACT)
+                              if os.path.exists(SPLIT_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -738,6 +750,40 @@ class RepositoryState(unittest.TestCase):
                     errors.append("%s is data and is no longer ignored" % rel)
         self.assertEqual([], errors, "\n".join(errors))
 
+    def test_the_docstring_enumerates_every_surface_it_is_counting(self):
+        """The count in this class's own docstring, held to the constants.
+
+        It read "Fifteen surfaces" for two stories after SPLIT.md and
+        split.json joined the sweep, because nothing asserted it -- the same
+        class of stale count that `test_generate.py`'s `seven suites` was.
+        Derived from the module's own document and artifact constants, so the
+        next surface added makes this fail rather than quietly drift.
+        """
+        named = sorted({os.path.basename(value)
+                        for key, value in sorted(globals().items())
+                        if (key.endswith("_DOC") or key.endswith("_ARTIFACT"))
+                        and isinstance(value, str)})
+        # The enumeration lives in the MODULE docstring, not this class's.
+        docstring = __doc__ or ""
+        for basename in named:
+            self.assertIn(basename, docstring,
+                          "%s is loaded by this class and swept, and the "
+                          "docstring does not name it" % basename)
+        # No bare total is asserted, because none is stated: a count of
+        # "surfaces" has no defined unit here and went stale twice. What is
+        # asserted is that the enumeration is COMPLETE with respect to the
+        # constants this module loads, which is the part that can rot
+        # silently.
+        self.assertNotIn(
+            "surfaces are held to it -- README", docstring,
+            "a bare surface total is back in the docstring. It went stale "
+            "twice; name the surfaces and let the list be the count")
+        for surface in ("README.md", "CHARACTERIZATION.md", ".gitignore",
+                        "golden"):
+            self.assertIn(surface, docstring,
+                          "%s is swept and the docstring does not name it"
+                          % surface)
+
     def test_readme_never_names_an_autoscaler(self):
         errors = check_no_autoscaler_terms(self.readme)
         self.assertEqual([], errors, "\n".join(errors))
@@ -776,7 +822,9 @@ class RepositoryState(unittest.TestCase):
                 ("scenario-schema.json", self.scenario_schema_artifact,
                  "scenario_schema.py"),
                 ("EXTRACTION.md", self.extraction_doc, "extract.py"),
-                ("FITS.md", self.fits_doc, "generate.py")):
+                ("FITS.md", self.fits_doc, "generate.py"),
+                ("SPLIT.md", self.split_doc, "split.py"),
+                ("split.json", self.split_artifact, "split.py")):
             self.assertIsNotNone(
                 text,
                 "%s is not committed, so that declaration is held to "

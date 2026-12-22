@@ -107,7 +107,7 @@ development_status:
   9-5-scenario-file-schema-and-golden-vectors: done
   9-6-real-trace-window-extraction-into-scenario-files: done
   9-7-synthetic-shape-generator-fitted-to-the-measurements: done
-  9-8-split-assignment-with-leakage-refusals: backlog
+  9-8-split-assignment-with-leakage-refusals: review
   9-9-scenario-to-profile-compiler-with-floor-accounting: done
   9-10-replay-fidelity-check-on-a-live-cluster: backlog
   9-11-corpus-discriminability-check: backlog
