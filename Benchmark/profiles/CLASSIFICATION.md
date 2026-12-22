@@ -347,7 +347,7 @@ Every family declares both roles. These do not rest on a clause that can ever be
 
 ## Who owes what is missing
 
-Declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed here -- with a story where one owns it, and explicitly as UNASSIGNED where none does, which is the signed change statistic's case and is a statement rather than an omission. The build refuses a clause whose gap this block does not place, so a downstream story inherits an addressee or a named vacancy rather than an open dependency.
+Declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed here, each with the story that owes it; as of 2026-12-23 none is unassigned, the signed change statistic having been scheduled as Story 9.15 rather than left as a named vacancy. The build refuses a clause whose gap this block does not place, so a downstream story inherits an addressee or a named vacancy rather than an open dependency.
 
 | Awaited record | Owner | AD-29 | What its arrival looks like from here |
 |---|---|---|---|
@@ -360,7 +360,7 @@ Declaring that a clause awaits something is not the same as saying who owes it. 
 
 | Statistic nobody measures | Clauses | Owner | Blocks |
 |---|---|---|---|
-| a SIGNED change statistic | `step-up.the_transition_is_upward`, `step-down.the_transition_is_downward`, `ramp.movement_is_sustained_in_one_direction` | UNASSIGNED, deliberately, and logged as its own deferred-work entry rather than attached to a story that cannot take it: the field is `characterize.py`'s to measure and the vocabulary's to declare, both artifacts are registered under content hashes, so closing it is a two-artifact migration and not an edit. No story id is named here because naming one that does not own it reads as assigned while nobody is holding it | any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open |
+| a SIGNED change statistic | `step-up.the_transition_is_upward`, `step-down.the_transition_is_downward`, `ramp.movement_is_sustained_in_one_direction` | Story 9.15 of spec-load-profiles, scheduled 2026-12-23. Its number is not its order: it runs BEFORE Story 9.14 and before Story 9.11, the two stories this gap blocks. It was UNASSIGNED when this registry first shipped, on the ground that the field is `characterize.py`'s to measure and the vocabulary's to declare -- both registered under content hashes, so closing it is a two-artifact migration and not an edit. That reasoning is unchanged and is why the story is its own story rather than a task inside 9.14; what changed is that an unassigned gap in front of two scheduled stories is a dependency hole rather than a declaration | any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open |
 
 **What would have to exist** (a SIGNED change statistic): A signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it.
 
@@ -401,7 +401,7 @@ This tool declares and classifies. It does not re-run the census, rewrite a cand
 
 ## Registration
 
-`c8b92a917b8cdcce3c35ef6a364145d0ea1c1316d7d901225b3cf293cceb5d75`
+`06bca3753d3614180af370dbd3a03b7afac0c91f912602c52646b05c3744fd03`
 
 This artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
 

@@ -81,18 +81,23 @@ stating them, and `CLASSIFICATION.md` renders the breakdown. Read the section
 below before quoting any figure from it; `classify` returns `undecidable` for
 every measured window the census committed.
 
-**Every open boundary is placed with an owner, or with a named vacancy.**
+**Every open boundary is placed with an owner.**
 `classification.json`'s `who_owes_what_is_missing` block places each gap, and
 the build refuses one it does not place — a clause awaiting a record no
 registry names, *and* a registry entry no clause awaits, so the assignment
 cannot go stale in either direction. The capacity ladder is Story 10.8 of
 `spec-calibration-records` and the per-condition delay distribution is Story
 10.9; neither is this epic's to measure. The signed change statistic the three
-direction clauses need is **unassigned** on purpose — it is a two-artifact
-migration across `characterize.py` and `vocabulary.py`, so no existing story
-can take it — and it is a hard precondition for emitting a `behaviour_label`
-or arguing discriminability, because while `|relative change|` is unsigned
-`step-up`'s clause set is a strict subset of `step-down`'s.
+direction clauses need is **Story 9.15**, scheduled 2026-12-23 and running
+**before** Stories 9.14 and 9.11 despite its higher number, because it blocks
+both: it is a hard precondition for emitting a `behaviour_label` or arguing
+discriminability, since while `|relative change|` is unsigned `step-up`'s
+clause set is a strict subset of `step-down`'s. It is its own story rather
+than a task inside either because closing it is a two-artifact migration
+across `characterize.py` and `vocabulary.py`, and the vocabulary half
+re-stamps all 49 golden vectors — a cascade the still-open ledger entries for
+`vocabulary.py`'s in-body sentence, `criteria.py`'s "change points" term and
+`mixed-real` all share, and which should be paid once.
 
 The generator is `generate.py`, with one committed fit record per shape under
 `fits/` and the generated report `FITS.md`. Every parameter range it carries
