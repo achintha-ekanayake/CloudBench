@@ -3,7 +3,7 @@ story_id: '3'
 spec: spec-calibration-records
 title: Ratify and record the reference load
 created: '2026-12-22'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '9c8c11aa03449fd7ac874b5d55097a22fed27d15'
 review_loop_iteration: 0
