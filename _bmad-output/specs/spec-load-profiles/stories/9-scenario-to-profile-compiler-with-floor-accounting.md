@@ -2,7 +2,7 @@
 title: 'Scenario-to-profile compiler with floor accounting'
 type: 'feature'
 created: '2026-12-22'
-status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
+status: 'done' # draft | ready-for-dev | in-progress | in-review | done
 baseline_commit: 'b2dbf863ebf3577bc8b1f80320cbb4fe98e7ad2a'
 route: 'dispatch'
 review_loop_iteration: 0
