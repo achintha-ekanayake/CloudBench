@@ -125,10 +125,19 @@ EXECUTED = set()
 
 
 class Case(unittest.TestCase):
-    """The suite's base case: records that it ran, and nothing else."""
+    """The suite's base case: records that it was ATTEMPTED, and nothing else.
 
-    def setUp(self):
+    Recorded in `run`, not in `setUp`. A test skipped by decorator never
+    reaches `setUp` -- `TestCase.run` short-circuits before it -- so counting
+    in `setUp` would let one future `skipUnless` quietly drop the module below
+    its own declared total and disable the refusal-key coverage check on a full
+    run. `run` is entered for a skipped test as well, so a skip costs the check
+    nothing.
+    """
+
+    def run(self, result=None):
         EXECUTED.add(self.id())
+        return super().run(result)
 
 
 def tearDownModule():
@@ -142,7 +151,8 @@ def tearDownModule():
     test_compile.Formatting` raises no refusal at all, and comparing a narrowed
     run against the full declared set would fail every one of them -- so the
     check would have to be weakened to suit both. Counting what ran keeps it
-    exact on a full run and silent on a partial one instead.
+    exact on a full run and silent on a partial one instead. "Ran" means
+    attempted, skips included, so a skip narrows nothing (see `Case.run`).
     """
     declared_here = unittest.defaultTestLoader.loadTestsFromModule(
         sys.modules[__name__]).countTestCases()
@@ -535,21 +545,39 @@ class Floors(Case):
                          "a floor-refused scenario left a profile behind")
 
     def setUp(self):
-        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
     def test_every_stage_of_every_accepted_vector_clears_every_floor(self):
+        """Every vector that compiles at all, and the refusal named for the
+        rest.
+
+        A vector that does not compile is handled by its refusal KEY rather
+        than by its filename: a second zero-demand vector added later would
+        otherwise error here instead of being accounted for, and the only
+        refusal admissible at this point is the quiet-stage one, which is
+        reached before any floor runs.
+        """
+        compiled_any = False
         for name in accepted_vectors():
-            if name == ON_THE_EDGE:
-                continue                       # refused before any floor runs
-            compiled = compiler.compile_file(os.path.join(GOLDEN, name))
+            try:
+                compiled = compiler.compile_file(os.path.join(GOLDEN, name))
+            except ss.Refusal as exc:
+                self.assertEqual("bucket_carries_no_demand", exc.key,
+                                 "%s is an accepted vector refused for a "
+                                 "reason other than the quiet stage: %s"
+                                 % (name, exc.message))
+                continue
+            compiled_any = True
             for stage in compiled["stages"]:
                 for flag in ("below_request_interval", "below_wake_period",
                              "below_composed_floor"):
                     self.assertFalse(stage["floors"][flag],
                                      "%s stage %d: %s"
                                      % (name, stage["bucket"] + 1, flag))
+        self.assertTrue(compiled_any,
+                        "no accepted vector compiled, so nothing was checked "
+                        "against a floor")
 
 
 class FloorsAreReusedNotRestated(Case):
@@ -616,7 +644,8 @@ class ZeroDemand(Case):
             self,
             lambda: compiler.compile_file(os.path.join(GOLDEN, ON_THE_EDGE)),
             "bucket_carries_no_demand")
-        self.assertIn("`demand.values[0]`", exc.message)
+        self.assertIn("bucket 0", exc.message)
+        self.assertIn("exactly 0", exc.message)
         self.assertIn("rate > 0", exc.message)
 
     def test_a_negative_bucket_is_refused_under_the_same_key(self):
@@ -634,12 +663,43 @@ class ZeroDemand(Case):
         doc["demand"]["values"][2] = -38
         exc = refuses(self, lambda: compiler.compile_document(doc),
                       "bucket_carries_no_demand")
-        self.assertIn("`demand.values[2]`", exc.message)
+        self.assertIn("bucket 2", exc.message)
         self.assertIn("-38", exc.message)
+        self.assertIn("below 0", exc.message)
         doc["demand"]["values"][2] = 38
         self.assertEqual(12, len(compiler.compile_document(doc)["stages"]),
                          "the sign was the only thing wrong with it, so this "
                          "case did not catch what it claims to")
+
+    def test_each_anchor_term_alone_can_turn_the_rate_non_positive(self):
+        """The reason the guard is on the computed rate, not on the demand.
+
+        A rate's sign is the product of five fields. Guarding the demand value
+        alone left four ways to compile a NEGATIVE-rate profile that cleared
+        every floor silently -- `floors()` derives `1.0/rate`, which goes
+        negative with it, so no stage is ever shorter than its own interval.
+        Each of the four is driven here, and `numerator = 0` with it, which
+        reached `floors()` as a raw ZeroDivisionError before.
+        """
+        cases = {
+            "denominator": ("anchoring",
+                            "source_counts_per_capacity_unit", -1),
+            "numerator": ("anchoring",
+                          "source_counts_per_capacity_unit", -200),
+            "zero numerator": ("anchoring",
+                               "source_counts_per_capacity_unit", 0),
+            "scale": ("demand", None, -1000),
+        }
+        for label, (block, sub, value) in cases.items():
+            doc = copy.deepcopy(golden(LOOKUP_GAP))
+            target = doc[block][sub] if sub else doc[block]
+            field = "scale" if label == "scale" else label.split()[-1]
+            self.assertIn(field, target, label)
+            target[field] = value
+            with self.subTest(label):
+                exc = refuses(self, lambda d=doc: compiler.compile_document(d),
+                              "bucket_carries_no_demand")
+                self.assertIn("bucket 0", exc.message)
 
     def test_the_vector_really_opens_with_a_zero_over_zero_source_counts(self):
         doc = golden(ON_THE_EDGE)
@@ -675,7 +735,6 @@ class ZeroDemand(Case):
                          "a refused scenario left a profile behind")
 
     def setUp(self):
-        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
@@ -700,6 +759,29 @@ class Output(Case):
                 0, run_cli([os.path.join(GOLDEN, LOOKUP_GAP), "-o", out]))
         self.assertEqual(read(first), read(second))
         self.assertEqual(read(EXPECTED_PROFILE), read(first))
+
+    def test_an_existing_output_file_is_never_overwritten(self):
+        """The pin's only mechanical protection.
+
+        `test_the_compiled_profile_equals_the_hand_written_one` compares the
+        committed file against compiled output, so a REGENERATED file matches
+        by construction and that case passes while pinning nothing. Nothing can
+        detect the loss afterwards, so the write refuses beforehand -- here
+        against the committed pin itself, whose bytes are asserted unchanged
+        after the attempt.
+        """
+        before = read(EXPECTED_PROFILE)
+        refuses(self,
+                lambda: compiler.write_profile("anything", EXPECTED_PROFILE),
+                "the_output_file_already_exists")
+        self.assertEqual(before, read(EXPECTED_PROFILE),
+                         "the refused write still touched the file")
+        out = os.path.join(self.tmp, "fresh.yaml")
+        self.assertEqual(0, run_cli([os.path.join(GOLDEN, LOOKUP_GAP),
+                                     "-o", out]))
+        self.assertEqual(1, run_cli([os.path.join(GOLDEN, LOOKUP_GAP),
+                                     "-o", out]),
+                         "the second compile to the same path was allowed")
 
     def test_with_no_output_flag_the_profile_goes_to_stdout(self):
         """The documented default, which both other CLI cases bypass."""
@@ -734,13 +816,34 @@ class Output(Case):
     def test_the_emitted_keys_are_a_subset_of_the_runners_json_tags(self):
         """Strict unmarshalling turns one stray key into a parse failure.
 
-        The tags are parsed out of the runner's own source, so a key renamed
-        there fails this case rather than failing a live run.
+        Scoped to the `Stage` struct's own body, which is the only struct
+        `Profile.Stages` decodes into. Scraped from the whole file, `rate` and
+        `duration` are also supplied by `NamedStage` and `RampStage` -- so a
+        rename of `Stage`'s tags alone would leave this green while every
+        compiled profile became a hard parse error, which is the one failure
+        this case exists to catch.
         """
         source = read(RUNNER)
+        stage_body = re.search(r"\ntype Stage struct \{(.*?)\n\}",
+                               source, re.DOTALL)
+        self.assertIsNotNone(stage_body,
+                             "no `type Stage struct` was found in %s; the "
+                             "output contract has moved" % RUNNER)
         tags = {match.group(1).split(",")[0]
-                for match in re.finditer(r'json:"([^"]+)"', source)}
-        self.assertTrue(tags, "no json tags were parsed out of %s" % RUNNER)
+                for match in re.finditer(r'json:"([^"]+)"',
+                                         stage_body.group(1))}
+        self.assertTrue(tags, "no json tags were parsed out of Stage")
+        self.assertNotIn("from", tags,
+                         "the scrape reached past Stage into RampStage, so it "
+                         "is not scoped to the struct it claims")
+
+        profile_body = re.search(r"\ntype Profile struct \{(.*?)\n\}",
+                                 source, re.DOTALL)
+        self.assertIsNotNone(profile_body, "no `type Profile struct` in %s"
+                             % RUNNER)
+        tags |= {match.group(1).split(",")[0]
+                 for match in re.finditer(r'json:"([^"]+)"',
+                                          profile_body.group(1))}
         self.assertIn("stages", tags)
 
         text = read(EXPECTED_PROFILE)
@@ -772,13 +875,37 @@ class Output(Case):
             [rate for rate, _ in stages])
         self.assertEqual({"10s"}, {duration for _, duration in stages})
 
+    def test_the_header_states_the_scenarios_own_anchor_numbers(self):
+        """The formula line is what a reader checks the rates against.
+
+        Nothing read those four numbers back against the scenario, and for the
+        pinned vector `scale` is 1000 while `denominator` is 1 -- so swapping
+        the two is invisible in the committed bytes while making the published
+        arithmetic wrong. Each is asserted in its own position, and the whole
+        line is rebuilt from the document and compared.
+        """
+        doc = golden(LOOKUP_GAP)
+        anchor = doc["anchoring"]["source_counts_per_capacity_unit"]
+        line = [l for l in read(EXPECTED_PROFILE).splitlines()
+                if "rate of bucket i:" in l]
+        self.assertEqual(1, len(line), "no single anchor-formula line")
+        self.assertEqual(
+            "# rate of bucket i: demand.values[i] * %d / (%d * %d * %d) req/s,"
+            % (anchor["numerator"], doc["demand"]["scale"],
+               anchor["denominator"],
+               doc["reaggregation"]["target_bucket_seconds"]),
+            line[0])
+        self.assertNotEqual(
+            doc["demand"]["scale"], anchor["denominator"],
+            "scale and denominator are equal in this vector, so their order in "
+            "the header is untested and this case proves nothing")
+
     def test_the_profile_states_that_it_is_generated(self):
         text = read(EXPECTED_PROFILE)
         self.assertIn("GENERATED by profiles/compile.py", text)
         self.assertIn("do not edit", text)
 
     def setUp(self):
-        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
@@ -814,6 +941,59 @@ class DeclaredPaths(Case):
         exc = refuses(self, lambda: compiler.compile_document(doc),
                       "a_declared_scenario_field_does_not_resolve")
         self.assertIn("reaggregation.target_bucket_seconds", exc.message)
+
+    def test_a_fractional_or_non_positive_interval_refuses(self):
+        """Truncation is the failure, not an invalid value.
+
+        `format_duration` emits whole seconds, so 10.5 used to render
+        `duration: "10s"` while the floor check ran at the true 10.5 -- the
+        profile and the judgement that admitted it described different runs --
+        and 0.5 rendered `"0s"`, which the runner rejects outright. Both are
+        refused before anything is rendered.
+        """
+        for bad in (10.5, 0.5, 0, -10):
+            doc = copy.deepcopy(golden(LOOKUP_GAP))
+            doc["observation_interval_seconds"] = bad
+            doc["reaggregation"]["target_bucket_seconds"] = bad
+            with self.subTest(interval=bad):
+                exc = refuses(
+                    self, lambda d=doc: compiler.compile_document(d),
+                    "the_observation_interval_is_not_a_positive_whole_"
+                    "number_of_seconds")
+                self.assertIn(repr(bad), exc.message)
+
+    def test_a_demand_series_that_is_not_a_non_empty_list_refuses(self):
+        for bad in (5, {}, [], None):
+            doc = copy.deepcopy(golden(LOOKUP_GAP))
+            doc["demand"]["values"] = bad
+            with self.subTest(values=bad):
+                refuses(self, lambda d=doc: compiler.compile_document(d),
+                        "the_demand_series_is_not_a_non_empty_list")
+
+    def test_an_uncomputable_rate_refuses_rather_than_raising(self):
+        """Every failure of this component is one keyed refusal.
+
+        Three raw exceptions escaped the contract on the library path: a zero
+        anchor denominator (ZeroDivisionError out of `Fraction`), a fractional
+        anchor term (TypeError, since `Fraction` takes no float -- the anchor,
+        not the width, because a fractional WIDTH is caught one step earlier by
+        the interval rule), and a demand value too large for any double
+        (OverflowError on the conversion the floor check needs).
+        """
+        mutations = {
+            "zero denominator": lambda d: d["anchoring"][
+                "source_counts_per_capacity_unit"].update(denominator=0),
+            "fractional anchor term": lambda d: d["anchoring"][
+                "source_counts_per_capacity_unit"].update(numerator=200.5),
+            "a magnitude no double holds": lambda d: d["demand"][
+                "values"].__setitem__(0, 10 ** 400),
+        }
+        for label, mutate in mutations.items():
+            doc = copy.deepcopy(golden(LOOKUP_GAP))
+            mutate(doc)
+            with self.subTest(label):
+                refuses(self, lambda d=doc: compiler.compile_document(d),
+                        "the_rate_is_not_computable_from_the_declared_fields")
 
     def test_a_non_integer_demand_value_refuses_naming_its_index(self):
         doc = copy.deepcopy(golden(LOOKUP_GAP))
@@ -941,6 +1121,26 @@ class SchemaPropertiesThisCompilerRestsOn(Case):
                          "the observation interval, so `rate x duration` is no "
                          "longer the bucket's own source count and three "
                          "documents now say something false")
+
+    def test_the_compiler_refuses_a_document_where_the_two_differ(self):
+        """The compiler's own half of the pin, on the path that does not
+        re-validate.
+
+        Asserted by consequence as well as by key: a target width of 5 s
+        against a 10 s interval doubles every rate while the emitted duration
+        still says 10 s, so the profile would state a demand the scenario does
+        not carry.
+        """
+        doc = copy.deepcopy(golden(LOOKUP_GAP))
+        doc["reaggregation"]["target_bucket_seconds"] = 5
+        exc = refuses(self, lambda: compiler.compile_document(doc),
+                      "the_target_bucket_width_is_not_the_observation_interval")
+        self.assertIn("5", exc.message)
+        self.assertIn("10", exc.message)
+        self.assertEqual(
+            Fraction(36),
+            compiler.rate_of(900, 1000, 200, 1, 5),
+            "the ratio this refusal prevents is not the one the case assumes")
 
 
 class Provisionality(Case):

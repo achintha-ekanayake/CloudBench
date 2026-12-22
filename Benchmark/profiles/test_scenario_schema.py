@@ -1358,8 +1358,11 @@ class Independence(unittest.TestCase):
             for needle in ('"cmd/', "'cmd/", 'cmd", ', '"cmd"'):
                 self.assertNotIn(
                     needle, source,
-                    "%s references a path under cmd/. The compiler is the one "
-                    "place the two representations meet" % name)
+                    "%s references a path under cmd/. No committed tool of "
+                    "this component holds such a path and none is excepted -- "
+                    "the compiler meets the profile representation through the "
+                    "bytes it emits, not by reading the runner's source, and "
+                    "only test_compile.py parses that source" % name)
 
     def test_no_tool_in_the_repository_writes_the_manifest(self):
         result = subprocess.run(

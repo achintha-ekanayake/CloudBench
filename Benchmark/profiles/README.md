@@ -582,9 +582,16 @@ is part of the bytes being pinned, so a copy without it would pin nothing. Read
 the banner there as a statement about profiles in general, not about that
 file — it is the one copy in the repository that the banner does not govern.
 Maintain it **by hand**; regenerating it with `compile.py` would replace the
-independent artifact with the compiler's own output and destroy the pin, which
-is exactly the failure `test_the_compiled_profile_equals_the_hand_written_one`
-exists to catch.
+independent artifact with the compiler's own output and destroy the pin.
+
+**No suite can catch that after the fact**, and it is worth being exact about
+why: `test_the_compiled_profile_equals_the_hand_written_one` compares the
+committed file against compiled output, so a regenerated file matches *by
+construction* and the case passes while pinning nothing. What protects the pin
+is therefore prevention, not detection — `compile.py` **refuses** to write over
+an existing output file (`the_output_file_already_exists`), so regenerating
+this one takes a deliberate deletion first, and any commit that changes both
+`compile.py` and this file is a commit to read closely.
 
 **The decimal rule is declared, because byte-identity depends on it.** The rate
 is an exact rational; what is emitted is the **shortest decimal string that
@@ -616,11 +623,21 @@ composed floor is always a *may*, because whether anything fires depends on
 where the wake-up lands, and the **first** stage adds a second, independent
 hedge, because the rate in effect before a run is not knowable to the runner at
 all and the worst case is assumed. Which of the three can fire from a validated
-scenario today: the request interval yes, the composed floor yes but narrowly
-(a 1 s interval and a rate in `[1, 1.111)`), and the wake period **no** — the
+scenario today: the request interval yes, the composed floor yes but narrowly,
+and the wake period **no** — the
 observation interval is a whole number of seconds, so every compiled stage
 clears 100 ms ten times over. The check is kept and graded directly, and this
 says so rather than implying it guards something.
+
+The composed floor's band **moves with the preceding stage's rate**, so a
+single figure quoted without naming that predecessor is wrong for every other
+one. At an interval of *D* seconds it fires for a rate in
+`[1/D, 1/(D − prev_wake))`, where `prev_wake` is the predecessor's own wake
+period — its request interval clamped into `[1 ms, 100 ms]`. At a 1 s interval
+that is `[1, 1/(1 − prev_wake))`: **`[1, 1.0526)`** against the 20 req/s
+predecessor the suite's fixture uses (`prev_wake` 0.05 s), and `[1, 1.111)`
+only for the **first** stage, whose predecessor is unknowable and therefore
+assumed to be the worst case (`prev_wake` 0.1 s).
 
 **Which floor a validated file can reach turns on the anchor, not on the
 observation resolution.** The schema pins `reaggregation.target_bucket_seconds`
@@ -668,7 +685,12 @@ held to:
 | `measurement_stage_below_the_composed_floor` | a stage clears one request interval but not that plus the *preceding* stage's wake period, so it may fire nothing. Reported only where neither documented floor already fired |
 | `a_demand_bucket_is_not_a_whole_number_at_the_declared_scale` | a demand value is not an integer at the series' own fixed-point scale, so the conversion is not integer arithmetic |
 | `a_declared_scenario_field_does_not_resolve` | a field the compiler declares it reads is absent. Named, never defaulted |
-| `the_floor_definitions_are_not_readable` | the file the three floors are defined in could not be loaded, so no stage can be checked against them. Compiling without the floor check is what this refuses |
+| `the_floor_definitions_are_not_readable` | the file the three floors are defined in could not be loaded — absent, or present and broken — so no stage can be checked against them. Compiling without the floor check is what this refuses |
+| `the_observation_interval_is_not_a_positive_whole_number_of_seconds` | the interval each stage is held for is fractional, zero or negative. A fractional one would be truncated into the profile while the floor check ran at the true value |
+| `the_target_bucket_width_is_not_the_observation_interval` | the width one bucket covers is not the width one stage is held for. Their equality is what makes `rate × duration` the bucket's own source count |
+| `the_demand_series_is_not_a_non_empty_list` | `demand.values` is not a non-empty list, so there is no series to compile. Refused by shape rather than discovered by iterating it |
+| `the_rate_is_not_computable_from_the_declared_fields` | the exact rational could not be formed or converted — a zero or non-integer anchor term, or a magnitude no float can hold |
+| `the_output_file_already_exists` | the profile would overwrite a file already there. See the hand-written pin above |
 
 A file the *schema* refuses keeps the schema's own key and is not re-reported
 under one of these; the two key sets are disjoint and the suite asserts it.

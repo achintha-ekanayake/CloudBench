@@ -75,7 +75,19 @@ def _load_floor_definitions(path=None):
                       "check a stage against" % target)
     spec = importlib.util.spec_from_file_location("gen_trace_floors", target)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as exc:                   # a broken file, not a missing one
+        # Deliberately broad: anything the import raises -- a SyntaxError, an
+        # ImportError, a failure in its own module body -- leaves this tool
+        # with no floor definitions, which is the one fact a caller needs and
+        # the one this key states. Existing-but-unloadable and absent are the
+        # same outcome here, so they carry the same key.
+        raise Refusal("the_floor_definitions_are_not_readable",
+                      "%s exists but could not be loaded (%s: %s). The three "
+                      "pacing floors are read from it, never restated here, so "
+                      "there is nothing to check a stage against"
+                      % (target, type(exc).__name__, exc))
     return module
 
 
@@ -162,6 +174,37 @@ COMPILER_REFUSAL_KEYS = {
         "Named rather than defaulted: a tool that refuses an UNKNOWN path has "
         "not shown that its own DECLARED paths are known, which is how two "
         "earlier stories shipped a path that resolved in nothing",
+    "the_observation_interval_is_not_a_positive_whole_number_of_seconds":
+        "the interval each stage is held for is fractional, zero or negative. "
+        "The emitted duration is a whole number of seconds, so a fractional "
+        "interval would be silently TRUNCATED into the profile while the floor "
+        "check ran at the true value -- the profile and the judgement that "
+        "admitted it would then describe different runs",
+    "the_target_bucket_width_is_not_the_observation_interval":
+        "the width one demand bucket covers is not the width one stage is held "
+        "for. The two are separate fields and the schema pins them equal; "
+        "their equality is what makes rate * duration the bucket's own source "
+        "count, which is the step the whole floor argument rests on. A "
+        "document where they differ compiles to a rate scaled by their ratio "
+        "and states the wrong duration beside it",
+    "the_demand_series_is_not_a_non_empty_list":
+        "`demand.values` resolves to something that is not a non-empty list of "
+        "buckets, so there is no series to compile. Refused by shape rather "
+        "than discovered by iterating it, which is how a non-sequence reaches "
+        "the arithmetic as a raw TypeError",
+    "the_rate_is_not_computable_from_the_declared_fields":
+        "the exact rational the rate is computed as could not be formed or "
+        "converted from the values the file carries -- a zero or non-integer "
+        "anchor term, or a magnitude no float can hold. Reported as one keyed "
+        "refusal because every failure of this component is one, including on "
+        "the library path where no validator has run first",
+    "the_output_file_already_exists":
+        "the profile would overwrite a file that is already there. Refused "
+        "outright: `golden/expected-profile-*.yaml` is a HAND-WRITTEN pin and "
+        "regenerating it replaces the independent artifact with this tool's "
+        "own output, after which the byte-identity check compares the compiler "
+        "against itself. Delete the file deliberately if that is really what "
+        "is wanted",
 }
 
 # ---------------------------------------------------------------------------
@@ -217,7 +260,9 @@ def format_rate(rate):
     `repr(float(x))` is Python's shortest round-trip form; the digits are then
     written positionally, so the string is the shortest DIGIT SEQUENCE in plain
     decimal notation and never a power-of-ten shorthand. Go reproduces it with
-    `strconv.FormatFloat(f, 'f', -1, 64)` plus the same trailing `.0` trim --
+    `strconv.FormatFloat(f, 'f', -1, 64)` alone: at precision -1 that already
+    returns "18" for 18.0, so there is nothing to trim -- the trailing `.0`
+    trim below is a Python-side artifact of `repr`, not a step the rule has.
     'f' rather than 'g' deliberately: 'g' with precision -1 switches to
     exponent form at 1e+06 while Python's `repr` does not switch until 1e+16,
     and two implementations that disagree about which form to write do not
@@ -317,9 +362,16 @@ def floor_check(index, rate, duration_seconds, previous_rate, floors_module):
         wake period is 100 ms, so every compiled stage clears it ten times
         over. The predicate is kept and graded directly; it is not reachable
         from a file, and saying so is better than implying it guards something.
-    *   the composed floor, yes, in a narrow band: at a 1 s interval it fires
-        for a rate in [1, 1.111) req/s, where one request interval fits and one
-        interval plus a wake period does not.
+    *   the composed floor, yes, in a narrow band -- one whose upper end MOVES
+        with the preceding stage's rate. At an interval of D seconds it fires
+        for a rate in [1/D, 1/(D - prev_wake)), where one request interval fits
+        and one interval plus the predecessor's wake period does not. At a 1 s
+        interval that is [1, 1/(1 - prev_wake)), so the band is [1, 1.0526)
+        against the 20 req/s predecessor the suite's own fixture uses
+        (prev_wake 0.05 s) and [1, 1.111) only for the FIRST stage, whose
+        predecessor is unknown and therefore assumed to be the worst case
+        (prev_wake 0.1 s). A single figure quoted without its predecessor is
+        wrong for every other predecessor.
     """
     report = floors_module.floors(rate, duration_seconds,
                                   previous_rate=previous_rate)
@@ -374,6 +426,35 @@ def compile_document(doc, floors_module=None):
     values = anchor["values"]
     interval = anchor["interval"]
 
+    # The interval is emitted as a whole number of seconds, so a fractional one
+    # would be truncated into the profile while the floor check ran at the true
+    # value -- the file and the judgement that admitted it would describe
+    # different runs. The schema refuses this too; it is re-checked because
+    # this function is reachable without re-validation.
+    if not scenario_schema.is_int(interval) or interval <= 0:
+        raise Refusal(
+            "the_observation_interval_is_not_a_positive_whole_number_of_seconds",
+            "`observation_interval_seconds` is %r. Each stage is held for a "
+            "whole number of seconds and nothing rounds it" % (interval,))
+
+    # Two separate fields, pinned equal by the schema -- and their equality is
+    # what makes `rate * duration` the bucket's own source count, the step the
+    # published floor argument rests on. A document where they differ compiles
+    # to a rate scaled by their ratio with the wrong duration beside it.
+    if anchor["target_bucket_seconds"] != interval:
+        raise Refusal(
+            "the_target_bucket_width_is_not_the_observation_interval",
+            "one demand bucket covers %r s and one stage is held for %r s. "
+            "The rate would be scaled by their ratio and the duration beside "
+            "it would be the other number"
+            % (anchor["target_bucket_seconds"], interval))
+
+    if not isinstance(values, list) or not values:
+        raise Refusal("the_demand_series_is_not_a_non_empty_list",
+                      "`demand.values` is %r. Refused by shape, because a "
+                      "non-sequence otherwise reaches the arithmetic as a raw "
+                      "exception rather than as a refusal" % (values,))
+
     stages = []
     previous_rate = None
     for index, value in enumerate(values):
@@ -382,28 +463,39 @@ def compile_document(doc, floors_module=None):
                 "a_demand_bucket_is_not_a_whole_number_at_the_declared_scale",
                 "`demand.values[%d]` is %r. The series is fixed-point integers "
                 "at the declared scale and nothing rounds" % (index, value))
-        if value <= 0:
-            # Non-positive, not merely zero. A negative value would compile to
-            # a negative rate and clear every floor silently, because the
-            # request interval `1/rate` goes negative with it and no stage is
-            # ever shorter than a negative duration. The schema refuses such a
-            # series, but this function documents itself as reachable without
-            # re-validation and already re-checks integrality for that reason,
-            # so the two checks answer to the same standard.
+        # Compute first, then judge the RATE rather than the demand value. The
+        # sign of a rate is the product of five fields -- the bucket and the
+        # four anchor terms -- and any one of them can turn it negative, at
+        # which point every floor passes silently because `floors()` derives
+        # `1.0/rate` and nothing is ever shorter than a negative duration. One
+        # guard on the result subsumes all five.
+        try:
+            rate = rate_of(value, anchor["scale"], anchor["numerator"],
+                           anchor["denominator"],
+                           anchor["target_bucket_seconds"])
+            as_double = float(rate)
+        except (ZeroDivisionError, TypeError, ValueError, OverflowError) as exc:
+            raise Refusal(
+                "the_rate_is_not_computable_from_the_declared_fields",
+                "bucket %d: %s * %r / (%r * %r * %r) could not be computed "
+                "(%s: %s)"
+                % (index, value, anchor["numerator"], anchor["scale"],
+                   anchor["denominator"], anchor["target_bucket_seconds"],
+                   type(exc).__name__, exc))
+        if rate <= 0:
             raise Refusal(
                 "bucket_carries_no_demand",
-                "`demand.values[%d]` is %r, so this bucket's rate is %s 0 "
-                "req/s. The runner's own rule is `rate > 0`, with no lower "
+                "bucket %d carries %r units and compiles to %s req/s, which is "
+                "%s 0. The runner's own rule is `rate > 0`, with no lower "
                 "bound beneath it, so it cannot express a quiet stage at all, "
                 "and a negative rate is not a rate at all -- this is a finding "
                 "about the runner, reported upward for its own spec, and not a "
                 "defect in this compiler. Inventing a floor rate would publish "
                 "demand the scenario does not carry; dropping the bucket would "
                 "shorten the window and change what was measured"
-                % (index, value, "below" if value < 0 else "exactly"))
-        rate = rate_of(value, anchor["scale"], anchor["numerator"],
-                       anchor["denominator"], anchor["target_bucket_seconds"])
-        report = floor_check(index, float(rate), interval, previous_rate,
+                % (index, value, format_rate(rate),
+                   "below" if rate < 0 else "exactly"))
+        report = floor_check(index, as_double, interval, previous_rate,
                              floors_module)
         stages.append({
             "bucket": index,
@@ -414,7 +506,7 @@ def compile_document(doc, floors_module=None):
             "duration_seconds": interval,
             "floors": report,
         })
-        previous_rate = float(rate)
+        previous_rate = as_double
 
     return {
         "scenario_id": doc["scenario_id"],
@@ -485,9 +577,28 @@ def compile_file(path, records=None, vocabulary=None,
 
 
 def write_profile(text, out_path):
-    """Write the rendered profile. Reached only after every refusal has not
-    fired -- the render is complete before anything is opened, so a refused
-    scenario leaves no partial file behind."""
+    """Write the rendered profile, never over an existing file.
+
+    Reached only after every refusal has not fired -- the render is complete
+    before anything is opened, so a refused scenario leaves no partial file
+    behind.
+
+    An existing path is REFUSED rather than truncated. The one profile this
+    repository commits, `golden/expected-profile-worldcup98-day10360.yaml`, is
+    a hand-written pin, and compiling over it would quietly replace the
+    independent artifact with this tool's own output -- after which the
+    byte-identity check compares the compiler against itself and passes by
+    construction. No suite can catch that after the fact, so the write refuses
+    it before the fact.
+    """
+    if os.path.exists(out_path):
+        raise Refusal("the_output_file_already_exists",
+                      "%s is already there and this tool will not overwrite "
+                      "it. A committed expected profile is a HAND-WRITTEN pin; "
+                      "replacing it with compiled output makes the "
+                      "byte-identity check compare this tool against itself. "
+                      "Remove the file first if overwriting is really intended"
+                      % out_path)
     with open(out_path, "w", encoding="utf-8") as handle:
         handle.write(text)
     return out_path
