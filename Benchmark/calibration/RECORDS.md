@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: 58456117cd076c554055ba4047617ca527c47a38a3afe15ea31ce0e5121a96db
+    content_sha256: f80d26ce27e6b4405b2b8dafc2780830c41aa933cc11017ab0f766f66bfcfd1a
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -102,7 +102,7 @@ Declared before any tuning run exists, which is the property that makes the band
 
 *Why it is a researcher decision and not a derived one:* like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class: a number that cannot be derived from the data it will govern without becoming circular. It was ratified, not defaulted, and the tool refuses to fit a band from a margin that carries no value.
 
-*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for. Two independent runs make it a stronger one, which is what justifies a margin of 1.5 by MEASUREMENT -- the spread between each runtime's two runs is reported beside the band -- rather than by convention. With one run the same confidence would need a margin around 2, and a margin resting on convention is the weaker thing to defend if the band is ever questioned.
+*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for, and two runs make it a less weak one. The spread between a runtime's runs is reported beside the band as evidence about the runtime -- but it is NOT a statistical validation of the margin and must not be cited as one: n=2 per runtime supports no confidence statement, and two runs agreeing closely is consistent both with a stable process and with a pair of correlated draws from a variable one. The margin of 1.5 is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the researcher before any run existed and defensible as a decision, not as an estimate.
 
 *Combined across the two runs:* the MAXIMUM across both runs, not the mean of their maxima. The gate enforces a maximum, so combining by mean would admit a band that one of the two runs it was fitted from violates.
 
@@ -111,6 +111,26 @@ Declared before any tuning run exists, which is the property that makes the band
 *A shared band is not forbidden:* it is not forbidden, but it must be EARNED by measurement and the measurement must be reported. The comparison is made after the four tuning runs exist and never before: whether one band is defensible is a property of the four measured distributions, not something decidable now.
 
 *What would justify one:* the four fitted maxima agreeing closely enough that one band is not materially looser than any runtime's own -- a comparison this record reports rather than assumes. Pooling would otherwise hide exactly the per-runtime difference the four separate baselines exist to expose.
+
+## Experimental discrepancies
+
+Runs that were taken, are kept, and may never contribute to a figure.
+
+### the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs (discovered 2026-12-23)
+
+**RETAINED as exploratory evidence, PERMANENTLY EXCLUDED from calibration fitting and from every published baseline.**
+
+- The runs were taken at TWO replicas sharing the offered rate, so per-pod load was 99.0 and 102.5 req/s against the registered reference load of 200 req/s PER POD. The offered rate equals the per-pod rate only at one replica, and every field a reader checks still said 200
+- The recorder writes one row per pod per round, so the series interleaves the two pods: 3,063 of 3,063 selected-window transitions compared two different pods at one instant rather than one pod across time. The steadiness figures measured over them are BETWEEN-POD DISPERSION, not within-run steadiness, so the registered criterion was never actually exercised
+- Pods were REUSED between repeats: r1 and r2 shared one pod pair and r3 and r4 another, because a repeat whose image and liveness patch are unchanged is a no-op rollout. Four runs per runtime were therefore two pod instantiations each measured twice, so a spread across them could not be read as run-to-run variation
+
+*Root cause:* Commit a5a5e96 raised run-calibration.sh's GLOBAL replica default from 1 to 2 to settle Finding 5 -- correct for a scale run, where two warm pods are what gives warmjudge AuthorityMedian -- and bootstrap mode silently inherited it. The 2026-10-27 bootstrap runs predate that commit and are all one replica, so the defect reaches only runs taken after it
+
+*Why they are not deleted:* They are evidence about the harness and about what the three defects do to a measurement, and a corpus that drops inconvenient runs cannot be audited. They are unreachable to the fitting path by REFUSAL rather than by convention: the series reader refuses any multi-pod run, so no later tool can quietly read one
+
+*Withdrawn with them:* Two criterion amendments derived from these runs -- a window range bound and a four-runs-per-runtime fit -- were reverted with them. The registered criterion, selection window and margin stand unchanged, to be RE-EVALUATED under corrected conditions before any replacement is proposed
+
+*On pairwise mean agreement:* A pairwise agreement check between runs was explored and is NOT adopted. It may be useful as an ADDITIONAL reproducibility check, but it cannot establish within-run steadiness, which is what the gate is for; and six pairs drawn from four runs are statistically DEPENDENT, so the six figures are not six observations
 
 ### The anti-retrofit guard
 

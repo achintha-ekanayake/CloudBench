@@ -337,7 +337,10 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	dirs := committedRuns(t)
 	// The guard counts runs RENDERED, not directories globbed: a test that
 	// can pass while rendering nothing is not a test.
-	const wantRuns = 46
+	// 46 historical + 16 exploratory tuning runs (2026-12-22, permanently
+	// excluded from fitting, see calibration/records.json) + 1 aborted
+	// refusal-test directory with no run.json.
+	const wantRuns = 63
 	if len(dirs) != wantRuns {
 		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed", len(dirs), wantRuns)
 	}

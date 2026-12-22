@@ -1,4 +1,21 @@
 {
+  "experimental_discrepancies": [
+    {
+      "defects": [
+        "The runs were taken at TWO replicas sharing the offered rate, so per-pod load was 99.0 and 102.5 req/s against the registered reference load of 200 req/s PER POD. The offered rate equals the per-pod rate only at one replica, and every field a reader checks still said 200",
+        "The recorder writes one row per pod per round, so the series interleaves the two pods: 3,063 of 3,063 selected-window transitions compared two different pods at one instant rather than one pod across time. The steadiness figures measured over them are BETWEEN-POD DISPERSION, not within-run steadiness, so the registered criterion was never actually exercised",
+        "Pods were REUSED between repeats: r1 and r2 shared one pod pair and r3 and r4 another, because a repeat whose image and liveness patch are unchanged is a no-op rollout. Four runs per runtime were therefore two pod instantiations each measured twice, so a spread across them could not be read as run-to-run variation"
+      ],
+      "discovered": "2026-12-23",
+      "pairwise_mean_agreement": "A pairwise agreement check between runs was explored and is NOT adopted. It may be useful as an ADDITIONAL reproducibility check, but it cannot establish within-run steadiness, which is what the gate is for; and six pairs drawn from four runs are statistically DEPENDENT, so the six figures are not six observations",
+      "root_cause": "Commit a5a5e96 raised run-calibration.sh's GLOBAL replica default from 1 to 2 to settle Finding 5 -- correct for a scale run, where two warm pods are what gives warmjudge AuthorityMedian -- and bootstrap mode silently inherited it. The 2026-10-27 bootstrap runs predate that commit and are all one replica, so the defect reaches only runs taken after it",
+      "run_count": 16,
+      "runs": "the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs",
+      "status": "RETAINED as exploratory evidence, PERMANENTLY EXCLUDED from calibration fitting and from every published baseline",
+      "what_was_withdrawn_with_them": "Two criterion amendments derived from these runs -- a window range bound and a four-runs-per-runtime fit -- were reverted with them. The registered criterion, selection window and margin stand unchanged, to be RE-EVALUATED under corrected conditions before any replacement is proposed",
+      "why_not_deleted": "They are evidence about the harness and about what the three defects do to a measurement, and a corpus that drops inconvenient runs cannot be audited. They are unreachable to the fitting path by REFUSAL rather than by convention: the series reader refuses any multi-pod run, so no later tool can quietly read one"
+    }
+  ],
   "monitoring_configuration": {
     "canonical_form": "whole microseconds, ascending, comma-joined. Integers deliberately: Go's 'f' verb and Python's repr disagree on the shortest round-tripping form of 5e-05, the first boundary here, and a hash that depends on which language rendered it is not a hash of the configuration",
     "histogram_boundaries_canonical": "50,100,250,500,1000,2500,5000,10000,25000,50000,100000,250000,500000,1000000,2500000,5000000,10000000",
@@ -65,7 +82,7 @@
     "what_it_is": "the absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed"
   },
   "registration": {
-    "content_sha256": "58456117cd076c554055ba4047617ca527c47a38a3afe15ea31ce0e5121a96db",
+    "content_sha256": "f80d26ce27e6b4405b2b8dafc2780830c41aa933cc11017ab0f766f66bfcfd1a",
     "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
@@ -103,7 +120,7 @@
         "statistic": "max_absolute_relative_change",
         "tuning_runs_per_runtime": 2,
         "why_the_maximum_and_not_a_percentile": "the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates",
-        "why_two_runs": "one run's maximum is a weak estimator of the population maximum it stands for. Two independent runs make it a stronger one, which is what justifies a margin of 1.5 by MEASUREMENT -- the spread between each runtime's two runs is reported beside the band -- rather than by convention. With one run the same confidence would need a margin around 2, and a margin resting on convention is the weaker thing to defend if the band is ever questioned"
+        "why_two_runs": "one run's maximum is a weak estimator of the population maximum it stands for, and two runs make it a less weak one. The spread between a runtime's runs is reported beside the band as evidence about the runtime -- but it is NOT a statistical validation of the margin and must not be cited as one: n=2 per runtime supports no confidence statement, and two runs agreeing closely is consistent both with a stable process and with a pair of correlated draws from a variable one. The margin of 1.5 is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the researcher before any run existed and defensible as a decision, not as an estimate"
       },
       "evaluated_per_run": "each run independently -- never pooled across runtimes, and never pooled across the two runs that make one baseline. Both runs must pass. One runtime's steadiness never stands in for another's",
       "failure_is_a_refusal_not_a_correction": "when the selected window is not steady, the baseline is refused validity and the run is reported as needing re-running under better conditions. Nothing is salvaged by re-selecting",

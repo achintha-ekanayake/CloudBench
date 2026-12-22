@@ -44,6 +44,7 @@ class Refusal(Exception):
 # test_records.py can hold each one to being raised by some case: a key
 # no case raises is a refusal nobody has seen fire.
 REFUSAL_KEYS = (
+    "a_baseline_run_is_not_steady_over_its_selected_window",
     "a_boundary_is_not_a_whole_number_of_microseconds",
     "a_carried_band_names_no_tuning_run",
     "a_declared_binding_condition_is_missing",
@@ -55,13 +56,17 @@ REFUSAL_KEYS = (
     "a_named_run_is_not_a_bootstrap_run",
     "a_named_run_is_not_steady_over_the_selected_window",
     "a_named_run_records_no_image_digest",
+    "a_named_run_records_no_replica_count",
     "a_named_run_was_not_taken_at_the_ratified_reference_load",
     "a_named_run_was_taken_on_a_different_image",
+    "a_named_run_was_taken_on_more_than_one_pod",
     "a_named_run_was_taken_under_a_different_cpu_limit",
     "a_registered_band_does_not_recompute",
     "a_resolved_band_names_no_tuning_runs",
     "a_resolved_band_rests_on_a_provisional_margin",
     "a_run_id_is_not_a_path",
+    "a_run_interleaves_more_than_one_pod",
+    "a_runtime_does_not_have_its_two_baseline_runs",
     "a_runtime_does_not_have_its_two_tuning_runs",
     "a_valid_baseline_carries_no_evidence",
     "a_valid_baseline_carries_no_measured_under",
@@ -70,8 +75,11 @@ REFUSAL_KEYS = (
     "an_unresolved_band_carries_per_runtime_values",
     "an_unresolved_band_names_tuning_runs",
     "no_band_is_registered_for_this_runtime",
+    "no_baseline_can_be_derived_while_the_band_is_provisional",
+    "no_tuning_run_declares_itself",
     "the_artifact_carries_no_registration_block",
     "the_artifact_was_edited_after_registration",
+    "the_band_is_already_registered",
     "the_band_margin_is_below_one",
     "the_band_margin_is_provisional",
     "the_baseline_does_not_declare_p95_latency_ms_valid",
@@ -95,6 +103,7 @@ REFUSAL_KEYS = (
     "the_stated_sample_count_is_not_a_positive_count",
     "the_steadiness_band_is_provisional",
     "the_steadiness_gate_did_not_pass",
+    "the_thresholds_file_was_not_fully_updated",
     "the_tuning_window_admits_no_transition",
     "the_tuning_window_has_no_defined_transition",
 )
@@ -103,6 +112,76 @@ REFUSAL_KEYS = (
 # ---------------------------------------------------------------------------
 # Block 1 -- the reference load. Configuration, ratified by the researcher.
 # ---------------------------------------------------------------------------
+
+def experimental_discrepancies():
+    """Runs that were taken, are kept, and may never contribute to a figure.
+
+    Registered so the exclusion is a property of the record rather than a note
+    somebody has to remember. The runs stay on disk because they are evidence
+    about the harness, and because deleting a measurement because it came out
+    inconvenient is how a corpus stops being trustworthy."""
+    return [
+        {
+            "discovered": "2026-12-23",
+            "runs": "the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs",
+            "run_count": 16,
+            "status": "RETAINED as exploratory evidence, PERMANENTLY EXCLUDED "
+                      "from calibration fitting and from every published "
+                      "baseline",
+            "defects": [
+                sentence(
+                    "the runs were taken at TWO replicas sharing the offered "
+                    "rate, so per-pod load was 99.0 and 102.5 req/s against "
+                    "the registered reference load of 200 req/s PER POD. The "
+                    "offered rate equals the per-pod rate only at one "
+                    "replica, and every field a reader checks still said 200"),
+                sentence(
+                    "the recorder writes one row per pod per round, so the "
+                    "series interleaves the two pods: 3,063 of 3,063 "
+                    "selected-window transitions compared two different pods "
+                    "at one instant rather than one pod across time. The "
+                    "steadiness figures measured over them are BETWEEN-POD "
+                    "DISPERSION, not within-run steadiness, so the registered "
+                    "criterion was never actually exercised"),
+                sentence(
+                    "pods were REUSED between repeats: r1 and r2 shared one "
+                    "pod pair and r3 and r4 another, because a repeat whose "
+                    "image and liveness patch are unchanged is a no-op "
+                    "rollout. Four runs per runtime were therefore two pod "
+                    "instantiations each measured twice, so a spread across "
+                    "them could not be read as run-to-run variation"),
+            ],
+            "root_cause": sentence(
+                "commit a5a5e96 raised run-calibration.sh's GLOBAL replica "
+                "default from 1 to 2 to settle Finding 5 -- correct for a "
+                "scale run, where two warm pods are what gives warmjudge "
+                "AuthorityMedian -- and bootstrap mode silently inherited it. "
+                "The 2026-10-27 bootstrap runs predate that commit and are "
+                "all one replica, so the defect reaches only runs taken after "
+                "it"),
+            "why_not_deleted": sentence(
+                "they are evidence about the harness and about what the "
+                "three defects do to a measurement, and a corpus that drops "
+                "inconvenient runs cannot be audited. They are unreachable to "
+                "the fitting path by REFUSAL rather than by convention: the "
+                "series reader refuses any multi-pod run, so no later tool "
+                "can quietly read one"),
+            "what_was_withdrawn_with_them": sentence(
+                "two criterion amendments derived from these runs -- a window "
+                "range bound and a four-runs-per-runtime fit -- were reverted "
+                "with them. The registered criterion, selection window and "
+                "margin stand unchanged, to be RE-EVALUATED under corrected "
+                "conditions before any replacement is proposed"),
+            "pairwise_mean_agreement": sentence(
+                "a pairwise agreement check between runs was explored and is "
+                "NOT adopted. It may be useful as an ADDITIONAL "
+                "reproducibility check, but it cannot establish within-run "
+                "steadiness, which is what the gate is for; and six pairs "
+                "drawn from four runs are statistically DEPENDENT, so the "
+                "six figures are not six observations"),
+        },
+    ]
+
 
 def reference_load():
     return {
@@ -315,14 +394,17 @@ def _steady_state_selection():
                 "tuning_runs_per_runtime": TUNING_RUNS_PER_RUNTIME,
                 "why_two_runs":
                     "one run's maximum is a weak estimator of the population "
-                    "maximum it stands for. Two independent runs make it a "
-                    "stronger one, which is what justifies a margin of %s by "
-                    "MEASUREMENT -- the spread between each runtime's two "
-                    "runs is reported beside the band -- rather than by "
-                    "convention. With one run the same confidence would need "
-                    "a margin around 2, and a margin resting on convention is "
-                    "the weaker thing to defend if the band is ever "
-                    "questioned" % BAND_MARGIN,
+                    "maximum it stands for, and two runs make it a less weak "
+                    "one. The spread between a runtime's runs is reported "
+                    "beside the band as evidence about the runtime -- but it "
+                    "is NOT a statistical validation of the margin and must "
+                    "not be cited as one: n=2 per runtime supports no "
+                    "confidence statement, and two runs agreeing closely is "
+                    "consistent both with a stable process and with a pair of "
+                    "correlated draws from a variable one. The margin of %s "
+                    "is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the "
+                    "researcher before any run existed and defensible as a "
+                    "decision, not as an estimate" % BAND_MARGIN,
                 "combined_across_runs":
                     "the MAXIMUM across both runs, not the mean of their "
                     "maxima. The gate enforces a maximum, so combining by "
@@ -717,6 +799,7 @@ def build():
     return {
         "reference_load": reference_load(),
         "steady_state_selection": steady_state_selection(),
+        "experimental_discrepancies": experimental_discrepancies(),
         "monitoring_configuration": monitoring_configuration(),
     }
 
@@ -1316,6 +1399,46 @@ def _run_record(run_id):
         return json.load(fh)
 
 
+def _run_record_check(run_id, ratified, rec=None):
+    """Refuse a run that cannot have carried the registered reference load on
+    ONE pod.
+
+    The offered rate equals the PER-POD rate only at one replica. With two, an
+    offered 200 is 100 a pod, and every field a reader checks still says 200 --
+    which is how the sixteen 2026-12-22 tuning runs were taken at half the
+    registered load without anything refusing them."""
+    if rec is None:
+        rec = _run_record(run_id)
+    # The offered rate equals the PER-POD rate only at one replica. With
+    # two, an offered 200 is 100 a pod, and every field a reader checks
+    # still says 200 -- which is how sixteen runs were taken at half the
+    # registered reference load without anything refusing them. Both
+    # replica fields are required with no default: a record that simply
+    # omits them must not read as one pod.
+    for field in ("replicas_from", "replicas_to"):
+        if rec.get(field) is None:
+            raise Refusal(
+                "a_named_run_records_no_replica_count",
+                "run %r records no %s, so it cannot be shown to have "
+                "carried the registered reference load on ONE pod. The "
+                "offered rate equals the per-pod rate only at one "
+                "replica, so an absent count must refuse rather than be "
+                "assumed" % (run_id, field))
+        if rec.get(field) != 1:
+            raise Refusal(
+                "a_named_run_was_taken_on_more_than_one_pod",
+                "run %r records %s %r. The registered reference load is "
+                "%r req/s PER POD, so at %r replicas each pod carried "
+                "about %.6g req/s, and the recorder's one-row-per-pod-"
+                "per-round series interleaves them so that every "
+                "adjacent pair is two pods at one instant rather than "
+                "one pod across time. A baseline cannot rest on it"
+                % (run_id, field, rec.get(field), ratified,
+                   rec.get(field),
+                   (rec.get("offered_rate") or 0) / max(1, rec.get(field) or 1)))
+    return rec
+
+
 def _comparable_series(run_id, key="p95_latency_ms"):
     """The run's comparable p95 samples, in order. The series the selection
     rule is applied to and the steadiness gate is measured over."""
@@ -1355,8 +1478,33 @@ def _comparable_series(run_id, key="p95_latency_ms"):
                     value = row.get(key)
                     if value is None:
                         continue
-                    series.append(value)
-    return series
+                    series.append((row.get("pod"), value))
+
+    # The recorder writes one row per pod per round, so a run with more than
+    # one replica yields A,B,A,B,... in file order. Concatenating that gives a
+    # series whose every adjacent pair is TWO DIFFERENT PODS at one instant,
+    # not one pod across time -- a between-pod dispersion measurement wearing
+    # the name of within-run steadiness. Measured on the 2026-12-22 tuning
+    # runs: 3,063 of 3,063 selected-window transitions were cross-pod.
+    #
+    # The registered reference condition is one pod carrying the whole rate,
+    # so a baseline series is single-pod by construction. A multi-pod run is
+    # REFUSED rather than silently reduced to one of its pods: picking one
+    # would make the figure depend on which pod the reader happened to get,
+    # and averaging them would reintroduce exactly the confound above.
+    pods = sorted({pod for pod, _ in series if pod is not None})
+    if len(pods) > 1:
+        raise Refusal(
+            "a_run_interleaves_more_than_one_pod",
+            "run %r carries samples from %d pods (%s). The recorder writes "
+            "one row per pod per round, so every adjacent pair in this "
+            "series is two different pods at one instant rather than one pod "
+            "across time: a steadiness figure measured over it is "
+            "between-pod dispersion, not within-run steadiness. The "
+            "registered reference condition is ONE pod carrying the whole "
+            "rate, so this run cannot support a baseline"
+            % (run_id, len(pods), ", ".join(pods)))
+    return [value for _, value in series]
 
 
 def _selected_count(run_id, fraction=SELECTION_FRACTION):
@@ -1545,6 +1693,7 @@ def verify_baseline(thresholds, registered, exported=None):
     total = 0
     for run_id in runs:
         rec = _run_record(run_id)
+        _run_record_check(run_id, ratified, rec)
         if rec.get("offered_rate") != ratified:
             raise Refusal(
                 "a_named_run_was_not_taken_at_the_ratified_reference_load",
@@ -1804,6 +1953,29 @@ def render(registered):
     w("")
     w("*What would justify one:* %s." % pr["what_would_justify_one"])
     w("")
+    ds = registered.get("experimental_discrepancies") or []
+    if ds:
+        w("## Experimental discrepancies")
+        w("")
+        w("Runs that were taken, are kept, and may never contribute to a "
+          "figure.")
+        w("")
+        for d in ds:
+            w("### %s (discovered %s)" % (d["runs"], d["discovered"]))
+            w("")
+            w("**%s.**" % d["status"])
+            w("")
+            for defect in d["defects"]:
+                w("- %s" % defect)
+            w("")
+            w("*Root cause:* %s" % d["root_cause"])
+            w("")
+            w("*Why they are not deleted:* %s" % d["why_not_deleted"])
+            w("")
+            w("*Withdrawn with them:* %s" % d["what_was_withdrawn_with_them"])
+            w("")
+            w("*On pairwise mean agreement:* %s" % d["pairwise_mean_agreement"])
+            w("")
     w("### The anti-retrofit guard")
     w("")
     w(sentence(band["must_recompute_from_its_tuning_runs"]) + ".")

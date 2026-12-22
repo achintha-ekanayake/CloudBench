@@ -42,6 +42,22 @@ type RunRecord struct {
 	// ComparableSamples is recomputed from the run's own sample series by
 	// the resolver, never read from a field someone wrote down.
 	ComparableSamples int
+	// ReplicasFrom and ReplicasTo are the run's own replica counts. They are
+	// pointers because the field is REQUIRED with no default: the offered
+	// rate equals the per-pod rate only at one replica, so a record that
+	// omits the count must refuse rather than read as a single-pod run.
+	// Sixteen runs on 2026-12-22 were taken at two replicas sharing the
+	// offered rate -- per-pod load ~100 req/s against a registered 200 --
+	// and every field a reader checks still said 200.
+	ReplicasFrom *int
+	ReplicasTo   *int
+	// DistinctPods is recomputed from the run's own sample series. The
+	// recorder writes one row per pod per round, so a multi-pod run's series
+	// is A,B,A,B and every adjacent pair is two pods at one instant rather
+	// than one pod across time: a steadiness figure over it is between-pod
+	// dispersion. 3,063 of 3,063 selected-window transitions in those
+	// sixteen runs were cross-pod.
+	DistinctPods int
 }
 
 // RunResolver turns a run id into the record it names, or reports that it
@@ -181,6 +197,19 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		if rec.OfferedRate != ctx.RatifiedPerPodRate {
 			return fmt.Errorf("run %q records an offered rate of %v and the ratified reference load is %v, so this baseline was not measured at the load it claims", id, rec.OfferedRate, ctx.RatifiedPerPodRate)
 		}
+		// ONE pod carrying the whole rate. The offered rate equals the
+		// PER-POD rate only at one replica, so the check above passes
+		// unchanged for a run that split that rate in two. Required with no
+		// default: an absent count refuses rather than reading as one pod.
+		if rec.ReplicasFrom == nil || rec.ReplicasTo == nil {
+			return fmt.Errorf("run %q records no replica count, so it cannot be shown to have carried the registered reference load on ONE pod; the offered rate equals the per-pod rate only at one replica, so an absent count refuses rather than being assumed", id)
+		}
+		if *rec.ReplicasFrom != 1 || *rec.ReplicasTo != 1 {
+			return fmt.Errorf("run %q was taken on %d replicas, so each pod carried about %.6g req/s against a registered %.6g req/s PER POD, and the recorder's one-row-per-pod-per-round series interleaves them so that every adjacent pair is two pods at one instant rather than one pod across time", id, *rec.ReplicasFrom, rec.OfferedRate/float64(*rec.ReplicasFrom), ctx.RatifiedPerPodRate)
+		}
+		if rec.DistinctPods > 1 {
+			return fmt.Errorf("run %q carries samples from %d pods, so its series is between-pod dispersion rather than one pod across time and cannot support a baseline", id, rec.DistinctPods)
+		}
 		if rec.Mode != "bootstrap" {
 			return fmt.Errorf("run %q is a %q run, and a baseline comes from bootstrap runs", id, rec.Mode)
 		}
@@ -260,11 +289,16 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		Mode        string  `json:"mode"`
 		ImageDigest string  `json:"image_digest"`
 		Conditions  string  `json:"conditions"`
+		// Pointers: the field is required with no default, so a record that
+		// omits it must refuse rather than decode to zero and read as a
+		// count somebody wrote down.
+		ReplicasFrom *int `json:"replicas_from"`
+		ReplicasTo   *int `json:"replicas_to"`
 	}
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return RunRecord{}, fmt.Errorf("unreadable run record: %w", err)
 	}
-	n, err := countComparableSamples(dir)
+	n, pods, err := countComparableSamplesAndPods(dir)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -275,6 +309,9 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		ImageDigest:       rec.ImageDigest,
 		Runtime:           runtimeFromConditions(rec.Conditions),
 		ComparableSamples: n,
+		ReplicasFrom:      rec.ReplicasFrom,
+		ReplicasTo:        rec.ReplicasTo,
+		DistinctPods:      pods,
 	}, nil
 }
 
@@ -303,9 +340,19 @@ func selectedSampleCount(total int, fraction float64) int {
 }
 
 func countComparableSamples(dir string) (int, error) {
+	n, _, err := countComparableSamplesAndPods(dir)
+	return n, err
+}
+
+// countComparableSamplesAndPods also reports how many distinct pods the
+// series carries. The recorder writes one row per pod per round, so a
+// multi-pod run's series interleaves them and every adjacent pair is two pods
+// at one instant rather than one pod across time.
+func countComparableSamplesAndPods(dir string) (int, int, error) {
+	pods := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, fmt.Errorf("unreadable run directory: %w", err)
+		return 0, 0, fmt.Errorf("unreadable run directory: %w", err)
 	}
 	n, found := 0, false
 	for _, ent := range entries {
@@ -316,7 +363,7 @@ func countComparableSamples(dir string) (int, error) {
 		found = true
 		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
-			return 0, fmt.Errorf("unreadable sample series %s: %w", name, err)
+			return 0, 0, fmt.Errorf("unreadable sample series %s: %w", name, err)
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
 			line = strings.TrimSpace(line)
@@ -326,6 +373,7 @@ func countComparableSamples(dir string) (int, error) {
 			var row struct {
 				ServedRatePerCPU *float64 `json:"served_rate_per_cpu"`
 				P95LatencyMs     *float64 `json:"p95_latency_ms"`
+				Pod              string   `json:"pod"`
 			}
 			if err := json.Unmarshal([]byte(line), &row); err != nil {
 				continue
@@ -335,11 +383,14 @@ func countComparableSamples(dir string) (int, error) {
 			}
 			if *row.ServedRatePerCPU > 0 && *row.P95LatencyMs >= 0 {
 				n++
+				if row.Pod != "" {
+					pods[row.Pod] = true
+				}
 			}
 		}
 	}
 	if !found {
-		return 0, fmt.Errorf("no sample series, so the stated count cannot be recomputed and must not be trusted")
+		return 0, 0, fmt.Errorf("no sample series, so the stated count cannot be recomputed and must not be trusted")
 	}
-	return n, nil
+	return n, len(pods), nil
 }

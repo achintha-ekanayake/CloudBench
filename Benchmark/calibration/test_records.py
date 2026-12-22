@@ -291,6 +291,193 @@ class TheSelectionRuleAndItsGate(unittest.TestCase):
         self.assertEqual(bar["barred_run_ids"], [])
 
 
+class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
+    """The 2026-12-22 experimental discrepancy, as a regression.
+
+    Sixteen tuning runs were taken at two replicas sharing the offered rate,
+    so per-pod load was ~100 req/s against a registered 200 and every field a
+    reader checks still said 200. The offered rate equals the per-pod rate
+    only at ONE replica, and nothing asserted that."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, replicas, pods=("p-a",)):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        rec = {"offered_rate": 200, "cpu_limit": "250m", "mode": "bootstrap",
+               "image_digest": "sha256:abc", "conditions": "runtime-go,rate-200"}
+        if replicas is not None:
+            rec["replicas_from"] = rec["replicas_to"] = replicas
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump(rec, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for i in range(10):
+                for pod in pods:
+                    fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                         "p95_latency_ms": 1.0,
+                                         "pod": pod}) + "\n")
+
+    def test_a_two_replica_run_cannot_support_a_baseline(self):
+        self._run("two", 2)
+        with self.assertRaises(records.Refusal) as cm:
+            records._run_record_check("two", 200)
+        self.assertEqual(cm.exception.key,
+                         "a_named_run_was_taken_on_more_than_one_pod")
+        self.assertIn("100", cm.exception.detail)
+
+    def test_an_absent_replica_count_refuses_rather_than_assuming_one(self):
+        """The field is required with no default: a record that omits it must
+        not read as a single-pod run."""
+        self._run("silent", None)
+        with self.assertRaises(records.Refusal) as cm:
+            records._run_record_check("silent", 200)
+        self.assertEqual(cm.exception.key,
+                         "a_named_run_records_no_replica_count")
+
+    def test_a_single_replica_run_passes_the_replica_check(self):
+        self._run("one", 1)
+        records._run_record_check("one", 200)
+
+    def test_an_interleaved_series_is_refused_by_the_reader(self):
+        """The second half of the discrepancy: the recorder writes one row per
+        pod per round, so a multi-pod run's series is A,B,A,B and every
+        adjacent pair is two pods at one instant."""
+        self._run("multi", 2, pods=("p-a", "p-b"))
+        with self.assertRaises(records.Refusal) as cm:
+            records._comparable_series("multi")
+        self.assertEqual(cm.exception.key,
+                         "a_run_interleaves_more_than_one_pod")
+        self.assertIn("between-pod dispersion", cm.exception.detail)
+
+    def test_a_single_pod_series_still_reads(self):
+        self._run("solo", 1, pods=("p-a",))
+        self.assertEqual(len(records._comparable_series("solo")), 10)
+
+    def test_the_discrepancy_is_recorded_with_all_three_defects(self):
+        """Documented in the artifact, not only in a commit message."""
+        ds = committed()["experimental_discrepancies"]
+        self.assertTrue(ds)
+        d = ds[0]
+        self.assertEqual(d["run_count"], 16)
+        self.assertIn("RETAINED", d["status"])
+        self.assertIn("PERMANENTLY EXCLUDED", d["status"])
+        joined = " ".join(d["defects"])
+        self.assertIn("TWO replicas", joined)
+        self.assertIn("3,063 of 3,063", joined)
+        self.assertIn("REUSED", joined)
+        self.assertIn("a5a5e96", d["root_cause"])
+        self.assertIn("RE-EVALUATED", d["what_was_withdrawn_with_them"])
+        # Pairwise agreement is recorded as explored and NOT adopted, with
+        # both reasons the researcher gave.
+        self.assertIn("NOT adopted", d["pairwise_mean_agreement"])
+        self.assertIn("DEPENDENT", d["pairwise_mean_agreement"])
+
+    def test_every_committed_tuning_run_is_refused(self):
+        """The sixteen exploratory runs are retained on disk and must be
+        unreachable to the fitting path, by the tool rather than by a note."""
+        records.RUNS = self._real
+        found = sorted(
+            d for d in os.listdir(records.RUNS) if "-tuning-r" in d)
+        self.assertEqual(len(found), 16, "the exploratory runs must be kept")
+        for run_id in found:
+            with self.assertRaises(records.Refusal, msg=run_id) as cm:
+                records._comparable_series(run_id)
+            self.assertEqual(cm.exception.key,
+                             "a_run_interleaves_more_than_one_pod", run_id)
+
+class DerivingABaseline(unittest.TestCase):
+    """The derivation refuses before it computes, and a run that fails the
+    gate stops it rather than being worked around."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, runtime, series, kind="baseline-run"):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "conditions": "runtime-%s,rate-200,%s"
+                                     % (runtime, kind)}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in series:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v,
+                                     "pod": "p-" + run_id}) + "\n")
+
+    def _resolved(self, step=0.5):
+        reg = copy.deepcopy(self.reg)
+        gate = reg["steady_state_selection"]["gate"]
+        gate["band"].update({"resolved": True, "value": step,
+                             "fitted_values_per_runtime": {"go": step},
+                             "fitted_from": ["t1", "t2"]})
+        gate["band_fitting_procedure"]["margin"].update(
+            {"resolved": True, "value": 1.5})
+        return reg
+
+    def test_no_baseline_while_the_band_is_provisional(self):
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self.reg, "go")
+        self.assertEqual(
+            cm.exception.key,
+            "no_baseline_can_be_derived_while_the_band_is_provisional")
+
+    def test_a_runtime_without_exactly_two_baseline_runs_is_refused(self):
+        self._run("b1", "go", [1.0] * 10)
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(cm.exception.key,
+                         "a_runtime_does_not_have_its_two_baseline_runs")
+
+    def test_an_unsteady_baseline_run_stops_the_derivation(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 6 + [1.0, 3.0, 1.0, 3.0])
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(step=0.05), "go")
+        self.assertEqual(
+            cm.exception.key,
+            "a_baseline_run_is_not_steady_over_its_selected_window")
+
+    def test_a_steady_pair_derives_both_figures(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 10)
+        d = records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(sorted(d["runs"]), ["b1", "b2"])
+        self.assertEqual(d["sample_count"], 8)
+        self.assertAlmostEqual(d["p95_latency_ms"], 1.0)
+
+    def test_tuning_runs_are_never_used_as_baseline_runs(self):
+        self._run("t1", "go", [1.0] * 10, kind="tuning-run")
+        self._run("t2", "go", [1.0] * 10, kind="tuning-run")
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(cm.exception.key,
+                         "a_runtime_does_not_have_its_two_baseline_runs")
+
+    def test_a_half_written_thresholds_file_is_refused(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 10)
+        d = records.derive_baseline(self._resolved(), "go")
+        path = os.path.join(self.dir, "partial.yaml")
+        with open(path, "w") as fh:
+            fh.write("warmBaseline:\n  p95LatencyMs: 1.0\n")
+        with self.assertRaises(records.Refusal) as cm:
+            records.apply_baseline(path, d, self._resolved())
+        self.assertEqual(cm.exception.key,
+                         "the_thresholds_file_was_not_fully_updated")
+
 class TheBoundaryBinding(unittest.TestCase):
     def test_the_canonical_form_is_whole_microseconds(self):
         self.assertEqual(records.canonical_boundaries([0.00005, 0.001, 10]),
@@ -337,6 +524,7 @@ class VerifyingABaselineReadsTheRecords(unittest.TestCase):
             os.makedirs(d)
             with open(os.path.join(d, "run.json"), "w") as fh:
                 json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                            "mode": "bootstrap",
                            "conditions": "runtime-go,rate-200,cpu-limit-250m",
                            "image_digest": "sha256:abc"}, fh)
@@ -516,6 +704,7 @@ class VerifyingABaselineReadsTheRecords(unittest.TestCase):
     def test_a_run_taken_at_another_rate_is_refused(self):
         with open(os.path.join(self.dir, "r3", "run.json"), "w") as fh:
             json.dump({"offered_rate": 350, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                        "mode": "bootstrap", "image_digest": "sha256:abc"}, fh)
         with self.assertRaises(records.Refusal) as cm:
             records.verify_baseline(self.baseline(),
@@ -592,6 +781,7 @@ class EveryRecordLevelDisagreementIsRefused(unittest.TestCase):
             os.makedirs(d)
             with open(os.path.join(d, "run.json"), "w") as fh:
                 json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                            "mode": "bootstrap",
                            "conditions": "runtime-go,rate-200,cpu-limit-250m",
                            "image_digest": "sha256:abc"}, fh)
@@ -887,6 +1077,7 @@ class TheAntiRetrofitGuard(unittest.TestCase):
         os.makedirs(d)
         with open(os.path.join(d, "run.json"), "w") as fh:
             json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                        "mode": "bootstrap", "image_digest": "sha256:abc",
                        "conditions": "runtime-%s,rate-200" % runtime}, fh)
         series = [1.0] * 6 + [1.0, spike, spike, spike]
@@ -1013,7 +1204,8 @@ class TheAntiRetrofitGuard(unittest.TestCase):
         d = os.path.join(self.dir, "nameless")
         os.makedirs(d)
         with open(os.path.join(d, "run.json"), "w") as fh:
-            json.dump({"offered_rate": 200, "conditions": "rate-200"}, fh)
+            json.dump({"offered_rate": 200, "replicas_from": 1,
+                       "replicas_to": 1, "conditions": "rate-200"}, fh)
         with self.assertRaises(records.Refusal) as cm:
             records.run_runtime("nameless")
         self.assertEqual(cm.exception.key, "a_named_run_declares_no_runtime")
@@ -1034,6 +1226,7 @@ class TheBandIsPerRuntime(unittest.TestCase):
             os.makedirs(d)
             with open(os.path.join(d, "run.json"), "w") as fh:
                 json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                            "mode": "bootstrap", "image_digest": "sha256:abc",
                            "conditions": "runtime-%s,rate-200" % runtime}, fh)
             with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
@@ -1155,6 +1348,7 @@ class RegisteringTheBand(unittest.TestCase):
             conds += ",tuning-run,band-fitting-only"
         with open(os.path.join(d, "run.json"), "w") as fh:
             json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                        "mode": "bootstrap", "image_digest": "sha256:abc",
                        "conditions": conds}, fh)
         with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:

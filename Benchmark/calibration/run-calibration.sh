@@ -95,7 +95,7 @@ shift 2 2>/dev/null || true
 RATE=""
 DURATION=""
 INTERVAL=""
-FROM=2
+FROM=""        # per-mode default: bootstrap 1, scale 2 (set below)
 TO=3
 SETTLE=30
 REPEAT=1
@@ -135,8 +135,27 @@ java | node | python) IMAGE="cloudbench/catalog-$RUNTIME:dev" ;;
 *) die "runtime must be go|java|node|python (got \"$RUNTIME\")" ;;
 esac
 case "$MODE" in
-bootstrap) [ -n "$DURATION" ] || DURATION=4m ;;
+bootstrap)
+        [ -n "$DURATION" ] || DURATION=4m
+        # ONE pod carrying the whole offered rate: the registered reference
+        # condition is 200 req/s PER POD (calibration/records.json), and a
+        # bootstrap run is what measures a single pod's baseline.
+        #
+        # The default is per MODE because commit a5a5e96 raised the GLOBAL
+        # default from 1 to 2 to settle Finding 5 -- correct for a scale run,
+        # where two warm pods are what gives `warmjudge` AuthorityMedian --
+        # and every bootstrap run after it silently split its rate in two.
+        # Measured on the 2026-12-22 tuning runs: per-pod load was 99.0 and
+        # 102.5 req/s against a registered 200, and since the recorder writes
+        # one row per pod per round, 3,063 of 3,063 selected-window
+        # transitions compared two pods at one instant instead of one pod
+        # across time. Refused rather than warned about: such a run looks
+        # ordinary in every field a reader checks.
+        [ -n "$FROM" ] || FROM=1
+        [ "$FROM" = "1" ] || die "a bootstrap run must be --from 1 (got $FROM): the registered reference condition is ONE pod carrying the whole offered rate, so at $FROM replicas each pod receives only a share of --rate, and the recorder's one-row-per-pod-per-round series would interleave $FROM pods so that every adjacent pair is two pods at one instant rather than one pod across time"
+        ;;
 scale)
+        [ -n "$FROM" ] || FROM=2
         # Per-runtime default, because the window is now per runtime
         # (Finding 13) and a scale run has to outlast window + the
         # newcomer's warm-up + the 30s sustained confirmation, with
@@ -228,6 +247,14 @@ kubectl -n "$NS" patch "deployment/$SERVICE" --type=strategic -p "$(cat <<PATCH
 {"spec":{"template":{"spec":{"containers":[{"name":"$SERVICE","image":"$IMAGE","livenessProbe":{"initialDelaySeconds":$LIVENESS_DELAY,"failureThreshold":$LIVENESS_FAILURES}}]}}}}
 PATCH
 )" >/dev/null || die "patch (image + liveness runway) failed"
+# A FRESH pod for every run. Without this, a repeat whose image and liveness
+# patch are unchanged is a no-op rollout: `rollout status` returns at once
+# with the SAME pods, so two "independent" repeats are repeated measures of
+# one process rather than two realisations. Measured on the 2026-12-22 tuning
+# runs: r1 and r2 shared one pod pair and r3 and r4 another, so four runs per
+# runtime were two pod instantiations, which is why a per-run spread could
+# not be read as run-to-run variation.
+kubectl -n "$NS" rollout restart "deployment/$SERVICE" >/dev/null || die "rollout restart failed"
 kubectl -n "$NS" rollout status "deployment/$SERVICE" --timeout=420s >/dev/null || die "rollout did not complete"
 READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyReplicas}')"
 [ "$READY" = "$FROM" ] || die "expected $FROM ready replicas, got ${READY:-0}"

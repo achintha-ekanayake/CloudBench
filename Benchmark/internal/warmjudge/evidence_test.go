@@ -73,7 +73,9 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 	// windows pooled, which is the figure calibration/runs/README.md records
 	// for the real 2026-10-27 runs. A verifier recomputing the RUN TOTAL
 	// would want 480 here and refuse the truthful baseline.
+	one := 1
 	rec := RunRecord{OfferedRate: 200, CPULimit: "250m", Mode: "bootstrap",
+		ReplicasFrom: &one, ReplicasTo: &one, DistinctPods: 1,
 		ImageDigest: "sha256:abc", Runtime: "go", ComparableSamples: 240}
 	return th, ctx, stubResolver{recs: map[string]RunRecord{"r2": rec, "r3": rec}}
 }
@@ -466,5 +468,61 @@ func TestRuntimeFromConditions(t *testing.T) {
 		if got := runtimeFromConditions(in); got != want {
 			t.Errorf("runtimeFromConditions(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The 2026-12-22 experimental discrepancy, as a regression on the Go side.
+// Sixteen runs were taken at two replicas sharing the offered rate, so per-pod
+// load was ~100 req/s against a registered 200 while every field a reader
+// checks still said 200.
+func TestVerifyEvidence_RefusesARunTakenOnMoreThanOnePod(t *testing.T) {
+	th, ctx, res := agreeing(t)
+	two := 2
+	stub := res
+	for id, rec := range stub.recs {
+		rec.ReplicasFrom, rec.ReplicasTo = &two, &two
+		stub.recs[id] = rec
+	}
+	err := th.VerifyEvidence(ctx, stub)
+	if err == nil {
+		t.Fatal("a two-replica run was accepted as a single-pod baseline")
+	}
+	if !strings.Contains(err.Error(), "two pods at one instant") {
+		t.Errorf("refusal %q does not explain the interleaving", err)
+	}
+	if !strings.Contains(err.Error(), "100") {
+		t.Errorf("refusal %q does not state the actual per-pod rate", err)
+	}
+}
+
+func TestVerifyEvidence_RefusesAnAbsentReplicaCount(t *testing.T) {
+	// Required with no default: the offered rate equals the per-pod rate only
+	// at one replica, so an absent count must not read as one pod.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.ReplicasFrom, rec.ReplicasTo = nil, nil
+		stub.recs[id] = rec
+	}
+	if err := th.VerifyEvidence(ctx, stub); err == nil {
+		t.Fatal("a run with no replica count was accepted")
+	} else if !strings.Contains(err.Error(), "refuses rather than being assumed") {
+		t.Errorf("refusal %q does not say an absent count refuses", err)
+	}
+}
+
+func TestVerifyEvidence_RefusesAnInterleavedSeries(t *testing.T) {
+	// Belt and braces: even at a declared single replica, a series carrying
+	// more than one pod is between-pod dispersion.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.DistinctPods = 2
+		stub.recs[id] = rec
+	}
+	if err := th.VerifyEvidence(ctx, stub); err == nil {
+		t.Fatal("an interleaved series was accepted")
+	} else if !strings.Contains(err.Error(), "between-pod dispersion") {
+		t.Errorf("refusal %q does not name the defect", err)
 	}
 }
