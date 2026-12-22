@@ -212,6 +212,22 @@ TUNING_RUNS_PER_RUNTIME = 2
 BAND_MARGIN = 1.5
 
 def steady_state_selection():
+    sel = _steady_state_selection()
+    # The fitted bands are merged in from their own committed artifact rather
+    # than built here, so regenerating records.json cannot wipe a band. The
+    # merge is narrow on purpose: only the four fields --register-band writes.
+    fit = load_band_fit()
+    if fit:
+        for k in ("resolved", "value", "fitted_from",
+                  "fitted_values_per_runtime", "fit_detail"):
+            if k in fit:
+                sel["gate"]["band"][k] = fit[k]
+        if fit.get("barred_run_ids") is not None:
+            sel["tuning_run_bar"]["barred_run_ids"] = fit["barred_run_ids"]
+    return sel
+
+
+def _steady_state_selection():
     return {
         "rule": {
             "id": "last_fraction_of_comparable_samples",
@@ -781,6 +797,173 @@ def fit_band_across(run_series, margin):
     }
 
 
+def _pooled_window(run_ids, key):
+    """The pooled selected windows of several runs, for one sample field.
+
+    Pooled by concatenation, each run contributing its OWN last 40% -- which
+    is what `the two runs that pool into one baseline each contribute their
+    own last 40%` means, and what reproduces the committed baselines: the two
+    2026-10-27 Go runs pool to exactly 192 samples and their mean
+    servedRatePerCPU is 3505.1644, which go.yaml states as 3505.2."""
+    out = []
+    for run_id in sorted(run_ids):
+        series = _comparable_series(run_id, key)
+        out.extend(select_window(series)[1])
+    return out
+
+
+def derive_baseline(registered, runtime):
+    """Derive one runtime's warm baseline from its two baseline runs.
+
+    Computes, never accepts: both figures are the MEAN of the pooled selected
+    window, the convention the committed baselines were produced under and
+    which this reproduces exactly. The steadiness gate is applied to each run
+    first, and a run that fails it stops the derivation -- the run is re-run,
+    the band is not widened and the window is not re-selected.
+    """
+    band_block = registered["steady_state_selection"]["gate"]["band"]
+    if not band_block.get("resolved"):
+        raise Refusal(
+            "no_baseline_can_be_derived_while_the_band_is_provisional",
+            "the steadiness band carries no value, so no run's window can be "
+            "judged steady and no baseline may be stamped valid")
+    bands = band_block.get("fitted_values_per_runtime") or {}
+    if runtime not in bands:
+        raise Refusal(
+            "no_band_is_registered_for_this_runtime",
+            "runtime %r has no band of its own, and another runtime's band is "
+            "NOT a substitute" % runtime)
+    band = bands[runtime]
+    barred = set((registered["steady_state_selection"]["tuning_run_bar"]
+                  ["barred_run_ids"]) or [])
+    ratified = registered["reference_load"][
+        "value_per_pod_requests_per_second"]
+
+    candidates = []
+    for run_id in sorted(os.listdir(RUNS)):
+        if not os.path.isfile(os.path.join(RUNS, run_id, "run.json")):
+            continue
+        if run_id in barred:
+            continue
+        rec = _run_record(run_id)
+        if rec.get("mode") != "bootstrap" or rec.get("offered_rate") != ratified:
+            continue
+        conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+        if "tuning-run" in conds or "baseline-run" not in conds:
+            continue
+        if run_runtime(run_id) != runtime:
+            continue
+        candidates.append(run_id)
+
+    if len(candidates) != 2:
+        raise Refusal(
+            "a_runtime_does_not_have_its_two_baseline_runs",
+            "runtime %r has %d run(s) declaring `baseline-run` at the "
+            "ratified load and outside the tuning bar (%r); a baseline pools "
+            "exactly two" % (runtime, len(candidates), candidates))
+
+    gate = {}
+    for run_id in candidates:
+        v = steadiness(_comparable_series(run_id), band)
+        gate[run_id] = v
+        if not v["passes"]:
+            raise Refusal(
+                "a_baseline_run_is_not_steady_over_its_selected_window",
+                "run %r: %s (band %.6g). The run is re-run; the band is NOT "
+                "widened and the window is NOT re-selected"
+                % (run_id, v["why"], band))
+
+    p95 = _pooled_window(candidates, "p95_latency_ms")
+    rate = _pooled_window(candidates, "served_rate_per_cpu")
+    rec0 = _run_record(candidates[0])
+    return {
+        "runtime": runtime,
+        "runs": candidates,
+        "band": band,
+        "gate": gate,
+        "sample_count": len(p95),
+        "p95_latency_ms": round(sum(p95) / len(p95), 4),
+        "served_rate_per_cpu": round(sum(rate) / len(rate), 1),
+        "image_digest": rec0.get("image_digest"),
+        "cpu_limit": rec0.get("cpu_limit"),
+        "per_pod_rate": ratified,
+    }
+
+
+def discover_tuning_runs():
+    """Every run whose OWN record declares it a tuning run, grouped by
+    runtime. Read from the records rather than passed on a command line, so a
+    run cannot be quietly included or excluded by whoever types the command."""
+    found = {}
+    if not os.path.isdir(RUNS):
+        return found
+    for run_id in sorted(os.listdir(RUNS)):
+        path = os.path.join(RUNS, run_id, "run.json")
+        if not os.path.isfile(path):
+            continue
+        with open(path) as fh:
+            rec = json.load(fh)
+        conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+        if "tuning-run" not in conds:
+            continue
+        found.setdefault(run_runtime(run_id), []).append(run_id)
+    return found
+
+
+def register_band(registered):
+    """Fit every runtime's band from its own tuning runs and return the fit.
+
+    The values are COMPUTED here and never typed. A band reaches the record
+    only through this path, and the guard then recomputes it on every gate
+    run, so the only way to change a band is to change the runs it is fitted
+    from."""
+    if registered["steady_state_selection"]["gate"]["band"].get("resolved"):
+        raise Refusal(
+            "the_band_is_already_registered",
+            "a band is already fitted and registered. Re-fitting it is how a "
+            "band gets widened to clear a baseline run that failed the gate, "
+            "which is the retrofit this record forbids. If the band must "
+            "genuinely change, delete band.json in a commit that says why, so "
+            "the change is visible rather than silent")
+    proc = (registered["steady_state_selection"]["gate"]
+            ["band_fitting_procedure"])
+    margin = proc["margin"]["value"]
+    discovered = discover_tuning_runs()
+    if not discovered:
+        raise Refusal(
+            "no_tuning_run_declares_itself",
+            "no run under calibration/runs declares `tuning-run` among its "
+            "conditions, so there is nothing to fit a band from")
+    per_runtime, detail, fitted_from = {}, {}, []
+    for runtime, runs in sorted(discovered.items()):
+        series = {r: _comparable_series(r) for r in runs}
+        fit = fit_band_across(series, margin)
+        per_runtime[runtime] = fit["band"]
+        detail[runtime] = {
+            "runs": sorted(runs),
+            "observed_maxima": fit["observed_maxima"],
+            "combined_max": fit["combined_max"],
+            "spread_absolute": fit["spread_absolute"],
+            "spread_relative": fit["spread_relative"],
+            "band": fit["band"],
+        }
+        fitted_from.extend(sorted(runs))
+    return {
+        "resolved": True,
+        # The single `value` is the TIGHTEST of the four, kept only so a
+        # reader of one number is not misled into thinking it governs: the
+        # gate reads fitted_values_per_runtime and nothing else.
+        "value": min(per_runtime.values()),
+        "fitted_values_per_runtime": per_runtime,
+        "fitted_from": sorted(fitted_from),
+        "fit_detail": detail,
+        # Every run the band was fitted from is barred from every published
+        # baseline, in the same write that registers the band -- not in a
+        # later step somebody could forget.
+        "barred_run_ids": sorted(fitted_from),
+    }
+
+
 def verify_band_provenance(registered):
     """THE ANTI-RETROFIT GUARD.
 
@@ -914,6 +1097,18 @@ def verify_registration(registered):
 
 GO_BUCKETS = os.path.join(REPO, "internal", "metricsmw", "metricsmw.go")
 
+# The fitted bands live in their own committed artifact, read back by build().
+# Without this, regenerating records.json would silently WIPE a fitted band --
+# and a band that vanishes on --write is a band nobody can rely on.
+BAND_FIT = os.path.join(HERE, "band.json")
+
+
+def load_band_fit():
+    if not os.path.isfile(BAND_FIT):
+        return None
+    with open(BAND_FIT) as fh:
+        return json.load(fh)
+
 
 def canonical_boundaries(seconds):
     micros = []
@@ -1010,7 +1205,7 @@ def _run_record(run_id):
         return json.load(fh)
 
 
-def _comparable_series(run_id):
+def _comparable_series(run_id, key="p95_latency_ms"):
     """The run's comparable p95 samples, in order. The series the selection
     rule is applied to and the steadiness gate is measured over."""
     _check_run_id(run_id)
@@ -1040,8 +1235,16 @@ def _comparable_series(run_id):
                 p95 = row.get("p95_latency_ms")
                 if rate is None or p95 is None:
                     continue
+                # Comparability is defined by BOTH signals, whichever field
+                # is being read, so the selected window is the same set of
+                # samples for p95 and for served rate. Defining it per field
+                # would let the two figures of one baseline come from two
+                # different windows.
                 if rate > 0 and p95 >= 0:
-                    series.append(p95)
+                    value = row.get(key)
+                    if value is None:
+                        continue
+                    series.append(value)
     return series
 
 
@@ -1585,6 +1788,11 @@ def main(argv=None):
                          "it writes nothing, because a band reaches the "
                          "record through --write with the run named in "
                          "`fitted_from`, where the guard recomputes it.")
+    ap.add_argument("--register-band", action="store_true",
+                    help="fit every runtime's band from its own declared "
+                         "tuning runs, write band.json, and bar those runs "
+                         "from every published baseline. Refuses if a band "
+                         "is already registered.")
     ap.add_argument("--verify-baseline", metavar="THRESHOLDS",
                     help="verify one threshold file's validity claim against "
                          "the calibration records it names")
@@ -1600,6 +1808,33 @@ def main(argv=None):
             fh.write(render(registered))
         print("wrote records.json and RECORDS.md (%s)"
               % registered["registration"]["content_sha256"][:12])
+        return 0
+
+    if args.register_band:
+        with open(ARTIFACT) as fh:
+            registered = json.load(fh)
+        try:
+            fit = register_band(registered)
+        except Refusal as exc:
+            print("REFUSED %s" % exc.key, file=sys.stderr)
+            print("        %s" % exc.detail, file=sys.stderr)
+            return 1
+        with open(BAND_FIT, "w") as fh:
+            fh.write(json.dumps(fit, indent=2, sort_keys=True,
+                                ensure_ascii=False) + "\n")
+        for runtime, d in sorted(fit["fit_detail"].items()):
+            print("%-8s band %.6g  (max %.6g x %s)"
+                  % (runtime, d["band"], d["combined_max"], BAND_MARGIN))
+            for r, m in sorted(d["observed_maxima"].items()):
+                print("           %-44s max %.6g" % (r, m))
+            print("           spread between the two runs: %.6g absolute, "
+                  "%s relative"
+                  % (d["spread_absolute"],
+                     "n/a" if d["spread_relative"] is None
+                     else "%.3g" % d["spread_relative"]))
+        print()
+        print("wrote band.json. Run --write to fold it into records.json, "
+              "then make verify to recompute it.")
         return 0
 
     if args.fit_band:
