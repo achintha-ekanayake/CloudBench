@@ -51,8 +51,19 @@ MANIFEST = os.path.join(GOLDEN, "expected.json")
 RUNNER = os.path.join(BENCHMARK, "cmd", "profile-runner", "main.go")
 
 # The tools of this component that are held to "reads nothing under cmd/".
+#
+# Every committed tool belongs here, and the omission has recurred: Story 9.6's
+# `extract.py` and Story 9.7's `generate.py` both shipped unswept by this guard
+# because nobody added them. Story 9.9 adds all three at once -- its own
+# `compile.py` included, with NO exception granted. The compiler is the one
+# place the scenario and profile representations meet, but it needs no path
+# under the runner's directory to do that: the floor definitions live in
+# `trace-replay/`, and only `test_compile.py` parses the runner's source for
+# its json tags, which this guard never sweeps because test files are not
+# committed tools. So the guard stays strictly stronger than before rather than
+# gaining its first hole.
 COMMITTED_TOOLS = ("scenario_schema.py", "characterize.py", "vocabulary.py",
-                   "criteria.py")
+                   "criteria.py", "extract.py", "generate.py", "compile.py")
 
 
 def read(path):
@@ -1347,8 +1358,11 @@ class Independence(unittest.TestCase):
             for needle in ('"cmd/', "'cmd/", 'cmd", ', '"cmd"'):
                 self.assertNotIn(
                     needle, source,
-                    "%s references a path under cmd/. The compiler is the one "
-                    "place the two representations meet" % name)
+                    "%s references a path under cmd/. No committed tool of "
+                    "this component holds such a path and none is excepted -- "
+                    "the compiler meets the profile representation through the "
+                    "bytes it emits, not by reading the runner's source, and "
+                    "only test_compile.py parses that source" % name)
 
     def test_no_tool_in_the_repository_writes_the_manifest(self):
         result = subprocess.run(

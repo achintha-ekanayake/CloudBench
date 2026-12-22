@@ -26,7 +26,8 @@ own files rather than against fixtures copied in here:
     VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
     SCHEMA.md and scenario-schema.json, EXTRACTION.md and the committed
     candidate records under extraction/, FITS.md and the committed fit
-    records under fits/, the golden vectors, the two dataset documents, and
+    records under fits/, the golden vectors together with the expected
+    compiled profile committed beside them, the two dataset documents, and
     the Datasets/ comment block of .gitignore. The registered artifacts, the
     candidate records, the fit records and the vectors are checked as well as
     the documents, because a term that reaches one of those reaches every
@@ -450,9 +451,14 @@ def check_must_stay_ignored(entries, tracked=None):
 # Every suite file check-profiles must actually invoke. A suite wired into
 # nothing is green and unrun, which this repo has shipped before: four sibling
 # targets printed a skip notice and then failed with error 127 for months.
+# Every suite `check-profiles` must run. All of them, not the five this list
+# held until Story 9.9: the only assertion that the recipe runs a given suite
+# lives inside that suite, so a name missing here means deleting its line from
+# the recipe leaves the gate green while those tests never run again.
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
                    "test_vocabulary.py", "test_criteria.py",
-                   "test_scenario_schema.py")
+                   "test_scenario_schema.py", "test_extract.py",
+                   "test_generate.py", "test_compile.py")
 
 
 def check_make_wiring(makefile_text):
@@ -785,16 +791,28 @@ class RepositoryState(unittest.TestCase):
         reaches one reaches every consumer of the schema. The directory is
         swept rather than a named list, so a vector added later is covered
         without anyone remembering to add it here.
+
+        EVERY file, with no suffix filter at all. The filter was `.json` until
+        Story 9.9 committed the hand-written expected PROFILE here, which it
+        let escape the sweep entirely; widening it to `.json` and `.yaml` only
+        moved the hole to `.yml` and to a file with no extension. A sweep whose
+        docstring promises that a later file is covered without anyone
+        remembering has to read the directory, not a list of endings.
         """
         self.assertTrue(os.path.isdir(GOLDEN_DIR),
                         "profiles/golden/ does not exist, so the golden "
                         "vectors are held to nothing. Build them with "
                         "profiles/scenario_schema.py's story")
         names = sorted(n for n in os.listdir(GOLDEN_DIR)
-                       if n.endswith(".json"))
+                       if os.path.isfile(os.path.join(GOLDEN_DIR, n)))
         self.assertTrue(names, "profiles/golden/ holds no vectors")
         self.assertIn("expected.json", names,
                       "the hand-written manifest is not committed")
+        self.assertTrue(
+            [n for n in names if n.endswith(".yaml")],
+            "no expected profile is committed under profiles/golden/, so the "
+            "compiler's byte-identity pin is held to nothing. Build it with "
+            "profiles/compile.py's story")
         errors = []
         for name in names:
             errors += check_no_autoscaler_terms(
