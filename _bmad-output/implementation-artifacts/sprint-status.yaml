@@ -112,7 +112,7 @@ development_status:
   9-10-replay-fidelity-check-on-a-live-cluster: backlog
   9-11-corpus-discriminability-check: backlog
   9-12-freeze-the-first-three-sets: backlog
-  9-13-family-classification-rules: in-progress
+  9-13-family-classification-rules: done
   9-14-scenario-emission-from-candidate-records: backlog
   epic-9-retrospective: optional
 
