@@ -104,10 +104,20 @@ Three of those are not obvious and each was forced by a measurement:
   highest rate a JVM pod sustains at 250m before it saturates (measured:
   150 and 200 req/s clean, 250 req/s achieves only 201). Go, Node and
   Python use 0.056, 0.061 and 0.142 of 0.25 cores there. A higher rate
-  buys nothing: at every rate the JVM survives, all four runtimes'
-  latencies fall inside `internal/metricsmw`'s first histogram bucket, so
-  p95 carries no signal and warm detection rests on served-rate-per-CPU
-  regardless.
+  buys nothing on CPU grounds.
+  **Corrected 2026-12-22 (Story 10.1/10.2, `spec-calibration-records`).**
+  This bullet used to end "all four runtimes' latencies fall inside
+  `internal/metricsmw`'s first histogram bucket, so p95 carries no signal
+  and warm detection rests on served-rate-per-CPU regardless." The first
+  clause was true and is now fixed: the boundaries reach 0.05ms, and
+  catalog's measured p95 at this rate is 0.4617ms rather than the 4.75ms
+  artifact. **The second clause still holds, but for a different reason** --
+  the shipped `warmBaseline.p95LatencyMs` figures are themselves the old
+  artifact, so the latency half of a warm verdict passes anything at or
+  below 4.9875ms and still decides nothing. It decides nothing *because the
+  baseline is stale*, no longer *because the metric cannot resolve*. Warm
+  detection therefore continues to rest on served-rate-per-CPU until
+  Story 10.4 re-measures the baselines.
 - **The widened liveness runway** lets a *cold* JVM reach Ready while load
   flows, which every scale run needs. It does not save a *saturated* one:
   the field that fails is `timeoutSeconds`, which this chart's three-key
@@ -203,9 +213,16 @@ automatically, where only a human reading the series had caught it.
 accepted runs and reads the ramp off them: capacity(t) is the newcomer's
 served-rate-per-CPU as a fraction of the median of the warm pods beside it,
 sampled from its own Ready instant, which is exactly what the dial's `cpu`
-knob moves. Nothing is fitted. Only `cpu` gets a ramp -- p95 latency at this
-rate sits inside `metricsmw`'s first histogram bucket, so there is no
-measured request-time curve and inventing one is what CAP-8 forbids.
+knob moves. Nothing is fitted. Only `cpu` gets a ramp, and **the reason
+changed on 2026-12-22 without the conclusion changing** (Story 10.1/10.2):
+p95 latency at this rate no longer sits inside the first histogram bucket --
+the boundaries now reach 0.05ms and catalog measures 0.4617ms -- but no
+run has yet been taken *under the new resolution*, so there is still no
+measured request-time curve, and inventing one is what CAP-8 forbids. The
+ramp becomes derivable once Story 10.4 measures a baseline at the ratified
+reference load; deriving it from the retained runs is not possible, because
+those runs recorded only the interpolated p95 and resolution lost at write
+time cannot be recovered at read time.
 
 **Which runs may be cited is `runs/citable.txt`, not a glob.** Deriving by
 filename pattern silently pooled four superseded runs on the first attempt

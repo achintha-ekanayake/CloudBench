@@ -70,7 +70,7 @@ DOMAIN_ROUTE='route="GET /catalog/{id}"'
 # carry the newline) and the cache-hit body (which must be the cached
 # string and nothing else, with no newline added).
 NOT_FOUND_BODY='{"error":"product \"nope\" not found"}'
-EXPECTED_BUCKETS="+Inf 0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 10 2.5 5"
+EXPECTED_BUCKETS="+Inf 0.0001 0.00025 0.0005 0.001 0.0025 0.005 0.01 0.025 0.05 0.1 0.25 0.5 1 10 2.5 5 5e-05"
 
 PASSED=0
 FAILED=0
@@ -386,7 +386,7 @@ row_scrape() {
                 bad "CPUSeconds is non-zero" "got [$(metric_sum process_cpu_seconds_total)]"
         fi
 
-        check_eq "histogram buckets are client_golang's 11 defaults" "$EXPECTED_BUCKETS" "$(bucket_bounds)"
+        check_eq "histogram buckets match internal/metricsmw (17 + Inf)" "$EXPECTED_BUCKETS" "$(bucket_bounds)"
 
         local family
         for family in cloudbench_requests_offered_total cloudbench_requests_served_total; do

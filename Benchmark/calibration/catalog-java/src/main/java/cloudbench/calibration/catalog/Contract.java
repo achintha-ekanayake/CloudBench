@@ -40,10 +40,21 @@ final class Contract {
     static final int SHUTDOWN_TIMEOUT_SECONDS = 10;
 
     /**
-     * client_golang's 11 default bucket boundaries, pinned so quantiles
-     * are comparable across the four runtimes.
+     * internal/metricsmw's bucket boundaries, pinned so quantiles are
+     * comparable across the four runtimes. The sub-millisecond half was
+     * added by Story 10.1 (spec-calibration-records, 2026-12-22): the
+     * previous eleven were client_golang's defaults, whose 5ms floor sat
+     * ABOVE this service's whole latency distribution, so every runtime's
+     * p95 interpolated to ~4.75ms whatever it did. Measured at the ratified
+     * 200 req/s, catalog's mean is 0.1294ms. CHANGE ALL FOUR RUNTIMES AND
+     * conformance.sh's EXPECTED_BUCKETS TOGETHER -- test_calibration.py's
+     * HistogramBucketsAgreeAcrossEveryRuntime fails otherwise, which is how
+     * the drift this comment used to permit was found.
      */
-    static final double[] BUCKETS = {0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10};
+    static final double[] BUCKETS = {
+        0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025,
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10
+    };
 
     /** internal/domain/catalog.CacheKey. */
     static String cacheKey(String productId) {
