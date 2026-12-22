@@ -698,6 +698,41 @@ func TestQuantileFromBucketDeltas(t *testing.T) {
 			later:   map[float64]float64{0.005: 50, 0.01: 100, math.Inf(1): 100},
 			want:    9.5,
 		},
+		{
+			// Story 10.1 (spec-calibration-records). THE SAME underlying
+			// latency read through the OLD default boundaries, whose floor
+			// was 5ms. On the live cluster at the ratified 200 req/s
+			// reference load, catalog's mean was 0.1294ms and every one of
+			// its 12,199 observations sat in this first bucket -- so the
+			// quantile is an interpolation across (0, 5ms] and returns
+			// 0 + 5ms*0.95 regardless of what the service actually did.
+			// This case pins the ARTIFACT, so the pair below demonstrates
+			// what the resolution change bought rather than asserting the
+			// new reading in isolation.
+			name:    "a sub-millisecond distribution read through the old 5ms floor is an artifact",
+			earlier: map[float64]float64{0.005: 0, 0.01: 0, 0.025: 0, math.Inf(1): 0},
+			later:   map[float64]float64{0.005: 1000, 0.01: 1000, 0.025: 1000, math.Inf(1): 1000},
+			want:    4.75,
+		},
+		{
+			// The same 1000 sub-millisecond requests, read through the
+			// boundaries metricsmw now carries. 950 of them (the p95 rank)
+			// fall at or below 0.25ms, so the walk crosses in the
+			// (0.1ms, 0.25ms] bucket and resolves to 0.25ms -- NINETEEN
+			// times lower than the 4.75ms the same distribution reported
+			// above. That gap is the defect AD-29 step 2 was blocked on:
+			// AD-25 derives the SLO threshold from this histogram's normal
+			// range, and the old floor sat above the entire distribution.
+			//
+			// quantileFromBucketDeltas itself is unchanged and boundary
+			// AGNOSTIC -- it sorts whatever upper bounds the exposition
+			// carries. This pair is what proves that, by feeding it both
+			// boundary sets and showing only the input moved.
+			name:    "the same distribution read through the new sub-millisecond boundaries resolves",
+			earlier: map[float64]float64{0.00005: 0, 0.0001: 0, 0.00025: 0, 0.0005: 0, 0.005: 0, math.Inf(1): 0},
+			later:   map[float64]float64{0.00005: 0, 0.0001: 300, 0.00025: 950, 0.0005: 1000, 0.005: 1000, math.Inf(1): 1000},
+			want:    0.25,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

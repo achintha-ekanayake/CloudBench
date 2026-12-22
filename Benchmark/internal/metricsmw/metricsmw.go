@@ -48,9 +48,51 @@ var (
 	requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "cloudbench_request_duration_seconds",
 		Help: "Observed request duration in seconds for a domain service, labeled by service and route.",
-		// Default bucket boundaries (5ms-10s range, AD-4/ARCHITECTURE-SPINE.md
-		// 2026-09-16 note) -- sufficient resolution for this benchmark's
-		// millisecond-scale SLOs, no custom tuning needed.
+		// Bucket boundaries: the Prometheus default decade pattern (1, 2.5, 5)
+		// extended TWO DECADES DOWN, from a 5ms floor to a 0.05ms floor. Every
+		// default boundary is preserved, so a figure recorded under the old
+		// buckets stays directly comparable at its own resolution -- which is
+		// what lets Story 10.2 compare old and new rather than restart.
+		//
+		// WHY THIS CHANGED (Story 10.1, spec-calibration-records, 2026-12-22).
+		// The previous comment claimed the defaults gave "sufficient resolution
+		// for this benchmark's millisecond-scale SLOs". Two measurements
+		// falsified that and a third quantified it:
+		//
+		//   - Calibration, 2026-10-27: 94,594 of 94,597 observations fell in
+		//     the first (le=0.005) bucket, so histogram_quantile interpolated
+		//     and p95 read ~4.75ms whatever the service did. All four runtimes
+		//     recorded a p95 pinned to that edge, agreeing to three decimals
+		//     because none of them was measured.
+		//   - Conformance, 2026-12-14: p95_ms read 4.75 -> 4.75 -> 4.75 across
+		//     an injected cpu-stress fault and its clear.
+		//   - This story, measured on the live kind cluster at the ratified
+		//     200 req/s reference load, reading sum/count (which carries no
+		//     bucket quantization) per route:
+		//         catalog  GET /catalog/{id}   mean 0.1294 ms  (n=15,990)
+		//         checkout POST /checkout      mean 0.2340 ms  (n=16,808)
+		//         frontend POST /orders        mean 0.7965 ms  (n=18,445)
+		//     Every one of catalog's 12,199 observations sat in the first
+		//     bucket. Latency here is SUB-MILLISECOND -- the mean is ~39x below
+		//     the old floor -- so "millisecond-scale" was wrong about the
+		//     benchmark's own behaviour, not merely about the buckets.
+		//
+		// The boundaries below bracket all three measured means with several
+		// buckets each and put five boundaries across the 0.25-5ms band where
+		// p95 is expected to land. AD-25 derives the SLO threshold from this
+		// histogram's normal RANGE, which is why a floor above the whole
+		// distribution blocked AD-29 step 2 and everything behind it.
+		//
+		// Cardinality, measured rather than estimated (same cluster, same load):
+		// 12 le values x 3 (service, route) pairs = 36 of 62 total TSDB series.
+		// At 18 le values that becomes 54 of 80, +29% on a Prometheus observed
+		// at 4m CPU / 31Mi, and the ingestion allowlist in prometheus-config
+		// already bounds what is kept. Revisit if the route cardinality grows:
+		// the series count is linear in boundaries x routes x scrape targets.
+		Buckets: []float64{
+			0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, // 0.05ms - 2.5ms, new
+			0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, // the defaults, unchanged
+		},
 	}, []string{"service", "route"})
 )
 
