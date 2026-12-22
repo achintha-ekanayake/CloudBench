@@ -642,6 +642,31 @@ its verdict.
 | 41 | `load_source` refuses an unknown trace with `trace_key_resolves_in_no_committed_characterization_record` even when the key *does* resolve and merely has no reader branch (`google-borg`). | `low` — defer | Confirmed. Unreachable via the census, which checks the role first — now asserted by `test_a_context_only_trace_is_refused_before_any_source_is_read`. Pairs with the deferred catch-all-key split. |
 | 42 | The two refusal-key symmetry tests are regexes over `extract.py`'s source text, so they keep the keys and raise sites in step as strings while observing no execution — a declared key whose only raise site is unreachable still passes. | `medium` — defer | Confirmed. This is *why* the tautological `apply_source_floor(…, width, width)` site went unnoticed: key declared, raise site present, regex satisfied. The specific instances are closed by executing the paths; the structural weakness is deferred with a note on what would settle it. |
 
+### Discharges recorded 2026-12-22 (Story 9.7) — additions, nothing above rewritten
+
+Story 9.7 performed work this record assigned forward. Added here rather than
+edited into the rows above, so 9.6's reasoning and its refusal evidence stay
+readable as written.
+
+| What this record assigned | Discharged by | What is left, and to whom |
+|---|---|---|
+| The **schema-hash cascade** — "regenerate `criteria.json` and `CRITERIA.md`, then `scenario-schema.json` and `SCHEMA.md`, then `--stamp` all 49 vectors. Verify the cascade left every vector valid." | **Story 9.7, 2026-12-22.** Decision K revised the schema (the synthetic branch of the self-containment rule, five new refusal keys), moving the schema hash from `f43a2018…` to `95fd5c35…`. All 49 vectors re-stamped; the five new keys hand-authored into `golden/expected.json` as `rows_with_no_file_of_their_own`, preserving that file's hand formatting (32 insertions, 2 deletions). `criteria.json` and `vocabulary.json` did **not** move — 9.7 touched neither declaration — so this cascade was narrower than 9.6's. | Nothing on this item. |
+| **"Do not touch `vocabulary.py`"** — its hash is inside the scenario body and `--stamp` cannot repair that (9.6's decision D2). | **Honoured, not discharged.** 9.7's frozen Never-list repeats the prohibition verbatim and `vocabulary.json`'s hash is unchanged at `2c185c40…`, verified by `test_vocabulary.py`. | **Story 9.13**, unchanged. The ownership sentence and the body-vs-registration asymmetry are still open, and its `deferred-work.md` entry still names 9.13. |
+| Decision I's **characterization correction** (the p90/p99 verdicts and the `tail_dispute` block) and its own cascade into the record hash. | **Story 9.7, 2026-12-22.** `worldcup98`'s record hash moved from `114a010f…` to `75f26b34…`; the 44 golden vectors that name it were re-registered with recomputed body hashes before the schema re-stamp, and all four `extraction/` records plus `EXTRACTION.md` were re-generated because they name both hashes. | Nothing on this item. |
+| 9.6's **finding (c)** — the WorldCup provider-day vs UTC-day axis mismatch. | **Not touched.** 9.7's tuning sub-range is read through `extract.cut_window` on the *provider's* day rows, which is the axis the record declares, so the mismatch is neither hit nor fixed here. | **Story 9.14**, unchanged, still the sole owner. |
+
+One case was added to the schema suite because of this discharge rather than
+despite it: after a migration that re-stamped 49 files, a green `--validate`
+over all of them proves the migration **ran**, not that it still bites. Two
+vectors are deliberately falsified by construction
+(`refuse-edited-after-registration.json`, whose stated hash must be its
+*pre-edit* body's, and `refuse-schema-hash-mismatch.json`, whose schema hash
+must stay 64 zeroes) and the first pass of the migration script blessed both,
+after which each validated clean. They were restored by hand and
+`test_generate.py` now holds the property directly: a falsified body hash is
+still refused `content_hash_mismatch`, and exactly one vector carries a zeroed
+schema hash.
+
 ### `false` / rejected
 
 | # | Finding | Why it does not hold |

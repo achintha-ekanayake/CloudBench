@@ -86,7 +86,7 @@
   "observation_interval_seconds": 10,
   "provenance": {
     "characterization_record": "characterization/worldcup98.json",
-    "characterization_record_sha256": "114a010f1c1858c481ca9bfbefbfcf25f9fa2360f92b5a7a40f977f58ebfe5d5",
+    "characterization_record_sha256": "75f26b349e3231442b7aef9ab40155b2cc7377bfc6c59ef3df024e6c38e24ab4",
     "coverage": {
       "declared_dense": true,
       "gap_buckets": 0,
@@ -120,9 +120,9 @@
     "target_bucket_seconds": 10
   },
   "registration": {
-    "content_sha256": "0a3f7df7aef14687e2aef23dcb340f38496f6529dfcdf305024344d095ec36d8",
+    "content_sha256": "8c38eb1a98d0eaeea85b29a415541489a5385282cfc09777581daf73cf74ce35",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b"
+    "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d"
   },
   "replica_bands": {
     "derived_from": {

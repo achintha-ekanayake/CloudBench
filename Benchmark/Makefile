@@ -183,7 +183,7 @@ test-race: ## Run the Go tests under -race
 	go test -race $(GO_PKGS)
 
 # The five targets below test the Python tools that decide what may be quoted.
-# check-profiles alone runs six suites.
+# check-profiles alone runs seven suites.
 # `go test` never sees them, and a grader that passes everything is
 # indistinguishable from no grader.
 #
@@ -210,8 +210,8 @@ check-conformance: ## Test the E1 judge (a row with no evidence is UNPROVEN)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-conformance: python3 not found, SKIPPED (the E1 tools are unverified in this run)"; exit 0; }; \
 	cd conformance && python3 test_e1.py
 
-check-profiles: ## Test the load-profile invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema and the window extraction
-	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema and the window extraction are unverified in this run)"; exit 0; }; \
+check-profiles: ## Test the load-profile invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction and the synthetic shape generator
+	@command -v python3 >/dev/null 2>&1 || { echo "check-profiles: python3 not found, SKIPPED (the profiles invariants, the characterization tool, the declared vocabulary, the admission criteria, the scenario schema, the window extraction and the synthetic shape generator are unverified in this run)"; exit 0; }; \
 	cd profiles || exit 1; rc=0; \
 	python3 test_profiles.py || rc=1; \
 	python3 test_characterize.py || rc=1; \
@@ -219,4 +219,5 @@ check-profiles: ## Test the load-profile invariants, the characterization tool, 
 	python3 test_criteria.py || rc=1; \
 	python3 test_scenario_schema.py || rc=1; \
 	python3 test_extract.py || rc=1; \
+	python3 test_generate.py || rc=1; \
 	exit $$rc

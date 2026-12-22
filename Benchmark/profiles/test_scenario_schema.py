@@ -1356,8 +1356,12 @@ class Independence(unittest.TestCase):
             cwd=REPO_ROOT, capture_output=True, text=True)
         hits = [h for h in result.stdout.split() if h]
         for hit in hits:
+            # test_generate.py (Story 9.7) only READS the manifest, to grade
+            # that the integrity check still bites after the decision-I/K
+            # re-stamp; its every write goes to a TemporaryDirectory.
             self.assertTrue(
                 hit.endswith(("test_scenario_schema.py", "test_profiles.py",
+                              "test_generate.py",
                               "scenario_schema.py", "README.md", "SCHEMA.md",
                               "scenario-schema.json", "golden/expected.json")),
                 "%s mentions the golden manifest. If it writes it, the "
