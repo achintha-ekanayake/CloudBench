@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: f80d26ce27e6b4405b2b8dafc2780830c41aa933cc11017ab0f766f66bfcfd1a
+    content_sha256: 72a83cd29336b9acfef0c94a92690487a8409c969377bd394dba5cdada042fcf
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -116,6 +116,21 @@ Declared before any tuning run exists, which is the property that makes the band
 
 Runs that were taken, are kept, and may never contribute to a figure.
 
+### 20261222T200804Z-go-bootstrap-r1, moved to calibration/diagnostics/non-citable/ (discovered 2026-12-23)
+
+**RETAINED for auditability, EXCLUDED from the measurement corpus.**
+
+- The directory holds a sample series and NO run record. It was produced by a harness refusal test -- a bootstrap run invoked with --from 2 to check that the new single-pod refusal fires -- and the process was killed before run.json was written, so nothing about it can be attributed: not its rate, its replica count, its image digest or its conditions
+- It is an ATTEMPTED run and not a recording. It is counted as such rather than as a recording, which is the distinction the run-count checks had been conflating
+
+*Root cause:* A CLI validation attempt run against the live cluster rather than against a dry run. The harness writes its sample series as it goes and its run record at the end, so an interrupted invocation always leaves this shape
+
+*Why they are not deleted:* It is held outside runs/ so it cannot reach the measurement corpus, and kept so that the session that produced it can be audited. A directory removed leaves no trace that anything was ever there
+
+*Withdrawn with them:* Nothing. It never contributed to a figure, and it carries no run record from which a figure could have been derived
+
+*On pairwise mean agreement:* Not applicable to this entry
+
 ### the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs (discovered 2026-12-23)
 
 **RETAINED as exploratory evidence, PERMANENTLY EXCLUDED from calibration fitting and from every published baseline.**
@@ -123,6 +138,8 @@ Runs that were taken, are kept, and may never contribute to a figure.
 - The runs were taken at TWO replicas sharing the offered rate, so per-pod load was 99.0 and 102.5 req/s against the registered reference load of 200 req/s PER POD. The offered rate equals the per-pod rate only at one replica, and every field a reader checks still said 200
 - The recorder writes one row per pod per round, so the series interleaves the two pods: 3,063 of 3,063 selected-window transitions compared two different pods at one instant rather than one pod across time. The steadiness figures measured over them are BETWEEN-POD DISPERSION, not within-run steadiness, so the registered criterion was never actually exercised
 - Pods were REUSED between repeats: r1 and r2 shared one pod pair and r3 and r4 another, because a repeat whose image and liveness patch are unchanged is a no-op rollout. Four runs per runtime were therefore two pod instantiations each measured twice, so a spread across them could not be read as run-to-run variation
+
+*How the exclusion is enforced:* By CLASSIFICATION, not by a list of run ids. discover_tuning_runs() asks classify_run() whether each declared tuning run is a valid measurement of the registered single-pod condition and skips the ones that are not, naming why. A hardcoded exclusion list would eventually be wrong; classifying by validity means these sixteen stay excluded while a FUTURE valid tuning run is still discovered
 
 *Root cause:* Commit a5a5e96 raised run-calibration.sh's GLOBAL replica default from 1 to 2 to settle Finding 5 -- correct for a scale run, where two warm pods are what gives warmjudge AuthorityMedian -- and bootstrap mode silently inherited it. The 2026-10-27 bootstrap runs predate that commit and are all one replica, so the defect reaches only runs taken after it
 

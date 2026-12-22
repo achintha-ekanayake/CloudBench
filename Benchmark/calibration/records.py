@@ -123,6 +123,43 @@ def experimental_discrepancies():
     return [
         {
             "discovered": "2026-12-23",
+            "runs": "20261222T200804Z-go-bootstrap-r1, moved to "
+                    "calibration/diagnostics/non-citable/",
+            "run_count": 1,
+            "status": "RETAINED for auditability, EXCLUDED from the "
+                      "measurement corpus",
+            "defects": [
+                sentence(
+                    "the directory holds a sample series and NO run record. "
+                    "It was produced by a harness refusal test -- a bootstrap "
+                    "run invoked with --from 2 to check that the new "
+                    "single-pod refusal fires -- and the process was killed "
+                    "before run.json was written, so nothing about it can be "
+                    "attributed: not its rate, its replica count, its image "
+                    "digest or its conditions"),
+                sentence(
+                    "it is an ATTEMPTED run and not a recording. It is "
+                    "counted as such rather than as a recording, which is the "
+                    "distinction the run-count checks had been conflating"),
+            ],
+            "root_cause": sentence(
+                "a CLI validation attempt run against the live cluster rather "
+                "than against a dry run. The harness writes its sample series "
+                "as it goes and its run record at the end, so an interrupted "
+                "invocation always leaves this shape"),
+            "why_not_deleted": sentence(
+                "it is held outside runs/ so it cannot reach the measurement "
+                "corpus, and kept so that the session that produced it can be "
+                "audited. A directory removed leaves no trace that anything "
+                "was ever there"),
+            "what_was_withdrawn_with_them": sentence(
+                "nothing. It never contributed to a figure, and it carries no "
+                "run record from which a figure could have been derived"),
+            "pairwise_mean_agreement": sentence(
+                "not applicable to this entry"),
+        },
+        {
+            "discovered": "2026-12-23",
             "runs": "the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs",
             "run_count": 16,
             "status": "RETAINED as exploratory evidence, PERMANENTLY EXCLUDED "
@@ -159,6 +196,14 @@ def experimental_discrepancies():
                 "The 2026-10-27 bootstrap runs predate that commit and are "
                 "all one replica, so the defect reaches only runs taken after "
                 "it"),
+            "how_the_exclusion_is_enforced": sentence(
+                "by CLASSIFICATION, not by a list of run ids. "
+                "discover_tuning_runs() asks classify_run() whether each "
+                "declared tuning run is a valid measurement of the registered "
+                "single-pod condition and skips the ones that are not, naming "
+                "why. A hardcoded exclusion list would eventually be wrong; "
+                "classifying by validity means these sixteen stay excluded "
+                "while a FUTURE valid tuning run is still discovered"),
             "why_not_deleted": sentence(
                 "they are evidence about the harness and about what the "
                 "three defects do to a measurement, and a corpus that drops "
@@ -1084,6 +1129,85 @@ def apply_baseline(path, derived, registered):
     return sorted(replaced)
 
 
+def classify_run(run_id):
+    """One of three things a directory under runs/ can be.
+
+    The three were conflated until 2026-12-23, when a pinned count of
+    "recordings" was really a count of directories, and a set of sixteen
+    runs that recorded perfectly was fitted from despite measuring something
+    other than what the registered condition names:
+
+      attempted    -- a directory exists. It may hold nothing usable: an
+                      aborted run leaves samples and no run.json.
+      recorded     -- it has a run record AND a sample series, so something
+                      ran to completion and can be read.
+      measurement  -- it is additionally a valid measurement of the
+                      registered SINGLE-POD reference condition: one replica,
+                      one pod in its series. Only these may be fitted from or
+                      published as a baseline.
+
+    A scale run is reported as `scale`, not as a defective measurement: it is
+    a valid measurement of something else, and two pods are what it is for.
+    Calling it defective would put a true finding beside a false one.
+
+    A recorded-but-not-valid run is kept and reported with its reason, never
+    silently dropped and never silently used."""
+    d = os.path.join(RUNS, run_id)
+    rec_path = os.path.join(d, "run.json")
+    series = sorted(f for f in os.listdir(d)
+                    if f.startswith("scaleout-samples") and f.endswith(".jsonl")) \
+        if os.path.isdir(d) else []
+    if not os.path.isfile(rec_path) or not series:
+        return "attempted", ("no run record" if not os.path.isfile(rec_path)
+                             else "no sample series")
+    with open(rec_path) as fh:
+        rec = json.load(fh)
+    if rec.get("mode") == "scale":
+        return "scale", ""
+    for field in ("replicas_from", "replicas_to"):
+        if rec.get(field) is None:
+            return "recorded", ("records no %s, so it cannot be shown to have "
+                                "carried the reference load on one pod" % field)
+        if rec.get(field) != 1:
+            return "recorded", (
+                "was taken on %r replicas, so each pod carried about %.6g "
+                "req/s rather than the whole offered rate"
+                % (rec.get(field),
+                   (rec.get("offered_rate") or 0) / max(1, rec.get(field))))
+    pods = set()
+    for name in series:
+        with open(os.path.join(d, name)) as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    pods.add(json.loads(line).get("pod"))
+                except ValueError:
+                    continue
+    pods.discard(None)
+    if len(pods) > 1:
+        return "recorded", ("carries samples from %d pods, so its series is "
+                            "between-pod dispersion" % len(pods))
+    return "measurement", ""
+
+
+def run_census():
+    """The three counts, and the reason each non-measurement is not one."""
+    out = {"attempted": [], "recorded": [], "scale": [], "measurement": [],
+           "reasons": {}}
+    if not os.path.isdir(RUNS):
+        return out
+    for run_id in sorted(os.listdir(RUNS)):
+        if not os.path.isdir(os.path.join(RUNS, run_id)):
+            continue
+        kind, why = classify_run(run_id)
+        out[kind].append(run_id)
+        if why:
+            out["reasons"][run_id] = why
+    return out
+
+
 def discover_tuning_runs():
     """Every run whose OWN record declares it a tuning run, grouped by
     runtime. Read from the records rather than passed on a command line, so a
@@ -1099,6 +1223,17 @@ def discover_tuning_runs():
             rec = json.load(fh)
         conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
         if "tuning-run" not in conds:
+            continue
+        # A tuning run that is not a valid measurement of the registered
+        # condition is SKIPPED here rather than reaching the fit and failing
+        # there. The sixteen 2026-12-22 runs declare themselves tuning runs
+        # and recorded perfectly; they are excluded because they measured two
+        # pods sharing the rate. Skipping by VALIDITY rather than by a list of
+        # ids means a future valid tuning run is still discovered, which a
+        # hardcoded exclusion list would eventually get wrong.
+        kind, why = classify_run(run_id)
+        if kind != "measurement":
+            found.setdefault("_excluded", []).append((run_id, why))
             continue
         found.setdefault(run_runtime(run_id), []).append(run_id)
     return found
@@ -1968,6 +2103,10 @@ def render(registered):
             for defect in d["defects"]:
                 w("- %s" % defect)
             w("")
+            if d.get("how_the_exclusion_is_enforced"):
+                w("*How the exclusion is enforced:* %s"
+                  % d["how_the_exclusion_is_enforced"])
+                w("")
             w("*Root cause:* %s" % d["root_cause"])
             w("")
             w("*Why they are not deleted:* %s" % d["why_not_deleted"])

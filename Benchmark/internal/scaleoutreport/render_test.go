@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -337,12 +338,37 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	dirs := committedRuns(t)
 	// The guard counts runs RENDERED, not directories globbed: a test that
 	// can pass while rendering nothing is not a test.
-	// 46 historical + 16 exploratory tuning runs (2026-12-22, permanently
-	// excluded from fitting, see calibration/records.json) + 1 aborted
-	// refusal-test directory with no run.json.
-	const wantRuns = 63
-	if len(dirs) != wantRuns {
-		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed", len(dirs), wantRuns)
+	//
+	// Three things a directory can be, conflated until 2026-12-23 when a
+	// pinned count of "recordings" was really a count of directories:
+	//
+	//   attempted   -- a directory exists, perhaps holding only a partial
+	//                  series. An interrupted run leaves samples and no
+	//                  run.json, and such a directory is held outside
+	//                  calibration/runs/ (diagnostics/non-citable/).
+	//   recording   -- it has a run record AND a series, so it rendered.
+	//                  That is what this count is of.
+	//   measurement -- it is additionally a valid measurement of the
+	//                  registered single-pod reference condition. Fewer
+	//                  than the recordings: the 16 exploratory tuning runs
+	//                  of 2026-12-22 recorded perfectly and measured two
+	//                  pods sharing the rate. calibration/records.py's
+	//                  classify_run is the authority on that distinction;
+	//                  this test deliberately renders every RECORDING,
+	//                  valid or not, because a defective recording is
+	//                  exactly the shape a renderer must not crash on.
+	//
+	// 46 historical + 16 exploratory tuning + 1 corrected pilot.
+	const wantRecordings = 63
+	if len(dirs) != wantRecordings {
+		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed. A recording is a directory with BOTH a run record and a series; an attempted run with neither belongs in diagnostics/non-citable/, and a recording that is not a valid single-pod measurement still renders", len(dirs), wantRecordings)
+	}
+	// Every directory here is a recording, not merely attempted: the
+	// distinction is enforced, not just documented.
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(dir, "run.json")); err != nil {
+			t.Errorf("%s is an attempted run, not a recording: it has no run record, so it cannot be attributed and does not belong under calibration/runs/", filepath.Base(dir))
+		}
 	}
 
 	var rendered atomic.Int64
@@ -370,8 +396,8 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	}
 	// Runs after every parallel subtest has finished.
 	t.Cleanup(func() {
-		if got := rendered.Load(); got != int64(wantRuns) {
-			t.Errorf("rendered %d runs, want %d", got, wantRuns)
+		if got := rendered.Load(); got != int64(wantRecordings) {
+			t.Errorf("rendered %d runs, want %d", got, wantRecordings)
 		}
 	})
 }

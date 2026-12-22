@@ -362,8 +362,7 @@ class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
         """Documented in the artifact, not only in a commit message."""
         ds = committed()["experimental_discrepancies"]
         self.assertTrue(ds)
-        d = ds[0]
-        self.assertEqual(d["run_count"], 16)
+        d = [x for x in ds if x["run_count"] == 16][0]
         self.assertIn("RETAINED", d["status"])
         self.assertIn("PERMANENTLY EXCLUDED", d["status"])
         joined = " ".join(d["defects"])
@@ -376,11 +375,85 @@ class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
         # both reasons the researcher gave.
         self.assertIn("NOT adopted", d["pairwise_mean_agreement"])
         self.assertIn("DEPENDENT", d["pairwise_mean_agreement"])
+        # The exclusion holds by classification, so a future valid tuning run
+        # is still found. A list of ids would eventually be wrong.
+        self.assertIn("CLASSIFICATION", d["how_the_exclusion_is_enforced"])
+        self.assertIn("FUTURE", d["how_the_exclusion_is_enforced"])
+
+    def test_the_aborted_directory_is_recorded_as_excluded(self):
+        ds = committed()["experimental_discrepancies"]
+        d = [x for x in ds if "non-citable" in x["runs"]][0]
+        self.assertIn("RETAINED for auditability", d["status"])
+        self.assertIn("EXCLUDED", d["status"])
+        self.assertIn("NO run record", " ".join(d["defects"]))
+
+    def test_the_three_run_kinds_are_distinguished(self):
+        """Attempted, recorded and valid measurement are three things. A
+        pinned count of "recordings" was really a count of directories."""
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
+        census = records.run_census()
+        # The sixteen exploratory runs recorded perfectly and are still not
+        # valid measurements of the registered single-pod condition.
+        self.assertEqual(len(census["recorded"]), 16)
+        for run_id in census["recorded"]:
+            self.assertIn("-tuning-r", run_id)
+            self.assertIn("2 replicas", census["reasons"][run_id])
+        # The 2026-10-27 bootstrap runs predate the replica-default change
+        # and are valid.
+        # Asserted on the RECORD's own mode, not on the run id's spelling:
+        # the corrected pilot is a bootstrap-mode run named "-pilot-".
+        self.assertTrue(census["measurement"])
+        for run_id in census["measurement"]:
+            with open(os.path.join(records.RUNS, run_id, "run.json")) as fh:
+                self.assertEqual(json.load(fh)["mode"], "bootstrap", run_id)
+
+    def test_a_scale_run_is_not_reported_as_defective(self):
+        """Two pods are what a scale run is FOR. Reporting it beside a real
+        defect would put a true finding next to a false one."""
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
+        census = records.run_census()
+        self.assertTrue(census["scale"])
+        for run_id in census["scale"]:
+            self.assertNotIn(run_id, census["reasons"])
+
+    def test_discovery_excludes_the_sixteen_but_not_by_name(self):
+        """The exclusion must not block a future valid tuning run. Proved by
+        planting one that is valid and one that is not, and checking which is
+        found -- neither is in any list the tool holds."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        real = records.RUNS
+        records.RUNS = d
+        self.addCleanup(setattr, records, "RUNS", real)
+
+        def plant(run_id, replicas, pods):
+            os.makedirs(os.path.join(d, run_id))
+            with open(os.path.join(d, run_id, "run.json"), "w") as fh:
+                json.dump({"offered_rate": 200, "mode": "bootstrap",
+                           "replicas_from": replicas, "replicas_to": replicas,
+                           "conditions": "runtime-go,tuning-run"}, fh)
+            with open(os.path.join(d, run_id,
+                                   "scaleout-samples-x.jsonl"), "w") as fh:
+                for pod in pods:
+                    fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                         "p95_latency_ms": 1.0,
+                                         "pod": pod}) + "\n")
+
+        plant("future-good", 1, ["solo"])
+        plant("legacy-bad", 2, ["a", "b"])
+        found = records.discover_tuning_runs()
+        self.assertEqual(found.get("go"), ["future-good"],
+                         "a future valid tuning run must still be discovered")
+        excluded = [r for r, _ in found.get("_excluded", [])]
+        self.assertEqual(excluded, ["legacy-bad"])
 
     def test_every_committed_tuning_run_is_refused(self):
         """The sixteen exploratory runs are retained on disk and must be
         unreachable to the fitting path, by the tool rather than by a note."""
-        records.RUNS = self._real
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
         found = sorted(
             d for d in os.listdir(records.RUNS) if "-tuning-r" in d)
         self.assertEqual(len(found), 16, "the exploratory runs must be kept")
