@@ -305,8 +305,8 @@ class Series:
         return Series(out, bucket_seconds, first_epoch=first,
                       integer=self.integer, unit=self.unit)
 
-    def relative_change(self):
-        """|relative change| between consecutive buckets, zeros excluded.
+    def relative_change(self, reference_floor=0):
+        """|relative change| between consecutive buckets, under a stated floor.
 
         A transition out of an empty bucket has no relative change: x/0 is
         undefined, not infinite. Excluding it silently would understate the
@@ -315,18 +315,40 @@ class Series:
         counted**, and both numbers are reported. A measurement of this
         statistic is only comparable to another that states the same
         convention.
+
+        `reference_floor` generalises that convention rather than replacing
+        it: a transition whose REFERENCE bucket -- the earlier of the pair,
+        the one the ratio divides by -- holds at or below the floor is
+        excluded too, and counted separately. The floor is a first-class
+        argument precisely because it is part of the convention: two
+        measurements of this statistic are comparable only when they state the
+        same floor, so a caller cannot obtain a floored figure without naming
+        the floor it used. `reference_floor=0` is the zero-previous
+        convention and nothing else, because no positive count is at or below
+        zero.
+
+        Returns `(histogram, excluded_zero_previous, excluded_at_or_below_the
+        _floor)`. The two exclusion counts are separate because they are
+        different facts: the first is arithmetic (x/0 is undefined) and the
+        second is a stated reading of a small-bucket convention.
         """
+        if reference_floor < 0:
+            raise Refusal("a reference-bucket floor of %r is not a floor"
+                          % (reference_floor,))
         hist = Histogram()
-        excluded = 0
+        excluded_zero = 0
+        excluded_floor = 0
         previous = None
         for value in self.values:
             if previous is not None:
                 if previous == 0:
-                    excluded += 1
+                    excluded_zero += 1
+                elif previous <= reference_floor:
+                    excluded_floor += 1
                 else:
                     hist.add(abs(value - previous) / previous)
             previous = value
-        return hist, excluded
+        return hist, excluded_zero, excluded_floor
 
     def runs_above(self, level):
         """Lengths of the maximal runs of buckets strictly above `level`."""
@@ -379,6 +401,192 @@ class Series:
         for i in range(n - lag):
             numerator += (values[i] - mean) * (values[i + lag] - mean)
         return numerator / denominator
+
+
+# ---------------------------------------------------------------------------
+# The stated small-bucket floor on |relative change|
+#
+# A measurement of this statistic is only comparable to another that states the
+# same convention, so the floor is reported as part of every figure computed
+# under it. The floor is IDENTIFIED, not fitted: the quantity it is about is a
+# request RATE, and the candidate rate is the smallest non-zero whole one. What
+# the data then supplies is whether that rate is the only whole one the series'
+# own stable window admits -- which is a check on the reading, not a search for
+# a threshold.
+# ---------------------------------------------------------------------------
+
+#: The counts-per-bucket floor is `CANDIDATE_FLOOR_REQUESTS_PER_SECOND` times
+#: the series' own bucket width. One request per second is the smallest
+#: non-zero whole rate a request series can carry, and "near-idle" for a
+#: request series means at or below it.
+CANDIDATE_FLOOR_REQUESTS_PER_SECOND = 1
+
+#: The band of integer counts-per-bucket floors the identification is scanned
+#: over. Deliberately wider than the window it finds on any held series: the
+#: identification refuses a window that touches either edge, because a window
+#: cut off by the scan is not the series' own window.
+FLOOR_SCAN_COUNTS = (30, 100)
+
+#: Where the identification window is read at: the number of decimals the
+#: figures are compared at. The floor moves the figures continuously, so a
+#: window only exists relative to a stated reporting precision.
+FLOOR_WINDOW_DECIMALS = 3
+
+REFERENCE_FLOOR_RULE = (
+    "a transition whose REFERENCE bucket -- the earlier of the pair, the one "
+    "the ratio divides by -- holds at or below a stated floor is excluded and "
+    "counted, exactly as a transition out of an empty bucket is. The floor is "
+    "stated as a request RATE and converted to counts per bucket by the "
+    "series' own width, because a count floor means different things at "
+    "different widths. Two figures for this statistic are comparable only "
+    "when they state the same floor, so every figure computed under one "
+    "carries it"
+)
+
+FLOOR_IDENTIFICATION_RULE = (
+    "the candidate floor is the smallest non-zero whole request rate, which "
+    "is one request per second, converted to this series' own bucket width. "
+    "What the series supplies is the IDENTIFICATION WINDOW: the maximal run "
+    "of consecutive integer floors containing the candidate over which p50, "
+    "p90, p99 and the maximum are all constant at the reported precision. "
+    "The identification holds when the candidate is the only whole rate "
+    "inside that window -- a window admitting two whole rates would not pin "
+    "the rate, and one admitting none would not contain the candidate at all. "
+    "No threshold is searched for and no figure is fitted here: the rate is a "
+    "reading of the convention and the window is the evidence that the "
+    "reading is the only whole one the series admits"
+)
+
+
+def floor_identification(series, scan=FLOOR_SCAN_COUNTS,
+                         decimals=FLOOR_WINDOW_DECIMALS,
+                         requests_per_second=CANDIDATE_FLOOR_REQUESTS_PER_SECOND):
+    """The identification window around the candidate floor, or a refusal.
+
+    Scanned once rather than per floor: the ratios are grouped by their
+    reference bucket, the floors are walked downwards and each group is folded
+    in as the floor passes it, so the series is read once however wide the
+    scan. The percentiles are then exact selections over the accumulated
+    histogram, computed by `Histogram.percentile`, which is the component's one
+    percentile rule.
+    """
+    low, high = scan
+    if not 0 <= low < high:
+        raise Refusal("the floor scan band %r is not an ascending band of "
+                      "non-negative counts" % (scan,))
+    candidate = requests_per_second * series.bucket_seconds
+    if not low < candidate < high:
+        raise Refusal(
+            "the candidate floor of %d request(s) per second is %d counts per "
+            "%d s bucket, which is not strictly inside the scan band %d..%d. "
+            "A candidate on the edge of the band has no window to be read in"
+            % (requests_per_second, candidate, series.bucket_seconds, low,
+               high))
+
+    # One pass. `above` holds every transition whose reference bucket is above
+    # the top of the band; `by_reference` holds the rest, keyed by reference
+    # count, so walking the floor down folds each group in exactly once.
+    above = []
+    by_reference = {}
+    zero_previous = 0
+    previous = None
+    for value in series.values:
+        if previous is not None:
+            if previous == 0:
+                zero_previous += 1
+            else:
+                ratio = abs(value - previous) / previous
+                if previous > high:
+                    above.append(ratio)
+                else:
+                    by_reference.setdefault(previous, []).append(ratio)
+        previous = value
+
+    hist = Histogram()
+    for ratio in above:
+        hist.add(ratio)
+    rows = {}
+    for floor in range(high, low - 1, -1):
+        # At `floor`, the included transitions are those with reference > floor.
+        # Walking down from `high`, the group at `floor + 1` joins here.
+        for ratio in by_reference.get(floor + 1, ()):
+            hist.add(ratio)
+        if hist.n == 0:
+            rows[floor] = None
+            continue
+        rows[floor] = {
+            "excluded_at_or_below_the_floor": sum(
+                len(v) for k, v in by_reference.items() if k <= floor),
+            "transitions_included": hist.n,
+            "p50": q(hist.percentile(50)),
+            "p90": q(hist.percentile(90)),
+            "p99": q(hist.percentile(99)),
+            "max": q(hist.maximum()),
+            "mean": q(hist.mean()),
+        }
+
+    def shape(floor):
+        row = rows.get(floor)
+        if row is None:
+            return None
+        return tuple(round(row[name], decimals)
+                     for name in ("p50", "p90", "p99", "max"))
+
+    target = shape(candidate)
+    if target is None:
+        raise Refusal(
+            "no transition of this series survives a floor of %d counts per "
+            "bucket, so the candidate floor has no distribution to identify"
+            % candidate)
+    first = candidate
+    while first - 1 >= low and shape(first - 1) == target:
+        first -= 1
+    last = candidate
+    while last + 1 <= high and shape(last + 1) == target:
+        last += 1
+    if first == low or last == high:
+        raise Refusal(
+            "the identification window %d..%d touches the scan band %d..%d, "
+            "so it is the band's edge rather than the series' own window. "
+            "Widen the band and re-measure rather than reporting a window cut "
+            "off by it" % (first, last, low, high))
+
+    whole_rates = [r * series.bucket_seconds
+                   for r in range(1, high // series.bucket_seconds + 1)
+                   if first <= r * series.bucket_seconds <= last]
+    if whole_rates != [candidate]:
+        raise Refusal(
+            "the identification window %d..%d admits the whole rate(s) %s "
+            "counts per bucket and the candidate is %d. A window admitting "
+            "more than one whole rate does not pin the rate, and the "
+            "convention is about a rate"
+            % (first, last, ", ".join(str(r) for r in whole_rates) or "none",
+               candidate))
+
+    row = rows[candidate]
+    return {
+        "rule": FLOOR_IDENTIFICATION_RULE,
+        "convention": REFERENCE_FLOOR_RULE,
+        "bucket_seconds": series.bucket_seconds,
+        "requests_per_second": requests_per_second,
+        "floor_counts_per_bucket": candidate,
+        "scan_band_counts": [low, high],
+        "reported_decimals": decimals,
+        "window_first_count": first,
+        "window_last_count": last,
+        "window_width_counts": last - first + 1,
+        "whole_rates_inside_the_window": [candidate],
+        "transitions_total": max(len(series) - 1, 0),
+        "transitions_included": row["transitions_included"],
+        "transitions_excluded_zero_previous": zero_previous,
+        "transitions_excluded_at_or_below_the_floor":
+            row["excluded_at_or_below_the_floor"],
+        "p50": row["p50"],
+        "p90": row["p90"],
+        "p99": row["p99"],
+        "max": row["max"],
+        "mean": row["mean"],
+    }
 
 
 def peak_shape(hist, total, maximum):
@@ -443,7 +651,7 @@ def series_block(series, levels=RUN_LEVEL_PERCENTILES, exact_total=None):
         block["last_bucket_epoch_utc"] = (
             series.first_epoch + (n - 1) * series.bucket_seconds)
 
-    change, excluded = series.relative_change()
+    change, excluded, _floored = series.relative_change()
     block["relative_change"] = {
         "definition": "abs(value - previous) / previous between consecutive "
                       "buckets",
@@ -1028,9 +1236,10 @@ PILOT_FINDINGS = [
     {"id": "worldcup-relative-change",
      "trace": "worldcup98",
      "claim": "|relative change| per 60 s bucket, p50 0.050 / p90 0.181 / "
-              "p99 0.443",
-     "claimed": [0.05, 0.181, 0.443],
-     "field": "series.60s.relative_change.{p50,p90,p99}"},
+              "p99 0.443 / max 12.467, under the claim's own stated "
+              "small-bucket floor of 1 req/s on the reference bucket",
+     "claimed": [0.05, 0.181, 0.443, 12.467],
+     "field": "series.60s.relative_change.stated_floor.{p50,p90,p99,max}"},
     {"id": "clarknet-amplitude",
      "trace": "clarknet-http",
      "claim": "1 s mean 2.8 and max 45 req/s",
@@ -1044,11 +1253,11 @@ PILOT_FINDINGS = [
 PILOT_DAY_PEAK = 200
 PILOT_DAY_P05 = 20
 
-# A claimed figure this report records as disputed rather than judged. The
-# three relative-change percentiles carry verdicts; this maximum does not,
-# because a hypothesis about the other side's convention is not a finding. It
-# is carried in the record so the report can state both numbers without
-# quoting a figure no record holds.
+# The claimed maximum of the same distribution. It used to carry no verdict
+# while the three percentiles did, because a hypothesis about the other side's
+# convention is not a finding. Story 9.7 tested the hypothesis and the floor it
+# names reproduces all four figures, so the maximum is now judged with them --
+# under the floor, which is reported beside every figure computed under it.
 PILOT_RELATIVE_CHANGE_MAX = 12.467
 
 
@@ -1268,39 +1477,71 @@ def worldcup_record(datasets):
                                  "worldcup98_requests_60s.csv")),
         "day_structure": days,
     }
+    # The stated-floor reading of the same distribution. Measured, not
+    # asserted: the floor is identified by the rule above and the figures
+    # under it are what the same arithmetic produces once the floor is named.
+    record["series"]["60s"]["relative_change"]["stated_floor"] = \
+        floor_identification(minute)
+    floored = record["series"]["60s"]["relative_change"]["stated_floor"]
     record["series"]["60s"]["relative_change"]["tail_dispute"] = {
         "figure": "the maximum of the |relative change| distribution",
         "claimed": PILOT_RELATIVE_CHANGE_MAX,
-        "measured": record["series"]["60s"]["relative_change"]["max"],
-        "verdict": "none: recorded as disputed, not judged",
-        "why_no_verdict": "the body of the distribution matches the claim "
-                          "closely and p50 reproduces outright, so a "
-                          "disagreement of two orders of magnitude in the "
-                          "tail alone says the two were computed under "
-                          "different conventions rather than that one is "
-                          "wrong. Which convention is a hypothesis, and this "
-                          "report does not render verdicts on hypotheses",
-        "likeliest_explanation": "the claim excluded or clipped transitions "
-                                 "out of very small buckets; this report "
-                                 "excludes only transitions out of empty "
-                                 "ones, and counts them",
-        "authoritative": "neither. The measured figure comes from arithmetic "
-                         "the test suite grades, but a measurement that "
-                         "cannot account for a disagreement of this size "
-                         "with the figure it was computed to check is not "
-                         "thereby the answer",
-        "blocks": "any later work fitting a volatility or step-size "
-                  "parameter to this distribution",
-        "cleared_by": [
-            "explaining the disagreement: identify the other convention and "
-            "either reproduce the claim under it or record the claim as "
-            "superseded",
-            "justifying the parameter range from a source that does not "
-            "depend on which figure is right, and stating that independence",
-        ],
-        "does_not_clear_it": "citing the measured percentiles because they "
-                            "are the measured ones. That carries the "
-                            "disagreement forward unexamined",
+        "measured_under_the_stated_floor": floored["max"],
+        "measured_with_no_floor": record["series"]["60s"][
+            "relative_change"]["max"],
+        "verdict": "reproduced under the claim's own stated floor",
+        "resolved_on": "2026-12-22, by Story 9.7",
+        "resolution": "one distribution under two stated conventions, not two "
+                      "figures one of which is wrong. Excluding a transition "
+                      "whose reference bucket holds at or below 1 req/s "
+                      "reproduces all four of the claim's figures at the "
+                      "precision it states them; this component's own "
+                      "convention excludes only transitions out of empty "
+                      "buckets and reports the unfloored figures beside them. "
+                      "Each figure is comparable only to one stating the same "
+                      "floor",
+        "what_was_disputed_before": "the body of the distribution matched the "
+                                    "claim closely and p50 reproduced "
+                                    "outright while the maximum disagreed by "
+                                    "two orders of magnitude, so the maximum "
+                                    "carried no verdict and neither figure "
+                                    "was called authoritative. The "
+                                    "hypothesis recorded then -- that the "
+                                    "claim excluded or clipped transitions "
+                                    "out of very small buckets -- is the one "
+                                    "now tested and confirmed",
+        "how_it_was_cleared": "by the first of the two routes the earlier "
+                              "record named: the other convention was "
+                              "identified and the claim reproduced under it. "
+                              "The claim is therefore neither superseded nor "
+                              "wrong",
+        "the_unfloored_maximum_is_not_an_artefact": "the unfloored maximum is "
+                                                    "a genuine interior "
+                                                    "transition of the "
+                                                    "series, from a bucket "
+                                                    "holding 1 request to one "
+                                                    "holding 1714 at 60 s "
+                                                    "bucket index 25376, "
+                                                    "inside a narrow band of "
+                                                    "near-idle buckets. It is "
+                                                    "not an edge effect and "
+                                                    "it is not excluded "
+                                                    "because it is "
+                                                    "inconvenient; it is "
+                                                    "excluded by a floor on "
+                                                    "the reference bucket, "
+                                                    "which is what the claim's "
+                                                    "convention does",
+        "blocks": "nothing. The blocking dependency this block carried is "
+                  "discharged: a volatility or step-size range may be fitted "
+                  "to this distribution provided every range names the floor "
+                  "it was fitted under",
+        "what_a_consumer_must_still_do": "state the floor alongside the "
+                                         "figure. A percentile of this "
+                                         "statistic quoted without its "
+                                         "convention is not comparable to any "
+                                         "other, which is the whole content "
+                                         "of the finding",
     }
     finish_role(
         record,
@@ -1788,9 +2029,16 @@ def resolve_pilot_findings(records):
         elif finding["id"] == "worldcup-qualifying-days":
             measured = [dig(record, "day_structure.pilot_rule.days_clearing_both")]
         elif finding["id"] == "worldcup-relative-change":
-            measured = [dig(record, "series.60s.relative_change.p50"),
-                        dig(record, "series.60s.relative_change.p90"),
-                        dig(record, "series.60s.relative_change.p99")]
+            # Read under the claim's own stated floor, which Story 9.7
+            # identified and this record carries. The unfloored figures are in
+            # the same block and are the same distribution under this
+            # component's own convention; neither set supersedes the other and
+            # a figure is only comparable to one stating the same floor.
+            measured = [
+                dig(record, "series.60s.relative_change.stated_floor.p50"),
+                dig(record, "series.60s.relative_change.stated_floor.p90"),
+                dig(record, "series.60s.relative_change.stated_floor.p99"),
+                dig(record, "series.60s.relative_change.stated_floor.max")]
         elif finding["id"] == "clarknet-amplitude":
             measured = [dig(record, "series.1s.mean"),
                         dig(record, "series.1s.max")]
@@ -1900,25 +2148,25 @@ def resolve_contradictions(records):
 # The generated report
 # ---------------------------------------------------------------------------
 
-# A verdict this report deliberately does not render, stated where the figures
-# it concerns are read. The three percentiles carry verdicts; the maximum does
-# not, and the gap between the two outcomes is itself the finding.
-UNSETTLED_VOLATILITY = (
-    "**One disagreement above is unsettled, and anything fitting a parameter "
-    "to this distribution is blocked on it.** The body of `worldcup98`'s "
-    "60 s `|relative change|` distribution matches the claim closely and its "
-    "p50 reproduces outright, while the maximum disagrees by two orders of "
-    "magnitude -- the figures are in the row below. A distribution cannot "
-    "agree in its middle and disagree by that much in its tail unless the "
-    "two were computed under different conventions, so the maximum carries "
-    "no verdict in the table above while the three percentiles do: which "
-    "convention the claim used is a hypothesis, and this report does not "
-    "render verdicts on hypotheses. **Neither figure is authoritative.** "
-    "Any later work that fits a volatility or step-size parameter to this "
-    "distribution must first either explain the disagreement or justify its "
-    "range from a source that does not turn on which figure is right. Citing "
-    "the measured percentiles because they are the measured ones does not "
-    "settle it.")
+# What used to be an unsettled disagreement, stated where the figures it
+# concerns are read. Story 9.7 tested the hypothesis this paragraph used to
+# record and it held, so the paragraph now states the resolution instead.
+SETTLED_VOLATILITY = (
+    "**The one disagreement this table used to leave unsettled is settled, by "
+    "measurement, and the dependency it blocked is discharged.** "
+    "`worldcup98`'s 60 s |relative change| figures are reproduced above under "
+    "the claim's own convention: a transition whose reference bucket holds at "
+    "or below one request per second is excluded and counted, as a transition "
+    "out of an empty bucket already was. Under that stated floor all four "
+    "claimed figures reproduce at the precision the claim states them. This "
+    "component's own convention floors nothing but the empty bucket, and its "
+    "figures for the same distribution are in the trace's own section below. "
+    "**The two are one distribution under two stated conventions; neither "
+    "figure supersedes the other and neither is wrong.** What follows from "
+    "that is a rule rather than a verdict: a percentile of this statistic is "
+    "comparable only to another computed under the same floor, so every "
+    "figure fitted to this distribution states the floor it was fitted under. "
+    "The row below records both readings and the floor that separates them.")
 
 GENERATED_BANNER = (
     "<!-- Generated by characterize.py from the records under "
@@ -2033,24 +2281,50 @@ def render_report(records, order, contradictions):
             ])
     lines += table(["Trace key", "Claim", "Claimed", "Measured", "Verdict",
                     "Record field"], rows)
-    lines += ["", UNSETTLED_VOLATILITY, ""]
+    lines += ["", SETTLED_VOLATILITY, ""]
     for key in order:
         dispute = dig(records[key],
                       "series.60s.relative_change.tail_dispute")
         if not dispute:
             continue
-        lines += table(["Trace key", "Figure", "Claimed", "Measured",
-                        "Verdict", "Blocks"],
+        floored = dig(records[key],
+                      "series.60s.relative_change.stated_floor") or {}
+        lines += table(["Trace key", "Figure", "Claimed",
+                        "Measured under the stated floor",
+                        "Measured with no floor", "Verdict", "Blocks"],
                        [["`%s`" % key, dispute["figure"],
-                         cell(dispute["claimed"]), cell(dispute["measured"]),
+                         cell(dispute["claimed"]),
+                         cell(dispute["measured_under_the_stated_floor"]),
+                         cell(dispute["measured_with_no_floor"]),
                          dispute["verdict"], dispute["blocks"]]])
         lines += ["",
-                  "Likeliest explanation: %s. Authoritative: %s. Cleared by "
-                  "%s. Does not clear it: %s."
-                  % (dispute["likeliest_explanation"],
-                     dispute["authoritative"],
-                     "; or ".join(dispute["cleared_by"]),
-                     dispute["does_not_clear_it"]), ""]
+                  "Resolved %s. %s %s"
+                  % (dispute["resolved_on"], sentence(dispute["resolution"]),
+                     sentence(dispute["how_it_was_cleared"])), ""]
+        lines += [
+            "The floor is identified rather than fitted, and the window the "
+            "series itself admits is the evidence for the reading: %s"
+            % sentence(floored["rule"]), ""]
+        lines += table(["Trace key", "Floor req/s", "Floor counts per bucket",
+                        "Identification window", "Whole rates inside it",
+                        "Included", "Excluded, reference empty",
+                        "Excluded, reference at or below the floor"],
+                       [["`%s`" % key,
+                         cell(floored["requests_per_second"]),
+                         cell(floored["floor_counts_per_bucket"]),
+                         "%s..%s" % (cell(floored["window_first_count"]),
+                                     cell(floored["window_last_count"])),
+                         ", ".join(cell(r) for r in
+                                   floored["whole_rates_inside_the_window"]),
+                         cell(floored["transitions_included"]),
+                         cell(floored["transitions_excluded_zero_previous"]),
+                         cell(floored[
+                             "transitions_excluded_at_or_below_the_floor"])]])
+        lines += ["",
+                  "%s %s"
+                  % (sentence(dispute[
+                      "the_unfloored_maximum_is_not_an_artefact"]),
+                     sentence(dispute["what_a_consumer_must_still_do"])), ""]
 
     lines += ["## Resolution against each candidate observation interval", "",
               "The observation interval is unsettled: the metric window and "
@@ -2276,6 +2550,40 @@ def render_series_block(name, block):
         if field in change:
             rows.append([field, cell(change[field])])
     lines += table(["Statistic", "Value"], rows)
+
+    floored = change.get("stated_floor")
+    if floored:
+        lines += ["",
+                  "##### The same distribution under a stated small-bucket "
+                  "floor", "",
+                  "%s %s" % (sentence(floored["convention"]),
+                             sentence(floored["rule"])), ""]
+        rows = [["floor, requests per second",
+                 cell(floored["requests_per_second"])],
+                ["floor, counts per bucket",
+                 cell(floored["floor_counts_per_bucket"])],
+                ["identification window, first count",
+                 cell(floored["window_first_count"])],
+                ["identification window, last count",
+                 cell(floored["window_last_count"])],
+                ["identification window, width",
+                 cell(floored["window_width_counts"])],
+                ["transitions", cell(floored["transitions_total"])],
+                ["included", cell(floored["transitions_included"])],
+                ["excluded, reference bucket empty",
+                 cell(floored["transitions_excluded_zero_previous"])],
+                ["excluded, reference bucket at or below the floor",
+                 cell(floored[
+                     "transitions_excluded_at_or_below_the_floor"])]]
+        for field in ("p50", "p90", "p99", "max", "mean"):
+            rows.append([field, cell(floored[field])])
+        lines += table(["Statistic", "Value"], rows)
+        lines += ["",
+                  "Every figure in this sub-table is computed under the floor "
+                  "above and is comparable only to another stating the same "
+                  "floor. The unfloored figures for the same distribution are "
+                  "in the table before it; neither set supersedes the other.",
+                  ""]
 
     lines += ["", "#### Runs above the series' own percentiles", "",
               sentence(block["run_rule"]) + ".", ""]

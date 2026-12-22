@@ -41,7 +41,7 @@
       "provisional": true,
       "awaiting": ["capacity_ladder", "delay_distribution"],
       "provisional_arithmetic": "the file carries `replica_bands`, `required_replicas`, `anchoring` and `band_occupancy`, each of which requires `capacity_ladder`; and `segment_labels` and `longest_static_run`, which require `capacity_ladder` AND `delay_distribution`. Neither record exists, so the derived set is {capacity_ladder, delay_distribution} and the derived state is provisional. The flag agrees, so it is accepted; `false` here would be refused.",
-      "content_sha256": "9eaacb3bc9889bf10780e4886f0b42eaa8c5ad33f4c2febcf129a15a74b7480a",
+      "content_sha256": "a87f59876ea9aefd81cc8784e291980b33ae3c03b9db0693f678c211dc1a28e8",
       "content_sha256_is": "transcribed, not hand-computed. The recipe is sha256 over this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace."
     },
     {
@@ -74,7 +74,7 @@
       "change_point_bucket_indices": [1, 2, 4, 5],
       "provisional": true,
       "awaiting": ["capacity_ladder", "delay_distribution"],
-      "content_sha256": "2d313a53e49a4441ee289daa945c670eaa8eccabbf650f8ae9994b2b8415d417",
+      "content_sha256": "d7051445961d04de5fd50195b6ef51e1752e9a2584096ab5f130e0638c974a75",
       "content_sha256_is": "transcribed, not hand-computed; recipe as above."
     },
     {
@@ -408,6 +408,42 @@
       "refusal_key": "audit_raw_counts_disagree_with_the_source",
       "graded_by": "the suite calls `audit_raw_counts` -- the pure comparison --audit would feed -- against a synthetic re-cut that differs at a known bucket, and asserts the refusal names that bucket and not an earlier or later one.",
       "why_no_file": "a vector for this row would need the 31 GB archive, which is an audit path and is not in this repository. Splitting the comparison out as a pure function is what makes the row gradeable without it."
+    },
+    {
+      "matrix_row": "A scenario declaring a window kind this validator does not know -- refused, never validated down the default branch.",
+      "refusal_key": "unknown_window_kind",
+      "graded_by": "the suite offers `self_containment_branch` a document declaring kind `synthetic` -- a plausible spelling the schema does not declare -- and asserts this key, then offers one with the kind absent and asserts the real-trace branch instead. An unknown kind and an absent kind are different facts, and the pair grades that they are reported differently.",
+      "why_no_file": "the dispatch is a pure function of two fields. A whole vector for it would grade the thirty checks around it as well, and the pair of cases above is what distinguishes the refusal from the default."
+    },
+    {
+      "matrix_row": "A scenario declaring the generated kind and carrying no `generation` block -- refused; there is no (seed, shape, parameters) to regenerate from.",
+      "refusal_key": "a_synthetic_scenario_carries_no_generation_block",
+      "graded_by": "the suite takes the generator's own assembled synthetic document, deletes `generation`, and asserts this key rather than the generic missing-field one.",
+      "why_no_file": "the document is produced by `generate.py --assemble`, which is in the repository; committing a copy of its output would freeze a file no corpus path may hold, and the band table it carries is a fixture borrowed from the vectors above."
+    },
+    {
+      "matrix_row": "A scenario carrying a `generation` block without declaring the generated kind -- refused; both directions of the rule bite.",
+      "refusal_key": "a_generated_series_is_not_declared_as_one",
+      "graded_by": "the suite takes the same assembled document and sets `provenance.window.kind` back to the real-trace kind while leaving `generation` in place, and asserts this key. Paired with the row above, the two show the rule cannot be satisfied by dropping the declaration -- the omission attack this schema already refuses for a required record.",
+      "why_no_file": "the same reason as the row above: the document is generated, not committed."
+    },
+    {
+      "matrix_row": "A scenario whose (seed, shape, parameters) the generator will not run -- refused, rather than accepted on the file\u0027s own word.",
+      "refusal_key": "a_synthetic_scenario_cannot_be_regenerated",
+      "graded_by": "the suite sets `generation.shape` to a family the generator declares as a GAP -- one with no fitted range and therefore no parameters -- and asserts this key, so the case is a shape the generator genuinely refuses rather than a nonsense string.",
+      "why_no_file": "the refusal is raised by the generator and wrapped by the validator; a committed vector would pin the wrapper and not the round trip."
+    },
+    {
+      "matrix_row": "A generated scenario whose carried raw counts are not what its own seed produces -- refused, naming the first disagreeing bucket, with no archive present.",
+      "refusal_key": "regeneration_disagrees_with_the_carried_series",
+      "graded_by": "the suite perturbs one raw count of the assembled synthetic document at a known index and re-registers it, so the content hash is not what refuses it, then asserts the refusal names that bucket and neither an earlier nor a later one. This is the synthetic branch\u0027s own teeth: without it the branch could regenerate and compare nothing.",
+      "why_no_file": "the pre-perturbation document is generated rather than committed, and a vector carrying the perturbed series would be a file whose content hash the suite would have to maintain by hand on every schema revision."
+    },
+    {
+      "matrix_row": "A generated scenario offered to --audit -- refused, because --audit re-cuts a window from the source archive and a generated shape was never cut from one.",
+      "refusal_key": "a_generated_scenario_has_no_source_to_audit",
+      "graded_by": "test_generate.py asserts the key is declared and published in SCHEMA.md, that self_containment_branch -- the predicate the guard dispatches on -- returns generated_shape for an assembled synthetic document, and that --audit on one never prints the audited line. The guard sits after --audit\u0027s own validate call and NO generated document validates today, so the end-to-end case is deliberately not claimed: it belongs with whichever story first makes a scenario writable.",
+      "why_no_file": "a vector for it would have to be a generated scenario that validates, and none does -- the earlier layers refuse one, which is the gate FITS.md publishes against the shipped validator. A file that could not be accepted far enough to reach this check would be graded by the layer that refused it instead."
     }
   ]
 }

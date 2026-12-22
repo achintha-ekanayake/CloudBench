@@ -134,6 +134,7 @@
       "demand",
       "denominator",
       "derived_from",
+      "determinism",
       "edges",
       "exists",
       "factor",
@@ -144,6 +145,7 @@
       "form",
       "fraction",
       "gap_buckets",
+      "generation",
       "hashed_over",
       "initial_replicas",
       "interpolation_limit_seconds",
@@ -159,11 +161,13 @@
       "numerator",
       "observation_interval_seconds",
       "observed_buckets",
+      "parameters",
       "plateaus",
       "provenance",
       "provisional",
       "reaggregation",
       "record_path",
+      "regenerated_by",
       "registration",
       "replica_bands",
       "replica_bounds",
@@ -176,7 +180,9 @@
       "scenario_id",
       "scenario_schema_content_sha256",
       "scenario_schema_version",
+      "seed",
       "segment_labels",
+      "shape",
       "source_counts",
       "source_counts_per_capacity_unit",
       "source_read",
@@ -294,7 +300,11 @@
   },
   "records_resolve_by_kind": "a dependency resolves by KIND against the registry above, never by pointing at a path. Offering a path for a record kind is refused, naming why that path is not that record. Existence of a path is not resolution of a record",
   "refusals": {
+    "a_generated_scenario_has_no_source_to_audit": "`--audit` re-cuts a window from the source archive, and a generated shape was never cut from one. Its self-containment is checked by REGENERATION, in the gate, on every checkout -- so auditing it against the trace it was fitted to would compare a synthetic series with real counts and report a disagreement that means nothing",
+    "a_generated_series_is_not_declared_as_one": "the file carries a `generation` block and does not declare the generated kind. Both directions are refused: a rule forbidding only the first is one a file satisfies by dropping the declaration",
     "a_path_that_opens_is_not_a_record_that_resolves": "a dependency is offered a file path instead of a resolved record kind. Records resolve by kind against a closed registry",
+    "a_synthetic_scenario_cannot_be_regenerated": "the file's `(seed, shape, parameters)` could not be run back through the generator -- the generator is unreachable, or the shape or the parameters are not ones it declares. A series that cannot be regenerated is refused rather than accepted on its own word",
+    "a_synthetic_scenario_carries_no_generation_block": "the file declares the generated kind and carries no `generation` block, so there is no `(seed, shape, parameters)` to regenerate its series from and its self-containment cannot be checked at all",
     "anchor_is_not_a_positive_rational": "`anchoring.source_counts_per_capacity_unit` is not a positive rational, so the conversion from source counts to capacity units is undefined",
     "anchoring_rounding_is_not_floor": "the file declares a rounding other than `floor`. The two disagree on any bucket whose quotient is inexact, so a second implementation trusting the field computes a different series from the same file",
     "anchoring_rule_is_not_the_declared_rule": "the file states an anchoring rule that is not the declared one. The rule is carried so a reader can apply it; a file that states a different one and carries a series built by this one is a file no second implementation can reproduce",
@@ -334,6 +344,7 @@
     "provisional_without_a_named_dependency": "`provisional: true` with an empty or absent `awaiting` list. A marked state must say what it is waiting for",
     "reaggregation_rule_is_not_sum": "the declared re-aggregation rule is not `sum`",
     "recomputed_series_disagrees_with_the_committed_series": "the capacity-unit series recomputed from the carried raw counts and parameters is not the committed one. This is the self-containment check",
+    "regeneration_disagrees_with_the_carried_series": "re-running the generator on the file's own seed, shape and parameters does not reproduce the carried raw counts. This is the synthetic branch of the self-containment check, and it runs with no archive",
     "replica_bounds_disagree_with_the_band_table": "the declared maximum replicas is not the band table's own ceiling, or the minimum is outside it",
     "required_replicas_is_not_a_band_lookup": "the required replica series is not reproducible by lookup against the carried band table. A series produced by multiplying units by a per-pod rate is refused here",
     "saturated_label_below_the_replica_ceiling": "a bucket below the replica ceiling is labelled `saturated`",
@@ -349,12 +360,13 @@
     "target_bucket_width_is_not_a_whole_multiple_of_the_native_width": "the re-aggregation factor is not a whole number, so the buckets do not align",
     "trace_key_resolves_in_no_committed_characterization_record": "the named trace key is not a committed record",
     "unknown_scenario_schema_version": "the file declares a version this tool does not know",
+    "unknown_window_kind": "`provenance.window.kind` is not one of the declared kinds. A kind this validator does not know selects no self-containment branch, so the file is refused rather than validated down the default one",
     "vocabulary_content_hash_mismatch": "the recorded vocabulary hash is not the registered vocabulary's",
     "window_spans_a_coverage_gap": "the window spans buckets the source does not observe. A missing observation is never an observed zero",
     "window_straddles_two_units_of_the_declared_split_axis": "the window's first and last buckets fall in different units of its source's axis"
   },
   "registration": {
-    "content_sha256": "f43a201855067d620a1234e25a3bc9c78728e40634b7f9a943a36c6d788c1b8b",
+    "content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "where_a_scenario_records_it": "`registration.scenario_schema_content_sha256`, inside the block the scenario's own content hash excludes. That is deliberate: a scenario's content hash stays a function of the scenario's own content, so revising this schema does not rewrite every frozen scenario hash. The freeze pins the PAIR",
     "why_one_hash": "the schema and its generated document register together, as the vocabulary and the criteria do. A scenario records this hash as well as the schema version, so a scenario paired with a later schema is detectable by anyone holding both files and the freeze has something to pin"
@@ -400,7 +412,16 @@
     "what_the_validator_cannot_check": "the `trackable` / `untrackable` split. Separating them needs a named percentile of the actuation-delay distribution, and that record does not exist. The validator checks that every label is in the vocabulary and that the `saturated` label sits exactly where the replica ceiling is; it cannot check the other two against anything. This is not a gap to be closed by a default -- it is the reason `segment_labels` structurally requires the delay record, and therefore the reason every scenario is provisional today"
   },
   "self_containment": {
+    "synthetic_branch": {
+      "both_directions_are_refused": "a file declaring the generated kind and carrying no `generation` block is refused, and a file carrying a `generation` block without declaring the generated kind is refused too. A rule that only forbade the first is one a file satisfies by dropping the declaration, which is the omission this schema already refuses for a required record and refuses here for the same reason",
+      "the_determinism_it_rests_on": "the generator declares its own 32-bit linear congruential generator rather than importing `random`, and the suite pins its stream against the other generator in this repository by reading both. Byte-identical output per seed on any Python build is the contract this branch is only as good as, and it is pinned from both sides rather than asserted here",
+      "what_is_checked": "the carried raw counts are REGENERATED from the file's own `(seed, shape, parameters)` and compared bucket by bucket, and any disagreement is refused naming the first disagreeing bucket",
+      "what_this_branch_cannot_check": "that a series presented as a real-trace window was not generated. Fitting a shape to a trace's own statistics is what makes a generated series resemble a real one, so no property of the numbers separates them. What stands behind the real-trace branch instead is `--audit`, which re-cuts the window from the source and refuses counts that are not the source's. This is a stated limit of the branch, not a default to be closed by one",
+      "where_it_runs": "inside the gate, on a checkout with no archive -- which for a generated shape is every checkout. A generated series has no archive anywhere, so a rule that deferred this link to `--audit` would defer it for ever",
+      "why_regeneration_is_the_synthetic_branch": "for a real-trace window the archive is the only witness that the carried raw counts are the source's. A generated shape's witness is its seed: the generator is deterministic by contract, so re-running it on the declared seed and parameters either reproduces the carried counts exactly or the file is not what it says it is. The witness is in the repository rather than in a 31 GB archive, which is why this link is checked in the gate and the real-trace one cannot be"
+    },
     "the_cost": "a file carries roughly twice the series data. That duplication is the evidence, and it is accepted",
+    "two_branches": "a scenario is a real-trace window or a generated shape, and `provenance.window.kind` says which. The recomputation of the capacity-unit series from the carried raw counts runs on BOTH branches and is not weakened for either: it is arithmetic over the file and needs nothing outside it. What differs is the first link of the chain -- where the raw counts came from",
     "what_is_checked": "the committed capacity-unit series is RECOMPUTED from the committed raw source counts, the re-aggregation factor and the anchoring parameters, and any disagreement is refused naming the first disagreeing bucket",
     "what_the_archive_adds": "only the first link of the chain -- that the carried raw counts really are the source's. `--audit` is the only path that may read it and the gate never passes it. It validates the file, resolves the source paths the record names, refuses when they are absent, and otherwise RE-CUTS the window through the extraction tool's own `cut_window` and compares it against the carried counts with `audit_raw_counts`, which is pure and is also graded directly. One implementation of the window arithmetic serves both the extraction and the audit, which is what makes the audit a round-trip of the extraction rather than a second reader of the archive",
     "where_it_runs": "inside the gate, on a checkout with no archive. This is the whole reason the raw counts are carried: a validator that can only check reconstruction when the 31 GB archive is present checks nothing in the gate",
@@ -437,7 +458,7 @@
     },
     {
       "stage": "reconstruction",
-      "what": "the committed capacity-unit series recomputed from the carried raw counts. The self-containment check, and it runs with no archive"
+      "what": "the self-containment check, and it runs with no archive: the branch is selected from `provenance.window.kind` and the `generation` block, which must agree in both directions; a generated shape's carried raw counts are regenerated from its own (seed, shape, parameters) first; then, on both branches, the committed capacity-unit series is recomputed from the carried raw counts"
     },
     {
       "stage": "bands",
@@ -462,5 +483,15 @@
     "the band edges. They are rows of the capacity ladder and this schema declares only how they are looked up",
     "any threshold. This story adds none: every parameter in a scenario names the record it came from, and one with no source is refused rather than warned about",
     "whether a window is admissible. That is the declared admission criteria's question and a later story applies them"
-  ]
+  ],
+  "window_kinds": {
+    "default_when_absent": "real_trace_window",
+    "field": "provenance.window.kind",
+    "kinds": [
+      "real_trace_window",
+      "generated_shape"
+    ],
+    "selects": "which branch of the self-containment rule runs",
+    "why_a_default": "every scenario written before the generated kind existed is a real-trace window, so an absent kind reads as that branch rather than reclassifying files nobody edited. An UNKNOWN kind is refused, which is a different fact from an absent one"
+  }
 }

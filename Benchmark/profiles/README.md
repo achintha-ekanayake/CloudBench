@@ -42,14 +42,26 @@ one committed record per trace under `characterization/`, and the generated
 report `CHARACTERIZATION.md`. Every trace now carries a terminal role, so the
 recorded-disagreements table below is empty.
 
-The schema, the criteria file and the window extraction have landed. The shape
-generator, the split and the compiler arrive in the stories that follow, and
-each lands under the gate this README is graded by. What is already binding is
-everything in this file: the role vocabulary, the audit path, and the
-measurement conventions below.
+The schema, the criteria file, the window extraction and the **synthetic shape
+generator** have landed. The split and the compiler arrive in the stories that
+follow, and each lands under the gate this README is graded by. What is already
+binding is everything in this file: the role vocabulary, the audit path, and
+the measurement conventions below.
 
-**No scenario file is writable yet, and that is a calibration dependency rather
-than a missing tool.** A scenario must carry a band table, the band edges are
+The generator is `generate.py`, with one committed fit record per shape under
+`fits/` and the generated report `FITS.md`. Every parameter range it carries
+names the committed statistic it was fitted to, the bucket width it was
+measured at and the measurement convention it was measured under; a parameter
+with no source statistic carries no value and generation under it refuses. Two
+of the ten declared families -- `saturation` and `mixed-real` -- are exactly
+that case, which is why eight of the ten are generatable. Read `FITS.md` before
+quoting any fitted range: the fit is confined to a declared **tuning-only
+sub-range** of one trace's axis, the units it read are permanently barred from
+the held-out set, and three rules it states bind whichever story assigns the
+sets.
+
+**No scenario file is writable yet -- generated or real -- and that is a
+calibration dependency rather than a missing tool.** A scenario must carry a band table, the band edges are
 rows of a measured per-replica capacity table, and that table has not been
 measured — so the schema refuses a table claiming it, and refuses a *fixture*
 table anywhere outside `golden/`. The extraction therefore commits one
@@ -59,7 +71,10 @@ every candidate window, and it demonstrates that refusal against the shipped
 validator rather than asserting it. Turning those candidate records into
 validated scenario files is **Story 9.14**, which supplies the real capacity
 table and re-runs the extraction's own anchoring and annotation function; it
-writes no new arithmetic. Expect the pool to *move* rather than merely
+writes no new arithmetic. The generator reaches the same wall from the other
+side: it assembles a synthetic scenario parameterized on (capacity table,
+maximum replicas), offers it to the shipped validator and publishes the keys it
+comes back with verbatim in `FITS.md`. Expect the pool to *move* rather than merely
 materialise, because a corrected table shifts band edges and everything derived
 from them.
 
@@ -181,7 +196,35 @@ component will refuse:
   characterization record;
 - a request to rank candidates while none of them is admitted;
 - a scenario assembled without a capacity table, or anchored on a window whose
-  own high percentile is zero.
+  own high percentile is zero;
+- a generated scenario whose carried raw counts are not what its own `(seed,
+  shape, parameters)` reproduce — the synthetic branch of the self-containment
+  rule, checked in the gate with no archive — and, in both directions, a file
+  declaring the generated kind with no `generation` block or carrying one
+  without declaring the kind;
+- a scenario declaring a window kind the validator does not know, which selects
+  no self-containment branch and is refused rather than validated down the
+  default one;
+- a shape parameter range with no source statistic — the range carries no value
+  and the generator names the field path rather than substituting a plausible
+  one;
+- a range fitted at one bucket width asked for at another, for the same
+  arithmetic reason a minimum-traffic floor may not cross widths;
+- a fit asked for over an axis unit the declared tuning-only sub-range does not
+  name, or over a partly covered unit;
+- a level a generated shape *holds* landing exactly on a band edge, and a level
+  in the unbounded top band, which has no distance to a nearer edge and so no
+  jitter bound;
+- a convention floor re-identified inside the tuning sub-range that disagrees
+  with the whole-trace identification over the stated window — reported as a
+  finding about the identification, never resolved by preferring one figure;
+- a fitted range whose two endpoints the measurement orders the other way
+  round, which is refused rather than silently swapped;
+- a generated scenario offered to `--audit`, which re-cuts a window from the
+  source archive: a generated shape was never cut from one, and its
+  self-containment is checked by regeneration in the gate instead;
+- a set of axis units that is not contiguous, because one window cannot span a
+  gap and the fit cuts one.
 
 ## The source archives are an audit path, not an input
 
@@ -309,13 +352,28 @@ requires. The measurement and the role sentence are in `CHARACTERIZATION.md`.
 | `extraction/<trace-key>.json` | one committed candidate record per selected trace — the gate's input, so every check over the census runs with no archive |
 | `EXTRACTION.md` | the generated census report. Regenerate it with `--report`; never edit it |
 | `test_extract.py` | the extraction half of `check-profiles` — the cutter's arithmetic against hand-computed synthetic series, the axis checker's admitted and refused pairs including the entity case, every declared path resolving in a record *and* in a measured window block, that no path can yield a named family or substitute 0 for an absent run length, the floor's undecidability conditioned on the axis rather than switched off, the assembly's refusal keys read out of the committed records, and the report equal to what the tool re-renders |
+| `generate.py` | the synthetic shape generator: declares the tuning-only sub-range before any range is computed, re-measures the statistics each range is bracketed by over it, re-identifies the convention floor inside it, declares its own LCG, draws held levels from band interiors, and assembles a synthetic scenario to show what the validator says about it. Module API plus CLI (`--check`, `--fit`, `--shape`, `--assemble`). **Not** run by `make verify`: `--fit` reads `Datasets/`, the same split `characterize.py` and `extract.py` set |
+| `fits/<shape>.json` | one committed fit record per declared family — the range, the two statistics it is bracketed by, the trace, the width and the convention. The gate's input, so it runs with no archive |
+| `FITS.md` | the generated fit report. Regenerate it with `--fit`; never edit it |
+| `test_generate.py` | the generator half of `check-profiles` — the floored convention and the floor identification against hand-computed synthetic series, every declared statistic path resolving in a committed fit record, the floored block proved to be the one read, the LCG pinned against `trace-replay/gen-trace.py` by reading both files, band interiors and the jitter bound derived per band from a table with unequal bands, each shape's content property with the insufficient `the count changes at least once` claim named as the gap it closes, the synthetic self-containment branch in both directions and a perturbed bucket refused by index, and that the re-stamped golden cascade still refuses a falsified hash |
 
-Run from `Benchmark/` as `make check-profiles`, which runs all six suites
+Run from `Benchmark/` as `make check-profiles`, which runs all seven suites
 and fails if any of them failed, rather than stopping at the first. It
 prints a notice and exits 0 when `python3` is absent, in the same wording the
-four sibling targets use. All six skip for real; the four siblings printed the
+four sibling targets use. All seven skip for real; the four siblings printed the
 notice and then failed with error 127 until that was fixed on 2026-12-20. See
 the comment above the targets in `../Makefile`.
+
+To regenerate the fitted ranges, from `Benchmark/profiles/`:
+
+```
+python3 -I generate.py --fit worldcup98 60
+```
+
+It reads one path — WorldCup's committed dense 1 s series — cuts the declared
+sub-range through the extraction tool's own cutter, and writes nothing but the
+fit records and `FITS.md`. Like the characterization, both are a function of
+the input alone, so `git diff` after a run is the check.
 
 To regenerate the characterization, from `Benchmark/`:
 

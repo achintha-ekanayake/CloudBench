@@ -181,20 +181,46 @@
     "p99": 0.462217,
     "max": 1713.0,
     "mean": 0.11481,
+    "stated_floor": {
+     "rule": "the candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits",
+     "convention": "a transition whose REFERENCE bucket -- the earlier of the pair, the one the ratio divides by -- holds at or below a stated floor is excluded and counted, exactly as a transition out of an empty bucket is. The floor is stated as a request RATE and converted to counts per bucket by the series' own width, because a count floor means different things at different widths. Two figures for this statistic are comparable only when they state the same floor, so every figure computed under one carries it",
+     "bucket_seconds": 60,
+     "requests_per_second": 1,
+     "floor_counts_per_bucket": 60,
+     "scan_band_counts": [
+      30,
+      100
+     ],
+     "reported_decimals": 3,
+     "window_first_count": 53,
+     "window_last_count": 67,
+     "window_width_counts": 15,
+     "whole_rates_inside_the_window": [
+      60
+     ],
+     "transitions_total": 125309,
+     "transitions_included": 125073,
+     "transitions_excluded_zero_previous": 10,
+     "transitions_excluded_at_or_below_the_floor": 226,
+     "p50": 0.050182,
+     "p90": 0.180875,
+     "p99": 0.442643,
+     "max": 12.467213,
+     "mean": 0.080702
+    },
     "tail_dispute": {
      "figure": "the maximum of the |relative change| distribution",
      "claimed": 12.467,
-     "measured": 1713.0,
-     "verdict": "none: recorded as disputed, not judged",
-     "why_no_verdict": "the body of the distribution matches the claim closely and p50 reproduces outright, so a disagreement of two orders of magnitude in the tail alone says the two were computed under different conventions rather than that one is wrong. Which convention is a hypothesis, and this report does not render verdicts on hypotheses",
-     "likeliest_explanation": "the claim excluded or clipped transitions out of very small buckets; this report excludes only transitions out of empty ones, and counts them",
-     "authoritative": "neither. The measured figure comes from arithmetic the test suite grades, but a measurement that cannot account for a disagreement of this size with the figure it was computed to check is not thereby the answer",
-     "blocks": "any later work fitting a volatility or step-size parameter to this distribution",
-     "cleared_by": [
-      "explaining the disagreement: identify the other convention and either reproduce the claim under it or record the claim as superseded",
-      "justifying the parameter range from a source that does not depend on which figure is right, and stating that independence"
-     ],
-     "does_not_clear_it": "citing the measured percentiles because they are the measured ones. That carries the disagreement forward unexamined"
+     "measured_under_the_stated_floor": 12.467213,
+     "measured_with_no_floor": 1713.0,
+     "verdict": "reproduced under the claim's own stated floor",
+     "resolved_on": "2026-12-22, by Story 9.7",
+     "resolution": "one distribution under two stated conventions, not two figures one of which is wrong. Excluding a transition whose reference bucket holds at or below 1 req/s reproduces all four of the claim's figures at the precision it states them; this component's own convention excludes only transitions out of empty buckets and reports the unfloored figures beside them. Each figure is comparable only to one stating the same floor",
+     "what_was_disputed_before": "the body of the distribution matched the claim closely and p50 reproduced outright while the maximum disagreed by two orders of magnitude, so the maximum carried no verdict and neither figure was called authoritative. The hypothesis recorded then -- that the claim excluded or clipped transitions out of very small buckets -- is the one now tested and confirmed",
+     "how_it_was_cleared": "by the first of the two routes the earlier record named: the other convention was identified and the claim reproduced under it. The claim is therefore neither superseded nor wrong",
+     "the_unfloored_maximum_is_not_an_artefact": "the unfloored maximum is a genuine interior transition of the series, from a bucket holding 1 request to one holding 1714 at 60 s bucket index 25376, inside a narrow band of near-idle buckets. It is not an edge effect and it is not excluded because it is inconvenient; it is excluded by a floor on the reference bucket, which is what the claim's convention does",
+     "blocks": "nothing. The blocking dependency this block carried is discharged: a volatility or step-size range may be fitted to this distribution provided every range names the floor it was fitted under",
+     "what_a_consumer_must_still_do": "state the floor alongside the figure. A percentile of this statistic quoted without its convention is not comparable to any other, which is the whole content of the finding"
     }
    },
    "run_rule": "a run is a maximal stretch of consecutive buckets strictly above the stated level, and the level is one of the series' own percentiles. These are descriptive run lengths at self-referential levels; they are not an excursion criterion and carry no admission meaning",
@@ -1764,24 +1790,27 @@
   },
   {
    "id": "worldcup-relative-change",
-   "claim": "|relative change| per 60 s bucket, p50 0.050 / p90 0.181 / p99 0.443",
+   "claim": "|relative change| per 60 s bucket, p50 0.050 / p90 0.181 / p99 0.443 / max 12.467, under the claim's own stated small-bucket floor of 1 req/s on the reference bucket",
    "claimed_in": "_bmad-output/specs/spec-load-profiles/SPEC.md, Assumptions",
-   "field": "series.60s.relative_change.{p50,p90,p99}",
+   "field": "series.60s.relative_change.stated_floor.{p50,p90,p99,max}",
    "claimed": [
     0.05,
     0.181,
-    0.443
+    0.443,
+    12.467
    ],
    "measured": [
-    0.050306,
-    0.182073,
-    0.462217
+    0.050182,
+    0.180875,
+    0.442643,
+    12.467213
    ],
-   "verdict": "contradicted",
+   "verdict": "reproduced",
    "per_value_verdict": [
     "reproduced",
-    "contradicted",
-    "contradicted"
+    "reproduced",
+    "reproduced",
+    "reproduced"
    ]
   }
  ],

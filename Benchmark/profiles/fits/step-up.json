@@ -1,0 +1,169 @@
+{
+ "band_interior_rule": "a band is the half-open interval [edges[i], edges[i+1]) and its INTERIOR is that interval without either endpoint. A level a shape HOLDS is drawn strictly inside one, because a level exactly on an edge makes the required replica count of the whole held segment turn on the interval convention's tie-break -- which the convention settles, but which is not something a fitted shape should be resting on. The rule is about levels a shape holds: a ramp passes through every value between its endpoints, edges included, and that is what a ramp is",
+ "barred_from_the_held_out_set": [
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19
+ ],
+ "content_property": "tracks",
+ "content_property_declaration": {
+  "asserted": "a minimum FRACTION of the window's buckets lie inside a trackable run -- a run of constant required replica count that outlasts the delay the property is checked at",
+  "shapes": [
+   "step-up",
+   "step-down",
+   "ramp",
+   "periodic"
+  ],
+  "what_it_closes": "a one-bucket excursion inside an otherwise flat window changes the required replica count and tracks nothing. It passes `the count changes at least once` and scores zero here",
+  "why_this_shape": "the degenerate case the registered vocabulary names for a step is that the level either side is not held long enough for the response to settle. A shape whose required replica count moved every bucket would measure the provisioning delay rather than responsiveness, and would have a trackable fraction of zero"
+ },
+ "convention": {
+  "comparison": {
+   "agree": true,
+   "rule": "the floor was first identified by matching the pilot's WHOLE-TRACE published figures, which is not the tuning sub-range. That identification stays in the record as the provenance of the hypothesis and is labelled as such. A measurement convention is not a parameter value and carries no window-specific information, but the distinction is argued rather than obvious, so the fit tool RE-IDENTIFIES the floor inside the declared sub-range and reports both. Agreement is the evidence that no whole-trace figure influenced a range",
+   "stated_window_correction": "decision A originally stated this window as 55..65 counts per bucket. That was a DESCRIPTIVE statement of where the four figures are constant and not a threshold anything was judged against, and it was narrower than the measurement. Re-measured by the rule above it is 53..67 for the whole trace, which CONTAINS the superseded 55..65, so correcting the statement TIGHTENS the containment check rather than relaxing it. The identification is untouched either way: what pins the rate is that exactly one whole rate lies inside the window, and both windows admit only one. Corrected 2026-12-22 by Story 9.7, which is the story that measured it; the superseded figure is carried beside it in `superseded_stated_window_counts`",
+   "stated_window_counts": [
+    53,
+    67
+   ],
+   "sub_range": {
+    "floor_counts_per_bucket": 60,
+    "is": "re-identified inside the declared tuning sub-range by the same intrinsic rule, with no pilot figure read",
+    "requests_per_second": 1,
+    "window_first_count": 49,
+    "window_last_count": 69
+   },
+   "sub_range_window": {
+    "buckets_at_the_fit_width": 20160,
+    "first_bucket_epoch_utc": 893973600,
+    "span_seconds": 1209600
+   },
+   "superseded_stated_window_counts": [
+    55,
+    65
+   ],
+   "the_evidence_this_is": "both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. What pins the rate is not the width of either window but that exactly one whole rate lies INSIDE it: 53..67 and 49..69 each admit only 60 counts per bucket, the next whole rates being 0 and 120, so a wider window identifies the rate as strictly as a narrow one would",
+   "whole_trace": {
+    "floor_counts_per_bucket": 60,
+    "is": "the provenance of the hypothesis, identified against the pilot's whole-trace published figures",
+    "requests_per_second": 1,
+    "window_first_count": 53,
+    "window_last_count": 67
+   }
+  },
+  "floor_identification": "the candidate floor is the smallest non-zero whole request rate, which is one request per second, converted to this series' own bucket width. What the series supplies is the IDENTIFICATION WINDOW: the maximal run of consecutive integer floors containing the candidate over which p50, p90, p99 and the maximum are all constant at the reported precision. The identification holds when the candidate is the only whole rate inside that window -- a window admitting two whole rates would not pin the rate, and one admitting none would not contain the candidate at all. No threshold is searched for and no figure is fitted here: the rate is a reading of the convention and the window is the evidence that the reading is the only whole one the series admits",
+  "relative_change": "a transition whose REFERENCE bucket -- the earlier of the pair, the one the ratio divides by -- holds at or below a stated floor is excluded and counted, exactly as a transition out of an empty bucket is. The floor is stated as a request RATE and converted to counts per bucket by the series' own width, because a count floor means different things at different widths. Two figures for this statistic are comparable only when they state the same floor, so every figure computed under one carries it"
+ },
+ "declared_gap": null,
+ "determinism": "the numerical-recipes 32-bit linear congruential generator, `state = (1664525 * state + 1013904223) mod 2**32`, with `unit() = next_u32() / 2**32`. Declared in this tool and never `random`: `random`'s stream is stable in practice and is not a documented wire format, and a generated series is compared byte for byte against the one a validator regenerates from the same seed. The suite pins this stream against `trace-replay/gen-trace.py`'s by reading both files and asserting the same sequence, so a drift in either is a failure naming both sites",
+ "extends_shape": "step",
+ "fit_target_field": "series.{width}.relative_change.p99",
+ "fit_target_resolved_as": "series.60s.relative_change.p99",
+ "generatable": true,
+ "jitter_bound_rule": "a level's jitter bound is its own distance to the NEARER of the two edges bounding it, less one, so a jittered value never reaches an edge either. Derived per level from the table because the bands are not unit-width: the same absolute jitter that sits well inside a wide band crosses a narrow one",
+ "native_expansion_rule": "one bucket at the fit width becomes `factor` buckets at the native width, carrying the target value divided as evenly as the integers allow with the remainder on the EARLIEST buckets. Declared, not fitted: the fit is at the fit width and this component measures no statistic below it, so a shape has no sub-bucket structure to be fitted to. Summing the native buckets of one target bucket returns the target value exactly",
+ "parameters": [
+  {
+   "degenerate": false,
+   "high_statistic": "relative_change.p99",
+   "high_value": 0.646799,
+   "kind": "real",
+   "low_statistic": "relative_change.p90",
+   "low_value": 0.288959,
+   "measured_under_the_stated_floor": [
+    "relative_change.p90",
+    "relative_change.p99"
+   ],
+   "name": "step_relative_magnitude",
+   "the_floor": {
+    "counts_per_bucket": 60,
+    "requests_per_second": 1,
+    "why_it_is_part_of_the_source": "a percentile of |relative change| is comparable only to another computed under the same floor, so the floor is part of what this range was fitted to and not a note beside it"
+   },
+   "unit": "|relative change| between consecutive buckets",
+   "what_it_sets": "how far the single upward transition moves, as a fraction of the level it starts from"
+  },
+  {
+   "degenerate": false,
+   "high_statistic": "runs_above.above_p50.longest_run_buckets",
+   "high_value": 560,
+   "kind": "integer",
+   "low_statistic": "runs_above.above_p50.p50_run_buckets",
+   "low_value": 2,
+   "name": "hold_buckets",
+   "unit": "buckets at the fit width",
+   "what_it_sets": "how long each of the two levels is held, so the response either side has room to settle"
+  }
+ ],
+ "ramp_ceiling_rule": "a ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed",
+ "registration": {
+  "content_sha256": "180ef5cb53c51dfa871012069f929308a0039f826d68a5f5b3e774b9fdaa0c5f",
+  "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+  "why_one_hash_per_shape": "a fit record is the fit of ONE shape. Pooling the shapes under one hash would make re-fitting one of them move the rest, and a shape whose range has no source has nothing to re-fit"
+ },
+ "schema_version": 1,
+ "shape": "step-up",
+ "trace_key": "worldcup98",
+ "tuning_sub_range": {
+  "axis_declared_in": "vocabulary.json, split_axis.per_trace",
+  "axis_form": "day",
+  "chosen_how": "the first fourteen consecutive provider days the committed record reports as fully covered -- `day_structure.rows[].buckets_covered` equal to a whole day of native buckets. Fourteen because the coarsest named calendar period the characterization tests is one week and two whole weeks is the shortest span that carries it twice; the FIRST fourteen because taking them from the front is a rule a reader can check rather than a choice about which days suited the fit",
+  "composite_rule_for_the_selection_set": {
+   "differs_from_the_tuning_rule": true,
+   "recorded_rather_than_implied": "the two rules are written here because a reader who found only the tuning rule would reasonably assume the selection set follows it. It does not, and the difference is why no selection scenario is produced here even in the form the tuning one is",
+   "the_selection_rule": "a selection scenario composes MORE than one behaviour in sequence, because selection is where a consumer meets a demand series it was not tuned on. That composition is the `mixed-real` family, which the registered vocabulary declares as a GAP: it needs the per-bucket segment labels and change-point annotation a scenario carries, and no scenario is writable",
+   "the_tuning_rule": "a tuning scenario composes a single declared behaviour, so one fitted shape per file and the whole window carries that family. A tuning file exists to move one parameter at a time"
+  },
+  "first_unit": 6,
+  "fixed_before": "any range was computed. The declaration is the first block of generate.py and the fit tool refuses a unit outside it",
+  "last_unit": 19,
+  "provisional_on": "Story 9.8, which owns the split, because a fit cannot be computed without a tuning set and 9.8 has not run. The three rules below bind it wherever it starts reading",
+  "rules_that_bind_the_split_story": [
+   {
+    "rule": "the tuning set may be WIDENED only before held-out allocation",
+    "why": "a widening after allocation is refused because by then the comparison that would detect a leak has already been made: the held-out figures exist, and adding units to the tuning set afterwards cannot be distinguished from choosing units that flattered them"
+   },
+   {
+    "rule": "every axis unit that supplied fitting data is PERMANENTLY barred from the held-out set, and from the selection set wherever the same statistic is re-used, whether or not the tuning set is later widened",
+    "why": "the bar is a property of what was read, not of what the set is called. The barred list is carried in every fit record so 9.8 enforces it from a committed list rather than by re-deriving which units were read"
+   },
+   {
+    "rule": "NARROWING the tuning set invalidates every range fitted here",
+    "why": "a range fitted over fourteen days is a measurement of those fourteen days. Narrowing the set does not make the range narrower, it makes it a figure with no source"
+   }
+  ],
+  "trace_key": "worldcup98",
+  "unit_count": 14,
+  "units": [
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ],
+  "why_a_sub_range_at_all": "CAP-6 requires the statistics a tuning set is fitted on to be disjoint from the ones a held-out set is judged on. A fit over the whole trace would consume every axis unit and leave no held-out half to be disjoint from, so the fit is confined to a sub-range and the units it reads are barred from the other sets"
+ },
+ "where_the_figures_come_from": "RE-MEASURED over the declared tuning sub-range, never read from a whole-trace `series.*` figure. The committed per-day rows of a characterization record carry `total`, `mean`, `p05`, `p50`, `peak`, `peak_to_mean` and `zero_bucket_fraction` and no relative-change, run-length or periodicity statistic at all, so the sub-range figures a fit needs exist in no committed artifact and the fit tool measures them from the archive. Reading `series.60s.relative_change.p90` as a fitted range would be a whole-trace figure wearing a sub-range's name, which is the specific breach the sub-range declaration exists to prevent",
+ "width_rule": "a range is fitted at ONE bucket width and recorded as a range of that width. 9.4's frozen rule -- that the source-relative floor resolves at every width and may not be applied across widths -- governs a fitted range for the same arithmetic reason: per-bucket demand scales with the width, so a 60 s range offered at 1 s compares quantities sixty times apart. A fitted range asked for at another width is refused",
+ "width_seconds": 60
+}

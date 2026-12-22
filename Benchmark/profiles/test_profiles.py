@@ -22,12 +22,13 @@ own files rather than against fixtures copied in here:
   * the benchmark-facing documents stay benchmark-facing: they never name an
     autoscaler, an autoscaler product, or a specific scaling policy (SPEC.md,
     Constraint "Benchmark-facing documentation never names an autoscaler").
-    Thirteen surfaces are held to it -- README.md, CHARACTERIZATION.md,
+    Fifteen surfaces are held to it -- README.md, CHARACTERIZATION.md,
     VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
     SCHEMA.md and scenario-schema.json, EXTRACTION.md and the committed
-    candidate records under extraction/, the golden vectors, the two dataset
-    documents, and the Datasets/ comment block of .gitignore. The registered
-    artifacts, the candidate records and the vectors are checked as well as
+    candidate records under extraction/, FITS.md and the committed fit
+    records under fits/, the golden vectors, the two dataset documents, and
+    the Datasets/ comment block of .gitignore. The registered artifacts, the
+    candidate records, the fit records and the vectors are checked as well as
     the documents, because a term that reaches one of those reaches every
     consumer of the declaration and not only a human reader.
 
@@ -54,6 +55,8 @@ SCENARIO_SCHEMA_DOC = os.path.join(HERE, "SCHEMA.md")
 SCENARIO_SCHEMA_ARTIFACT = os.path.join(HERE, "scenario-schema.json")
 EXTRACTION_DOC = os.path.join(HERE, "EXTRACTION.md")
 EXTRACTION_DIR = os.path.join(HERE, "extraction")
+FITS_DOC = os.path.join(HERE, "FITS.md")
+FITS_DIR = os.path.join(HERE, "fits")
 GOLDEN_DIR = os.path.join(HERE, "golden")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
@@ -570,6 +573,7 @@ class RepositoryState(unittest.TestCase):
             if os.path.exists(SCENARIO_SCHEMA_ARTIFACT) else None)
         cls.extraction_doc = (read(EXTRACTION_DOC)
                               if os.path.exists(EXTRACTION_DOC) else None)
+        cls.fits_doc = (read(FITS_DOC) if os.path.exists(FITS_DOC) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -765,7 +769,8 @@ class RepositoryState(unittest.TestCase):
                  "scenario_schema.py"),
                 ("scenario-schema.json", self.scenario_schema_artifact,
                  "scenario_schema.py"),
-                ("EXTRACTION.md", self.extraction_doc, "extract.py")):
+                ("EXTRACTION.md", self.extraction_doc, "extract.py"),
+                ("FITS.md", self.fits_doc, "generate.py")):
             self.assertIsNotNone(
                 text,
                 "%s is not committed, so that declaration is held to "
@@ -818,6 +823,28 @@ class RepositoryState(unittest.TestCase):
             errors += check_no_autoscaler_terms(
                 read(os.path.join(EXTRACTION_DIR, name)),
                 label="extraction/%s" % name)
+        self.assertEqual([], errors, "\n".join(errors))
+
+    def test_the_fit_records_never_name_an_autoscaler(self):
+        """The generator's committed records, swept like the candidate ones.
+
+        They are committed data the gate and every later story read, and they
+        carry the generator's own prose about what each range is fitted to --
+        the kind of surface a term reaches by being written rather than copied.
+        The directory is swept rather than a named list, so a record added for
+        a later family is covered without anyone remembering.
+        """
+        self.assertTrue(
+            os.path.isdir(FITS_DIR),
+            "profiles/fits/ does not exist, so the fit records are held to "
+            "nothing. Build them with profiles/generate.py")
+        names = sorted(n for n in os.listdir(FITS_DIR)
+                       if n.endswith(".json"))
+        self.assertTrue(names, "profiles/fits/ holds no records")
+        errors = []
+        for name in names:
+            errors += check_no_autoscaler_terms(
+                read(os.path.join(FITS_DIR, name)), label="fits/%s" % name)
         self.assertEqual([], errors, "\n".join(errors))
 
     def test_the_dataset_documents_never_name_an_autoscaler(self):
