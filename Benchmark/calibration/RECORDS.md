@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: ddd1407b2420a5d155405f4d3ff5146be3a96f815862ba8c4f50cd04aa916cbc
+    content_sha256: 58456117cd076c554055ba4047617ca527c47a38a3afe15ea31ce0e5121a96db
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -90,14 +90,21 @@ Declared before any tuning run exists, which is the property that makes the band
 | --- | --- |
 | statistic | `max_absolute_relative_change` |
 | measured over | the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from |
-| margin | **provisional -- no value** |
+| margin | 1.5 |
+| tuning runs per runtime | 2 |
 | scope | per runtime -- four bands, one each |
 
 *Why the maximum and not a percentile:* the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates.
 
 *Why a margin is needed:* a single tuning run's maximum UNDERESTIMATES the population maximum it stands for. With no margin, roughly half of otherwise sound baseline runs would exceed the band by chance alone -- and a gate that fails good runs at that rate is precisely the pressure that produces a retrofitted band later. The margin exists to absorb run-to-run variation, not to make any particular run pass.
 
-*The margin awaits:* researcher ratification, like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class of decision: a number that cannot be derived from the data it will govern without becoming circular. It is NOT to be defaulted, and no band can be fitted while it carries no value.
+*Ratified:* 2026-12-22, by the researcher, BEFORE any tuning run existed -- which is the property that makes the band identified rather than chosen. A margin ratified after the maxima were known could have been picked to clear them.
+
+*Why it is a researcher decision and not a derived one:* like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class: a number that cannot be derived from the data it will govern without becoming circular. It was ratified, not defaulted, and the tool refuses to fit a band from a margin that carries no value.
+
+*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for. Two independent runs make it a stronger one, which is what justifies a margin of 1.5 by MEASUREMENT -- the spread between each runtime's two runs is reported beside the band -- rather than by convention. With one run the same confidence would need a margin around 2, and a margin resting on convention is the weaker thing to defend if the band is ever questioned.
+
+*Combined across the two runs:* the MAXIMUM across both runs, not the mean of their maxima. The gate enforces a maximum, so combining by mean would admit a band that one of the two runs it was fitted from violates.
 
 **Per runtime, not shared.** the four runtimes are four different programs with four different sources of latency variation (JIT warm-up, garbage collection, interpreter overhead, goroutine scheduling), and Story 10.4 verifies each runtime independently with no figure copied from or inferred from another. A single shared band pools four variability profiles into one number and would let the most variable runtime set a bound the steadiest is then judged by -- or the reverse.
 

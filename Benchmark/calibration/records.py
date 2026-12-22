@@ -62,6 +62,7 @@ REFUSAL_KEYS = (
     "a_resolved_band_names_no_tuning_runs",
     "a_resolved_band_rests_on_a_provisional_margin",
     "a_run_id_is_not_a_path",
+    "a_runtime_does_not_have_its_two_tuning_runs",
     "a_valid_baseline_carries_no_evidence",
     "a_valid_baseline_carries_no_measured_under",
     "a_valid_baseline_carries_no_validity_block",
@@ -96,7 +97,6 @@ REFUSAL_KEYS = (
     "the_steadiness_gate_did_not_pass",
     "the_tuning_window_admits_no_transition",
     "the_tuning_window_has_no_defined_transition",
-    "two_tuning_runs_name_the_same_runtime",
 )
 
 
@@ -202,6 +202,15 @@ SELECTION_FRACTION = 0.4
 # cannot pass the gate. Two samples is the smallest window that admits one.
 MIN_WINDOW_SAMPLES = 2
 
+# Ratified 2026-12-22, before any tuning run existed: the band is fitted from
+# TWO independent tuning runs per runtime, as the maximum across both times
+# the margin. Two realisations make a maximum a stronger estimator than one,
+# which is what justifies a margin this small by measurement rather than by
+# convention -- and the spread between each runtime's two runs is reported as
+# the evidence for it.
+TUNING_RUNS_PER_RUNTIME = 2
+BAND_MARGIN = 1.5
+
 def steady_state_selection():
     return {
         "rule": {
@@ -287,9 +296,30 @@ def steady_state_selection():
                     "the tuning run's own SELECTED WINDOW, by the registered "
                     "rule above -- not the whole series. The band must "
                     "describe the part of a run a baseline is computed from",
+                "tuning_runs_per_runtime": TUNING_RUNS_PER_RUNTIME,
+                "why_two_runs":
+                    "one run's maximum is a weak estimator of the population "
+                    "maximum it stands for. Two independent runs make it a "
+                    "stronger one, which is what justifies a margin of %s by "
+                    "MEASUREMENT -- the spread between each runtime's two "
+                    "runs is reported beside the band -- rather than by "
+                    "convention. With one run the same confidence would need "
+                    "a margin around 2, and a margin resting on convention is "
+                    "the weaker thing to defend if the band is ever "
+                    "questioned" % BAND_MARGIN,
+                "combined_across_runs":
+                    "the MAXIMUM across both runs, not the mean of their "
+                    "maxima. The gate enforces a maximum, so combining by "
+                    "mean would admit a band that one of the two runs it was "
+                    "fitted from violates",
                 "margin": {
-                    "resolved": False,
-                    "value": None,
+                    "resolved": True,
+                    "value": BAND_MARGIN,
+                    "ratified": "2026-12-22, by the researcher, BEFORE any "
+                    "tuning run existed -- which is the property that makes "
+                    "the band identified rather than chosen. A margin "
+                    "ratified after the maxima were known could have been "
+                    "picked to clear them",
                     "why_a_margin_is_needed":
                         "a single tuning run's maximum UNDERESTIMATES the "
                         "population maximum it stands for. With no margin, "
@@ -299,14 +329,13 @@ def steady_state_selection():
                         "pressure that produces a retrofitted band later. The "
                         "margin exists to absorb run-to-run variation, not to "
                         "make any particular run pass",
-                    "awaits":
-                        "researcher ratification, like the reference load "
-                        "itself. AD-29 makes the reference load the "
-                        "researcher's decision and this is the same class of "
-                        "decision: a number that cannot be derived from the "
-                        "data it will govern without becoming circular. It is "
-                        "NOT to be defaulted, and no band can be fitted while "
-                        "it carries no value",
+                    "why_it_is_a_researcher_decision":
+                        "like the reference load itself. AD-29 makes the "
+                        "reference load the researcher's decision and this is "
+                        "the same class: a number that cannot be derived from "
+                        "the data it will govern without becoming circular. "
+                        "It was ratified, not defaulted, and the tool refuses "
+                        "to fit a band from a margin that carries no value",
                 },
                 "per_runtime_not_shared": {
                     "default": "per runtime -- four bands, one each",
@@ -714,6 +743,44 @@ def run_runtime(run_id):
                   "so the band that judges it cannot be identified" % run_id)
 
 
+def fit_band_across(run_series, margin):
+    """Fit one runtime's band from its TWO tuning runs.
+
+    Combined by MAXIMUM across the runs, not by the mean of their maxima: the
+    gate enforces a maximum, so combining by mean would admit a band that one
+    of the two runs it was fitted from violates. The spread between the two is
+    reported, because it is the measured evidence that justifies a margin of
+    1.5 rather than the ~2 a single realisation would need.
+    """
+    if len(run_series) != TUNING_RUNS_PER_RUNTIME:
+        raise Refusal(
+            "a_runtime_does_not_have_its_two_tuning_runs",
+            "the procedure fits each runtime's band from %d independent "
+            "tuning runs and %d were supplied. Two is what makes the margin "
+            "defensible by measurement; one would need a larger margin and a "
+            "weaker justification"
+            % (TUNING_RUNS_PER_RUNTIME, len(run_series)))
+    fits = {}
+    for run_id, samples in sorted(run_series.items()):
+        f = fit_band(samples, margin)
+        fits[run_id] = f
+    maxima = {r: f["observed_max_relative_change"] for r, f in fits.items()}
+    combined = max(maxima.values())
+    lo, hi = min(maxima.values()), max(maxima.values())
+    return {
+        "per_run": fits,
+        "observed_maxima": maxima,
+        "combined_max": combined,
+        # The measured justification for the margin. Reported whatever it is:
+        # a wide spread is evidence AGAINST this margin and must be visible,
+        # not smoothed away.
+        "spread_absolute": hi - lo,
+        "spread_relative": ((hi - lo) / lo) if lo > 0 else None,
+        "margin": margin,
+        "band": combined * margin,
+    }
+
+
 def verify_band_provenance(registered):
     """THE ANTI-RETROFIT GUARD.
 
@@ -768,35 +835,34 @@ def verify_band_provenance(registered):
     per_runtime = band.get("fitted_values_per_runtime") or {}
 
     # Recompute each runtime's band from that runtime's own tuning run.
-    recomputed = {}
+    by_runtime = {}
     for run_id in sorted(fitted_from):
-        runtime = run_runtime(run_id)
-        if runtime in recomputed:
-            raise Refusal(
-                "two_tuning_runs_name_the_same_runtime",
-                "runs %r and %r are both tuning runs for runtime %r, so "
-                "which one the band was fitted from is ambiguous"
-                % (recomputed[runtime]["run"], run_id, runtime))
-        fit = fit_band(_comparable_series(run_id), margin)
-        recomputed[runtime] = {"run": run_id, "band": fit["band"],
-                               "observed": fit["observed_max_relative_change"]}
+        by_runtime.setdefault(run_runtime(run_id), {})[run_id] = \
+            _comparable_series(run_id)
+
+    recomputed = {}
+    for runtime, series in sorted(by_runtime.items()):
+        fit = fit_band_across(series, margin)
+        recomputed[runtime] = {"runs": sorted(series), "band": fit["band"],
+                               "observed": fit["combined_max"],
+                               "spread": fit["spread_relative"]}
 
     for runtime, got in sorted(recomputed.items()):
         if runtime not in per_runtime:
             raise Refusal(
                 "a_fitted_runtime_carries_no_band",
-                "tuning run %r fits runtime %r and the record carries no band "
-                "for it" % (got["run"], runtime))
+                "tuning runs %r fit runtime %r and the record carries no "
+                "band for it" % (got["runs"], runtime))
         stated = per_runtime[runtime]
         if not _close(stated, got["band"]):
             raise Refusal(
                 "a_registered_band_does_not_recompute",
-                "runtime %r carries band %r and tuning run %r recomputes to "
-                "%r by the declared procedure (max %r x margin %r). A band "
-                "that does not recompute from the run it names has been "
-                "edited, and editing it is how a failing baseline run is made "
-                "to pass"
-                % (runtime, stated, got["run"], got["band"],
+                "runtime %r carries band %r and its tuning runs %r "
+                "recompute to %r by the declared procedure (max %r x margin "
+                "%r). A band that does not recompute from the runs it names "
+                "has been edited, and editing it is how a failing baseline "
+                "run is made to pass"
+                % (runtime, stated, got["runs"], got["band"],
                    got["observed"], margin))
     extra = sorted(set(per_runtime) - set(recomputed))
     if extra:
@@ -1400,6 +1466,7 @@ def render(registered):
     w("| measured over | %s |" % proc["measured_over"])
     w("| margin | %s |" % ("**provisional -- no value**"
                            if mg["value"] is None else mg["value"]))
+    w("| tuning runs per runtime | %s |" % proc["tuning_runs_per_runtime"])
     w("| scope | %s |" % pr["default"])
     w("")
     w("*Why the maximum and not a percentile:* %s."
@@ -1407,7 +1474,14 @@ def render(registered):
     w("")
     w("*Why a margin is needed:* %s." % mg["why_a_margin_is_needed"])
     w("")
-    w("*The margin awaits:* %s." % mg["awaits"])
+    w("*Ratified:* %s." % mg["ratified"])
+    w("")
+    w("*Why it is a researcher decision and not a derived one:* %s."
+      % mg["why_it_is_a_researcher_decision"])
+    w("")
+    w("*Why two tuning runs per runtime:* %s." % proc["why_two_runs"])
+    w("")
+    w("*Combined across the two runs:* %s." % proc["combined_across_runs"])
     w("")
     w("**Per runtime, not shared.** %s" % pr["why"] + ".")
     w("")
