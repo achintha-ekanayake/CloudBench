@@ -117,7 +117,7 @@ development_status:
   epic-9-retrospective: optional
 
   epic-10: in-progress
-  10-1-histogram-resolution-and-the-metric-series-budget: review
+  10-1-histogram-resolution-and-the-metric-series-budget: done
   10-2-reassess-the-committed-records-against-the-new-resolution: backlog
   10-3-ratify-and-record-the-reference-load: backlog
   10-4-the-latency-baseline-at-the-reference-load: backlog

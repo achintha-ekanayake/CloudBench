@@ -55,7 +55,37 @@
     resolution; `calibration/derive-preset.py`, which omits a `requestTime` ramp
     entirely and says why; `internal/scaleout/sampler.go`;
     `probe/runs/matrix-20261214T142353Z.json`; and the E1 conformance table's
-    Metrics row. The reassessment's VERDICT is the deliverable and it may legitimately
+    Metrics row.
+    EXTENDED 2026-12-22 by Story 1's review, which found a second class the
+    original list missed: ELEVEN SITES CARRY 4.75 ms AS "the measured healthy
+    p95" and one of them has behavioural force. In priority order:
+    `deploy/helm/cloudbench-benchmark/templates/_fault.tpl:231`, a HARD `fail`
+    refusing any latency fault below 1 ms on the stated premise that "the
+    measured healthy p95 on the request path is 4.75ms ... so a sub-millisecond
+    delay perturbs nothing a measurement can see" -- false by an order of
+    magnitude now that the figure is 0.4617 ms on catalog and 2.4130 ms on the
+    frontend fan-out, so the chart refuses a legitimate configuration on a
+    number that was never a measurement; then `_fault.tpl:223` and
+    `values.yaml:717` (published chart documentation); `cmd/fault-daemon/main.go`
+    at :235 (a user-facing error message), :91 and :240;
+    `cmd/fault-daemon/main_test.go:305`;
+    `internal/controlplane/k8sclient/fault_chart_test.go` at :201, :216 and :270,
+    which ASSERTS the string `4.75ms` is published; and
+    `internal/episode/reset_test.go:242`. Story 1 deliberately changed none of
+    them: re-deriving the 1 ms floor needs the per-runtime distribution Story 4
+    measures, and choosing one now would be inventing a calibration value. Note
+    the floor may still be right for an unrelated reason (tc/netem granularity),
+    which is part of what has to be decided rather than assumed. One site is
+    CORRECT and must not be rewritten: `conformance/analyse-e1.py:374` quotes
+    `4.75 -> 4.75 -> 4.75` as what the 2026-12-14 run actually measured, which is
+    a true statement about that run.
+    AND NOTE THE TRAP STORY 1'S REVIEW NAMED: the warm-judge latency criterion
+    passes anything at or below 4.9875 ms against a real p95 of 0.4617 ms, so it
+    is still vacuous -- before the change because the measurement was an
+    artifact, after it because the baseline is. The change moved the REASON
+    without moving the CONCLUSION, and a reassessment that compares verdicts
+    alone will record "unchanged, no action" over a criterion that decides
+    nothing. The reassessment's VERDICT is the deliverable and it may legitimately
     be "unchanged": go.yaml already states warm detection rests on
     `servedRatePerCPU` alone, so the warm verdicts may survive untouched -- but
     that has to be DEMONSTRATED by replaying the retained runs, not assumed from

@@ -140,6 +140,73 @@ and no saturation signals were gathered.
 - The generator was stopped at the end of the run (`{"state":"stopped"}`) and the
   port-forwards closed. The cluster is back to idle.
 
+## Review, 2026-12-22
+
+Reviewed before merge. `make verify` green (exit 0, 13 `OK`), nothing breaks, and
+the acceptance test passes — but the review found one class of problem the
+implementation had not considered, and it is the user's own stated rule arriving
+from an unexpected direction.
+
+### R1 (high) — eleven sites carry 4.75 ms as "the measured healthy p95", and one of them is a hard refusal
+
+The change fixed the metric and **did not sweep the figure it invalidated**. Found
+by grep across the tree, excluding the run archives:
+
+| Site | What it is |
+|---|---|
+| `deploy/helm/.../templates/_fault.tpl:231` | **a hard Helm `fail`** |
+| `deploy/helm/.../templates/_fault.tpl:223` | the comment above it |
+| `deploy/helm/.../values.yaml:717` | published chart documentation |
+| `cmd/fault-daemon/main.go:235` | a **user-facing error message** |
+| `cmd/fault-daemon/main.go:91`, `:240` | the reasoning behind the magnitude |
+| `cmd/fault-daemon/main_test.go:305` | test rationale |
+| `internal/controlplane/k8sclient/fault_chart_test.go:201`, `:216`, `:270` | asserts the string `4.75ms` is published |
+| `internal/episode/reset_test.go:242` | fixture rationale |
+
+The load-bearing one is `_fault.tpl:231`. It **refuses** any latency fault below
+1 ms, justified in these words: *"The measured healthy p95 on the request path is
+4.75ms (E1 run 20261214T154235Z-e1), so a sub-millisecond delay perturbs nothing a
+measurement can see."* That premise is now false by an order of magnitude — the
+measured healthy p95 is **0.4617 ms** on catalog and **2.4130 ms** on the frontend
+fan-out path — so a 0.5 ms delay would now be plainly visible against catalog's
+baseline. The chart refuses a legitimate configuration on a figure that was never a
+measurement, and it cites an E1 run whose number was the artifact.
+
+**Nothing was changed here, deliberately.** Re-deriving the floor needs the
+per-runtime p95 distribution that Story 10.4 measures, and picking a new floor now
+would be inventing a calibration value — the one thing this epic exists to stop.
+The floor may also still be correct for an unrelated reason (tc/netem granularity),
+which is itself a question for whoever re-derives it. Routed to **Story 10.2**,
+whose enumerated blast radius has been extended to carry all eleven sites, with
+`_fault.tpl`'s refusal named as the priority because it is the only one with
+behavioural force.
+
+### R2 (medium) — the warm-judge latency criterion is still vacuous, now in the other direction
+
+With a `warmBaseline.p95LatencyMs` of 4.75 and `latencyEpsilon` 0.05, the criterion
+passes anything at or below 4.9875 ms. The real p95 is 0.4617 ms, so it now passes
+by a **10× margin** rather than by artifact equality. The half of every warm verdict
+that reads latency therefore still decides nothing — before the change because the
+measurement was an artifact, after it because the baseline is. This is exactly
+Story 10.2's subject and is listed in its brief already; recorded here because the
+change moved the *reason* without moving the *conclusion*, which is the kind of
+thing a reassessment can mistake for "unchanged, no action".
+
+### R3 (low) — one correct historical record, deliberately left alone
+
+`conformance/analyse-e1.py:374` quotes `4.75 -> 4.75 -> 4.75` as what the
+2026-12-14 run measured. That is a true statement about that run and must stay. Its
+*cause* is now fixed, which is worth a pointer when Story 10.2 reaches the E1
+Metrics row, but the figure itself is not to be rewritten.
+
+### What the review did not find
+
+No behavioural regression. `metricsquery` builds its `histogram_quantile` query
+without naming boundaries; `check-run.py` validates no latency range; the
+Prometheus allowlist matches the bucket metric by name, so new `le` values are
+ingested without a config change; and the full gate is green with the two new
+boundary cases passing.
+
 ## What this story does NOT close
 
 - AD-29 step 2 itself. This story made the baseline *measurable*; Story 10.4
