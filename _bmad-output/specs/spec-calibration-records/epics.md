@@ -85,3 +85,11 @@ AD-29 step 6, superseding the two point gaps. Depends on 10.2 and 10.8.
 
 ### Story 10.10: The timebase
 AD-29 step 7 and AD-8, from a G3 percentile. Depends on 10.9.
+
+### Story 10.11: Re-derive the fault magnitude floor
+The chart's 1 ms latency-fault floor and every published "measured healthy p95"
+figure, re-derived from the real baseline instead of the histogram artifact.
+Depends on **10.4**. Assigned 2026-12-22 by user decision to follow the
+re-measurement rather than precede it, because choosing a floor before a real
+distribution exists would invent a calibration value. Eleven sites, one of them
+a hard Helm `fail` that today refuses a legitimate configuration.

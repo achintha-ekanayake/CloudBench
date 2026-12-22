@@ -110,6 +110,16 @@ latencyEpsilon: 0.05
 ratePerCPUEpsilon: 0.05
 warmBaseline:
   p95LatencyMs: 4.7500
+  # p95LatencyMsValid -- false. The figure above is the pre-Story-10.1
+  # histogram artifact (see the SUPERSEDED block in the header) and is
+  # NOT a latency measurement at the resolution metricsmw now carries.
+  # Declaring it false makes warmjudge refuse to reach an authoritative
+  # warm verdict against it, instead of passing the latency half
+  # untested. A run that needs a judgeable verdict must reach
+  # AuthorityMedian -- two live warm pods, which is what scaling 2 -> 3
+  # already arranges -- or wait for Story 10.4 to re-measure this
+  # baseline under the new boundaries.
+  p95LatencyMsValid: false
   servedRatePerCPU: 1407.9
   recordedFrom: "20261027T182533Z-python-bootstrap-r2 + 20261027T185431Z-python-bootstrap-r3 (pooled steady tails; python catalog, image sha256:7a9f678f28d4, 200 req/s, 250m)"
   # recordedAtPerPodRate -- the per-pod offered rate the two figures above

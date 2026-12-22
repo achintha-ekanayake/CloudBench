@@ -145,6 +145,37 @@
     forbids in those words. Measure on WARM pods only, which means the warm
     criterion from Story 8.7 has to have reached its verdict first; if Story 10.2
     moved the warm verdicts, use the moved ones and say so.
+    THE WARM-UP PROCEDURE, AND WHY IT CANNOT USE THE SHIPPED BASELINES
+    (Story 10.2 made the obvious route impossible on purpose). Every shipped
+    threshold file declares `p95LatencyMsValid: false`, and `warmjudge` answers
+    that with `AuthorityRefused`: no pod is newly latched warm, no streak
+    accumulates, and the verdict records the refusal. So "wait for the pods to
+    go warm, then measure" DOES NOT WORK against these files, and must not be
+    made to work by flipping the flag -- flipping it before this story measures
+    anything is exactly the stale-value dependency the flag exists to prevent,
+    and no test will stop you, because the flag is a declaration and only a
+    human can lie in it. The order is:
+    (1) BOOTSTRAP per runtime under the new boundaries with
+    `thresholds/bootstrap.yaml`. Its baseline is an unmatchable sentinel that
+    now also declares itself invalid, so every verdict is refused and the
+    output is THE RAW SERIES -- which is what a bootstrap is for and what
+    `thresholds/README.md` always said it was for. Warmth is judged by nothing
+    here; you are collecting a distribution, not a verdict.
+    (2) DERIVE the new p95 baseline from that run's steady tail, pooled the way
+    the 2026-10-27 figures were (last 40% of comparable samples, two
+    independent runs per runtime), and write it with `p95LatencyMsValid: true`
+    and a `recordedFrom` naming both runs. This is the first moment in this
+    epic at which that flag may honestly be set, and only for the runtime
+    actually measured -- copying one runtime's figure to another is what
+    `thresholds/README.md` forbids in those words.
+    (3) SCALE RUNS 2 -> 3 thereafter, which reach `AuthorityMedian` against two
+    live warm pods and so do not depend on the baseline at all. This was always
+    the correct route and is the only one available before step 2 completes;
+    Story 7's Finding 5 is why 2 -> 3 and not 1 -> 2.
+    Do not reorder these. A verdict taken at step 3 before step 2 is fine --
+    the median governs -- but a baseline derived at step 2 from a run judged
+    against a stale baseline is circular, and avoiding that circularity is the
+    whole shape of this sequence.
     THREE CONDITIONS FROM THE RATIFICATION ARE BINDING HERE, and a baseline
     without them is incomplete however good its distribution looks. (1) AGGREGATE
     THROUGHPUT: report achieved rate and served share beside the baseline, proving
@@ -306,3 +337,39 @@
     1 req/s and its figures are stated at that resolution, so a timebase that moves
     the observation interval has consequences for the committed profiles work --
     report them, and leave the profiles side to Epic 9.
+
+- id: "11"
+  title: Re-derive the fault magnitude floor
+  description: >-
+    Re-derive the chart's 1 ms latency-fault floor and every published
+    "measured healthy p95" figure from the real baseline, replacing the
+    histogram artifact they rest on. Depends on Story 4. ASSIGNED 2026-12-22 by
+    user decision, to FOLLOW 10.4 rather than precede it.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Story 1's review enumerated eleven sites carrying 4.75 ms as "the measured
+    healthy p95"; Story 2 reassessed the rest of the blast radius and left these
+    deliberately untouched, because re-deriving them needs a real per-runtime
+    distribution and choosing a number before Story 4 measures one is inventing
+    a calibration value. The load-bearing site is
+    `deploy/helm/cloudbench-benchmark/templates/_fault.tpl:231`, a HARD `fail`
+    refusing any latency fault below 1 ms on the stated premise that "the
+    measured healthy p95 on the request path is 4.75ms ... so a sub-millisecond
+    delay perturbs nothing a measurement can see" -- false by an order of
+    magnitude against the measured 0.4617 ms on catalog and 2.4130 ms on the
+    frontend fan-out, so the chart today refuses a legitimate configuration on a
+    figure that was never a measurement. The others are `_fault.tpl:223` and
+    `values.yaml:717` (published chart documentation); `cmd/fault-daemon/main.go`
+    at :235 (a user-facing error message), :91 and :240;
+    `cmd/fault-daemon/main_test.go:305`;
+    `internal/controlplane/k8sclient/fault_chart_test.go` at :201, :216 and
+    :270, which ASSERTS the string `4.75ms` is published; and
+    `internal/episode/reset_test.go:242`.
+    TWO THINGS TO SETTLE RATHER THAN ASSUME. First, 1 ms may still be the right
+    floor for a reason that has nothing to do with p95 -- tc/netem scheduling
+    granularity -- in which case the fix is to restate the justification and NOT
+    move the number; decide that on evidence. Second, the floor is now
+    per-path: catalog at 0.4617 ms against the frontend fan-out at 2.4130 ms is
+    a factor of five, so a single global floor becomes a choice that has to be
+    stated rather than inherited. Do NOT rewrite `conformance/analyse-e1.py:374`,
+    whose `4.75 -> 4.75 -> 4.75` is a true record of the 2026-12-14 run.

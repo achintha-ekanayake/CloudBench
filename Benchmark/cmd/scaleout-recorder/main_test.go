@@ -20,6 +20,7 @@ ratePerCPUEpsilon: 0.15
 warmSustainedFor: 30s
 warmBaseline:
   p95LatencyMs: 12.0
+  p95LatencyMsValid: true
   servedRatePerCPU: 40.0
   recordedFrom: "fixture"
   recordedAtPerPodRate: 200

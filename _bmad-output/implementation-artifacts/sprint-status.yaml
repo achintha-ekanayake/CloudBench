@@ -127,6 +127,7 @@ development_status:
   10-8-the-capacity-ladder: backlog
   10-9-g3-as-a-per-condition-delay-distribution: backlog
   10-10-the-timebase: backlog
+  10-11-re-derive-the-fault-magnitude-floor: backlog
   epic-10-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"

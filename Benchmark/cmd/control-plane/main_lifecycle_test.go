@@ -441,6 +441,7 @@ ratePerCPUEpsilon: 0.05
 warmSustainedFor: 2s
 warmBaseline:
   p95LatencyMs: 4.75
+  p95LatencyMsValid: true
   servedRatePerCPU: 3505.2
   recordedFrom: "fixture"
   recordedAtPerPodRate: 200
@@ -497,6 +498,7 @@ ratePerCPUEpsilon: 0.05
 warmSustainedFor: 2s
 warmBaseline:
   p95LatencyMs: 4.75
+  p95LatencyMsValid: true
   servedRatePerCPU: 3505.2
   recordedFrom: "fixture"
 `)

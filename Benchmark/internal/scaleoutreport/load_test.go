@@ -682,7 +682,7 @@ func TestRoundTrip_ReaderRecoversExactlyTheTicksTheRecorderWrote(t *testing.T) {
 
 	thPath := filepath.Join(dir, "thresholds.yaml")
 	body := "window: 10ms\nwarmSustainedFor: 3ms\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
-		"warmBaseline:\n  p95LatencyMs: 20\n  servedRatePerCPU: 50\n  recordedFrom: \"round-trip fixture\"\n  recordedAtPerPodRate: 200\n"
+		"warmBaseline:\n  p95LatencyMs: 20\n  p95LatencyMsValid: true\n  servedRatePerCPU: 50\n  recordedFrom: \"round-trip fixture\"\n  recordedAtPerPodRate: 200\n"
 	if err := os.WriteFile(thPath, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

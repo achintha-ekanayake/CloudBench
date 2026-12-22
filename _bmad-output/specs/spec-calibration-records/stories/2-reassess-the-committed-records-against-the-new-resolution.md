@@ -95,3 +95,78 @@ verdicts below be assigned by evidence instead of by guesswork.
   source and the contract now agree, and the guard holds them there, but an actual
   cross-runtime conformance run on live images is 10.4's.
 - `_fault.tpl`'s 1 ms floor still rests on the artifact.
+
+## Second phase (2026-12-22): the declaration is enforced, not just written
+
+The first phase marked the four `thresholds/*.yaml` p95 fields SUPERSEDED in a
+comment. A comment is not machine-readable, and `warmjudge` went on accepting
+those files and reaching warm verdicts against them. This phase closes that.
+
+**`internal/warmjudge` gained a third authority, `AuthorityRefused`.** Each
+threshold file now declares `warmBaseline.p95LatencyMsValid`, required with no
+default. When it is false, `reference()` returns no latency reference: no pod
+is newly latched, no streak accumulates toward a latch, `RefP95LatencyMs`
+reports 0, and the still-valid rate reference is reported beside it so a reader
+sees which half was missing rather than two zeros that read as a scrape failure.
+All five files declare `false` — the four runtimes because their figure is the
+pre-Story-10.1 artifact, and `bootstrap.yaml` because its sentinel was never a
+measurement, which makes the refusal enforce what `thresholds/README.md` had
+only promised in prose.
+
+Why refuse rather than judge on the rate half alone: `isWarm` requires both
+halves, and a 4.75 ms bar passes anything at or below 4.9875 ms against a real
+p95 near 0.4617 ms. The latency half was therefore *satisfied without being
+tested* while the verdict still claimed to have tested it. Judging on rate alone
+would be a different criterion than the one AD-24 declares, and silently
+narrowing a criterion is how a measurement becomes a claim nobody can audit.
+
+**Two things the review found, both fixed here.**
+
+1. `reference()` dereferenced the new pointer and panicked, because `Judge` is
+   reachable without `Validate()` — `internal/scaleoutreport`'s round-trip and
+   sensitivity fixtures build `Thresholds` directly. `nil` is now treated as
+   `false`: an undeclared validity must never *grant* authority, and refusing is
+   the fail-safe direction (worst case a run reports no warm verdict, against a
+   worst case of a fictional one). Pinned by its own case.
+2. **A consequence worth stating plainly: CAP-4's episode reset cannot complete
+   against any shipped threshold file until Story 10.4 re-measures a baseline.**
+   `MinWarmPodsForMedian`'s own doc names "an episode reset" as a case the
+   single-pod fallback exists for, and this change disables that fallback for
+   invalid baselines. Rather than leave an operator with a timeout and a pod
+   that "never warmed", `validate()` now refuses at entry, naming the cause, the
+   absence of any override, and Story 10.4 as the remedy. This does not change
+   *whether* a reset could have succeeded — it converts a confusing timeout into
+   a stated reason. `checkReferenceAuthority`'s Finding-6 refusal is unaffected
+   and still reachable for a *valid* baseline, which is the case it was written
+   for.
+
+**The warm-up procedure for Story 10.4 is written into its `invoke_dev_with`**,
+because the obvious route is now closed on purpose: bootstrap under the new
+boundaries (every verdict refused, the output is the raw series, which is what a
+bootstrap is for), derive the baseline from that run's steady tail and only then
+set `p95LatencyMsValid: true` for the runtime actually measured, and use 2 -> 3
+scale runs thereafter, which reach `AuthorityMedian` and do not depend on the
+baseline at all. Deriving a baseline from a run judged against a stale baseline
+is the circularity the ordering exists to prevent. Nothing stops a human from
+simply setting the flag; it is a declaration, and the suite cannot catch a lie
+in it.
+
+**Historical estimates are treated at their actual resolution, not rewritten.**
+`conformance/analyse-e1.py:374`'s `4.75 -> 4.75 -> 4.75` and the probe's
+`worst_pod_p95_ms` figures stay exactly as recorded — they are true records of
+what those runs read. What changed is that each now carries a dated statement of
+what the number can and cannot support. The probe's 164.05 ms arm was always a
+real measurement and is marked as such.
+
+**Deferred by assignment, not oversight:** the eleven sites carrying 4.75 ms as
+"the measured healthy p95" — including `_fault.tpl:231`, a hard Helm `fail` that
+today refuses a legitimate sub-millisecond latency fault on a false premise — are
+now **Story 10.11**, assigned 2026-12-22 by user decision to follow 10.4. Picking
+a floor before a real distribution exists would invent a calibration value, and
+the floor may still be right at 1 ms for a tc/netem reason that has nothing to
+do with p95.
+
+**Gate:** `make verify` exit 0, 14 `OK` blocks (`test_split.py` arrived with
+9.8's merge). `go test -race` clean on `warmjudge`, `episode`, `scaleout` and
+`scaleoutreport`. `test_calibration.py` 18 tests; `warmjudge` gained four cases
+and `episode` one three-way case.

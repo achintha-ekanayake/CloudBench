@@ -42,6 +42,7 @@ const (
 func fixtureThresholds(t *testing.T) warmjudge.Thresholds {
 	t.Helper()
 	eps := 0.2
+	baselineValid := true
 	th := warmjudge.Thresholds{
 		Window:            testWindow.String(),
 		WarmSustainedFor:  (2 * testInterval).String(),
@@ -49,6 +50,7 @@ func fixtureThresholds(t *testing.T) warmjudge.Thresholds {
 		RatePerCPUEpsilon: &eps,
 		WarmBaseline: &warmjudge.Baseline{
 			P95LatencyMs:         20,
+			P95LatencyMsValid:    &baselineValid,
 			ServedRatePerCPU:     50,
 			RecordedFrom:         "fixture-run-1 + fixture-run-2",
 			RecordedAtPerPodRate: baselinePerPodRate,
@@ -959,6 +961,64 @@ func TestCheckReferenceAuthority(t *testing.T) {
 // both reference pods stop answering, so the pod the reset created latches
 // `warm` against the stored single-pod baseline at a per-pod rate nothing
 // checked. That is the harm Finding 6 names, and the reset refuses.
+// A reset against a threshold file whose latency baseline is declared invalid
+// must refuse EARLY and name the reason. Without this, warmjudge's
+// AuthorityRefused means no pod ever latches, and the operator sees only a
+// timeout and a pod that "never warmed" -- a true report of a symptom whose
+// cause is stated nowhere. The two directions are both asserted, because a
+// check that only fires is indistinguishable from a check that always fires.
+func TestReset_RefusesAThresholdFileWhoseLatencyBaselineIsInvalid(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		valid      *bool
+		wantRefuse bool
+		// Only the DECLARED-invalid case reaches reset's own refusal and so
+		// carries the remedy. An undeclared field is a malformed file and is
+		// caught earlier by Thresholds.Validate(), whose message names the
+		// missing declaration instead -- the right error for that case, and
+		// the reason this field exists rather than one shared assertion.
+		wantRemedy bool
+	}{
+		{"declared invalid", boolPtr(false), true, true},
+		{"undeclared", nil, true, false},
+		{"declared valid", boolPtr(true), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			th := fixtureThresholds(t)
+			th.WarmBaseline.P95LatencyMsValid = tc.valid
+
+			_, _, err := validate(Options{
+				Service:     "catalog",
+				Replicas:    3,
+				OfferedRate: 600,
+				Interval:    testInterval,
+				Timeout:     time.Minute,
+				Thresholds:  th,
+			})
+
+			if !tc.wantRefuse {
+				if err != nil && strings.Contains(err.Error(), "p95LatencyMsValid") {
+					t.Fatalf("a valid baseline was refused for its validity: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("reset accepted a thresholds file whose latency baseline cannot be judged against")
+			}
+			if !strings.Contains(err.Error(), "p95LatencyMsValid") {
+				t.Fatalf("refusal does not name the cause: %v", err)
+			}
+			// The remedy has to be in the message: an operator who cannot
+			// act on a refusal will reach for the flag instead.
+			if tc.wantRemedy && !strings.Contains(err.Error(), "Story 10.4") {
+				t.Fatalf("refusal does not name the remedy: %v", err)
+			}
+		})
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
+
 func TestReset_RefusesWhenAPodLatchesUnderTheUncheckedBaseline(t *testing.T) {
 	cluster := newFakeCluster(testInterval)
 	// Both references keep SERVING -- so the served-load check is happy
