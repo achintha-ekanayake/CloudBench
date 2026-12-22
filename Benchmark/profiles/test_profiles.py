@@ -26,7 +26,8 @@ own files rather than against fixtures copied in here:
     VOCABULARY.md and vocabulary.json, CRITERIA.md and criteria.json,
     SCHEMA.md and scenario-schema.json, EXTRACTION.md and the committed
     candidate records under extraction/, FITS.md and the committed fit
-    records under fits/, the golden vectors, the two dataset documents, and
+    records under fits/, the golden vectors together with the expected
+    compiled profile committed beside them, the two dataset documents, and
     the Datasets/ comment block of .gitignore. The registered artifacts, the
     candidate records, the fit records and the vectors are checked as well as
     the documents, because a term that reaches one of those reaches every
@@ -785,16 +786,27 @@ class RepositoryState(unittest.TestCase):
         reaches one reaches every consumer of the schema. The directory is
         swept rather than a named list, so a vector added later is covered
         without anyone remembering to add it here.
+
+        Both suffixes, since Story 9.9: the directory now holds the
+        hand-written expected PROFILE as well as the scenario vectors, and a
+        `.json`-only filter would have let that file escape the sweep
+        entirely. Every other golden sweep in this component filters `.json`
+        because every other file there is one.
         """
         self.assertTrue(os.path.isdir(GOLDEN_DIR),
                         "profiles/golden/ does not exist, so the golden "
                         "vectors are held to nothing. Build them with "
                         "profiles/scenario_schema.py's story")
         names = sorted(n for n in os.listdir(GOLDEN_DIR)
-                       if n.endswith(".json"))
+                       if n.endswith((".json", ".yaml")))
         self.assertTrue(names, "profiles/golden/ holds no vectors")
         self.assertIn("expected.json", names,
                       "the hand-written manifest is not committed")
+        self.assertTrue(
+            [n for n in names if n.endswith(".yaml")],
+            "no expected profile is committed under profiles/golden/, so the "
+            "compiler's byte-identity pin is held to nothing. Build it with "
+            "profiles/compile.py's story")
         errors = []
         for name in names:
             errors += check_no_autoscaler_terms(
