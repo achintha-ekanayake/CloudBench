@@ -79,7 +79,7 @@ context: []
 - [x] `Benchmark/profiles/test_compile.py` -- grade the matrix: the arithmetic against hand-computed values, each refusal by key, floor-C suppression, the hand-written expected profile, and that every scenario field path the compiler declares resolves in a committed vector.
 - [x] `Benchmark/profiles/test_compile.py` -- assert the emitted key set is a subset of the runner's own json tags, parsed from `main.go` -- `UnmarshalStrict` turns a stray key into a parse failure the suite would otherwise miss.
 - [x] `Benchmark/profiles/test_scenario_schema.py` -- add **three** names to `COMMITTED_TOOLS` — `extract.py`, `generate.py` and `compile.py` — and grant **no** `cmd/` exception -- `compile.py` needs no path under `cmd/` (only `test_compile.py` parses `main.go`, and test files are never swept), so the guard stays strictly stronger. Rechecked 2026-12-22 after 9.7 merged: the tuple still lists only the original four, so **both** 9.6's `extract.py` and 9.7's `generate.py` are unswept by this guard. The omission has now recurred twice, which is worth saying in the commit message.
-- [x] `Benchmark/profiles/test_profiles.py:788` -- widen the `golden/` autoscaler sweep from `.json` to include the new `.yaml` -- every existing golden sweep filters `.json`, so the expected profile would silently escape the thirteen-surface check.
+- [x] `Benchmark/profiles/test_profiles.py:788` -- widen the `golden/` autoscaler sweep from `.json` to include the new `.yaml` -- every existing golden sweep filters `.json`, so the expected profile would silently escape the fifteen-surface check.
 - [x] `Benchmark/Makefile` -- add `test_compile.py` to `check-profiles` and extend the target's description and skip notice.
 - [x] `Benchmark/profiles/README.md` -- document the compiler, the floor accounting, that the compiled profile is generated output, that CAP-7's labelled-control-stage clause is unexercised, and that one of the three accepted vectors is uncompilable because the runner cannot hold a zero rate.
 - [x] `_bmad-output/implementation-artifacts/deferred-work.md` -- **already filed 2026-12-22, do not duplicate**: the quiet-stage determination (entry 126) and CAP-7's unexercised control-stage clause (entry 127).
@@ -103,13 +103,14 @@ context: []
 
 ## Spec Change Log
 
-**2026-12-22 — implemented. Four corrections to this spec's own text, none of them to the
+**2026-12-22 — implemented. Five corrections to this spec's own text, none of them to the
 frozen intent; the approach, the boundaries and the matrix all held.**
 
 1. **The acceptance criterion's suite count was stale.** It reads "`check-profiles` runs
    seven suites and passes". Seven was the count *before* this story; adding `test_compile.py`
    to the target — which the Execution list requires in the same breath — makes it **eight**.
-   The gate runs eight suites and passes (703 tests, exit 0). Read the criterion as "runs
+   The gate runs eight suites and passes (705 tests after the two cases correction 5 adds;
+   703 as first implemented). Read the criterion as "runs
    every suite the target lists, this story's included".
 2. **The Go equivalent of the decimal rule is `'f'`, not `'g'`.** The frozen Always clause
    states the rule correctly — "the shortest decimal string that round-trips to the same
@@ -133,6 +134,16 @@ frozen intent; the approach, the boundaries and the matrix all held.**
    `test_the_wake_period_floor_is_unreachable_from_a_validated_file` asserts the
    unreachability from both sides rather than leaving it implied. Floors A and C are both
    reachable and are driven end to end from a mutated real vector.
+4. **The Makefile's suite count collides with Story 9.7's wiring check, and 9.7's files were
+   not edited.** `test_generate.py:1662` asserts the Makefile contains the literal string
+   `seven suites`; this story's own Never-list forbids modifying that file. The Makefile
+   comment therefore states both counts as a dated history line — "eight suites -- seven
+   suites until Story 9.9 added the compiler's" — which is true and leaves 9.7's assertion
+   passing. Because that assertion will now keep matching whatever the real number becomes,
+   the **current** count is graded in `test_compile.py`'s `Wiring` case, against the recipe's
+   actual suite list rather than against a number in prose. Whoever adds the ninth suite
+   should fix `test_generate.py:1662` to assert the list, not the word.
+
 5. **Floor A's reachability turns on the ANCHOR, not on the interval — and the suite now
    proves it from a validated file.** The Design Notes below said a 1 s resolution "sits on
    floor A for any rate below 1 req/s". True of the predicate, but incomplete about what can
@@ -157,17 +168,69 @@ frozen intent; the approach, the boundaries and the matrix all held.**
    refusal while this story commits no scenario, and the case says so rather than implying
    the CLI was tested.
 
-4. **The Makefile's suite count collides with Story 9.7's wiring check, and 9.7's files were
-   not edited.** `test_generate.py:1662` asserts the Makefile contains the literal string
-   `seven suites`; this story's own Never-list forbids modifying that file. The Makefile
-   comment therefore states both counts as a dated history line — "eight suites -- seven
-   suites until Story 9.9 added the compiler's" — which is true and leaves 9.7's assertion
-   passing. Because that assertion will now keep matching whatever the real number becomes,
-   the **current** count is graded in `test_compile.py`'s `Wiring` case, against the recipe's
-   actual suite list rather than against a number in prose. Whoever adds the ninth suite
-   should fix `test_generate.py:1662` to assert the list, not the word.
 
 ## Review Triage Log
+
+**Review pass run 2026-12-22 (blind-hunter layer, one layer active). 14 findings + 3 notes;
+every claim re-verified against the worktree before a verdict. No `intent_gap` and no
+`bad_spec`, so no loopback.**
+
+| # | Verdict | Route | Evidence |
+|---|---------|-------|----------|
+| 1 | medium | patch | Confirmed by execution: `compile.py` guards `if value == 0`, not `<= 0`, so `demand.values[2] = -38` compiles to `-0.76` req/s and writes a profile. No floor fires because `floors()` makes `1.0/rate` negative. The schema refuses a negative value (`recomputed_series_disagrees_with_the_committed_series`), so it is unreachable through `compile_file` — but `compile_document` documents itself as reachable without re-validation and already re-checks integrality for exactly that reason, so the posture is internally inconsistent and 9.10/9.14 are the named callers. |
+| 2 | low | rejected | Confirmed: an empty `demand.values` yields 0 stages and a file ending `stages:`. Rejected on the low rule — the schema refuses an empty series (`missing_required_field`), and the runner itself refuses the output cleanly (`profile has no stages (stages must be a non-empty list)`), so nobody meets it in everyday use; the smallest fix needs a new declared refusal key, which is new public surface plus a README entry and teardown coverage, not a direct correction. |
+| 3 | medium | patch | Confirmed by grep: of the seven declared keys only `bucket_carries_no_demand` appears in `README.md`. The sibling tool is held to the opposite standard by `test_scenario_schema.py:153` (`test_the_document_carries_every_refusal_key_the_tool_can_raise`, "A refusal a reader cannot look up is a refusal nobody can act on"), and `test_compile.py` has no equivalent. This is the project's own "computing a value is not publishing it" pitfall. |
+| 4 | medium | patch | Confirmed: `python3 -m unittest test_compile.Formatting` exits FAILED — `tearDownModule` compares the declared key set against module-global `RAISED`, so every narrowed run cries wolf and debugging one class is impossible. |
+| 5 | medium | patch | Confirmed twice: `-o /nonexistent-dir-xyz/p.yaml` prints a four-frame `FileNotFoundError` traceback because `write_profile` sits outside `main()`'s `try`; and a zero `demand.scale` raises a raw `ZeroDivisionError`, which the caught tuple `(Refusal, OSError, ValueError)` does not cover. Every other failure in this component is one `REFUSED: …` line. |
+| 6 | low | patch | Confirmed by executing Go: `strconv.FormatFloat(18.0, 'f', -1, 64)` returns `"18"` — there is no trailing `.0` to trim, so the "plus the same trailing `.0` trim" clause in `compile.py`, `README.md` and the change log misdescribes the cross-language rule. The `'f'`-not-`'g'` point is right (`1234567` → `1.234567e+06` under `'g'`). Kept despite being low because the fix is a deletion, not added complexity. |
+| 7 | low | patch | Confirmed: `golden/expected-profile-worldcup98-day10360.yaml` opens "GENERATED … never hand-author" while README, the spec and the suite all call it hand-written and generated by nothing. The banner must stay for byte-identity, so the file cannot carry the correction; the information exists in README's Files table but not at the point of use, where a reader could regenerate it and destroy the independent pin. |
+| 8 | medium | patch | Confirmed: `compile.py` reads `observation_interval_seconds` and `reaggregation.target_bucket_seconds` from separate paths and never checks they agree. The schema pins them (`span_interval_and_series_length_disagree`), and that pin is what makes `rate × duration` reduce to the bucket's own source count — the load-bearing step in the floor-A reachability argument now published in README, `compile.py` and this spec. A schema relaxation would silently falsify all three with nothing failing. `ControlStageClauseIsUnexercised` is the pattern to copy. |
+| 9 | low | rejected | Real that `test_the_declared_keys_are_the_ones_the_source_raises` is a regex over source text and so blind to a key built from a variable. Rejected on the low rule: no runtime defect was demonstrated, the `tearDownModule` check already covers the forward direction at runtime, and the proposed fix is a `_refuse()` wrapper refactor of every raise site — added complexity, not a direct correction. |
+| 10 | low | patch | Confirmed: `README.md` documents the no-`-o` stdout path, `main()` branches on it, and both `run_cli` call sites pass `-o`, so the branch a first-time user hits is ungraded. Fix is one added case. |
+| 11 | low | rejected | Real — the Spec Change Log heads "Four corrections" and lists five, ordered 1, 2, 3, 5, 4. Rejected under "reject any finding whose fix is to edit this build's spec". Corrected separately as clerical housekeeping, since the mis-ordering was introduced by this session's own step-03 edit rather than by the implementation. |
+| 12 | low | rejected | Real — change-log item 1 says 703 tests, the Verification block says 705, and 40+84+54+101+95+160+119+52 = 705. Item 1 is the pre-amendment figure. Same rejection ground and same housekeeping correction as row 11. |
+| 13 | low | rejected | Real — "the nine Python suites across the five check targets" cannot be right: calibration 1 + trace-replay 1 + probe 2 + conformance 1 + profiles 8 = thirteen Python suites, which is also what the thirteen `OK` lines are. Same rejection ground and housekeeping correction. |
+| 14 | low | rejected | Real — the Verification block records the `go run ./cmd/profile-runner` check with its `bucket: 0` negative control twice, and the python3-absent skip twice, so a reader cannot tell one run from two. Introduced by this session's own step-03 edit. Same rejection ground and housekeeping correction. |
+| 15 | low | rejected | Real — this spec's Execution task calls the golden sweep "the thirteen-surface check" while `test_profiles.py:25` and `AGENTS.md` both say fifteen; fifteen is correct. Rejected as a fix that edits this build's spec; corrected as housekeeping. |
+| 16 | low | defer | `AGENTS.md`'s gate bullet opens "five stdlib-`unittest` suites" where it means five make *targets*, immediately before the clause saying check-profiles alone runs eight suites. Deferred because the fix edits an agent-context file. |
+| 17 | medium | defer | Real forward marker with no ledger entry: the Makefile now carries both suite counts solely so `test_generate.py:1662`'s literal `seven suites` keeps matching, which means that assertion will silently match any future count. Recorded in prose in three places but, unlike this story's other two carried findings (entries 126 and 127), in no `deferred-work.md` entry — the kind of marker this project's pitfall list says to grep for before closing a story. |
+
+**Patches applied and re-verified 2026-12-22 (`fcd272c`). All eight patch rows fixed; each
+re-tested by this session rather than taken from the implementation's report.**
+
+- Row 1 — `value == 0` widened to `value <= 0` under the **same** key, no new public surface.
+  Re-tested: `demand.values[2] = -38` now refuses `bucket_carries_no_demand` naming the value;
+  zero still refuses. The new case flips the sign back and asserts the same document compiles,
+  so it cannot pass vacuously.
+- Row 3 — all seven keys now published in `README.md` as a key/when table. Re-tested by
+  grepping each key out of the rendered document; a new case mirrors the schema's own
+  `test_the_document_carries_every_refusal_key_the_tool_can_raise`.
+- Row 4 — the teardown now asserts only on a whole-module run, counted against
+  `loadTestsFromModule`. **Mutation-checked, because weakening a coverage check is exactly the
+  pitfall this project lists:** with an unreachable key injected, the full run FAILS naming it
+  and the narrowed run passes. All four invocation forms verified.
+- Row 5 — the write moved inside `main()`'s handled region. Re-tested: a bad `-o` path now
+  prints one `REFUSED: [Errno 2] …` line and exits 1, traceback gone. `ZeroDivisionError`
+  joined the caught tuple. **Residual, deliberately left:** a zero `demand.scale` still raises
+  a raw `ZeroDivisionError` out of `compile_document` called directly. Unreachable through the
+  CLI — the schema refuses `scale: 0`, and a hand-edited file is refused `content_hash_mismatch`
+  first — and a loud crash on a state never shown reachable is correct behaviour rather than a
+  defect, unlike row 1 where the tool silently produced a wrong profile.
+- Row 6 — the `.0`-trim clause corrected in `compile.py` and `README.md`: Go reproduces the
+  rule with `strconv.FormatFloat(f, 'f', -1, 64)` alone.
+- Row 7 — `README.md` now states that the committed expected profile carries the generated
+  banner *because the banner is part of the bytes being pinned*, is the one copy the banner
+  does not govern, and is maintained by hand.
+- Row 8 — `SchemaPropertiesThisCompilerRestsOn` asserts the
+  `target_bucket_seconds` ↔ `observation_interval_seconds` pin by refusal key
+  (`span_interval_and_series_length_disagree`); the rotting `scenario_schema.py:1595` citation
+  is replaced by a pointer to that class.
+- Row 10 — the no-`-o` stdout path now has a case. Re-tested: stdout is byte-equal to both the
+  `-o` output and the committed expected profile.
+
+**Gate after the patches: `make verify` exit 0, 13 `OK` blocks, `test_compile.py` 52 → 56
+(`check-profiles` 705 → 709). Re-run after staging as well as before.**
+
 
 **No formal review pass has been run on this story.** The implementation session ended at
 `make verify` green; `bmad-review` / `bmad-code-review` were not invoked. Flagged here as a
@@ -239,13 +302,32 @@ Why the floors bite here and not in `trace-replay/`: a 1 s observation resolutio
 **Commands:**
 - `cd Benchmark && make check-profiles` -- expected: **eight** suites pass (seven before this story added its own -- see the Spec Change Log); with `python3` absent, the skip notice and exit 0.
 
-**Run 2026-12-22, all green:**
-- `make verify` -- exit 0. 13 `OK` lines: the Go build, vet, gofmt and test, then the nine Python suites across the five check targets, `check-profiles` running eight of them (705 tests).
-- Re-run 2026-12-22 after the two cases added during task verification (`test_compile.py` 50 -> 52): `make verify` exit 0 again, 13 `OK` lines. Both added cases were mutation-checked -- dropping the fixture's hash re-stamp makes the schema refuse it and the reachability case error, and raising the fixture's demand back above the floor fails both.
-- `go run ./cmd/profile-runner --profile profiles/golden/expected-profile-worldcup98-day10360.yaml --control-plane-addr http://127.0.0.1:9` re-run independently: the profile loads and validates, failing only at the first HTTP call. Negative control with one stray `bucket: 0` key: `json: unknown field "bucket"`.
-- `env PATH=<dir with no python3> make check-profiles` re-run independently: prints the skip notice naming the scenario-to-profile compiler, exit 0.
-- `make check-profiles` with `python3` removed from `PATH` -- prints the skip notice naming the compiler, exit 0.
-- `python3 -I profiles/compile.py profiles/golden/accept-worldcup98-day10360-lookup-gap.json -o <tmp>` twice into separate files -- byte-identical to each other and to `profiles/golden/expected-profile-worldcup98-day10360.yaml`.
-- `go run ./cmd/profile-runner --profile profiles/golden/expected-profile-worldcup98-day10360.yaml --control-plane-addr http://127.0.0.1:9` -- the compiled profile loads and validates with **no** unknown-field error and **no** short-stage warning; the run fails only at the first HTTP call, which is after the client-side load/validate loop. Negative control: injecting one stray key (`bucket: 0`) into a stage makes the same command fail with `json: unknown field "bucket"`, so the strict-unmarshalling check is live rather than vacuous. Nothing under `cmd/` was changed to run this.
+**Run 2026-12-22, all green. Each line is one check, recorded once; where a check was run
+twice -- by the implementation and again independently during task verification -- the line
+says so rather than appearing twice.**
+- `make verify` -- exit 0, run twice: once as implemented, and again after task verification
+  added two cases (`test_compile.py` 50 -> 52). 13 `OK` blocks, one per Python suite: the five
+  check targets run thirteen suites between them (calibration 1, trace-replay 1, probe 2,
+  conformance 1, profiles 8), and `check-profiles` is eight of the thirteen (705 tests). The
+  Go build, vet, gofmt and test run before them and print no `OK` block. Both added cases were
+  mutation-checked: dropping the fixture's hash re-stamp makes the schema refuse it and the
+  reachability case error, and raising the fixture's demand back above the floor fails both.
+- `make check-profiles` with `python3` off `PATH` -- prints the skip notice naming the
+  scenario-to-profile compiler, exit 0. Run twice, independently.
+- `go run ./cmd/profile-runner --profile profiles/golden/expected-profile-worldcup98-day10360.yaml --control-plane-addr http://127.0.0.1:9`
+  -- the compiled profile loads and validates with **no** unknown-field error and **no**
+  short-stage warning; the run fails only at the first HTTP call, which is after the
+  client-side load/validate loop. Negative control: injecting one stray `bucket: 0` key makes
+  the same command fail with `json: unknown field "bucket"`, so the strict-unmarshalling check
+  is live rather than vacuous. Nothing under `cmd/` was changed to run this. Run twice,
+  independently.
+- `python3 -I profiles/compile.py profiles/golden/accept-worldcup98-day10360-lookup-gap.json -o <tmp>`
+  twice into separate files -- byte-identical to each other and to
+  `profiles/golden/expected-profile-worldcup98-day10360.yaml`.
+- The gate was also re-run **after staging**, because two checks in this component are
+  `git grep`-based and are blind to an untracked file: the implementation's first green run
+  was measured while `test_compile.py` was untracked, and the first run after committing
+  failed. Re-run after staging, not only before.
+
 - `cd Benchmark && make verify` -- expected: the full gate green from a cold checkout with no archive.
 - `cd Benchmark && python3 profiles/compile.py profiles/golden/accept-worldcup98-day10360-lookup-gap.json -o /tmp/p.yaml && diff /tmp/p.yaml profiles/golden/expected-profile-worldcup98-day10360.yaml` -- expected: no difference.
