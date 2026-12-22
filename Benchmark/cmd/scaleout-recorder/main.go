@@ -280,7 +280,6 @@ func verifyBaselineEvidence(th warmjudge.Thresholds, thresholdsPath string) erro
 				Band struct {
 					Resolved bool               `json:"resolved"`
 					PerRun   map[string]float64 `json:"fitted_values_per_runtime"`
-					PerRange map[string]float64 `json:"fitted_range_bounds_per_runtime"`
 				} `json:"band"`
 			} `json:"gate"`
 			TuningRunBar struct {
@@ -307,7 +306,6 @@ func verifyBaselineEvidence(th warmjudge.Thresholds, thresholdsPath string) erro
 		SelectionFraction:      rec.Selection.Rule.Fraction,
 		SteadinessBandResolved: rec.Selection.Gate.Band.Resolved,
 		BandsPerRuntime:        rec.Selection.Gate.Band.PerRun,
-		RangeBoundsPerRuntime:  rec.Selection.Gate.Band.PerRange,
 		RatifiedCPULimit:       rec.ReferenceLoad.ConditionSet.CPULimit,
 		RatifiedMemoryLimit:    rec.ReferenceLoad.ConditionSet.MemoryLimit,
 	}, warmjudge.DirRunResolver{Root: filepath.Join(calDir, "runs")})

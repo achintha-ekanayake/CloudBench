@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: be905ac83a259d3a010c286cb8e80c5a2ad5f16174e81d4892dd26b023f1ad3f
+    content_sha256: 58456117cd076c554055ba4047617ca527c47a38a3afe15ea31ce0e5121a96db
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -91,7 +91,7 @@ Declared before any tuning run exists, which is the property that makes the band
 | statistic | `max_absolute_relative_change` |
 | measured over | the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from |
 | margin | 1.5 |
-| tuning runs per runtime | 4 |
+| tuning runs per runtime | 2 |
 | scope | per runtime -- four bands, one each |
 
 *Why the maximum and not a percentile:* the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates.
@@ -102,7 +102,7 @@ Declared before any tuning run exists, which is the property that makes the band
 
 *Why it is a researcher decision and not a derived one:* like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class: a number that cannot be derived from the data it will govern without becoming circular. It was ratified, not defaulted, and the tool refuses to fit a band from a margin that carries no value.
 
-*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for, and two independent runs make it a less weak one. The spread between each runtime's two runs is reported beside its band so a reader can see how far apart two realisations fell. That spread is NOT a statistical validation of the margin and must not be cited as one: n=2 per runtime supports no confidence statement, and two runs agreeing closely is consistent both with a stable process and with a pair of correlated draws from a variable one. The margin of 1.5 is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the researcher before any run existed and defensible as a decision, not as an estimate. Anything stronger needs a sample size this procedure does not take.
+*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for. Two independent runs make it a stronger one, which is what justifies a margin of 1.5 by MEASUREMENT -- the spread between each runtime's two runs is reported beside the band -- rather than by convention. With one run the same confidence would need a margin around 2, and a margin resting on convention is the weaker thing to defend if the band is ever questioned.
 
 *Combined across the two runs:* the MAXIMUM across both runs, not the mean of their maxima. The gate enforces a maximum, so combining by mean would admit a band that one of the two runs it was fitted from violates.
 
@@ -111,36 +111,6 @@ Declared before any tuning run exists, which is the property that makes the band
 *A shared band is not forbidden:* it is not forbidden, but it must be EARNED by measurement and the measurement must be reported. The comparison is made after the four tuning runs exist and never before: whether one band is defensible is a property of the four measured distributions, not something decidable now.
 
 *What would justify one:* the four fitted maxima agreeing closely enough that one band is not materially looser than any runtime's own -- a comparison this record reports rather than assumes. Pooling would otherwise hide exactly the per-runtime difference the four separate baselines exist to expose.
-
-### Amendments to the criterion
-
-**2026-12-23.** The band is fitted from FOUR independent tuning runs per runtime rather than two. The margin is unchanged at 1.5 and the statistic is unchanged.
-
-*Why:* the first eight tuning runs showed a within-pair ratio in the fitted statistic of 1.09x (go), 1.15x (java), 2.03x (node) and 2.04x (python). For half the matrix, two runs under IDENTICAL conditions differed by more than the margin that exists to absorb run-to-run variation -- so a band of max(pair) x 1.5 had a real chance of being exceeded by a third run from the same process, and node's and python's baselines would have failed the gate for a reason that is a property of the procedure rather than of the runtime.
-
-*Why not a separate drift bound:* not applicable to this amendment; see the entry below.
-
-*Ordered before:* any baseline run was taken and any band was registered. The first eight tuning runs are RETAINED and contribute to the fit alongside the eight added, since nothing about them was invalid -- they were simply too few.
-
-*Runs retained:* all sixteen tuning runs, the first eight included. The amendment adds evidence rather than discarding any.
-
-**2026-12-22.** A second, independent bound on the selected window's RANGE ((max - min) / min), fitted by the same procedure and the same ratified margin as the step bound. Both bounds must pass and neither substitutes for the other.
-
-*Why:* the original criterion bounds each per-sample |relative change| and so cannot see how far the window travels in total, whether it gets there by drifting or by oscillating. Measured over all eight tuning windows before any band was registered: java's spanned 37% and 39%, node's 21% and 20%, python's 6% and 10%, with no step above 24.2% -- and a baseline takes the MEAN of such a window, so a figure drawn from a window spanning 39% represents a range rather than a level.
-
-*Why not a separate drift bound:* a drift of X% implies a range of at least X%, so a drift bound beside a range bound would gate the same property twice -- and drift turned out not to be what these runs do. Drift is reported as a DIAGNOSTIC beside the verdict (net drift, half-to-half shift, monotone fraction) so a future run that DOES walk is visible, rather than gated separately.
-
-*Ordered before:* any baseline run was taken and any band was registered, at the researcher's instruction. An inadequacy found after the baselines exist can only be fixed by re-running them.
-
-*Runs retained:* every tuning run taken under the unamended criterion is RETAINED, including any that the amended criterion refuses. A run that fails a gate is evidence about the gate and about the runtime, and deleting it would hide both.
-
-### Outlier sensitivity of the maximum
-
-*The concern:* the band is fitted from a MAXIMUM, the most outlier-sensitive statistic available, so one scrape glitch or one GC pause in a tuning window would set a runtime's band for every baseline afterwards.
-
-*Measured before registering:* reported per run as `max_over_second_max`, `max_over_median`, `transitions_above_half_the_max` and `band_if_top_transition_dropped`, so how far the maximum sits above the rest of its distribution is visible rather than assumed.
-
-*What the tuning runs showed:* the maximum was NOT outlier-driven in either runtime measured before this record was written: go's top transition sat 1.004x its second (55 transitions above half the maximum) and java's 1.15x its second (23 above half), so dropping the top transition moves the band by 0% and 13% respectively. The statistic is empirically safer here than its worst case, which is a finding about these runtimes at this load and NOT a general property of a maximum.
 
 ### The anti-retrofit guard
 

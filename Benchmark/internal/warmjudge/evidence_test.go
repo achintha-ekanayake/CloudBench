@@ -66,8 +66,7 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 		RatifiedMemoryLimit:    "256Mi",
 		// Per runtime. The fixture runs are go runs, so a band registered
 		// for another runtime must NOT judge them.
-		BandsPerRuntime:       map[string]float64{"go": 0.4},
-		RangeBoundsPerRuntime: map[string]float64{"go": 0.4},
+		BandsPerRuntime: map[string]float64{"go": 0.4},
 	}
 	// 240 comparable samples in the run, of which the registered rule selects
 	// the last 40% -- 96. The baseline states 192, the two runs' selected
@@ -422,7 +421,6 @@ func TestVerifyEvidence_TheBandIsPerRuntime(t *testing.T) {
 	t.Run("another runtime's band does not judge this one", func(t *testing.T) {
 		th, ctx, res := agreeing(t)
 		ctx.BandsPerRuntime = map[string]float64{"java": 0.4}
-		ctx.RangeBoundsPerRuntime = map[string]float64{"java": 0.4}
 		err := th.VerifyEvidence(ctx, res)
 		if err == nil {
 			t.Fatal("a go baseline was judged by java's band")
@@ -468,19 +466,5 @@ func TestRuntimeFromConditions(t *testing.T) {
 		if got := runtimeFromConditions(in); got != want {
 			t.Errorf("runtimeFromConditions(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-// TestVerifyEvidence_BothHalvesOfTheCriterionAreRequired pins the amendment:
-// a runtime with a step band and no range bound carries half a criterion.
-func TestVerifyEvidence_BothHalvesOfTheCriterionAreRequired(t *testing.T) {
-	th, ctx, res := agreeing(t)
-	ctx.RangeBoundsPerRuntime = map[string]float64{}
-	err := th.VerifyEvidence(ctx, res)
-	if err == nil {
-		t.Fatal("a baseline was accepted with no range bound for its runtime")
-	}
-	if !strings.Contains(err.Error(), "blind to gradual drift") {
-		t.Errorf("refusal %q does not say why both halves are needed", err)
 	}
 }

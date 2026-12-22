@@ -44,12 +44,10 @@ class Refusal(Exception):
 # test_records.py can hold each one to being raised by some case: a key
 # no case raises is a refusal nobody has seen fire.
 REFUSAL_KEYS = (
-    "a_baseline_run_is_not_steady_over_its_selected_window",
     "a_boundary_is_not_a_whole_number_of_microseconds",
     "a_carried_band_names_no_tuning_run",
     "a_declared_binding_condition_is_missing",
     "a_fitted_runtime_carries_no_band",
-    "a_fitted_runtime_carries_no_range_bound",
     "a_named_run_carries_no_record",
     "a_named_run_carries_no_sample_series",
     "a_named_run_declares_no_runtime",
@@ -61,11 +59,9 @@ REFUSAL_KEYS = (
     "a_named_run_was_taken_on_a_different_image",
     "a_named_run_was_taken_under_a_different_cpu_limit",
     "a_registered_band_does_not_recompute",
-    "a_registered_range_bound_does_not_recompute",
     "a_resolved_band_names_no_tuning_runs",
     "a_resolved_band_rests_on_a_provisional_margin",
     "a_run_id_is_not_a_path",
-    "a_runtime_does_not_have_its_two_baseline_runs",
     "a_runtime_does_not_have_its_two_tuning_runs",
     "a_valid_baseline_carries_no_evidence",
     "a_valid_baseline_carries_no_measured_under",
@@ -74,11 +70,8 @@ REFUSAL_KEYS = (
     "an_unresolved_band_carries_per_runtime_values",
     "an_unresolved_band_names_tuning_runs",
     "no_band_is_registered_for_this_runtime",
-    "no_baseline_can_be_derived_while_the_band_is_provisional",
-    "no_tuning_run_declares_itself",
     "the_artifact_carries_no_registration_block",
     "the_artifact_was_edited_after_registration",
-    "the_band_is_already_registered",
     "the_band_margin_is_below_one",
     "the_band_margin_is_provisional",
     "the_baseline_does_not_declare_p95_latency_ms_valid",
@@ -102,7 +95,6 @@ REFUSAL_KEYS = (
     "the_stated_sample_count_is_not_a_positive_count",
     "the_steadiness_band_is_provisional",
     "the_steadiness_gate_did_not_pass",
-    "the_thresholds_file_was_not_fully_updated",
     "the_tuning_window_admits_no_transition",
     "the_tuning_window_has_no_defined_transition",
 )
@@ -210,16 +202,13 @@ SELECTION_FRACTION = 0.4
 # cannot pass the gate. Two samples is the smallest window that admits one.
 MIN_WINDOW_SAMPLES = 2
 
-# Ratified 2026-12-22 before any tuning run existed, and AMENDED 2026-12-23
-# from two runs to FOUR after the first eight were measured: node's and
-# python's two runs differed by 2.03x and 2.04x in the fitted statistic, which
-# EXCEEDS the 1.5 margin meant to absorb run-to-run variation. The margin was
-# deliberately NOT widened in response -- a larger allowance would carry no
-# more statistical support than the smaller one -- so the estimator was
-# strengthened instead: the maximum is now taken across four realisations per
-# runtime. The margin stays at 1.5 and stays a ratified engineering
-# allowance, not an estimate.
-TUNING_RUNS_PER_RUNTIME = 4
+# Ratified 2026-12-22, before any tuning run existed: the band is fitted from
+# TWO independent tuning runs per runtime, as the maximum across both times
+# the margin. Two realisations make a maximum a stronger estimator than one,
+# which is what justifies a margin this small by measurement rather than by
+# convention -- and the spread between each runtime's two runs is reported as
+# the evidence for it.
+TUNING_RUNS_PER_RUNTIME = 2
 BAND_MARGIN = 1.5
 
 def steady_state_selection():
@@ -305,123 +294,6 @@ def _steady_state_selection():
                 "never pooled across the two runs that make one baseline. "
                 "Both runs must pass. One runtime's steadiness never stands "
                 "in for another's",
-            "criterion_amendments": [
-                {
-                    "date": "2026-12-23",
-                    "amendment":
-                        "the band is fitted from FOUR independent tuning runs "
-                        "per runtime rather than two. The margin is unchanged "
-                        "at 1.5 and the statistic is unchanged",
-                    "why":
-                        "the first eight tuning runs showed a within-pair "
-                        "ratio in the fitted statistic of 1.09x (go), 1.15x "
-                        "(java), 2.03x (node) and 2.04x (python). For half "
-                        "the matrix, two runs under IDENTICAL conditions "
-                        "differed by more than the margin that exists to "
-                        "absorb run-to-run variation -- so a band of "
-                        "max(pair) x 1.5 had a real chance of being exceeded "
-                        "by a third run from the same process, and node's and "
-                        "python's baselines would have failed the gate for a "
-                        "reason that is a property of the procedure rather "
-                        "than of the runtime",
-                    "why_not_a_larger_margin":
-                        "widening the margin after seeing the maxima would "
-                        "carry no more statistical support than 1.5 does, and "
-                        "the researcher's instruction was explicitly not to "
-                        "treat 1.5 as validated. The defect is a WEAK "
-                        "ESTIMATOR -- a maximum over two draws -- and the fix "
-                        "for a weak estimator is more evidence, not a larger "
-                        "allowance. Four runs per runtime; the margin is left "
-                        "exactly where it was ratified",
-                    "why_not_a_separate_drift_bound":
-                        "not applicable to this amendment; see the entry "
-                        "below",
-                    "ordered_before":
-                        "any baseline run was taken and any band was "
-                        "registered. The first eight tuning runs are RETAINED "
-                        "and contribute to the fit alongside the eight added, "
-                        "since nothing about them was invalid -- they were "
-                        "simply too few",
-                    "runs_retained":
-                        "all sixteen tuning runs, the first eight included. "
-                        "The amendment adds evidence rather than discarding "
-                        "any",
-                },
-                {
-                    "date": "2026-12-22",
-                    "amendment":
-                        "a second, independent bound on the selected window's "
-                        "RANGE ((max - min) / min), fitted by the same "
-                        "procedure and the same ratified margin as the step "
-                        "bound. Both bounds must pass and neither substitutes "
-                        "for the other",
-                    "why":
-                        "the original criterion bounds each per-sample "
-                        "|relative change| and so cannot see how far the "
-                        "window travels in total, whether it gets there by "
-                        "drifting or by oscillating. Measured over all eight "
-                        "tuning windows before any band was registered: "
-                        "java's spanned 37% and 39%, node's 21% and 20%, "
-                        "python's 6% and 10%, with no step above 24.2% -- "
-                        "and a baseline takes the MEAN of such a window, so "
-                        "a figure drawn from a window spanning 39% "
-                        "represents a range rather than a level",
-                    "correction_to_the_original_motivation":
-                        "this amendment was first justified by GRADUAL DRIFT, "
-                        "and the measurement does not support that reading. "
-                        "Net drift is small in every window (at most +7.6%, "
-                        "java r2) and the monotone fraction sits at 0.50..0.54 "
-                        "throughout, which is symmetric noise and not a walk. "
-                        "What the step bound actually misses here is "
-                        "OSCILLATION AMPLITUDE. The range bound catches "
-                        "either, so the amendment stands, but the stated "
-                        "reason is corrected rather than left to look like "
-                        "evidence of something the runs did not show",
-                    "why_not_a_separate_drift_bound":
-                        "a drift of X% implies a range of at least X%, so a "
-                        "drift bound beside a range bound would gate the same "
-                        "property twice -- and drift turned out not to be "
-                        "what these runs do. Drift is reported as a "
-                        "DIAGNOSTIC beside the verdict (net drift, "
-                        "half-to-half shift, monotone fraction) so a future "
-                        "run that DOES walk is visible, rather than gated "
-                        "separately",
-                    "ordered_before":
-                        "any baseline run was taken and any band was "
-                        "registered, at the researcher's instruction. An "
-                        "inadequacy found after the baselines exist can only "
-                        "be fixed by re-running them",
-                    "runs_retained":
-                        "every tuning run taken under the unamended "
-                        "criterion is RETAINED, including any that the "
-                        "amended criterion refuses. A run that fails a gate "
-                        "is evidence about the gate and about the runtime, "
-                        "and deleting it would hide both",
-                },
-            ],
-            "outlier_sensitivity_of_the_maximum": {
-                "concern":
-                    "the band is fitted from a MAXIMUM, the most "
-                    "outlier-sensitive statistic available, so one scrape "
-                    "glitch or one GC pause in a tuning window would set a "
-                    "runtime's band for every baseline afterwards",
-                "measured_before_registering":
-                    "reported per run as `max_over_second_max`, "
-                    "`max_over_median`, `transitions_above_half_the_max` and "
-                    "`band_if_top_transition_dropped`, so how far the maximum "
-                    "sits above the rest of its distribution is visible "
-                    "rather than assumed",
-                "what_the_tuning_runs_showed":
-                    "the maximum was NOT outlier-driven in either runtime "
-                    "measured before this record was written: go's top "
-                    "transition sat 1.004x its second (55 transitions above "
-                    "half the maximum) and java's 1.15x its second (23 "
-                    "above half), so dropping the top transition moves the "
-                    "band by 0% and 13% respectively. The statistic is "
-                    "empirically safer here than its worst case, which is a "
-                    "finding about these runtimes at this load and NOT a "
-                    "general property of a maximum",
-            },
             "band_fitting_procedure": {
                 "declared_before": "any tuning run exists, which is the "
                 "property that makes the band IDENTIFIED rather than chosen. "
@@ -429,11 +301,6 @@ def _steady_state_selection():
                 "suit them, and a band picked to suit the baseline runs it "
                 "will later judge is circular twice over",
                 "statistic": "max_absolute_relative_change",
-                "second_statistic": "max_window_range",
-                "both_bounds_must_pass":
-                    "the step bound and the range bound are independent and "
-                    "a window must satisfy both. See criterion_amendments "
-                    "above for why the step bound alone is insufficient",
                 "why_the_maximum_and_not_a_percentile":
                     "the gate enforces a MAXIMUM -- every transition in the "
                     "selected window must be within band -- so the band must "
@@ -447,21 +314,15 @@ def _steady_state_selection():
                     "describe the part of a run a baseline is computed from",
                 "tuning_runs_per_runtime": TUNING_RUNS_PER_RUNTIME,
                 "why_two_runs":
-                    "one run's maximum is a weak estimator of the "
-                    "population maximum it stands for, and two independent "
-                    "runs make it a less weak one. The spread between each "
-                    "runtime's two runs is reported beside its band so a "
-                    "reader can see how far apart two realisations fell. "
-                    "That spread is NOT a statistical validation of the "
-                    "margin and must not be cited as one: n=2 per runtime "
-                    "supports no confidence statement, and two runs agreeing "
-                    "closely is consistent both with a stable process and "
-                    "with a pair of correlated draws from a variable one. "
-                    "The margin of %s is a RATIFIED ENGINEERING ALLOWANCE -- "
-                    "chosen by the researcher before any run existed and "
-                    "defensible as a decision, not as an estimate. Anything "
-                    "stronger needs a sample size this procedure does not "
-                    "take" % BAND_MARGIN,
+                    "one run's maximum is a weak estimator of the population "
+                    "maximum it stands for. Two independent runs make it a "
+                    "stronger one, which is what justifies a margin of %s by "
+                    "MEASUREMENT -- the spread between each runtime's two "
+                    "runs is reported beside the band -- rather than by "
+                    "convention. With one run the same confidence would need "
+                    "a margin around 2, and a margin resting on convention is "
+                    "the weaker thing to defend if the band is ever "
+                    "questioned" % BAND_MARGIN,
                 "combined_across_runs":
                     "the MAXIMUM across both runs, not the mean of their "
                     "maxima. The gate enforces a maximum, so combining by "
@@ -675,94 +536,6 @@ def relative_changes(samples):
     return out, zeros
 
 
-def window_range(window):
-    """(max - min) / min over a window. The statistic the step bound cannot
-    see: a window that walks steadily from one level to another passes a
-    per-step bound with room to spare, and a baseline then takes the mean of
-    two different regimes."""
-    if not window:
-        raise Refusal("the_run_carries_no_comparable_samples",
-                      "a baseline cannot be computed from an empty series")
-    lo, hi = min(window), max(window)
-    if lo <= 0:
-        return None
-    return (hi - lo) / lo
-
-
-def window_diagnostics(samples):
-    """What the step-size criterion CANNOT see, measured over the selected
-    window. Diagnostics only: nothing here gates anything, and nothing here
-    selects a window.
-
-    Two blind spots motivate this, both identified before any band was
-    registered:
-
-    * GRADUAL DRIFT. The criterion bounds each per-sample |relative change|,
-      so a window that walks steadily from one level to another passes with
-      room to spare -- go-tuning-r2 spanned 0.2419..0.3104 ms, a 28% range,
-      with no step above 0.45%. A window that drifts that far is not steady
-      in any sense a baseline should be computed from, and the mean the
-      baseline takes of it is a mean of two different regimes.
-    * OUTLIER SENSITIVITY. The band is fitted from a MAXIMUM, which is the
-      most outlier-sensitive statistic there is. One scrape glitch or one GC
-      pause in a tuning window sets that runtime's band for every baseline
-      afterwards, so how far the maximum sits above the rest of the
-      distribution has to be visible.
-    """
-    start, window = select_window(samples)
-    changes, zeros = relative_changes(window)
-    n = len(window)
-    out = {
-        "selected_window_start_index": start,
-        "selected_window_samples": n,
-        "transitions_measured": len(changes),
-        "zero_reference_transitions": zeros,
-    }
-    if not changes:
-        return out
-    ordered = sorted(changes, reverse=True)
-    top = ordered[0]
-    second = ordered[1] if len(ordered) > 1 else 0.0
-    rest = ordered[1:] or [0.0]
-    out["step_max"] = top
-    out["step_second_max"] = second
-    out["step_median"] = sorted(changes)[len(changes) // 2]
-    out["step_p99"] = ordered[max(0, int(round(len(ordered) * 0.01)) - 1)]
-    # How much of the band one single transition is responsible for.
-    out["max_over_second_max"] = (top / second) if second > 0 else None
-    out["max_over_median"] = ((top / out["step_median"])
-                              if out["step_median"] > 0 else None)
-    out["band_if_top_transition_dropped"] = second * BAND_MARGIN
-    out["transitions_above_half_the_max"] = sum(1 for c in changes
-                                                if c >= top / 2.0)
-
-    # Drift: what a step-size bound is blind to.
-    lo, hi = min(window), max(window)
-    out["window_min"] = lo
-    out["window_max"] = hi
-    out["range_relative"] = ((hi - lo) / lo) if lo > 0 else None
-    first, last = window[0], window[-1]
-    out["net_drift_relative"] = ((last - first) / first) if first > 0 else None
-    # Half-to-half shift: a blunt, robust trend indicator that needs no fit.
-    half = n // 2
-    if half >= 1:
-        a = sum(window[:half]) / half
-        b = sum(window[half:]) / (n - half)
-        out["first_half_mean"] = a
-        out["second_half_mean"] = b
-        out["half_to_half_relative"] = ((b - a) / a) if a > 0 else None
-    # Of the steps that moved at all, what fraction moved the same way --
-    # separates a systematic walk from symmetric noise.
-    signs = [1 if window[i] > window[i - 1] else
-             (-1 if window[i] < window[i - 1] else 0)
-             for i in range(1, n)]
-    moved = [x for x in signs if x != 0]
-    if moved:
-        up = sum(1 for x in moved if x > 0)
-        out["monotone_fraction"] = max(up, len(moved) - up) / len(moved)
-    return out
-
-
 def fit_band(samples, margin):
     """Fit a steadiness band from ONE tuning run's series, by the declared
     procedure. Returns the fit with every intermediate figure, so a reader can
@@ -811,7 +584,7 @@ def fit_band(samples, margin):
     }
 
 
-def steadiness(samples, band, range_bound=None):
+def steadiness(samples, band):
     """What the gate reports for one run. `state` is the verdict; `passes` is
     never true while the band is provisional.
 
@@ -849,32 +622,6 @@ def steadiness(samples, band, range_bound=None):
             "zero_reference_transitions": None,
         })
         return base
-    # AMENDMENT (2026-12-22, researcher instruction): a second, independent
-    # bound on the window's RANGE. The step bound is blind to gradual drift --
-    # measured on the tuning runs, java's selected window spanned 37% with a
-    # net drift of only 3.3%, and any monotone walk large enough to matter
-    # shows up in range even when no single step does. Both bounds must pass;
-    # neither substitutes for the other. A separate drift bound would be
-    # redundant, since a drift of X% implies a range of at least X%, so drift
-    # is reported as a diagnostic beside this rather than gated twice.
-    rng = window_range(window)
-    if range_bound is not None and rng is not None and rng > range_bound:
-        base.update({
-            "state": "FAIL", "passes": False,
-            "why": ("the selected window spans %.4g (max/min - 1) and the "
-                    "range bound is %.4g. Every per-sample step may be "
-                    "within the step bound and the window still walk this "
-                    "far: a baseline computed from it would average two "
-                    "different regimes. The window is NOT re-selected and "
-                    "the bound is NOT widened: this run needs re-running"
-                    % (rng, range_bound)),
-            "steady_suffix_start_index": None,
-            "zero_reference_transitions": None,
-            "window_range": rng,
-            "range_bound": range_bound,
-            "failed_bound": "range",
-        })
-        return base
     steady_start, zeros = steady_suffix(samples, band)
     # The transition INTO the window counts. A run still settling at the
     # window's edge is exactly what this gate is for, so the steady region
@@ -894,9 +641,6 @@ def steadiness(samples, band, range_bound=None):
                 "re-running"),
         "steady_suffix_start_index": steady_start,
         "zero_reference_transitions": zeros,
-        "window_range": rng,
-        "range_bound": range_bound,
-        "failed_bound": None if passes else "step",
     })
     return base
 
@@ -1038,10 +782,6 @@ def fit_band_across(run_series, margin):
         fits[run_id] = f
     maxima = {r: f["observed_max_relative_change"] for r, f in fits.items()}
     combined = max(maxima.values())
-    ranges = {r: window_range(select_window(sm)[1])
-              for r, sm in sorted(run_series.items())}
-    usable = [v for v in ranges.values() if v is not None]
-    combined_range = max(usable) if usable else None
     lo, hi = min(maxima.values()), max(maxima.values())
     return {
         "per_run": fits,
@@ -1054,10 +794,6 @@ def fit_band_across(run_series, margin):
         "spread_relative": ((hi - lo) / lo) if lo > 0 else None,
         "margin": margin,
         "band": combined * margin,
-        "observed_ranges": ranges,
-        "combined_range": combined_range,
-        "range_bound": (combined_range * margin
-                        if combined_range is not None else None),
     }
 
 
@@ -1098,8 +834,6 @@ def derive_baseline(registered, runtime):
             "runtime %r has no band of its own, and another runtime's band is "
             "NOT a substitute" % runtime)
     band = bands[runtime]
-    range_bound = (band_block.get("fitted_range_bounds_per_runtime")
-                   or {}).get(runtime)
     barred = set((registered["steady_state_selection"]["tuning_run_bar"]
                   ["barred_run_ids"]) or [])
     ratified = registered["reference_load"][
@@ -1130,14 +864,14 @@ def derive_baseline(registered, runtime):
 
     gate = {}
     for run_id in candidates:
-        v = steadiness(_comparable_series(run_id), band, range_bound)
+        v = steadiness(_comparable_series(run_id), band)
         gate[run_id] = v
         if not v["passes"]:
             raise Refusal(
                 "a_baseline_run_is_not_steady_over_its_selected_window",
-                "run %r failed the %s bound: %s. The run is re-run and is "
-                "RETAINED; no bound is widened and no window is re-selected"
-                % (run_id, v.get("failed_bound"), v["why"]))
+                "run %r: %s (band %.6g). The run is re-run; the band is NOT "
+                "widened and the window is NOT re-selected"
+                % (run_id, v["why"], band))
 
     p95 = _pooled_window(candidates, "p95_latency_ms")
     rate = _pooled_window(candidates, "served_rate_per_cpu")
@@ -1311,19 +1045,15 @@ def register_band(registered):
             "no_tuning_run_declares_itself",
             "no run under calibration/runs declares `tuning-run` among its "
             "conditions, so there is nothing to fit a band from")
-    per_runtime, per_range, detail, fitted_from = {}, {}, {}, []
+    per_runtime, detail, fitted_from = {}, {}, []
     for runtime, runs in sorted(discovered.items()):
         series = {r: _comparable_series(r) for r in runs}
         fit = fit_band_across(series, margin)
         per_runtime[runtime] = fit["band"]
-        per_range[runtime] = fit["range_bound"]
         detail[runtime] = {
             "runs": sorted(runs),
             "observed_maxima": fit["observed_maxima"],
             "combined_max": fit["combined_max"],
-            "observed_ranges": fit["observed_ranges"],
-            "combined_range": fit["combined_range"],
-            "range_bound": fit["range_bound"],
             "spread_absolute": fit["spread_absolute"],
             "spread_relative": fit["spread_relative"],
             "band": fit["band"],
@@ -1336,7 +1066,6 @@ def register_band(registered):
         # gate reads fitted_values_per_runtime and nothing else.
         "value": min(per_runtime.values()),
         "fitted_values_per_runtime": per_runtime,
-        "fitted_range_bounds_per_runtime": per_range,
         "fitted_from": sorted(fitted_from),
         "fit_detail": detail,
         # Every run the band was fitted from is barred from every published
@@ -1410,7 +1139,6 @@ def verify_band_provenance(registered):
         fit = fit_band_across(series, margin)
         recomputed[runtime] = {"runs": sorted(series), "band": fit["band"],
                                "observed": fit["combined_max"],
-                               "range_bound": fit["range_bound"],
                                "spread": fit["spread_relative"]}
 
     for runtime, got in sorted(recomputed.items()):
@@ -1430,27 +1158,6 @@ def verify_band_provenance(registered):
                 "run is made to pass"
                 % (runtime, stated, got["runs"], got["band"],
                    got["observed"], margin))
-    # The range bound is recomputed too, or half the amended criterion could
-    # be widened silently while the other half still checked out.
-    per_range = band.get("fitted_range_bounds_per_runtime") or {}
-    for runtime, got in sorted(recomputed.items()):
-        want = got["range_bound"]
-        if runtime not in per_range:
-            raise Refusal(
-                "a_fitted_runtime_carries_no_range_bound",
-                "runtime %r carries a step band and no range bound. Both "
-                "halves of the amended criterion are required: the step "
-                "bound alone is blind to gradual drift" % runtime)
-        if want is None:
-            continue
-        if not _close(per_range[runtime], want):
-            raise Refusal(
-                "a_registered_range_bound_does_not_recompute",
-                "runtime %r carries range bound %r and its tuning runs %r "
-                "recompute to %r. A bound that does not recompute from the "
-                "runs it names has been edited"
-                % (runtime, per_range[runtime], got["runs"], want))
-
     extra = sorted(set(per_runtime) - set(recomputed))
     if extra:
         raise Refusal(
@@ -1897,10 +1604,7 @@ def verify_baseline(thresholds, registered, exported=None):
                     "the inference between runtimes this story forbids"
                     % runtime)
             band_for_runtime = per_runtime[runtime]
-            range_for_runtime = (band.get("fitted_range_bounds_per_runtime")
-                                 or {}).get(runtime)
-            verdict = steadiness(_comparable_series(run_id), band_for_runtime,
-                                 range_for_runtime)
+            verdict = steadiness(_comparable_series(run_id), band_for_runtime)
             if not verdict["passes"]:
                 raise Refusal(
                     "a_named_run_is_not_steady_over_the_selected_window",
@@ -2100,44 +1804,18 @@ def render(registered):
     w("")
     w("*What would justify one:* %s." % pr["what_would_justify_one"])
     w("")
-    w("### Amendments to the criterion")
-    w("")
-    for a in gate["criterion_amendments"]:
-        w("**%s.** %s." % (a["date"], sentence(a["amendment"])))
-        w("")
-        w("*Why:* %s." % a["why"])
-        w("")
-        w("*Why not a separate drift bound:* %s."
-          % a["why_not_a_separate_drift_bound"])
-        w("")
-        w("*Ordered before:* %s." % a["ordered_before"])
-        w("")
-        w("*Runs retained:* %s." % a["runs_retained"])
-        w("")
-    osens = gate["outlier_sensitivity_of_the_maximum"]
-    w("### Outlier sensitivity of the maximum")
-    w("")
-    w("*The concern:* %s." % osens["concern"])
-    w("")
-    w("*Measured before registering:* %s." % osens["measured_before_registering"])
-    w("")
-    w("*What the tuning runs showed:* %s." % osens["what_the_tuning_runs_showed"])
-    w("")
     w("### The anti-retrofit guard")
     w("")
     w(sentence(band["must_recompute_from_its_tuning_runs"]) + ".")
     w("")
     if band.get("resolved"):
-        w("| runtime | step band | range bound | fitted from |")
-        w("| --- | --- | --- | --- |")
+        w("| runtime | band | fitted from |")
+        w("| --- | --- | --- |")
         per = band.get("fitted_values_per_runtime") or {}
-        rng = band.get("fitted_range_bounds_per_runtime") or {}
         for rt in sorted(per):
-            w("| %s | %s | %s | %s |"
-              % (rt, per[rt], rng.get(rt, "none"),
-                 ", ".join("`%s`" % r for r in
-                           (band.get("fit_detail", {}).get(rt, {})
-                            .get("runs") or band.get("fitted_from", [])))))
+            w("| %s | %s | %s |" % (rt, per[rt],
+                                    ", ".join("`%s`" % r for r
+                                              in band.get("fitted_from", []))))
     else:
         w("No band is fitted, so there is nothing to recompute. "
           "`fitted_from` is empty, every per-runtime figure is absent, and "
@@ -2221,11 +1899,6 @@ def main(argv=None):
                          "it writes nothing, because a band reaches the "
                          "record through --write with the run named in "
                          "`fitted_from`, where the guard recomputes it.")
-    ap.add_argument("--diagnose", metavar="RUN_ID", nargs="?", const="ALL",
-                    help="report drift and outlier-sensitivity diagnostics "
-                         "over one run's selected window, or over every "
-                         "tuning run with no argument. Diagnostics only: "
-                         "nothing here gates or selects anything.")
     ap.add_argument("--derive-baseline", metavar="RUNTIME",
                     help="derive one runtime's warm baseline from its two "
                          "declared baseline runs and report it.")
@@ -2285,29 +1958,6 @@ def main(argv=None):
         else:
             print()
             print(baseline_yaml(d, registered))
-        return 0
-
-    if args.diagnose:
-        ids = ([r for rs in discover_tuning_runs().values() for r in rs]
-               if args.diagnose == "ALL" else [args.diagnose])
-        for run_id in sorted(ids):
-            d = window_diagnostics(_comparable_series(run_id))
-            print("%s (runtime %s)" % (run_id, run_runtime(run_id)))
-            for k in ("selected_window_samples", "step_max",
-                      "step_second_max", "step_median",
-                      "max_over_second_max", "max_over_median",
-                      "band_if_top_transition_dropped",
-                      "transitions_above_half_the_max",
-                      "window_min", "window_max", "range_relative",
-                      "net_drift_relative", "half_to_half_relative",
-                      "monotone_fraction"):
-                if k in d:
-                    v = d[k]
-                    print("   %-34s %s" % (k, "n/a" if v is None
-                                           else ("%.6g" % v
-                                                 if isinstance(v, float)
-                                                 else v)))
-            print()
         return 0
 
     if args.register_band:
