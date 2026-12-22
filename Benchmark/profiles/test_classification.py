@@ -56,6 +56,13 @@ README = os.path.join(HERE, "README.md")
 CALIBRATION_STORIES = os.path.join(
     os.path.dirname(BENCHMARK), "_bmad-output", "specs",
     "spec-calibration-records", "stories.yaml")
+# This epic's OWN story list. The unexpressible half is owned from inside this
+# spec rather than from the calibration one, so it needs its own grading path:
+# an owner naming a story that does not exist reads as assigned while nobody
+# is holding it, which is the whole failure this block exists to prevent.
+LOAD_PROFILE_STORIES = os.path.join(
+    os.path.dirname(BENCHMARK), "_bmad-output", "specs",
+    "spec-load-profiles", "stories.yaml")
 sys.path.insert(0, HERE)
 
 import classification                             # noqa: E402
@@ -2293,32 +2300,97 @@ class Ownership(Case):
             delay["inherited_attribution_is_wrong_and_is_not_corrected_here"])
         self.assertIn("Story 10.9", delay["owner_story"])
 
-    def test_the_unassigned_owner_says_so_and_is_not_a_fake_story(self):
-        """The one owner that names nobody, asserted to name nobody.
+    def test_each_unexpressible_owner_exists_in_this_spec(self):
+        """The half the calibration grading cannot see, graded like it.
 
         `test_each_owner_story_exists_in_the_calibration_spec` iterates the
-        awaited records only, so the unexpressible half passed ungraded by
-        the very case written to catch an owner naming a story that does not
-        exist.
+        awaited records only. The unexpressible half is owned from inside
+        THIS spec, so until 2026-12-23 it read "UNASSIGNED" and was graded by
+        a case asserting it named nobody. Now that it names Story 9.15, the
+        same hole the awaited half is checked for applies here: an owner
+        naming a story that does not exist reads as assigned while nobody is
+        holding it. The predecessor case asserted the vacancy and said in as
+        many words that an owner must be graded against the spec's story
+        list; this is that grading.
         """
+        if not os.path.exists(LOAD_PROFILE_STORIES):
+            self.skipTest("spec-load-profiles/stories.yaml is absent")
+        text = read(LOAD_PROFILE_STORIES)
+        ids = set(re.findall(r'^- id: "(\d+)"', text, re.M))
+        self.assertIn("15", ids, "Story 15 is not in this spec's story list")
         for row in self.owners()["unexpressible_statistics"]:
-            owner = row["owner_story"]
-            self.assertNotRegex(
-                owner, r"Story \d+\.\d+",
-                "%s names a story; if it has an owner, grade it against that "
-                "spec's story list like the awaited records are"
+            # Read the FIELD, never a story id spelled inside the prose. The
+            # prose names 9.14 and 9.11 too -- the stories this gap BLOCKS --
+            # so regexing the sentence passes an owner field reading
+            # UNASSIGNED. The first version of this case did that and passed
+            # the vacancy it was written to catch; the negative check that
+            # found it is `test_an_unassigned_owner_fails_this_case` below.
+            owner_id = row.get("owner_story_id")
+            self.assertTrue(
+                owner_id,
+                "%s declares no owner_story_id. A gap in front of a "
+                "scheduled story is a dependency hole: schedule it, or say "
+                "which story it blocks and why it cannot be scheduled"
                 % row["statistic_needed"])
-            self.assertIn("unassigned", owner.lower(),
+            self.assertIn(
+                owner_id, ids,
+                "%s is owned by Story 9.%s of %s, which is not in that "
+                "spec's story list" % (row["statistic_needed"], owner_id,
+                                       row.get("owner_spec")))
+            # And the prose agrees with the field, so the rendered document
+            # cannot say one thing while the field says another.
+            self.assertIn("Story 9.%s" % owner_id, row["owner_story"],
                           row["statistic_needed"])
-            # And it says why it is unassigned rather than merely that it is.
-            self.assertIn("migration", owner.lower(),
+            # Still says WHY it is its own story rather than a task inside
+            # the story it blocks -- the reason the gap was unassigned first.
+            self.assertIn("migration", row["owner_story"].lower(),
                           row["statistic_needed"])
 
-    def test_the_block_does_not_claim_every_gap_has_a_story(self):
-        """It did, while one owner field read "unassigned"."""
+    def test_an_unassigned_owner_fails_this_case(self):
+        """The negative check the regex version of this case did not survive.
+
+        Proves the grading reads `owner_story_id` and not the prose: an entry
+        whose owner field says UNASSIGNED while its sentence still mentions
+        the stories it blocks must FAIL, which is precisely what the first
+        version of this suite passed.
+        """
+        rows = [dict(row) for row in self.owners()["unexpressible_statistics"]]
+        self.assertTrue(rows, "no unexpressible statistic to grade")
+        for row in rows:
+            row.pop("owner_story_id", None)
+            row["owner_story"] = ("UNASSIGNED, deliberately. It runs before "
+                                  "Story 9.14 and before Story 9.11.")
+        with mock.patch.object(type(self), "owners",
+                               lambda _self: {"unexpressible_statistics": rows,
+                                              "why_this_block_exists": ""}):
+            with self.assertRaises(AssertionError):
+                self.test_each_unexpressible_owner_exists_in_this_spec()
+
+    def test_the_owner_runs_before_the_stories_it_blocks(self):
+        """Scheduling it after 9.14 would leave the hole it was raised for.
+
+        The number is higher than both stories it blocks, so the order has
+        to be stated rather than inferred from the id.
+        """
+        for row in self.owners()["unexpressible_statistics"]:
+            owner = row["owner_story"].lower()
+            self.assertIn("before", owner, row["statistic_needed"])
+            blocks = row["blocks"]
+            for downstream in ("9.14", "9.11"):
+                self.assertIn(downstream, blocks, row["statistic_needed"])
+
+    def test_the_block_claims_no_remaining_vacancy(self):
+        """The inverse of the case this replaced.
+
+        While one owner read "unassigned" this asserted the block SAID so,
+        so that the prose could not claim full coverage it did not have. The
+        prose must now not claim a vacancy it no longer has either.
+        """
         why = self.owners()["why_this_block_exists"]
-        self.assertNotIn("is placed with a story here", why)
-        self.assertIn("unassigned", why.lower())
+        self.assertIn("none is unassigned", why.lower())
+        for row in self.owners()["unexpressible_statistics"]:
+            self.assertNotIn("unassigned", row["owner_story"].lower().split(
+                "it was unassigned")[0], row["statistic_needed"])
 
     def test_a_record_nobody_awaits_fails_the_build(self):
         """The reverse direction for the awaited half.

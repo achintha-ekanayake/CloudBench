@@ -457,3 +457,72 @@
     three-way grading in `test_split.py` turns the UNDECIDABLE case into
     either ENFORCED or `held_out_unit_supplied_fitting_data` -- so the fix is
     observable in the suite rather than silent.
+
+- id: "15"
+  title: The signed change statistic
+  description: >-
+    Measures the SIGN of a per-bucket change, which `characterize.py` discards
+    today, and declares it in the vocabulary, so that `step-up`, `step-down`
+    and `ramp` stop declaring behaviour no committed field can express
+    (SPEC.md CAP-2 and CAP-3, the direction half). Added 2026-12-23 by user
+    decision, because Story 9.13 declared the gap and left it UNASSIGNED, and
+    an unassigned gap in front of two scheduled stories is a dependency hole
+    rather than a declaration. **Its number is not its order: it runs BEFORE
+    Story 9.14 and before Story 9.11**, both of which it blocks. Depends on
+    Stories 9.2, 9.3 and 9.13.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Story 9.13 did the declaring; this story does the measuring, and the two
+    halves are in different tools. Read `classification.json`'s
+    `who_owes_what_is_missing.unexpressible_statistics` entry FIRST -- it
+    states what would have to exist, why it cannot be worked around in the
+    classifier, and what closing it looks like from there, and it is graded by
+    `test_classification.py`, so it is current by construction rather than by
+    recollection. The defect is one line: `characterize.py` measures
+    `|relative change|` and says so in its own statistic docstring, so the
+    sign is gone before any record is written and NO downstream reader can
+    recover it. Three clauses therefore carry resolution
+    `unexpressible_from_the_committed_fields`, a fourth resolution kind that
+    exists only for them, and `step-up` and `step-down` declare the SAME
+    clause set -- so `classify` reports a multi-match refusal for any window
+    satisfying either, which is the missing measurement and not a tool defect.
+    THIS IS A TWO-ARTIFACT MIGRATION AND NOT AN EDIT, and the order matters.
+    (1) Measure: add a signed per-bucket change statistic, or a
+    direction/trend statistic, to `characterize.py`. That tool reads the 31 GB
+    audit path and is deliberately NOT in `make verify`, so grade the new
+    arithmetic against hand-computed synthetic series the way the floored
+    `|relative change|` convention already is, including which side of a
+    transition the sign is attributed to -- state the convention in
+    `README.md`'s "Measurement conventions", because every record repeats it.
+    (2) Re-stamp: re-running `characterize.py` rewrites all five
+    `characterization/*.json` records and regenerates `CHARACTERIZATION.md`,
+    which must be REGENERATED and never edited or `check-profiles` fails.
+    (3) Declare: name the new field in `vocabulary.py` for the three clauses.
+    This moves `vocabulary.json`'s content hash, and that is the expensive
+    step -- every scenario records `provenance.vocabulary_content_sha256`
+    INSIDE its own hashed body, so all 49 golden vectors need re-stamping and
+    the three hand-transcribed digests in their hand-written manifest need
+    re-transcribing BY HAND, because no tool in this repository may write that
+    file. PAY THAT CASCADE ONCE: the deferred-work entry for `vocabulary.py`'s
+    in-body ownership sentence (`vocabulary.py:744`) owes the SAME 49-vector
+    re-stamp and is still open, and so is `criteria.py`'s "change points" term
+    and `vocabulary.py`'s `mixed-real` sentence -- fold them into this
+    migration rather than paying it twice, and decide FIRST between rebuilding
+    the vectors and moving the vocabulary hash out of the hashed body, which
+    Story 9.5 already did for the schema hash and did not repeat here. That
+    choice is a human one. One trap is already measured and is not
+    hypothetical: a re-stamping migration CAN silently bless a deliberately
+    falsified vector -- Story 9.7's first pass repaired
+    `refuse-edited-after-registration.json` and
+    `refuse-schema-hash-mismatch.json`, both of which exist to carry a wrong
+    hash, and both then validated clean. A green `--validate` over all 49 is
+    NOT the gate on this work; assert the falsification still bites after the
+    migration, as `test_generate.py` does. Finally, CLOSE THE DECLARATION:
+    once the field resolves, the three clauses change resolution and
+    `classification.py`'s `check_every_gap_has_an_owner` REFUSES an owner
+    entry for a gap that is no longer unexpressible, in that direction
+    deliberately -- so this story's own completion is what deletes its entry
+    from `who_owes_what_is_missing`, and the build will not let it linger.
+    Do not invent a sign for a window that has none, and do not resolve the
+    two held-provisional cuts (`burst.magnitude`, `periodic.strength`) here:
+    they await records, not this statistic.

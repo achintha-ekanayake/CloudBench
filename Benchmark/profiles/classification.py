@@ -1261,14 +1261,26 @@ UNEXPRESSIBLE_OWNERS = {
         "clauses": ["step-up.the_transition_is_upward",
                     "step-down.the_transition_is_downward",
                     "ramp.movement_is_sustained_in_one_direction"],
+        # The owner as a FIELD, not as a story id spelled inside prose. The
+        # prose below also names 9.14 and 9.11 -- the stories this gap
+        # BLOCKS -- so a checker regexing the sentence for "Story 9.N" finds
+        # those and passes on an owner field that says UNASSIGNED. Measured,
+        # not supposed: the first version of this registry's test did exactly
+        # that and passed the vacancy it was written to catch.
+        "owner_story_id": "15",
+        "owner_spec": "spec-load-profiles",
         "owner_story":
-            "UNASSIGNED, deliberately, and logged as its own deferred-work "
-            "entry rather than attached to a story that cannot take it: the "
-            "field is `characterize.py`'s to measure and the vocabulary's to "
-            "declare, both artifacts are registered under content hashes, so "
-            "closing it is a two-artifact migration and not an edit. No "
-            "story id is named here because naming one that does not own it "
-            "reads as assigned while nobody is holding it",
+            "Story 9.15 of spec-load-profiles, scheduled 2026-12-23. Its "
+            "number is not its order: it runs BEFORE Story 9.14 and before "
+            "Story 9.11, the two stories this gap blocks. It was UNASSIGNED "
+            "when this registry first shipped, on the ground that the field "
+            "is `characterize.py`'s to measure and the vocabulary's to "
+            "declare -- both registered under content hashes, so closing it "
+            "is a two-artifact migration and not an edit. That reasoning is "
+            "unchanged and is why the story is its own story rather than a "
+            "task inside 9.14; what changed is that an unassigned gap in "
+            "front of two scheduled stories is a dependency hole rather "
+            "than a declaration",
         "what_would_have_to_exist":
             "a signed per-bucket change statistic, or a direction/trend "
             "statistic, measured per window. `characterize.py` measures "
@@ -2233,10 +2245,11 @@ def build(vocabulary, records, extraction):
             "why_this_block_exists":
                 "declaring that a clause awaits something is not the same as "
                 "saying who owes it. Every awaited record and every "
-                "unexpressible clause is placed here -- with a story where "
-                "one owns it, and explicitly as UNASSIGNED where none does, "
-                "which is the signed change statistic's case and is a "
-                "statement rather than an omission. The build refuses a "
+                "unexpressible clause is placed here, each with the story "
+                "that owes it; as of 2026-12-23 none is unassigned, the "
+                "signed change statistic having been scheduled as Story "
+                "9.15 rather than left as a named vacancy. The build "
+                "refuses a "
                 "clause whose gap this block does not place, so a downstream "
                 "story inherits an addressee or a named vacancy rather than "
                 "an open dependency",
