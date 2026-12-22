@@ -216,6 +216,81 @@ checkout with no archive. The census keeps reporting `undecidable` until Story 9
 
 ## Implementation Notes
 
+**Landed 2026-12-22.** `classification.py` + `classification.json` +
+`CLASSIFICATION.md` under one content hash, `test_classification.py` as the
+tenth `check-profiles` suite. `make verify` exits 0.
+
+**The declared result, reproduced from the committed records rather than
+copied from this spec.** No family resolves; `resolved_family_count` is 0 and
+every family is `UNDECIDABLE`. `periodic.strength` is declined by
+`break_at_an_extreme_index` at `1s` and `60s` alike. `burst.magnitude`
+computes `15.445783` at `1s` and `4.986423` at `60s` and is **not adopted**,
+held provisional on its own leave-one-out evidence. `classify` returns
+`undecidable` for all 1,449 committed measured windows.
+
+**Four clauses beyond the spec's 28, found while declaring the sets.**
+`characterize.py` measures `|relative change|` (its own statistic docstring,
+`characterize.py:309`), so the SIGN of a transition is discarded before any
+record is written. Without an explicit clause for it, `step-up` and
+`step-down` declare the same clause set and `classify` reports a multi-match
+refusal for any window satisfying either -- which reads as a tool defect
+rather than the missing measurement it is. The three direction clauses
+(`step-up.the_transition_is_upward`, `step-down.the_transition_is_downward`,
+`ramp.movement_is_sustained_in_one_direction`) therefore carry a fourth
+resolution kind, `unexpressible_from_the_committed_fields`, beside
+`awaits_record`, `declared_gap` and `fitted`. A fourth clause
+(`idle-to-active.the_quiet_is_not_the_whole_window`) awaits the ladder. 32
+clauses in total.
+
+**Ownership is declared and checked, not asserted.** Added at the user's
+direction after the first implementation pass, because "the boundary is open"
+was recorded ten times over and not once with an addressee.
+`who_owes_what_is_missing` places the capacity ladder with **Story 10.8**
+(CAL-8, AD-29 step 4) and the per-condition delay distribution with **Story
+10.9** (CAL-9, AD-29 step **6**), states that neither is this epic's to
+measure, and leaves the signed change statistic **deliberately unassigned** as
+its own ledger entry -- it is a two-artifact migration across `characterize.py`
+and `vocabulary.py`, not an edit. `check_every_gap_has_an_owner` runs inside
+`build` in both directions, so a clause awaiting an unplaced record refuses
+and an owner for a gap that closed refuses too.
+
+**One confirmed upstream defect, published rather than corrected.**
+`criteria.DELAY_RECORD`'s string says "AD-29 step 7, the timebase". SPEC.md
+fixes CAL-9 (the delay distribution) at step 6 and CAL-10 (the timebase) at
+step 7, so the string sends a reader to Story 10.10, which does not produce
+that record. The string is imported verbatim rather than forked so this
+component does not maintain two wordings of one record; correcting it moves
+`criteria.json`'s hash, which is the cheap migration (a scenario's hashed body
+carries no criteria hash, so it does not cascade into the 49 golden vectors)
+and is grouped with the two existing `criteria.py` ledger entries. This
+artifact publishes the correct step and owner beside the imported string, and
+the suite asserts the string still carries the wrong one -- so the day it is
+fixed upstream, this artifact's note is flagged stale instead of both
+corrections standing.
+
+**Decision A, partly discharged at the user's direction.** 9.13 still makes no
+vocabulary *artifact* edit. The module docstring at `vocabulary.py:9-14` --
+which is outside the hashed body -- is corrected to name `classification.py`
+as the boundary's owner. `vocabulary.json`'s hash is `2c185c40...` before and
+after, `git diff --stat vocabulary.json VOCABULARY.md golden/` is empty, and
+no vector was re-stamped. Newly measured while doing it: `vocabulary.py:982`'s
+refusal message carries the same phrase and is **not** published into the
+artifact, so only ONE of the three sentences -- `vocabulary.py:744`, the
+in-body one -- actually owes the 49-vector re-stamp. The ledger previously
+implied all three did.
+
+**Decision C holds.** The census was not re-run. Verified against the branch
+baseline `9c8c11a` and not against `HEAD`: `git diff --name-status` over the
+branch shows `extraction/`, `fits/`, `golden/`, `characterization/`,
+`vocabulary.json`, `EXTRACTION.md`, `FITS.md`, `criteria.json`,
+`scenario-schema.json`, `split.json` and `CHARACTERIZATION.md`
+untouched -- `vocabulary.py` is the one file in this group the branch DOES
+modify, by the docstring discharge recorded above, which is why
+`vocabulary.json` beside it is not; the four directories' git tree hashes are byte-identical at both
+ends. (An earlier check used `git diff HEAD`, which after committing compares
+the worktree to this story's own commit and therefore proves nothing about the
+baseline.)
+
 ## Spec Change Log
 
 ## Review Triage Log

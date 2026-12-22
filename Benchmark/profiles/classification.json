@@ -2450,7 +2450,7 @@
   "the_statistics_scale_is_not_declared": "a clause was fitted on a statistic whose scale this tool does not declare. Whether a gap is measured relatively or absolutely follows from the statistic's own scale, and reading it from a registry is what keeps that from becoming a per-case choice"
  },
  "registration": {
-  "content_sha256": "dc1521b61dbe0cdf88c618de5236d7d3eb45f0bf67cb6f213ec5fb2cc2a6048b",
+  "content_sha256": "7970696a844bd8ac181967171f13842d1a07a7f53a539c5be663eb386115843a",
   "covers": "the ten clause sets, the cut rule and the fitted clauses together, because a consumer that reads one boundary must know which version of the rule the others were drawn under",
   "derived_from": "vocabulary.json, the committed characterization records and the committed candidate records, which is why check-profiles can rebuild and compare this artifact without the source archives",
   "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
@@ -2520,5 +2520,44 @@
   "why_a_fit_is_confined_to_it": "fitting against a held-out unit is the leakage the split's statistic-disjointness rule refuses. A boundary fitted over the whole trace would encode the held-out half's values, which no later tool can repair"
  },
  "two_sidedness": "every family declares at least one clause of each role -- a floor on its own defining behaviour and an exclusion of the degenerate case `vocabulary.json` declares for it. `check_two_sided` refuses a family that declares only one of the two, which is structural and not editorial: a `burst` rule that only excludes busy periods admits one-bucket samples, and those cannot be followed at any provisioning speed",
+ "who_owes_what_is_missing": {
+  "awaited_records": [
+   {
+    "ad_29_step": "step 6",
+    "becomes_observable_here_as": "every clause reading a delay, settle-time or hold-length percentile resolves, including `periodic`'s degenerate case, which is a period shorter than provisioning can follow",
+    "inherited_attribution_is_wrong_and_is_not_corrected_here": "the record STRING above is imported verbatim from `criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. That is step 7's record, not this one: SPEC.md fixes CAL-9, the per-condition delay distribution, at step 6 (Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing the string is sent to the wrong story. It is imported rather than restated on purpose, so this tool does not fork the wording, and correcting it moves `criteria.json`'s content hash -- a migration this story does not perform. The step number here is the correct one and the defect is published beside it",
+    "owner_capability": "CAL-9",
+    "owner_is_not_this_epic": "same exclusion as the ladder: this epic consumes delay percentiles and measures none",
+    "owner_story": "Story 10.9 of spec-calibration-records",
+    "record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)"
+   },
+   {
+    "ad_29_step": "step 4",
+    "and_moves_more_than_this": "a ladder shifts band edges, hence required replica counts, occupancy, run lengths and trackability -- Story 9.14's pool is expected to MOVE rather than merely materialise, so the census re-run decision C deferred is reopened by its arrival, not by a later reading of this artifact",
+    "becomes_observable_here_as": "every clause reading a replica-band or first-replica quantity resolves, and the families whose remaining clauses are all resolved change state from UNDECIDABLE to RESOLVED without an edit to this tool",
+    "owner_capability": "CAL-8",
+    "owner_is_not_this_epic": "Epic 9 CONSUMES this record and may never measure one. spec-load-profiles' own scope exclusions forbid it",
+    "owner_story": "Story 10.8 of spec-calibration-records",
+    "record": "the per-pod capacity ladder (AD-29 step 4)"
+   }
+  ],
+  "ownership_is_checked_not_asserted": "`check_every_gap_has_an_owner` runs inside the build in both directions: a clause awaiting an unplaced record refuses, and an owner claiming a clause that is no longer unexpressible refuses too, so this block cannot come to describe work nobody owes",
+  "unexpressible_statistics": [
+   {
+    "becomes_observable_here_as": "these three clauses change resolution from `unexpressible_from_the_committed_fields` to `fitted` or `awaits_record`, and `step-up` and `step-down` stop being indistinguishable",
+    "blocks": "any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open",
+    "clauses": [
+     "step-up.the_transition_is_upward",
+     "step-down.the_transition_is_downward",
+     "ramp.movement_is_sustained_in_one_direction"
+    ],
+    "owner_story": "unassigned at the time of writing, and logged as its own deferred-work entry rather than attached to a story that cannot take it: the field is `characterize.py`'s to measure (Story 9.2's tool) and the vocabulary's to declare (Story 9.3's), and both artifacts are registered, so the change is a two-artifact migration and not an edit",
+    "statistic_needed": "a SIGNED change statistic",
+    "what_would_have_to_exist": "a signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it",
+    "why_it_cannot_be_worked_around_here": "deriving a sign from the committed fields is not possible and guessing one is worse than declaring the gap: `step-up` and `step-down` would otherwise declare the SAME clause set and `classify` would report a multi-match refusal for any window satisfying either, which reads as a tool defect rather than as the missing measurement it is"
+   }
+  ],
+  "why_this_block_exists": "declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed with a story here, and the build refuses a clause whose gap this block does not own, so a downstream story inherits an addressee rather than an open dependency"
+ },
  "writes_no_scenario_and_no_census": "this tool declares and classifies. It does not re-run the census, rewrite a candidate record or move an existing content hash, so the gate stays runnable on a checkout with no archive. The census keeps reporting `undecidable` until the emission story re-emits it"
 }

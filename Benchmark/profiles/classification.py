@@ -1075,6 +1075,144 @@ RESOLUTIONS = {
                           "reaching classification can be in it",
 }
 
+# ---------------------------------------------------------------------------
+# Who owns each thing that is missing
+# ---------------------------------------------------------------------------
+#
+# Declaring that a clause awaits something is not the same as saying who owes
+# it. Eight families await a calibration record and three await a statistic
+# nobody measures; without this registry a reader of CLASSIFICATION.md knows
+# only that the boundary is open, and the downstream stories (9.14's emission,
+# 9.10's replay, 9.11's discriminability, 9.12's freeze) each inherit an open
+# dependency with no addressee. Every entry names a story, says what arriving
+# looks like from here, and is CHECKED against the clauses: a clause awaiting
+# something this registry does not place refuses the build.
+
+AWAITED_RECORD_OWNERS = {
+    LADDER_RECORD: {
+        "owner_story": "Story 10.8 of spec-calibration-records",
+        "owner_capability": "CAL-8",
+        "ad_29_step": "step 4",
+        "owner_is_not_this_epic":
+            "Epic 9 CONSUMES this record and may never measure one. "
+            "spec-load-profiles' own scope exclusions forbid it",
+        "becomes_observable_here_as":
+            "every clause reading a replica-band or first-replica quantity "
+            "resolves, and the families whose remaining clauses are all "
+            "resolved change state from UNDECIDABLE to RESOLVED without an "
+            "edit to this tool",
+        "and_moves_more_than_this":
+            "a ladder shifts band edges, hence required replica counts, "
+            "occupancy, run lengths and trackability -- Story 9.14's pool is "
+            "expected to MOVE rather than merely materialise, so the census "
+            "re-run decision C deferred is reopened by its arrival, not by a "
+            "later reading of this artifact",
+    },
+    DELAY_RECORD: {
+        "owner_story": "Story 10.9 of spec-calibration-records",
+        "owner_capability": "CAL-9",
+        "ad_29_step": "step 6",
+        "owner_is_not_this_epic":
+            "same exclusion as the ladder: this epic consumes delay "
+            "percentiles and measures none",
+        "becomes_observable_here_as":
+            "every clause reading a delay, settle-time or hold-length "
+            "percentile resolves, including `periodic`'s degenerate case, "
+            "which is a period shorter than provisioning can follow",
+        "inherited_attribution_is_wrong_and_is_not_corrected_here":
+            "the record STRING above is imported verbatim from "
+            "`criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. "
+            "That is step 7's record, not this one: SPEC.md fixes CAL-9, the "
+            "per-condition delay distribution, at step 6 (Story 10.9) and "
+            "CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing "
+            "the string is sent to the wrong story. It is imported rather "
+            "than restated on purpose, so this tool does not fork the "
+            "wording, and correcting it moves `criteria.json`'s content hash "
+            "-- a migration this story does not perform. The step number "
+            "here is the correct one and the defect is published beside it",
+    },
+}
+
+# The three clauses that await no record at all, because the statistic their
+# behaviour needs is measured nowhere. These are not waiting on Epic 10; they
+# are waiting on a characterization field that does not exist.
+UNEXPRESSIBLE_OWNERS = {
+    "a SIGNED change statistic": {
+        "clauses": ["step-up.the_transition_is_upward",
+                    "step-down.the_transition_is_downward",
+                    "ramp.movement_is_sustained_in_one_direction"],
+        "owner_story":
+            "unassigned at the time of writing, and logged as its own "
+            "deferred-work entry rather than attached to a story that cannot "
+            "take it: the field is `characterize.py`'s to measure (Story "
+            "9.2's tool) and the vocabulary's to declare (Story 9.3's), and "
+            "both artifacts are registered, so the change is a two-artifact "
+            "migration and not an edit",
+        "what_would_have_to_exist":
+            "a signed per-bucket change statistic, or a direction/trend "
+            "statistic, measured per window. `characterize.py` measures "
+            "`|relative change|` -- its own docstring says so in its first "
+            "line -- so the sign is discarded before any record is written "
+            "and no reader downstream can recover it",
+        "why_it_cannot_be_worked_around_here":
+            "deriving a sign from the committed fields is not possible and "
+            "guessing one is worse than declaring the gap: `step-up` and "
+            "`step-down` would otherwise declare the SAME clause set and "
+            "`classify` would report a multi-match refusal for any window "
+            "satisfying either, which reads as a tool defect rather than as "
+            "the missing measurement it is",
+        "becomes_observable_here_as":
+            "these three clauses change resolution from "
+            "`unexpressible_from_the_committed_fields` to `fitted` or "
+            "`awaits_record`, and `step-up` and `step-down` stop being "
+            "indistinguishable",
+        "blocks":
+            "any downstream work that needs a NAMED family rather than "
+            "`undecidable`: 9.14's emission writes `behaviour_label` into a "
+            "scenario, and 9.11's discriminability argument rests on windows "
+            "being distinguishable by family. Neither can treat `step-up` "
+            "and `step-down` as separable while this is open",
+    },
+}
+
+
+def check_every_gap_has_an_owner(clauses):
+    """Every awaited record is placed, and every unexpressible clause owned.
+
+    The epic's own recorded pitfall, one level up: a declared path that
+    resolves in no record shipped twice because each tool refused UNKNOWN
+    paths while nothing asserted the DECLARED ones were known. The same hole
+    exists for ownership -- a clause can name a record nobody owes.
+    """
+    errors = []
+    owned = set()
+    for row in UNEXPRESSIBLE_OWNERS.values():
+        owned.update(row["clauses"])
+    for clause in clauses:
+        name = "%s.%s" % (clause["family"], clause["clause"])
+        if clause["resolution"] == "awaits_record" \
+                and clause["record"] not in AWAITED_RECORD_OWNERS:
+            errors.append(
+                "%s awaits %r and no entry in AWAITED_RECORD_OWNERS places "
+                "it. A clause that names a record nobody owes is an open "
+                "dependency with no addressee" % (name, clause["record"]))
+        if clause["resolution"] == UNEXPRESSIBLE and name not in owned:
+            errors.append(
+                "%s is declared unexpressible and no entry in "
+                "UNEXPRESSIBLE_OWNERS owns it" % name)
+    for need, row in UNEXPRESSIBLE_OWNERS.items():
+        declared = {"%s.%s" % (c["family"], c["clause"]) for c in clauses
+                    if c["resolution"] == UNEXPRESSIBLE}
+        stale = sorted(set(row["clauses"]) - declared)
+        if stale:
+            errors.append(
+                "UNEXPRESSIBLE_OWNERS[%r] claims %s, which no clause declares "
+                "unexpressible. An owner for a gap that closed is how a "
+                "ledger comes to describe work nobody owes"
+                % (need, ", ".join(stale)))
+    return errors
+
+
 RESOLVING_RESOLUTIONS = ("enforced_elsewhere",)
 PROVISIONAL_RESOLUTIONS = ("awaits_record", "fitted", "declared_gap",
                            UNEXPRESSIBLE)
@@ -1696,7 +1834,7 @@ def taxonomy_from_the_census(extraction):
 
 
 def build(vocabulary, records, extraction):
-    errors = check_two_sided(CLAUSES)
+    errors = check_two_sided(CLAUSES) + check_every_gap_has_an_owner(CLAUSES)
     if errors:
         raise Refusal("the_clause_declaration_is_inconsistent",
                       " ".join(errors))
@@ -1849,6 +1987,27 @@ def build(vocabulary, records, extraction):
         "statistic_scales": [dict(row, statistic=field) for field, row
                              in sorted(STATISTIC_SCALES.items())],
         "reducers": {name: row["reads"] for name, row in REDUCERS.items()},
+        "who_owes_what_is_missing": {
+            "why_this_block_exists":
+                "declaring that a clause awaits something is not the same as "
+                "saying who owes it. Every awaited record and every "
+                "unexpressible clause is placed with a story here, and the "
+                "build refuses a clause whose gap this block does not own, "
+                "so a downstream story inherits an addressee rather than an "
+                "open dependency",
+            "awaited_records": [
+                dict(row, record=record) for record, row
+                in sorted(AWAITED_RECORD_OWNERS.items())],
+            "unexpressible_statistics": [
+                dict(row, statistic_needed=need) for need, row
+                in sorted(UNEXPRESSIBLE_OWNERS.items())],
+            "ownership_is_checked_not_asserted":
+                "`check_every_gap_has_an_owner` runs inside the build in "
+                "both directions: a clause awaiting an unplaced record "
+                "refuses, and an owner claiming a clause that is no longer "
+                "unexpressible refuses too, so this block cannot come to "
+                "describe work nobody owes",
+        },
         "fitted_clauses": [fits[key] for key in sorted(fits)],
         "tuning_sub_range": {
             "trace_key": generate.TUNING_SUB_RANGE["trace_key"],
@@ -2583,6 +2742,43 @@ def render(registered):
                    [["`%s`" % row["outcome"], cell(row["windows"])]
                     for row in registered["classification_coverage"][
                         "by_outcome"]])
+    owners = registered["who_owes_what_is_missing"]
+    lines += ["",
+              "## Who owes what is missing",
+              "",
+              sentence(owners["why_this_block_exists"]) + ".",
+              ""]
+    lines += table(
+        ["Awaited record", "Owner", "AD-29", "What its arrival looks like "
+         "from here"],
+        [[row["record"], row["owner_story"], row["ad_29_step"],
+          row["becomes_observable_here_as"]]
+         for row in owners["awaited_records"]])
+    for row in owners["awaited_records"]:
+        for key, label in (("inherited_attribution_is_wrong_and_is_not_"
+                            "corrected_here", "Attribution defect"),
+                           ("and_moves_more_than_this", "Also moves")):
+            if row.get(key):
+                lines += ["", "**%s** (`%s`): %s."
+                          % (label, row["record"], sentence(row[key]))]
+    lines += [""]
+    lines += table(
+        ["Statistic nobody measures", "Clauses", "Owner", "Blocks"],
+        [[row["statistic_needed"],
+          ", ".join("`%s`" % c for c in row["clauses"]),
+          row["owner_story"], row["blocks"]]
+         for row in owners["unexpressible_statistics"]])
+    for row in owners["unexpressible_statistics"]:
+        lines += ["",
+                  "**What would have to exist** (%s): %s."
+                  % (row["statistic_needed"],
+                     sentence(row["what_would_have_to_exist"])),
+                  "",
+                  "**Why it is not worked around here**: %s."
+                  % sentence(row["why_it_cannot_be_worked_around_here"])]
+    lines += ["",
+              sentence(owners["ownership_is_checked_not_asserted"]) + ".",
+              ""]
     lines += ["",
               "## The tuning sub-range a fit is confined to",
               "",

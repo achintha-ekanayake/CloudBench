@@ -333,6 +333,30 @@ No candidate record is touched and no content hash moves. The census keeps repor
 |---|---|
 | `undecidable` | `1449` |
 
+## Who owes what is missing
+
+Declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed with a story here, and the build refuses a clause whose gap this block does not own, so a downstream story inherits an addressee rather than an open dependency.
+
+| Awaited record | Owner | AD-29 | What its arrival looks like from here |
+|---|---|---|---|
+| the per-condition actuation-delay distribution (AD-29 step 7, the timebase) | Story 10.9 of spec-calibration-records | step 6 | every clause reading a delay, settle-time or hold-length percentile resolves, including `periodic`'s degenerate case, which is a period shorter than provisioning can follow |
+| the per-pod capacity ladder (AD-29 step 4) | Story 10.8 of spec-calibration-records | step 4 | every clause reading a replica-band or first-replica quantity resolves, and the families whose remaining clauses are all resolved change state from UNDECIDABLE to RESOLVED without an edit to this tool |
+
+**Attribution defect** (`the per-condition actuation-delay distribution (AD-29 step 7, the timebase)`): The record STRING above is imported verbatim from `criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. That is step 7's record, not this one: SPEC.md fixes CAL-9, the per-condition delay distribution, at step 6 (Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing the string is sent to the wrong story. It is imported rather than restated on purpose, so this tool does not fork the wording, and correcting it moves `criteria.json`'s content hash -- a migration this story does not perform. The step number here is the correct one and the defect is published beside it.
+
+**Also moves** (`the per-pod capacity ladder (AD-29 step 4)`): A ladder shifts band edges, hence required replica counts, occupancy, run lengths and trackability -- Story 9.14's pool is expected to MOVE rather than merely materialise, so the census re-run decision C deferred is reopened by its arrival, not by a later reading of this artifact.
+
+| Statistic nobody measures | Clauses | Owner | Blocks |
+|---|---|---|---|
+| a SIGNED change statistic | `step-up.the_transition_is_upward`, `step-down.the_transition_is_downward`, `ramp.movement_is_sustained_in_one_direction` | unassigned at the time of writing, and logged as its own deferred-work entry rather than attached to a story that cannot take it: the field is `characterize.py`'s to measure (Story 9.2's tool) and the vocabulary's to declare (Story 9.3's), and both artifacts are registered, so the change is a two-artifact migration and not an edit | any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open |
+
+**What would have to exist** (a SIGNED change statistic): A signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it.
+
+**Why it is not worked around here**: Deriving a sign from the committed fields is not possible and guessing one is worse than declaring the gap: `step-up` and `step-down` would otherwise declare the SAME clause set and `classify` would report a multi-match refusal for any window satisfying either, which reads as a tool defect rather than as the missing measurement it is.
+
+`check_every_gap_has_an_owner` runs inside the build in both directions: a clause awaiting an unplaced record refuses, and an owner claiming a clause that is no longer unexpressible refuses too, so this block cannot come to describe work nobody owes.
+
+
 ## The tuning sub-range a fit is confined to
 
 `worldcup98`, axis `day`, units `6..19` (14 units). Read from generate.py's TUNING_SUB_RANGE, imported rather than restated. It was fixed before any range was computed and the committed fit records bar its units from the held-out set.
@@ -363,7 +387,7 @@ This tool declares and classifies. It does not re-run the census, rewrite a cand
 
 ## Registration
 
-`dc1521b61dbe0cdf88c618de5236d7d3eb45f0bf67cb6f213ec5fb2cc2a6048b`
+`7970696a844bd8ac181967171f13842d1a07a7f53a539c5be663eb386115843a`
 
 This artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
 

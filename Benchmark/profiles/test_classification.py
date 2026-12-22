@@ -50,6 +50,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BENCHMARK = os.path.dirname(HERE)
 MAKEFILE = os.path.join(BENCHMARK, "Makefile")
 README = os.path.join(HERE, "README.md")
+# The calibration spec this epic CONSUMES records from. Used to grade the
+# ownership assignments against the real story list rather than against a
+# string that merely looks like one.
+CALIBRATION_STORIES = os.path.join(
+    os.path.dirname(BENCHMARK), "_bmad-output", "specs",
+    "spec-calibration-records", "stories.yaml")
 sys.path.insert(0, HERE)
 
 import classification                             # noqa: E402
@@ -1713,6 +1719,138 @@ class ImportedNotRestated(Case):
         self.assertEqual(set(classification.RESOLUTIONS), used,
                          "a resolution kind is declared and used by no clause, "
                          "or used and not declared")
+
+
+class Ownership(Case):
+    """Every gap is placed with a story, and the placement is graded."""
+
+    def owners(self):
+        return Committed.state()["artifact"]["who_owes_what_is_missing"]
+
+    def test_every_awaited_record_is_placed(self):
+        awaited = {c["record"] for c in classification.CLAUSES
+                   if c["resolution"] == "awaits_record"}
+        self.assertTrue(awaited, "no clause awaits a record at all")
+        placed = {row["record"] for row in self.owners()["awaited_records"]}
+        self.assertEqual(awaited, placed)
+
+    def test_every_unexpressible_clause_is_owned(self):
+        declared = {"%s.%s" % (c["family"], c["clause"])
+                    for c in classification.CLAUSES
+                    if c["resolution"] == classification.UNEXPRESSIBLE}
+        self.assertTrue(declared)
+        owned = set()
+        for row in self.owners()["unexpressible_statistics"]:
+            owned.update(row["clauses"])
+        self.assertEqual(declared, owned)
+
+    def test_a_clause_awaiting_an_unplaced_record_fails_the_build(self):
+        clauses = [dict(c) for c in classification.CLAUSES]
+        for clause in clauses:
+            if clause["resolution"] == "awaits_record":
+                clause["record"] = "a record no registry places"
+                break
+        state = Committed.state()
+        with mock.patch.object(classification, "CLAUSES", clauses):
+            refusal = refuses(
+                self,
+                lambda: classification.build(state["vocabulary"],
+                                             state["records"],
+                                             state["extraction"]),
+                "the_clause_declaration_is_inconsistent")
+        self.assertIn("no entry in AWAITED_RECORD_OWNERS", refusal.message)
+
+    def test_an_owner_for_a_gap_that_closed_fails_the_build(self):
+        """The reverse direction, which is how a ledger comes to describe
+        work nobody owes: the clause stops being unexpressible and the owner
+        entry still claims it."""
+        clauses = [c for c in classification.CLAUSES
+                   if c["resolution"] != classification.UNEXPRESSIBLE]
+        state = Committed.state()
+        with mock.patch.object(classification, "CLAUSES", clauses):
+            refusal = refuses(
+                self,
+                lambda: classification.build(state["vocabulary"],
+                                             state["records"],
+                                             state["extraction"]),
+                "the_clause_declaration_is_inconsistent")
+        self.assertIn("which no clause declares unexpressible",
+                      refusal.message)
+
+    def test_each_owner_story_exists_in_the_calibration_spec(self):
+        """Graded against the real story list, not against a plausible string.
+
+        An owner naming a story that does not exist is worse than no owner:
+        it reads as assigned and nobody is holding it.
+        """
+        if not os.path.exists(CALIBRATION_STORIES):
+            self.skipTest("spec-calibration-records/stories.yaml is absent")
+        text = read(CALIBRATION_STORIES)
+        ids = set(re.findall(r'^- id: "(\d+)"', text, re.M))
+        self.assertTrue(ids, "no story ids parsed out of the calibration spec")
+        for row in self.owners()["awaited_records"]:
+            match = re.search(r"Story 10\.(\d+) of spec-calibration-records",
+                              row["owner_story"])
+            self.assertTrue(match,
+                            "%s's owner is not a spec-calibration-records "
+                            "story: %r" % (row["record"], row["owner_story"]))
+            self.assertIn(match.group(1), ids,
+                          "%s is owned by Story 10.%s, which that spec does "
+                          "not declare" % (row["record"], match.group(1)))
+
+    def test_the_ad_29_step_is_the_specs_and_not_the_imported_strings(self):
+        """The imported record string misattributes the delay record.
+
+        `criteria.DELAY_RECORD` names "AD-29 step 7, the timebase"; SPEC.md
+        fixes the per-condition delay distribution at step 6 and the timebase
+        at step 7. The string is imported rather than forked, so this artifact
+        carries the correct step beside it and publishes the defect.
+        """
+        delay = next(row for row in self.owners()["awaited_records"]
+                     if row["record"] == classification.DELAY_RECORD)
+        self.assertEqual("step 6", delay["ad_29_step"])
+        self.assertIn("step 7", delay["record"],
+                      "the imported string no longer carries the wrong step, "
+                      "so this artifact's correction is stale -- drop the "
+                      "defect note with it")
+        self.assertIn(
+            "step 6",
+            delay["inherited_attribution_is_wrong_and_is_not_corrected_here"])
+        self.assertIn("Story 10.9", delay["owner_story"])
+
+    def test_neither_record_is_owed_by_this_epic(self):
+        for row in self.owners()["awaited_records"]:
+            self.assertIn("consume", row["owner_is_not_this_epic"].lower(),
+                          row["record"])
+
+    def test_the_document_names_every_owner(self):
+        document = Committed.state()["document"]
+        self.assertIn("## Who owes what is missing", document)
+        for row in self.owners()["awaited_records"]:
+            self.assertIn(row["owner_story"], document, row["record"])
+        for row in self.owners()["unexpressible_statistics"]:
+            self.assertIn(row["statistic_needed"], document)
+            self.assertIn(row["blocks"], document)
+
+    def test_the_signed_statistic_entry_names_the_unsigned_source(self):
+        """The reason the sign is unrecoverable, read out of the real tool."""
+        row = next(r for r in self.owners()["unexpressible_statistics"]
+                   if "SIGNED" in r["statistic_needed"])
+        self.assertIn("relative change", row["what_would_have_to_exist"])
+        # Read out of the measuring tool itself: the statistic's own
+        # docstring is where the sign is discarded, and if that line ever
+        # stops saying so this gap may have closed and the owner entry is
+        # stale.
+        source = read(os.path.join(HERE, "characterize.py"))
+        self.assertIn('"""|relative change| between consecutive buckets', source,
+                      "characterize.py no longer describes its change "
+                      "statistic as unsigned, so this gap may have closed")
+
+    def test_the_signed_statistic_entry_names_what_it_blocks(self):
+        row = next(r for r in self.owners()["unexpressible_statistics"]
+                   if "SIGNED" in r["statistic_needed"])
+        for downstream in ("9.14", "9.11"):
+            self.assertIn(downstream, row["blocks"], downstream)
 
 
 class Inputs(Case):
