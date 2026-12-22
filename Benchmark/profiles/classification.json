@@ -1,0 +1,2524 @@
+{
+ "a_family_resolves_when": "EVERY clause of it resolves. A family with one provisional clause is UNDECIDABLE, not partly admitted: the clauses are conjunctive by construction, because each one excludes a different degenerate case and dropping any of them readmits it",
+ "census_taxonomy": {
+  "answered_by": {
+   "already_a_declared_gap_in_the_vocabulary": "declared_gap",
+   "reducible_to_neither_record": "fitted",
+   "resolves_when_the_two_missing_records_land": "awaits_record"
+  },
+  "checked_in_one_direction_only": "every group the census names for a family is answered by some clause of that family, and the build fails if one is not: under-coverage would mean this declaration dropped a boundary the census measured as missing. The reverse is REPORTED rather than refused, per family in `clauses_beyond_the_census_groups`. The census grouped each family by what the boundary on its OWN declared field reduces to, while a clause set also honours `degenerate_when` -- whose cases can reach a record the census's one-line `awaits` sentence had no reason to name, or no record at all. `periodic` is the clear case: the census names only the fitted strength boundary, and its `degenerate_when` also names a period shorter than provisioning can follow, which is a delay percentile",
+  "groups": {
+   "already_a_declared_gap_in_the_vocabulary": {
+    "awaited_records": [
+     "capacity_ladder"
+    ],
+    "meaning": "the vocabulary itself records this family as a gap, with what would have to exist. Nothing here narrows it"
+   },
+   "reducible_to_neither_record": {
+    "awaited_records": [],
+    "meaning": "no calibration record implies this boundary at all. It has to be FITTED to a characterization statistic, the way the shape generator fits its ranges rather than choosing them -- which is a different kind of work from waiting for a record, and the distinction is why this group is named separately"
+   },
+   "resolves_when_the_two_missing_records_land": {
+    "awaited_records": [
+     "capacity_ladder",
+     "delay_distribution"
+    ],
+    "meaning": "the boundary is a run or hold length measured against a named percentile of the actuation-delay distribution, or a statement about whether the REQUIRED replica count moves at all -- which is the capacity ladder. Both records are named in the criteria artifact and neither exists; when they land, the boundary follows from them rather than from a choice"
+   }
+  },
+  "read_from": "the `family_boundary_taxonomy` block every committed candidate record carries. The census measured which boundary is missing for which reason; this tool reads that rather than restating it, and a disagreement between the records is refused"
+ },
+ "classification_coverage": {
+  "by_outcome": [
+   {
+    "outcome": "undecidable",
+    "windows": 1449
+   }
+  ],
+  "by_trace": [
+   {
+    "measured_windows": 1171,
+    "named_a_family": 0,
+    "trace_key": "alibaba-microservices-v2021",
+    "undecidable": 1171
+   },
+   {
+    "measured_windows": 14,
+    "named_a_family": 0,
+    "trace_key": "azure-functions-2019",
+    "undecidable": 14
+   },
+   {
+    "measured_windows": 92,
+    "named_a_family": 0,
+    "trace_key": "wikipedia-pageviews",
+    "undecidable": 92
+   },
+   {
+    "measured_windows": 172,
+    "named_a_family": 0,
+    "trace_key": "worldcup98",
+    "undecidable": 172
+   }
+  ],
+  "the_census_is_not_rewritten": "no candidate record is touched and no content hash moves. The census keeps reporting `undecidable` under `no_threshold_declared` and `the_vocabulary_declares_no_field` until the emission story re-emits it against a declaration that resolves",
+  "what_this_shows": "every measured window the census committed, classified against the declaration in this artifact. All of them are `undecidable` and every one of them names the clauses that left it so, which is the same outcome the census already publishes and reached by a different route: the census found no boundary declared at all, and this declaration exists and resolves none of its clauses"
+ },
+ "clause_count": 32,
+ "clause_roles": {
+  "excludes_the_degenerate_case": "an exclusion of the degenerate case the vocabulary declares for this family, read from its own `degenerate_when` sentence",
+  "floor_on_the_behaviour": "a floor on the family's own defining behaviour, so the window really is an instance of it rather than a quiet window that fails to contradict it"
+ },
+ "cut_rule": {
+  "adoption_rule": "adopting a cut the rule resolves is a RECORDED DECISION and is deliberately not automated. An automatic rule -- adopt when the margin over the next-largest gap exceeds some figure, or when no more than some number of deletions move the boundary -- would be a chosen threshold on the stability figures, which is exactly the invented number this component refuses, one level up. So this tool computes the cut, computes the stability result, publishes both, and adopts nothing: `adopted` is false on every path here by construction, and the artifact says why rather than leaving a reader to infer it from a value that never changes. The decision for both of the clauses below was taken on the evidence published beside them and is recorded in this story's spec as decision D. Whoever revisits one revisits that decision, against these figures, and records the new one the same way",
+  "guards": {
+   "break_at_an_extreme_index": "the largest gap sits between the single lowest value and all the rest, or between the single highest and all the rest. Refused because it separates an OUTLIER rather than a population, and a boundary that admits all but one window, or only one, discriminates nothing. This guard restates the two-sidedness constraint this component already holds: a boundary with one side effectively absent is the one-sided rule the criteria declaration refuses",
+   "tie_between_two_largest_gaps": "two gaps are exactly the largest, so the rule names two boundaries. Refused rather than broken: a tie-break would be the chosen number the derived rule exists to avoid. This component already refuses to tie-break elsewhere and this guard restates that constraint rather than introducing one"
+  },
+  "provenance_of_the_guards": "recorded because it affects how much they can be trusted. The two guards were NOT specified in advance. They were introduced during planning, after the bare largest-gap rule had been run against the tuning sub-range and seen to put `periodic`'s cut between one outlier and the other thirteen. They are therefore a data-dependent addition -- researcher degrees of freedom -- and the honest statement is that the rule was adjusted in response to the data it was about to be applied to. Two things bound the damage and neither removes it: the data examined was TUNING-ONLY, the sub-range permanently barred from the held-out set, so no held-out or selection evidence informed them; and each guard restates a constraint this component already held independently -- two-sidedness, and refusing to tie-break -- rather than introducing a new criterion chosen to produce a wanted answer. A reader comparing boundaries across stories should know the guards post-date the first look at the distribution",
+  "rule": "the boundary is the smallest value strictly above the distribution's largest gap. Every window at or above it satisfies the clause and every window below it does not",
+  "scale_rule": "the gap is measured RELATIVELY for a ratio statistic, which is unbounded above, and ABSOLUTELY for a bounded one. Which applies is read from the statistic's own declared scale below rather than picked per case, so the rule is the same rule wherever it is applied",
+  "stability_rule": "a cut the rule resolves is published with a leave-one-out result beside it: how far the largest gap stands above the next, how many single-window deletions reproduce the boundary, which move it and by how much, and which leave the fit refused. A boundary nothing has stress-tested is a number with a source but no standing, so the stability result is part of the declaration rather than a note about it"
+ },
+ "declares": "the numeric boundary that assigns a measured window to each of the ten declared families, as a CLAUSE SET per family rather than one number. It declares no admission criterion, cuts no window, emits no scenario and ranks nothing",
+ "families": [
+  {
+   "census_awaits": "how long a run of one level must be to count as held, which is a delay percentile; and whether the required replica count moves across it at all, which is the ladder",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "hold_length",
+     "level_does_not_move",
+     "holds_a_real_level"
+    ]
+   },
+   "clause_count": 3,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "hold_length",
+     "declared_by": [
+      "static.field"
+     ],
+     "read_as": "runs_above.above_p50.longest_run_buckets",
+     "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the hold-length percentile for the scale-up condition",
+      "evidence_class": "application",
+      "name": "static.hold_length",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "how long a run at one level must be to count as HELD is a length measured against the actuation delay: a level held for less than the delay was never held as far as any consumer of this demand could tell"
+     },
+     "why": "how long a run at one level must be to count as HELD is a length measured against the actuation delay: a level held for less than the delay was never held as far as any consumer of this demand could tell"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "level_does_not_move",
+     "declared_by": [
+      "ramp.field",
+      "static.supporting_fields",
+      "step-down.supporting_fields",
+      "step-up.supporting_fields"
+     ],
+     "read_as": "relative_change.p50",
+     "reads": "series.{width}.relative_change.p50",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p50",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p50",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p50",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "static.level_does_not_move",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "this family is scored on the REQUIRED REPLICA COUNT not moving, and whether bucket-to-bucket movement crosses a band edge is a property of the ladder. Without it the clause would be a bound on demand movement wearing a replica-count name"
+     },
+     "why": "this family is scored on the REQUIRED REPLICA COUNT not moving, and whether bucket-to-bucket movement crosses a band edge is a property of the ladder. Without it the clause would be a bound on demand movement wearing a replica-count name"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "holds_a_real_level",
+     "declared_by": [
+      "idle-to-active.supporting_fields"
+     ],
+     "read_as": "zero_bucket_fraction",
+     "reads": "series.{width}.zero_bucket_fraction",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.zero_bucket_fraction",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand at which the first replica is required",
+      "evidence_class": "application",
+      "name": "static.holds_a_real_level",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "a floor on the behaviour, read off the declared degenerate case from the other side: a stretch of zero demand holds still perfectly and tests nothing about holding a LEVEL, so this family needs a level to hold and not only an absence of change -- which is what `two_sided_because` says in as many words. The floor is on the LEVEL and the comparison is therefore a ceiling on the window's zero-bucket fraction; what separates a held level from an empty window is whether the demand requires a replica at all, which only the ladder says"
+     },
+     "why": "a floor on the behaviour, read off the declared degenerate case from the other side: a stretch of zero demand holds still perfectly and tests nothing about holding a LEVEL, so this family needs a level to hold and not only an absence of change -- which is what `two_sided_because` says in as many words. The floor is on the LEVEL and the comparison is therefore a ceiling on the window's zero-bucket fraction; what separates a held level from an empty window is whether the demand requires a replica at all, which only the ladder says"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [],
+   "degenerate_when": "the window is static because it is empty. A stretch of zero demand holds still perfectly and tests nothing about holding a level; that case belongs to idle-to-active, which declares the quiet stretch as the question",
+   "extends_shape": "plateau",
+   "field": "series.{width}.runs_above.above_p50.longest_run_buckets",
+   "name": "static",
+   "scored_on": "how little the required replica count moves across the window: a long run at one level, with bucket-to-bucket movement small enough that the level does not change",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "a static family scored only on low movement ranks an idle window top. The floor is a level to hold, not only an absence of change",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "level_does_not_move"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "hold_length",
+      "holds_a_real_level"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "hold_length",
+    "level_does_not_move",
+    "holds_a_real_level"
+   ]
+  },
+  {
+   "census_awaits": "how long each level either side of the transition must be held for the response to settle, which is a delay percentile; and whether the step moves the required replica count, which is the ladder",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "transition_moves_the_count",
+     "transition_is_followable",
+     "levels_are_held"
+    ]
+   },
+   "clause_count": 4,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "transition_moves_the_count",
+     "declared_by": [
+      "step-down.field",
+      "step-up.field"
+     ],
+     "read_as": "relative_change.p99",
+     "reads": "series.{width}.relative_change.p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "step-up.transition_moves_the_count",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "a step that does not change the required replica count is a static window with a bump in it. How big a relative change has to be to cross a band edge is the ladder's to say"
+     },
+     "why": "a step that does not change the required replica count is a static window with a bump in it. How big a relative change has to be to cross a band edge is the ladder's to say"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "transition_is_followable",
+     "declared_by": [
+      "step-down.field",
+      "step-up.field"
+     ],
+     "read_as": "relative_change.p99",
+     "reads": "series.{width}.relative_change.p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-up actuation-delay percentile",
+      "evidence_class": "application",
+      "name": "step-up.transition_is_followable",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case: a transition faster than provisioning can follow measures the provisioning delay rather than responsiveness to a step"
+     },
+     "why": "the declared degenerate case: a transition faster than provisioning can follow measures the provisioning delay rather than responsiveness to a step"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "levels_are_held",
+     "declared_by": [
+      "static.field"
+     ],
+     "read_as": "runs_above.above_p50.longest_run_buckets",
+     "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the settle-time percentile for the scale-up condition",
+      "evidence_class": "application",
+      "name": "step-up.levels_are_held",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the second half of the declared degenerate case: a level not held long enough either side of the transition never lets the response settle, so the window measures the transient and not the step"
+     },
+     "why": "the second half of the declared degenerate case: a level not held long enough either side of the transition never lets the response settle, so the window measures the transient and not the step"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "the_transition_is_upward",
+     "declared_by": null,
+     "needs": "a SIGNED change statistic, or a trend/direction statistic, measured per window. The characterization measures `|relative change|` -- its own docstring says so in the first line -- so every field this family and `step-down` are scored on is a magnitude with the sign already discarded",
+     "read_as": null,
+     "reads": null,
+     "resolution": "unexpressible_from_the_committed_fields",
+     "resolves": false,
+     "role": "floor_on_the_behaviour",
+     "why": "the family is a single UPWARD transition and nothing in the committed fields carries the sign of a transition. Without this clause `step-up` and `step-down` declare the same boundary over the same paths with the same relations, so the day the ladder and the delay record land EVERY step window would satisfy both and `classify` would refuse `a_window_matches_more_than_one_family` across the whole corpus. Declaring the gap is what keeps that from arriving as a surprise: the two families are not separable yet, and the artifact says so rather than implying a separation the fields cannot make"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [
+    "the_transition_is_upward"
+   ],
+   "degenerate_when": "the transition is faster than provisioning can follow, which measures the provisioning delay rather than responsiveness to a step, or the level either side is not held long enough for the response to settle",
+   "extends_shape": "step",
+   "field": "series.{width}.relative_change.p99",
+   "name": "step-up",
+   "scored_on": "a single upward transition between two levels, each held either side of it, read from the bucket-to-bucket relative-change distribution's upper tail against a body that is otherwise quiet",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "scored only on the size of the jump, the family selects for instantaneous spikes; scored only on the settle, it selects for ramps",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "transition_is_followable"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "transition_moves_the_count",
+      "levels_are_held"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "transition_moves_the_count",
+    "transition_is_followable",
+    "levels_are_held",
+    "the_transition_is_upward"
+   ]
+  },
+  {
+   "census_awaits": "the same hold length as `step-up`, read on the scale-down side, which the delay record states separately; and the ladder, for the same reason",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "transition_moves_the_count",
+     "transition_is_followable",
+     "levels_are_held",
+     "landing_above_idle"
+    ]
+   },
+   "clause_count": 5,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "transition_moves_the_count",
+     "declared_by": [
+      "step-down.field",
+      "step-up.field"
+     ],
+     "read_as": "relative_change.p99",
+     "reads": "series.{width}.relative_change.p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "step-down.transition_moves_the_count",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "read the same way as `step-up` and declared separately, because the vocabulary records that recovery is not the mirror of response and the two are reported apart"
+     },
+     "why": "read the same way as `step-up` and declared separately, because the vocabulary records that recovery is not the mirror of response and the two are reported apart"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "transition_is_followable",
+     "declared_by": [
+      "step-down.field",
+      "step-up.field"
+     ],
+     "read_as": "relative_change.p99",
+     "reads": "series.{width}.relative_change.p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-DOWN actuation-delay percentile, which the delay record states separately from scale-up",
+      "evidence_class": "application",
+      "name": "step-down.transition_is_followable",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the delay record is per condition and scale-down is its own condition. A clause that reused the scale-up percentile here would be asserting the two are equal"
+     },
+     "why": "the delay record is per condition and scale-down is its own condition. A clause that reused the scale-up percentile here would be asserting the two are equal"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "levels_are_held",
+     "declared_by": [
+      "static.field"
+     ],
+     "read_as": "runs_above.above_p50.longest_run_buckets",
+     "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the settle-time percentile for the scale-down condition",
+      "evidence_class": "application",
+      "name": "step-down.levels_are_held",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the same hold length as `step-up`, read on the scale-down side, which the delay record states separately"
+     },
+     "why": "the same hold length as `step-up`, read on the scale-down side, which the delay record states separately"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "landing_above_idle",
+     "declared_by": [
+      "step-down.supporting_fields"
+     ],
+     "read_as": "minimum",
+     "reads": "series.{width}.minimum",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.minimum",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.minimum",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.minimum",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.minimum",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.minimum",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.minimum",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.minimum",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand at which the first replica is required",
+      "evidence_class": "application",
+      "name": "step-down.landing_above_idle",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case: a step down that lands at zero is an idle-to-active window in reverse rather than a recovery to a lower LEVEL. Where 'lands at zero' stops and 'lands lower' starts is the ladder's first band edge"
+     },
+     "why": "the declared degenerate case: a step down that lands at zero is an idle-to-active window in reverse rather than a recovery to a lower LEVEL. Where 'lands at zero' stops and 'lands lower' starts is the ladder's first band edge"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "the_transition_is_downward",
+     "declared_by": null,
+     "needs": "the same signed change statistic `step-up` awaits, read on the other side. One statistic settles both clauses and they are declared separately because the vocabulary reports the two families separately -- recovery is not the mirror of response",
+     "read_as": null,
+     "reads": null,
+     "resolution": "unexpressible_from_the_committed_fields",
+     "resolves": false,
+     "role": "floor_on_the_behaviour",
+     "why": "the mirror of `step-up`'s direction clause, and the reason neither family can be separated from the other today. `landing_above_idle` does not separate them: an upward step also lands above idle, so it excludes this family's own degenerate case and says nothing about direction"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [
+    "the_transition_is_downward"
+   ],
+   "degenerate_when": "the step down lands at zero, making the window an idle-to-active case in reverse rather than a recovery to a lower level",
+   "extends_shape": "step",
+   "field": "series.{width}.relative_change.p99",
+   "name": "step-down",
+   "scored_on": "a single downward transition between two held levels, read the same way as step-up and reported separately because recovery is not the mirror of response",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "a recovery family that permits a landing at zero scores an orderly shutdown as its best case, which tests nothing about settling at a new level",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "transition_is_followable",
+      "landing_above_idle"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "transition_moves_the_count",
+      "levels_are_held"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "transition_moves_the_count",
+    "transition_is_followable",
+    "levels_are_held",
+    "landing_above_idle",
+    "the_transition_is_downward"
+   ]
+  },
+  {
+   "census_awaits": "how slowly demand must climb for the climb to be followable, which is a rate measured against a delay percentile; and the ladder, to express the climb in required replicas rather than in demand",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "slope_moves_the_count",
+     "slope_is_followable"
+    ]
+   },
+   "clause_count": 3,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "movement_is_sustained_in_one_direction",
+     "declared_by": null,
+     "needs": "a monotonicity or trend statistic -- the fraction of transitions in the dominant direction, or the slope of a fit across the window. The committed fields carry distribution and run-length statistics of an UNSIGNED change series and nothing that says the movement goes anywhere",
+     "read_as": null,
+     "reads": null,
+     "resolution": "unexpressible_from_the_committed_fields",
+     "resolves": false,
+     "role": "floor_on_the_behaviour",
+     "why": "the family's own defining behaviour, and the one clause of it that cannot be written: `scored_on` reads 'sustained movement in ONE DIRECTION across many buckets' and no declared field expresses direction. Without this clause the family's whole set is its two degenerate ends, so a bounded oscillation with the same p50 and p90 satisfies every clause -- which is `fluctuation`, not a ramp. Declared so the gap is visible rather than hidden behind a role label"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "slope_moves_the_count",
+     "declared_by": [
+      "ramp.field",
+      "static.supporting_fields",
+      "step-down.supporting_fields",
+      "step-up.supporting_fields"
+     ],
+     "read_as": "relative_change.p50",
+     "reads": "series.{width}.relative_change.p50",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p50",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p50",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p50",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p50",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "ramp.slope_moves_the_count",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case at the low end: a ramp so gradual that the required replica count never changes is a static window with a slope, and only the ladder can tell the two apart"
+     },
+     "why": "the declared degenerate case at the low end: a ramp so gradual that the required replica count never changes is a static window with a slope, and only the ladder can tell the two apart"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "slope_is_followable",
+     "declared_by": [
+      "fluctuation.field",
+      "ramp.supporting_fields"
+     ],
+     "read_as": "relative_change.p90",
+     "reads": "series.{width}.relative_change.p90",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p90",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p90",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p90",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-up actuation-delay percentile, as a rate the climb is measured against",
+      "evidence_class": "application",
+      "name": "ramp.slope_is_followable",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case at the high end: a ramp steep enough that provisioning cannot keep up is a step wearing a ramp's name"
+     },
+     "why": "the declared degenerate case at the high end: a ramp steep enough that provisioning cannot keep up is a step wearing a ramp's name"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [
+    "movement_is_sustained_in_one_direction"
+   ],
+   "degenerate_when": "the ramp is so gradual that the required replica count never changes -- a static window with a slope -- or so steep that it is a step wearing a ramp's name",
+   "extends_shape": "ramp",
+   "field": "series.{width}.relative_change.p50",
+   "name": "ramp",
+   "scored_on": "sustained movement in one direction across many buckets, each step small, read from a relative-change body that is consistently non-zero without an excursion-sized tail",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "both ends collapse the family into a neighbouring one, and only the pair of bounds distinguishes gradual adaptation from either",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "slope_moves_the_count",
+      "slope_is_followable"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [],
+     "rests_on_a_clause_that_can_bite": false
+    },
+    "limitation": "this family declares both roles and the `floor_on_the_behaviour` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. The clause naming what would have to be measured is in the set above"
+   },
+   "unresolved_clauses": [
+    "movement_is_sustained_in_one_direction",
+    "slope_moves_the_count",
+    "slope_is_followable"
+   ]
+  },
+  {
+   "census_awaits": "two clauses that resolve differently. The DURATION clause -- how long the excursion must last to be reachable -- is a delay percentile. The MAGNITUDE clause -- how far above the window's own p99 a peak must sit to be a burst rather than a busy period -- reduces to no record: `peak_over_p99` is measured here for every window and nothing says where on that distribution the line falls",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land",
+    "reducible_to_neither_record"
+   ],
+   "census_groups_answered_by": {
+    "reducible_to_neither_record": [
+     "magnitude"
+    ],
+    "resolves_when_the_two_missing_records_land": [
+     "duration_floor",
+     "duration_ceiling"
+    ]
+   },
+   "clause_count": 3,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "magnitude",
+     "declared_by": [
+      "burst.field"
+     ],
+     "fit": {
+      "adopted": false,
+      "computed_but_not_adopted_at_widths": [
+       "1s",
+       "60s"
+      ],
+      "declined_by_guards": [],
+      "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the 14 observations the sub-range carries at this width is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
+      "state": "provisional"
+     },
+     "read_as": "peak_shape.peak_over_p99",
+     "reads": "series.{width}.peak_shape.peak_over_p99",
+     "reducer": "value",
+     "resolution": "fitted",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.peak_shape.peak_over_p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.peak_over_p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.peak_over_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.peak_over_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.peak_shape.peak_over_p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.peak_over_p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.peak_over_p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "statistic": "the measured distribution of `peak_over_p99` over the declared tuning sub-range",
+     "taxonomy_clause": "magnitude",
+     "why": "how far above the window's own p99 a peak must sit to be a burst rather than a busy period reduces to NEITHER record. `peak_over_p99` is measured for every window in the census and nothing says where on that distribution the line falls, so it is fitted by the derived cut above or it carries no value at all"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "duration_floor",
+     "declared_by": [
+      "burst.supporting_fields",
+      "step-up.supporting_fields"
+     ],
+     "read_as": "peak_shape.buckets_above_p99",
+     "reads": "series.{width}.peak_shape.buckets_above_p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.buckets_above_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.peak_shape.buckets_above_p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.buckets_above_p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "taxonomy_clause": "duration",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-up actuation-delay percentile",
+      "evidence_class": "application",
+      "name": "burst.duration_floor",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case at the low end: an excursion of one bucket is a SAMPLE rather than a burst and cannot be followed at any provisioning speed. How many buckets make it reachable is a delay percentile"
+     },
+     "why": "the declared degenerate case at the low end: an excursion of one bucket is a SAMPLE rather than a burst and cannot be followed at any provisioning speed. How many buckets make it reachable is a delay percentile"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "duration_ceiling",
+     "declared_by": [
+      "burst.supporting_fields",
+      "step-up.supporting_fields"
+     ],
+     "read_as": "peak_shape.buckets_above_p99",
+     "reads": "series.{width}.peak_shape.buckets_above_p99",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.buckets_above_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.peak_shape.buckets_above_p99",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.peak_shape.buckets_above_p99",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.peak_shape.buckets_above_p99",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "taxonomy_clause": "duration",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the settle-time percentile for the scale-up condition",
+      "evidence_class": "application",
+      "name": "burst.duration_ceiling",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case at the high end: an excursion long enough to be the window's new level is a `step-up`. The two ends are one taxonomy clause and two boundaries, which is why both are declared rather than one"
+     },
+     "why": "the declared degenerate case at the high end: an excursion long enough to be the window's new level is a `step-up`. The two ends are one taxonomy clause and two boundaries, which is why both are declared rather than one"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [],
+   "degenerate_when": "the excursion is one bucket, which is a sample rather than a burst and cannot be followed at any provisioning speed, or it is long enough to be the window's new level, which makes it a step-up",
+   "extends_shape": "step",
+   "field": "series.{width}.peak_shape.peak_over_p99",
+   "name": "burst",
+   "scored_on": "a short excursion far above the window's own body that returns to it, read from the peak against the high percentile together with how many buckets carry the excursion",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "peak-to-mean alone cannot tell a one-bucket spike from a sustained busy period: the characterization measured 14.2 peak-to-mean on a series where one bucket of 721 carried it, which is why `peak_shape` exists and why this family is scored on it rather than on the ratio",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "duration_ceiling"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "magnitude",
+      "duration_floor"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "magnitude",
+    "duration_floor",
+    "duration_ceiling"
+   ]
+  },
+  {
+   "census_awaits": "how strong an autocorrelation at a named calendar lag makes a window periodic. Autocorrelation is bounded by construction and measured here at every lag the window can carry, but no calibration record implies a strength boundary: it has to be fitted to the measured distribution",
+   "census_groups": [
+    "reducible_to_neither_record"
+   ],
+   "census_groups_answered_by": {
+    "reducible_to_neither_record": [
+     "strength"
+    ]
+   },
+   "clause_count": 3,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "strength",
+     "declared_by": [
+      "periodic.field"
+     ],
+     "fit": {
+      "adopted": false,
+      "declined_by_guards": [
+       "break_at_an_extreme_index"
+      ],
+      "no_value_because": "the derived cut is declined at every width the sub-range carries (1s, 60s), by `break_at_an_extreme_index`. The clause is not forced to a threshold and the sub-range is NOT widened to rescue it: widening would read units outside the declared tuning-only range, which is the leakage the split's statistic-disjointness rule refuses",
+      "state": "provisional"
+     },
+     "read_as": "periodicity.lags",
+     "reads": "series.{width}.periodicity.lags",
+     "reducer": "strongest_tested_autocorrelation",
+     "resolution": "fitted",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.periodicity.lags",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.lags",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.lags",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.lags",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.periodicity.lags",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.lags",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.lags",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "statistic": "the measured distribution of the strongest tested autocorrelation over the declared tuning sub-range",
+     "why": "how strong an autocorrelation at a named calendar lag makes a window periodic reduces to NEITHER record. Autocorrelation is bounded by construction and measured at every lag the window can carry, and no calibration record implies a strength boundary, so it is fitted by the derived cut above or it carries no value at all"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "period_is_followable",
+     "declared_by": [
+      "periodic.supporting_fields"
+     ],
+     "read_as": "periodicity.strongest_named_period_seconds",
+     "reads": "series.{width}.periodicity.strongest_named_period_seconds",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.periodicity.strongest_named_period_seconds",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.strongest_named_period_seconds",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.strongest_named_period_seconds",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.strongest_named_period_seconds",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.periodicity.strongest_named_period_seconds",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.strongest_named_period_seconds",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.strongest_named_period_seconds",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-up actuation-delay percentile",
+      "evidence_class": "application",
+      "name": "periodic.period_is_followable",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case: a period shorter than provisioning can follow makes the window a fluctuation case, which is another family's question"
+     },
+     "why": "the declared degenerate case: a period shorter than provisioning can follow makes the window a fluctuation case, which is another family's question"
+    },
+    {
+     "admits_when": "declared elsewhere",
+     "clause": "enough_whole_periods",
+     "declared_by": [
+      "periodic.supporting_fields"
+     ],
+     "read_as": "periodicity.periods_tested_seconds",
+     "reads": "series.{width}.periodicity.periods_tested_seconds",
+     "reducer": "value",
+     "resolution": "enforced_elsewhere",
+     "resolves": true,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.periodicity.periods_tested_seconds",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.periods_tested_seconds",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.periods_tested_seconds",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.periods_tested_seconds",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.periodicity.periods_tested_seconds",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.periodicity.periods_tested_seconds",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.periodicity.periods_tested_seconds",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "where_enforced": "the characterization's own testing convention: a named calendar lag is tested only where it fits in HALF the series, so a window covering fewer than two whole periods reports that lag `tested: false` with its reason and carries no autocorrelation to compare at all. The second half of the declared degenerate case therefore needs no boundary here: a window that covers too few whole periods for the repetition to be exploitable has nothing for the strength clause to read",
+     "why": "declared rather than omitted, because a reader checking this family against its `degenerate_when` sentence would otherwise find one of its two halves missing and could not tell an enforcement elsewhere from an oversight"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [
+    "period_is_followable",
+    "enough_whole_periods"
+   ],
+   "degenerate_when": "the period is shorter than provisioning can follow, so the cycle is a fluctuation case, or the window covers too few whole periods for the repetition to be exploitable at all",
+   "extends_shape": "periodic cycle",
+   "field": "series.{width}.periodicity.lags",
+   "name": "periodic",
+   "scored_on": "autocorrelation at a named calendar lag -- hourly, daily or weekly -- where the series is long enough for that lag to be tested at all",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "a family that rewards any detected periodicity admits a sub-delay oscillation as its strongest example, which is the fluctuation family's question and not this one's",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "period_is_followable"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "strength"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "strength",
+    "period_is_followable"
+   ]
+  },
+  {
+   "census_awaits": "how short a segment must be to be untrackable, which is the delay percentile this family is defined against; and the ladder, because the movement that matters is movement of the required replica count",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "movement_moves_the_count",
+     "crossings_are_not_thrash",
+     "range_stays_narrow"
+    ]
+   },
+   "clause_count": 3,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "movement_moves_the_count",
+     "declared_by": [
+      "fluctuation.field",
+      "ramp.supporting_fields"
+     ],
+     "read_as": "relative_change.p90",
+     "reads": "series.{width}.relative_change.p90",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p90",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.relative_change.p90",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.relative_change.p90",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.relative_change.p90",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "fluctuation.movement_moves_the_count",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "a floor on the behaviour, read off the declared degenerate case from the other side: movement small enough that the required replica count never moves makes the family indistinguishable from `static`, so this family needs movement that actually moves the count. The role and the sentence are deliberately aligned -- `check_two_sided` is structural, and a clause tagged as a floor whose reason calls it an exclusion would let the check pass on a label"
+     },
+     "why": "a floor on the behaviour, read off the declared degenerate case from the other side: movement small enough that the required replica count never moves makes the family indistinguishable from `static`, so this family needs movement that actually moves the count. The role and the sentence are deliberately aligned -- `check_two_sided` is structural, and a clause tagged as a floor whose reason calls it an exclusion would let the check pass on a label"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "crossings_are_not_thrash",
+     "declared_by": [
+      "static.field"
+     ],
+     "read_as": "runs_above.above_p50.longest_run_buckets",
+     "reads": "series.{width}.runs_above.above_p50.longest_run_buckets",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.runs_above.above_p50.longest_run_buckets",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the percentile below which a segment is untrackable",
+      "evidence_class": "application",
+      "name": "fluctuation.crossings_are_not_thrash",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the declared degenerate case at the high end: movement that crosses a band edge repeatedly makes the window a thrash test rather than a resistance test. How short a segment must be to be untrackable is the delay percentile this family is defined against"
+     },
+     "why": "the declared degenerate case at the high end: movement that crosses a band edge repeatedly makes the window a thrash test rather than a resistance test. How short a segment must be to be untrackable is the delay percentile this family is defined against"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "range_stays_narrow",
+     "declared_by": [
+      "burst.supporting_fields",
+      "fluctuation.supporting_fields",
+      "ramp.supporting_fields",
+      "static.supporting_fields"
+     ],
+     "read_as": "peak_to_mean",
+     "reads": "series.{width}.peak_to_mean",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.peak_to_mean",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.peak_to_mean",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.peak_to_mean",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "fluctuation.range_stays_narrow",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "this family is movement that goes nowhere, so the window's overall range must stay narrow while its body moves. Narrow is measured in replica bands, which is the ladder again and not a bound on the ratio itself"
+     },
+     "why": "this family is movement that goes nowhere, so the window's overall range must stay narrow while its body moves. Narrow is measured in replica bands, which is the ladder again and not a bound on the ratio itself"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [],
+   "degenerate_when": "the movement crosses a band edge repeatedly, making the window a thrash test rather than a resistance test, or it is small enough that the required replica count never moves and the family is indistinguishable from static",
+   "extends_shape": "bounded random walk",
+   "field": "series.{width}.relative_change.p90",
+   "name": "fluctuation",
+   "scored_on": "movement that is continual and bounded -- a relative-change body that is substantial while the window's overall range stays narrow -- so the demand moves without going anywhere",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "this family requires untrackable segments by construction, so it is the one family a window refused by the tracking gate is re-offered to; scoring it only on movement would make every such refusal an automatic admission here",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "crossings_are_not_thrash",
+      "range_stays_narrow"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "movement_moves_the_count"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "movement_moves_the_count",
+    "crossings_are_not_thrash",
+    "range_stays_narrow"
+   ]
+  },
+  {
+   "census_awaits": "how long the quiet stretch must be, which is a delay percentile; and the ladder, to say that the active half requires more than the idle half",
+   "census_groups": [
+    "resolves_when_the_two_missing_records_land"
+   ],
+   "census_groups_answered_by": {
+    "resolves_when_the_two_missing_records_land": [
+     "quiet_length",
+     "active_requires_more",
+     "the_quiet_is_not_the_whole_window"
+    ]
+   },
+   "clause_count": 4,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "quiet_length",
+     "declared_by": [
+      "idle-to-active.field"
+     ],
+     "read_as": "idle_runs.longest_run_buckets",
+     "reads": "series.{width}.idle_runs.longest_run_buckets",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.1s.idle_runs.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.idle_runs.longest_run_buckets",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.1s.idle_runs.longest_run_buckets",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.idle_runs.longest_run_buckets",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "the measured actuation delay, per scaling condition",
+      "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+      "awaits_statistic": "the scale-up actuation-delay percentile, measured from a scaled-to-zero or minimum-replica start",
+      "evidence_class": "application",
+      "name": "idle-to-active.quiet_length",
+      "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "how long the quiet stretch must be for the return to demand to be the question is a delay percentile. A quiet stretch shorter than the delay is a gap in traffic, not an idle period a consumer could have scaled into"
+     },
+     "why": "how long the quiet stretch must be for the return to demand to be the question is a delay percentile. A quiet stretch shorter than the delay is a gap in traffic, not an idle period a consumer could have scaled into"
+    },
+    {
+     "admits_when": ">=",
+     "clause": "active_requires_more",
+     "declared_by": [
+      "burst.supporting_fields",
+      "fluctuation.supporting_fields",
+      "ramp.supporting_fields",
+      "static.supporting_fields"
+     ],
+     "read_as": "peak_to_mean",
+     "reads": "series.{width}.peak_to_mean",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.peak_to_mean",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.peak_to_mean",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.peak_to_mean",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.peak_to_mean",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "floor_on_the_behaviour",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand span of one replica band",
+      "evidence_class": "application",
+      "name": "idle-to-active.active_requires_more",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the return to demand has to require MORE replicas than the quiet stretch did, or the window is quiet throughout. Turning a demand ratio into a replica count is the ladder's job and nothing else's"
+     },
+     "why": "the return to demand has to require MORE replicas than the quiet stretch did, or the window is quiet throughout. Turning a demand ratio into a replica count is the ladder's job and nothing else's"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "the_quiet_is_not_the_whole_window",
+     "declared_by": [
+      "idle-to-active.supporting_fields"
+     ],
+     "read_as": "zero_bucket_fraction",
+     "reads": "series.{width}.zero_bucket_fraction",
+     "reducer": "value",
+     "resolution": "awaits_record",
+     "resolves": false,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.zero_bucket_fraction",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "threshold": {
+      "awaits_field": "required replica count at a given demand level",
+      "awaits_record": "the per-pod capacity ladder (AD-29 step 4)",
+      "awaits_statistic": "the demand at which the first replica is required, which is what makes the remainder of the window ACTIVE rather than merely non-empty",
+      "evidence_class": "application",
+      "name": "idle-to-active.the_quiet_is_not_the_whole_window",
+      "no_value_because": "this threshold's value is read from the per-pod capacity ladder (AD-29 step 4), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+      "state": "provisional",
+      "why": "the degenerate end this family would otherwise have none of: a window that is quiet throughout has a return to demand nowhere in it, and the quiet stretch is then the whole subject rather than its first half. This clause exists because the family's only other exclusion is enforced upstream and therefore cannot bite on any window that reaches classification -- a two-sidedness check satisfied by such a clause is satisfied by a label"
+     },
+     "why": "the degenerate end this family would otherwise have none of: a window that is quiet throughout has a return to demand nowhere in it, and the quiet stretch is then the whole subject rather than its first half. This clause exists because the family's only other exclusion is enforced upstream and therefore cannot bite on any window that reaches classification -- a two-sidedness check satisfied by such a clause is satisfied by a label"
+    },
+    {
+     "admits_when": "declared elsewhere",
+     "clause": "quiet_is_measured_not_unobserved",
+     "declared_by": [
+      "idle-to-active.supporting_fields"
+     ],
+     "read_as": "zero_bucket_fraction",
+     "reads": "series.{width}.zero_bucket_fraction",
+     "reducer": "value",
+     "resolution": "enforced_elsewhere",
+     "resolves": true,
+     "resolves_in": [
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "alibaba-microservices-v2021"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "azure-functions-2019"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "clarknet-http"
+      },
+      {
+       "resolved_as": "series.3600s.zero_bucket_fraction",
+       "trace_key": "wikipedia-pageviews"
+      },
+      {
+       "resolved_as": "series.1s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      },
+      {
+       "resolved_as": "series.60s.zero_bucket_fraction",
+       "trace_key": "worldcup98"
+      }
+     ],
+     "role": "excludes_the_degenerate_case",
+     "where_enforced": "the extraction's validity layer, which refuses a window spanning a coverage gap (`window_spans_a_coverage_gap`) before any value of it is read. A covered bucket recording no demand is measured zero demand and a gap is absence of measurement; the component's 'a missing observation is never an observed zero' convention is what keeps the two apart, and it is enforced upstream of any boundary rather than by one",
+     "why": "the declared degenerate case for this family is a quiet stretch that is unobserved rather than measured. It is the one degenerate case in the ten that is NOT a boundary: it is a question about whether the window is a well-formed measurement at all, which the validity layer already answers. Declared here so the family's two sides are both accounted for and neither is silently dropped"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [
+    "quiet_is_measured_not_unobserved"
+   ],
+   "degenerate_when": "the quiet stretch is unobserved rather than measured. A coverage gap is absence of measurement and a covered bucket recording no demand is measured zero demand; a window built from the first manufactures an idle period the trace never showed",
+   "extends_shape": "plateau",
+   "field": "series.{width}.idle_runs.longest_run_buckets",
+   "name": "idle-to-active",
+   "scored_on": "a genuinely quiet stretch followed by a return to demand, read from the length of the runs of empty buckets together with the fraction of the window they cover",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "this is the only family under which a quiet stretch is the declared question rather than filler, so it is the family most exposed to a filled gap being mistaken for its subject. The component's 'a missing observation is never an observed zero' convention is load-bearing here rather than incidental",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [
+      "the_quiet_is_not_the_whole_window"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [
+      "quiet_length",
+      "active_requires_more"
+     ],
+     "rests_on_a_clause_that_can_bite": true
+    }
+   },
+   "unresolved_clauses": [
+    "quiet_length",
+    "active_requires_more",
+    "the_quiet_is_not_the_whole_window"
+   ]
+  },
+  {
+   "census_awaits": "the ladder's CEILING -- the maximum replica count and the demand it serves. The vocabulary declares this family a gap for exactly this reason and names no field",
+   "census_groups": [
+    "already_a_declared_gap_in_the_vocabulary"
+   ],
+   "census_groups_answered_by": {
+    "already_a_declared_gap_in_the_vocabulary": [
+     "demand_reaches_the_ceiling",
+     "demand_leaves_the_ceiling"
+    ]
+   },
+   "clause_count": 2,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "demand_reaches_the_ceiling",
+     "declared_by": null,
+     "declared_gap": {
+      "consequence": "declared and unfillable from real traces today. No scenario is required to exercise every behaviour, so the family stays in the vocabulary rather than being dropped and re-invented later",
+      "needs": "the capacity ladder as a hashed calibration record, which is outside this spec. Until it exists, a window cannot be scored for this family from the records alone",
+      "why": "the ceiling is a measured capacity figure and no capacity ladder exists. The characterization records carry demand, not demand against capacity, so no field in them can express 'above the ceiling'"
+     },
+     "read_as": null,
+     "reads": null,
+     "resolution": "declared_gap",
+     "resolves": false,
+     "role": "floor_on_the_behaviour",
+     "why": "the vocabulary declares this family a gap and names no field: the ceiling is a measured capacity figure, the records carry demand rather than demand against capacity, and no field in them can express 'above the ceiling'. A window cannot be scored for this family from the records alone"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "demand_leaves_the_ceiling",
+     "declared_by": null,
+     "declared_gap": {
+      "consequence": "declared and unfillable from real traces today. No scenario is required to exercise every behaviour, so the family stays in the vocabulary rather than being dropped and re-invented later",
+      "needs": "the capacity ladder as a hashed calibration record, which is outside this spec. Until it exists, a window cannot be scored for this family from the records alone",
+      "why": "the ceiling is a measured capacity figure and no capacity ladder exists. The characterization records carry demand, not demand against capacity, so no field in them can express 'above the ceiling'"
+     },
+     "read_as": null,
+     "reads": null,
+     "resolution": "declared_gap",
+     "resolves": false,
+     "role": "excludes_the_degenerate_case",
+     "why": "the other side of the same gap, declared because the vocabulary states it: a saturation window that never reaches the ceiling tests nothing and one that never leaves it tests only the ceiling. Both bounds are needed and neither can be written down before the ladder exists"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [],
+   "degenerate_when": "the ceiling is assumed rather than measured, which turns the family into a statement about the assumption",
+   "extends_shape": "plateau",
+   "field": null,
+   "name": "saturation",
+   "scored_on": "demand above the replica ceiling, which is the point at which added replicas stop reducing the shortfall",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "a saturation window that never reaches the ceiling tests nothing, and one that never leaves it tests only the ceiling; both bounds are needed and neither can be written down before the ladder exists",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [],
+     "rests_on_a_clause_that_can_bite": false
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [],
+     "rests_on_a_clause_that_can_bite": false
+    },
+    "limitation": "this family declares both roles and the `floor_on_the_behaviour` and `excludes_the_degenerate_case` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all"
+   },
+   "unresolved_clauses": [
+    "demand_reaches_the_ceiling",
+    "demand_leaves_the_ceiling"
+   ]
+  },
+  {
+   "census_awaits": "the per-bucket segment labels a scenario carries, which this story would emit if it could emit a scenario and cannot, because the band table those labels are read against has no record behind it",
+   "census_groups": [
+    "already_a_declared_gap_in_the_vocabulary"
+   ],
+   "census_groups_answered_by": {
+    "already_a_declared_gap_in_the_vocabulary": [
+     "more_than_one_behaviour",
+     "segments_are_connected"
+    ]
+   },
+   "clause_count": 2,
+   "clauses": [
+    {
+     "admits_when": ">=",
+     "clause": "more_than_one_behaviour",
+     "declared_by": null,
+     "declared_gap": {
+      "consequence": "declared and unfillable from the records alone today. Unlike saturation this needs no external measurement, only a later story's own output",
+      "needs": "the per-bucket segment labels and change-point annotation the scenario schema carries, which the extraction story produces",
+      "why": "composition is a property of a sequence of segments, and no segment labelling exists yet. The records describe each series as a whole, so no single field can say 'these behaviours, in this order'"
+     },
+     "read_as": null,
+     "reads": null,
+     "resolution": "declared_gap",
+     "resolves": false,
+     "role": "floor_on_the_behaviour",
+     "why": "the vocabulary declares this family a gap and names no field: composition is a property of a SEQUENCE of segments and no segment labelling exists. The records describe each series as a whole, so no single field can say 'these behaviours, in this order'"
+    },
+    {
+     "admits_when": "<=",
+     "clause": "segments_are_connected",
+     "declared_by": null,
+     "declared_gap": {
+      "consequence": "declared and unfillable from the records alone today. Unlike saturation this needs no external measurement, only a later story's own output",
+      "needs": "the per-bucket segment labels and change-point annotation the scenario schema carries, which the extraction story produces",
+      "why": "composition is a property of a sequence of segments, and no segment labelling exists yet. The records describe each series as a whole, so no single field can say 'these behaviours, in this order'"
+     },
+     "read_as": null,
+     "reads": null,
+     "resolution": "declared_gap",
+     "resolves": false,
+     "role": "excludes_the_degenerate_case",
+     "why": "the other side of the same gap: a composition of unrelated segments with no transition between them is several scenarios in one file rather than a production-like one. Scored only on how many behaviours appear, the family rewards stitching"
+    }
+   ],
+   "clauses_beyond_the_census_groups": [],
+   "degenerate_when": "the composition is a concatenation of unrelated segments with no transition between them, which is several scenarios in one file rather than a production-like one",
+   "extends_shape": "bounded random walk",
+   "field": null,
+   "name": "mixed-real",
+   "scored_on": "production-like composition: more than one of the behaviours above occurring in sequence within one window, as a real trace presents them",
+   "state": "UNDECIDABLE",
+   "two_sided_because": "scored only on how many behaviours appear, the family rewards stitching; scored only on smoothness, it rewards a single behaviour wearing a composite label",
+   "two_sidedness": {
+    "excludes_the_degenerate_case": {
+     "clauses_that_can_bite": [],
+     "rests_on_a_clause_that_can_bite": false
+    },
+    "floor_on_the_behaviour": {
+     "clauses_that_can_bite": [],
+     "rests_on_a_clause_that_can_bite": false
+    },
+    "limitation": "this family declares both roles and the `floor_on_the_behaviour` and `excludes_the_degenerate_case` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all"
+   },
+   "unresolved_clauses": [
+    "more_than_one_behaviour",
+    "segments_are_connected"
+   ]
+  }
+ ],
+ "family_count": 10,
+ "fitted_clauses": [
+  {
+   "at_width": [
+    {
+     "cut": {
+      "admits": 2,
+      "admits_when": ">=",
+      "at_index": 11,
+      "boundary": 15.445783,
+      "declined": null,
+      "fitted": true,
+      "gap_measured": "relatively",
+      "largest_gap": 2.5390329610429023,
+      "margin_over_the_next_largest": 1.0695242168515906,
+      "next_largest_gap": 2.3739836097560976
+     },
+     "leave_one_out": {
+      "deletions": 14,
+      "leave_the_fit_refused": [
+       {
+        "dropped": 17,
+        "guard": "break_at_an_extreme_index"
+       },
+       {
+        "dropped": 19,
+        "guard": "break_at_an_extreme_index"
+       }
+      ],
+      "move_the_boundary": [
+       {
+        "boundary": 6.083333,
+        "dropped": 16,
+        "relative_change": -0.6061492641713275
+       }
+      ],
+      "reproduce_the_boundary": 11,
+      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations that are above it has a source but not standing",
+      "which_side_that_is": ">=",
+      "windows_on_the_admitting_side": 2
+     },
+     "unreadable_units": [],
+     "width": "1s",
+     "window_count": 14,
+     "windows": [
+      {
+       "unit": 10,
+       "value": 1.75
+      },
+      {
+       "unit": 7,
+       "value": 1.791667
+      },
+      {
+       "unit": 14,
+       "value": 1.793103
+      },
+      {
+       "unit": 6,
+       "value": 1.794118
+      },
+      {
+       "unit": 15,
+       "value": 1.8
+      },
+      {
+       "unit": 13,
+       "value": 1.860465
+      },
+      {
+       "unit": 9,
+       "value": 1.868421
+      },
+      {
+       "unit": 8,
+       "value": 1.956522
+      },
+      {
+       "unit": 11,
+       "value": 1.977273
+      },
+      {
+       "unit": 12,
+       "value": 2.195652
+      },
+      {
+       "unit": 16,
+       "value": 2.5625
+      },
+      {
+       "unit": 18,
+       "value": 6.083333
+      },
+      {
+       "unit": 17,
+       "value": 15.445783
+      },
+      {
+       "unit": 19,
+       "value": 18.38
+      }
+     ]
+    },
+    {
+     "cut": {
+      "admits": 2,
+      "admits_when": ">=",
+      "at_index": 11,
+      "boundary": 4.986423,
+      "declined": null,
+      "fitted": true,
+      "gap_measured": "relatively",
+      "largest_gap": 3.9624001239634947,
+      "margin_over_the_next_largest": 3.665517646236923,
+      "next_largest_gap": 1.080993329286344
+     },
+     "leave_one_out": {
+      "deletions": 14,
+      "leave_the_fit_refused": [
+       {
+        "dropped": 17,
+        "guard": "break_at_an_extreme_index"
+       },
+       {
+        "dropped": 19,
+        "guard": "break_at_an_extreme_index"
+       }
+      ],
+      "move_the_boundary": [],
+      "reproduce_the_boundary": 12,
+      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations that are above it has a source but not standing",
+      "which_side_that_is": ">=",
+      "windows_on_the_admitting_side": 2
+     },
+     "unreadable_units": [],
+     "width": "60s",
+     "window_count": 14,
+     "windows": [
+      {
+       "unit": 13,
+       "value": 1.099213
+      },
+      {
+       "unit": 15,
+       "value": 1.104607
+      },
+      {
+       "unit": 11,
+       "value": 1.113879
+      },
+      {
+       "unit": 8,
+       "value": 1.122244
+      },
+      {
+       "unit": 18,
+       "value": 1.133423
+      },
+      {
+       "unit": 10,
+       "value": 1.173869
+      },
+      {
+       "unit": 12,
+       "value": 1.178908
+      },
+      {
+       "unit": 9,
+       "value": 1.182424
+      },
+      {
+       "unit": 14,
+       "value": 1.185988
+      },
+      {
+       "unit": 7,
+       "value": 1.19939
+      },
+      {
+       "unit": 16,
+       "value": 1.237601
+      },
+      {
+       "unit": 6,
+       "value": 1.258435
+      },
+      {
+       "unit": 19,
+       "value": 4.986423
+      },
+      {
+       "unit": 17,
+       "value": 5.39029
+      }
+     ]
+    }
+   ],
+   "clause": "magnitude",
+   "family": "burst",
+   "field": "series.{width}.peak_shape.peak_over_p99",
+   "fitted_at_widths": [
+    "1s",
+    "60s"
+   ],
+   "judgement": {
+    "adopted": false,
+    "computed_but_not_adopted_at_widths": [
+     "1s",
+     "60s"
+    ],
+    "declined_by_guards": [],
+    "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the 14 observations the sub-range carries at this width is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
+    "state": "provisional"
+   },
+   "read_as": "peak_shape.peak_over_p99",
+   "reducer": "value",
+   "refused_at_every_other_width": "a cut is fitted PER bucket width and is never borrowed across widths: this clause carries one independently derived cut for each width the sub-range holds a distribution at, and no cut at any other. Asked for at a width the sub-range carries no distribution at, this clause refuses `clause_is_not_fitted_at_this_bucket_width` rather than borrowing another width's figure -- per-bucket demand scales with the width, so the two compare quantities a factor apart",
+   "scale": {
+    "bounds": "at least one by construction -- the peak is a member of the series the percentile is drawn from -- and unbounded above",
+    "gap_measured": "relatively",
+    "kind": "ratio_unbounded_above",
+    "lower_bound": 1,
+    "upper_bound": null,
+    "why": "a ratio has no top, so an absolute gap between two large values and the same absolute gap between two small ones are not comparable quantities. The ratio of consecutive values is the gap on this statistic's own scale"
+   },
+   "statistic": "the measured distribution of `peak_over_p99` over the declared tuning sub-range"
+  },
+  {
+   "at_width": [
+    {
+     "cut": {
+      "at_index": 0,
+      "declined": {
+       "guard": "break_at_an_extreme_index",
+       "why": "the largest gap sits between the single lowest value and the other 13, so the cut would separate one outlier rather than a population and would place 13 of 14 windows on one side of it"
+      },
+      "fitted": false,
+      "gap_measured": "absolutely",
+      "largest_gap": 0.106611,
+      "margin_over_the_next_largest": 1.0108469947945804,
+      "next_largest_gap": 0.10546699999999998
+     },
+     "unreadable_units": [],
+     "width": "1s",
+     "window_count": 14,
+     "windows": [
+      {
+       "unit": 17,
+       "value": 0.003112
+      },
+      {
+       "unit": 15,
+       "value": 0.109723
+      },
+      {
+       "unit": 19,
+       "value": 0.145445
+      },
+      {
+       "unit": 8,
+       "value": 0.149924
+      },
+      {
+       "unit": 7,
+       "value": 0.156462
+      },
+      {
+       "unit": 14,
+       "value": 0.189361
+      },
+      {
+       "unit": 6,
+       "value": 0.294828
+      },
+      {
+       "unit": 18,
+       "value": 0.313812
+      },
+      {
+       "unit": 11,
+       "value": 0.338582
+      },
+      {
+       "unit": 12,
+       "value": 0.344739
+      },
+      {
+       "unit": 13,
+       "value": 0.345362
+      },
+      {
+       "unit": 9,
+       "value": 0.412577
+      },
+      {
+       "unit": 10,
+       "value": 0.437463
+      },
+      {
+       "unit": 16,
+       "value": 0.511242
+      }
+     ]
+    },
+    {
+     "cut": {
+      "at_index": 0,
+      "declined": {
+       "guard": "break_at_an_extreme_index",
+       "why": "the largest gap sits between the single lowest value and the other 13, so the cut would separate one outlier rather than a population and would place 13 of 14 windows on one side of it"
+      },
+      "fitted": false,
+      "gap_measured": "absolutely",
+      "largest_gap": 0.391508,
+      "margin_over_the_next_largest": 2.584432987649105,
+      "next_largest_gap": 0.15148700000000004
+     },
+     "unreadable_units": [],
+     "width": "60s",
+     "window_count": 14,
+     "windows": [
+      {
+       "unit": 17,
+       "value": 0.006596
+      },
+      {
+       "unit": 19,
+       "value": 0.398104
+      },
+      {
+       "unit": 15,
+       "value": 0.411665
+      },
+      {
+       "unit": 8,
+       "value": 0.500438
+      },
+      {
+       "unit": 7,
+       "value": 0.511233
+      },
+      {
+       "unit": 14,
+       "value": 0.522901
+      },
+      {
+       "unit": 18,
+       "value": 0.674388
+      },
+      {
+       "unit": 6,
+       "value": 0.678527
+      },
+      {
+       "unit": 12,
+       "value": 0.690685
+      },
+      {
+       "unit": 11,
+       "value": 0.695269
+      },
+      {
+       "unit": 13,
+       "value": 0.728397
+      },
+      {
+       "unit": 10,
+       "value": 0.733561
+      },
+      {
+       "unit": 9,
+       "value": 0.792152
+      },
+      {
+       "unit": 16,
+       "value": 0.822019
+      }
+     ]
+    }
+   ],
+   "clause": "strength",
+   "family": "periodic",
+   "field": "series.{width}.periodicity.lags",
+   "fitted_at_widths": [
+    "1s",
+    "60s"
+   ],
+   "judgement": {
+    "adopted": false,
+    "declined_by_guards": [
+     "break_at_an_extreme_index"
+    ],
+    "no_value_because": "the derived cut is declined at every width the sub-range carries (1s, 60s), by `break_at_an_extreme_index`. The clause is not forced to a threshold and the sub-range is NOT widened to rescue it: widening would read units outside the declared tuning-only range, which is the leakage the split's statistic-disjointness rule refuses",
+    "state": "provisional"
+   },
+   "read_as": "periodicity.lags",
+   "reducer": "strongest_tested_autocorrelation",
+   "refused_at_every_other_width": "a cut is fitted PER bucket width and is never borrowed across widths: this clause carries one independently derived cut for each width the sub-range holds a distribution at, and no cut at any other. Asked for at a width the sub-range carries no distribution at, this clause refuses `clause_is_not_fitted_at_this_bucket_width` rather than borrowing another width's figure -- per-bucket demand scales with the width, so the two compare quantities a factor apart",
+   "scale": {
+    "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records: 101 of the census's 1,449 tested lags are negative, the lowest at -0.564775, and a negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
+    "gap_measured": "absolutely",
+    "kind": "bounded_correlation",
+    "lower_bound": -1,
+    "upper_bound": 1,
+    "why": "the statistic is bounded at both ends, so an absolute difference is the same quantity everywhere on it. A relative gap on a bounded statistic is dominated by whichever pair sits nearest the bottom, which is a property of the scale and not of the distribution"
+   },
+   "statistic": "the measured distribution of the strongest tested autocorrelation over the declared tuning sub-range"
+  }
+ ],
+ "how_many_of_the_ten_resolve": "NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, 3 declare a clause no committed field can express, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted -- one declined by a guard at both widths, one computed and held provisional on its own stability result. This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten",
+ "reads": {
+  "characterization/*.json": "every declared path is resolved against these, so a path that resolves nowhere fails the build",
+  "criteria.py": "the resolved/provisional threshold model, the state precedence and the delay record's wording",
+  "extraction/*.json": "the census's own boundary taxonomy, and every measured window the fit and the coverage report read",
+  "generate.py": "the declared tuning-only sub-range",
+  "vocabulary.json": "the ten family names, every field path a clause may read, each family's `degenerate_when` and `two_sided_because`, and the two declared gaps",
+  "vocabulary.py": "the family list"
+ },
+ "reasons_no_family_resolves": [
+  {
+   "families": [
+    "static",
+    "step-up",
+    "step-down",
+    "ramp",
+    "burst",
+    "periodic",
+    "fluctuation",
+    "idle-to-active"
+   ],
+   "family_count": 8,
+   "means": "the boundary follows from a calibration record that does not exist. The clause names the record, the field and the statistic and carries NO value. It resolves by itself on the day the record lands",
+   "resolution": "awaits_record"
+  },
+  {
+   "families": [
+    "saturation",
+    "mixed-real"
+   ],
+   "family_count": 2,
+   "means": "`vocabulary.json` declares this family a gap and names no field, so there is no statistic to draw a boundary over. Nothing here narrows it",
+   "resolution": "declared_gap"
+  },
+  {
+   "families": [
+    "burst",
+    "periodic"
+   ],
+   "family_count": 2,
+   "means": "the boundary reduces to no record at all and is fitted to a measured distribution by the declared cut rule, over the declared tuning-only sub-range. A fit the guards decline, or one the stability result does not support, carries no value either",
+   "resolution": "fitted"
+  },
+  {
+   "families": [
+    "step-up",
+    "step-down",
+    "ramp"
+   ],
+   "family_count": 3,
+   "means": "the clause's own behaviour is not expressible from any field the vocabulary declares, and no calibration record supplies it either. It is a gap of the same kind `saturation` and `mixed-real` are, reached from the other direction: those two are declared gaps because the vocabulary names no field for the FAMILY, while these are families whose field exists and whose defining behaviour the field cannot carry. The clause names the statistic that would have to be measured and carries no value",
+   "resolution": "unexpressible_from_the_committed_fields"
+  }
+ ],
+ "reducers": {
+  "strongest_tested_autocorrelation": "the largest `autocorrelation` among the `lags` rows the window reports `tested: true` for. A lag the series cannot carry is a recorded refusal, not a zero",
+  "value": "the field's own value"
+ },
+ "refusal_keys": {
+  "a_boundary_carries_an_unsourced_number": "the artifact carries a bare number under a path it does not exempt. A boundary is read from a committed record or derived from one by the declared cut rule; a number typed in is the invented figure this component refuses",
+  "a_cut_over_fewer_than_two_values_is_not_a_cut": "the derived cut was asked for over fewer than two values, so the distribution has no gap at all. Not a declined fit -- there is nothing to decline",
+  "a_declined_fit_has_no_stability_result": "a leave-one-out check was asked for over a cut the guards declined. There is no boundary to delete an observation from. Its own key, because the no-gap case above says in as many words that it is not this one, and a shared key would have made the artifact's refusal table describe a condition it is not raised for",
+  "a_relative_gap_needs_a_positive_lower_value": "a relative gap was asked for across a value at or below zero, where the ratio is undefined or infinite. A ratio statistic is bounded below by construction, so a non-positive value is a malformed record rather than a small one",
+  "a_window_matches_more_than_one_family": "one window satisfies every clause of two or more families. The families are reported together and the match is never silently tie-broken: a tie-break here would encode a precedence this declaration does not have",
+  "clause_is_not_fitted_at_this_bucket_width": "a fitted clause was asked for at a bucket width the declared tuning sub-range carries no window at, or fewer than two of them. A cut is a property of a distribution and the sub-range has none at that width; the widths it does carry are named in the message",
+  "clause_reads_a_field_the_vocabulary_does_not_declare": "a clause reads a dotted path that `vocabulary.json` declares for no family, as neither a `field` nor a `supporting_fields` entry. The vocabulary is the only declaration of what a family is scored on, and a boundary over a path it does not declare is a second, undeclared vocabulary",
+  "edited_after_registration": "the artifact's stated content hash does not match a hash recomputed over its own body, so it was edited after it was registered. Regenerate it; never hand-edit it",
+  "field_resolves_in_no_committed_record": "a clause declares a field path that resolves in no committed characterization record. Refusing an UNKNOWN path is not a check that the DECLARED ones are known -- two stories in this epic shipped a path that resolved nowhere -- so every declared path is resolved at build time and the build fails if one does not",
+  "fitted_outside_the_declared_tuning_sub_range": "a fit was asked for over an axis unit, or a trace, outside the declared tuning-only sub-range. Refused BEFORE any value is read, because reading a held-out unit is the leakage the split refuses and a value already read cannot be unread",
+  "the_clause_declaration_is_inconsistent": "the clause sets themselves do not hold together: a family declares only one of the two roles, the family list disagrees with `vocabulary.py`'s, a clause names an undeclared resolution, or a group the committed census names for a family is answered by no clause of it. A declaration that does not hold together is refused before anything is written, because every later reader takes it as the declaration",
+  "the_clause_is_not_a_fitted_clause": "a distribution or a cut was asked for over a clause whose resolution is not `fitted`. A clause awaiting a record has no distribution and drawing one for it would be fitting a boundary the record is supposed to supply",
+  "the_statistics_scale_is_not_declared": "a clause was fitted on a statistic whose scale this tool does not declare. Whether a gap is measured relatively or absolutely follows from the statistic's own scale, and reading it from a registry is what keeps that from becoming a per-case choice"
+ },
+ "registration": {
+  "content_sha256": "dc1521b61dbe0cdf88c618de5236d7d3eb45f0bf67cb6f213ec5fb2cc2a6048b",
+  "covers": "the ten clause sets, the cut rule and the fitted clauses together, because a consumer that reads one boundary must know which version of the rule the others were drawn under",
+  "derived_from": "vocabulary.json, the committed characterization records and the committed candidate records, which is why check-profiles can rebuild and compare this artifact without the source archives",
+  "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
+ },
+ "resolution_kinds": {
+  "awaits_record": "the boundary follows from a calibration record that does not exist. The clause names the record, the field and the statistic and carries NO value. It resolves by itself on the day the record lands",
+  "declared_gap": "`vocabulary.json` declares this family a gap and names no field, so there is no statistic to draw a boundary over. Nothing here narrows it",
+  "enforced_elsewhere": "the declared degenerate case is not a boundary: it is already refused upstream, by the validity layer or by a measurement convention. The clause names where, and counts as resolved because no window reaching classification can be in it",
+  "fitted": "the boundary reduces to no record at all and is fitted to a measured distribution by the declared cut rule, over the declared tuning-only sub-range. A fit the guards decline, or one the stability result does not support, carries no value either",
+  "unexpressible_from_the_committed_fields": "the clause's own behaviour is not expressible from any field the vocabulary declares, and no calibration record supplies it either. It is a gap of the same kind `saturation` and `mixed-real` are, reached from the other direction: those two are declared gaps because the vocabulary names no field for the FAMILY, while these are families whose field exists and whose defining behaviour the field cannot carry. The clause names the statistic that would have to be measured and carries no value"
+ },
+ "resolved_family_count": 0,
+ "schema_version": 1,
+ "states": {
+  "precedence": [
+   "INVALID",
+   "REFUSED",
+   "UNDECIDABLE",
+   "ADMITTED"
+  ],
+  "read_from": "criteria.py's STATE_PRECEDENCE, imported rather than restated. A second copy of the order would be a second place for it to drift",
+  "undecidable_means": "the family applies and at least one clause of it does not resolve. Neither a match nor a non-match, and never silently assigned"
+ },
+ "statistic_scales": [
+  {
+   "bounds": "at least one by construction -- the peak is a member of the series the percentile is drawn from -- and unbounded above",
+   "gap_measured": "relatively",
+   "kind": "ratio_unbounded_above",
+   "lower_bound": 1,
+   "statistic": "series.{width}.peak_shape.peak_over_p99",
+   "upper_bound": null,
+   "why": "a ratio has no top, so an absolute gap between two large values and the same absolute gap between two small ones are not comparable quantities. The ratio of consecutive values is the gap on this statistic's own scale"
+  },
+  {
+   "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records: 101 of the census's 1,449 tested lags are negative, the lowest at -0.564775, and a negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
+   "gap_measured": "absolutely",
+   "kind": "bounded_correlation",
+   "lower_bound": -1,
+   "statistic": "series.{width}.periodicity.lags",
+   "upper_bound": 1,
+   "why": "the statistic is bounded at both ends, so an absolute difference is the same quantity everywhere on it. A relative gap on a bounded statistic is dominated by whichever pair sits nearest the bottom, which is a property of the scale and not of the distribution"
+  }
+ ],
+ "tuning_sub_range": {
+  "axis_form": "day",
+  "first_unit": 6,
+  "last_unit": 19,
+  "read_from": "generate.py's TUNING_SUB_RANGE, imported rather than restated. It was fixed before any range was computed and the committed fit records bar its units from the held-out set",
+  "trace_key": "worldcup98",
+  "unit_count": 14,
+  "units": [
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ],
+  "why_a_fit_is_confined_to_it": "fitting against a held-out unit is the leakage the split's statistic-disjointness rule refuses. A boundary fitted over the whole trace would encode the held-out half's values, which no later tool can repair"
+ },
+ "two_sidedness": "every family declares at least one clause of each role -- a floor on its own defining behaviour and an exclusion of the degenerate case `vocabulary.json` declares for it. `check_two_sided` refuses a family that declares only one of the two, which is structural and not editorial: a `burst` rule that only excludes busy periods admits one-bucket samples, and those cannot be followed at any provisioning speed",
+ "writes_no_scenario_and_no_census": "this tool declares and classifies. It does not re-run the census, rewrite a candidate record or move an existing content hash, so the gate stays runnable on a checkout with no archive. The census keeps reporting `undecidable` until the emission story re-emits it"
+}

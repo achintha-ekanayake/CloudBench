@@ -1380,9 +1380,10 @@ class Wiring(Case):
     def test_the_gates_description_names_the_current_number_of_suites(self):
         makefile = read(os.path.join(BENCHMARK, "Makefile"))
         suites = re.findall(r"python3 (test_\w+\.py)", self.recipe())
-        self.assertEqual(9, len(suites),
-                         "check-profiles runs %d suites: %s"
-                         % (len(suites), suites))
+        # No literal count here: the word is derived from the list below, and
+        # a hardcoded total beside that derivation is the stale-count defect
+        # this component kept hitting. Story 9.13 removed the `9` this line
+        # carried when it added the tenth suite.
         self.assertEqual(sorted(set(suites)), sorted(suites),
                          "a suite is listed twice in the recipe")
         # Every count sentence in the file, not just one somewhere in it:

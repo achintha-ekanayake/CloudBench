@@ -1191,17 +1191,28 @@ class Wiring(Case):
                       "check-profiles does not run this suite")
 
     def test_the_gates_description_names_the_current_number_of_suites(self):
+        """Derived from the recipe's own list, never from a literal.
+
+        This case pinned `9` and the string `"nine suites"` until Story 9.13
+        added the tenth suite and moved it to the derivation
+        `test_generate.py` and `test_split.py` already used. A hardcoded count
+        beside a derivation is the stale-count defect this component kept
+        hitting: it fails for the right reason exactly once and then has to be
+        edited by hand in every later story.
+        """
         makefile = read(os.path.join(BENCHMARK, "Makefile"))
         recipe = self.recipe()
         suites = re.findall(r"python3 (test_\w+\.py)", recipe)
-        self.assertEqual(9, len(suites),
-                         "check-profiles runs %d suites: %s"
-                         % (len(suites), suites))
         self.assertEqual(sorted(set(suites)), sorted(suites),
                          "a suite is listed twice in the recipe")
-        self.assertIn("nine suites", makefile,
-                      "check-profiles runs %d suites and the Makefile's own "
-                      "description does not say so" % len(suites))
+        words = {8: "eight", 9: "nine", 10: "ten", 11: "eleven", 12: "twelve"}
+        self.assertIn(len(suites), words,
+                      "check-profiles runs %d suites and this case has no "
+                      "word for that count; extend the table rather than "
+                      "deleting the assertion" % len(suites))
+        self.assertIn("%s suites" % words[len(suites)], makefile,
+                      "check-profiles runs %d suites (%s) and the Makefile's "
+                      "own description does not say so" % (len(suites), suites))
         for suite in suites:
             self.assertTrue(os.path.exists(os.path.join(HERE, suite)), suite)
 
