@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: 2dba060830283b313a7fc029a31d9d93fa94e96fde2d9c6010de4eb9e7ffa1cd
+    content_sha256: be905ac83a259d3a010c286cb8e80c5a2ad5f16174e81d4892dd26b023f1ad3f
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -91,7 +91,7 @@ Declared before any tuning run exists, which is the property that makes the band
 | statistic | `max_absolute_relative_change` |
 | measured over | the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from |
 | margin | 1.5 |
-| tuning runs per runtime | 2 |
+| tuning runs per runtime | 4 |
 | scope | per runtime -- four bands, one each |
 
 *Why the maximum and not a percentile:* the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates.
@@ -114,11 +114,21 @@ Declared before any tuning run exists, which is the property that makes the band
 
 ### Amendments to the criterion
 
+**2026-12-23.** The band is fitted from FOUR independent tuning runs per runtime rather than two. The margin is unchanged at 1.5 and the statistic is unchanged.
+
+*Why:* the first eight tuning runs showed a within-pair ratio in the fitted statistic of 1.09x (go), 1.15x (java), 2.03x (node) and 2.04x (python). For half the matrix, two runs under IDENTICAL conditions differed by more than the margin that exists to absorb run-to-run variation -- so a band of max(pair) x 1.5 had a real chance of being exceeded by a third run from the same process, and node's and python's baselines would have failed the gate for a reason that is a property of the procedure rather than of the runtime.
+
+*Why not a separate drift bound:* not applicable to this amendment; see the entry below.
+
+*Ordered before:* any baseline run was taken and any band was registered. The first eight tuning runs are RETAINED and contribute to the fit alongside the eight added, since nothing about them was invalid -- they were simply too few.
+
+*Runs retained:* all sixteen tuning runs, the first eight included. The amendment adds evidence rather than discarding any.
+
 **2026-12-22.** A second, independent bound on the selected window's RANGE ((max - min) / min), fitted by the same procedure and the same ratified margin as the step bound. Both bounds must pass and neither substitutes for the other.
 
-*Why:* the original criterion bounds each per-sample |relative change| and is therefore BLIND TO GRADUAL DRIFT: a window that walks steadily from one level to another passes a per-step bound with room to spare, and the baseline then takes the mean of two different regimes. Measured on the tuning runs before any band was registered: java's selected window spanned 37% (0.350..0.480 ms) with a net drift of only 3.3% and no step above 24.2%, so the blindness is not hypothetical at this load.
+*Why:* the original criterion bounds each per-sample |relative change| and so cannot see how far the window travels in total, whether it gets there by drifting or by oscillating. Measured over all eight tuning windows before any band was registered: java's spanned 37% and 39%, node's 21% and 20%, python's 6% and 10%, with no step above 24.2% -- and a baseline takes the MEAN of such a window, so a figure drawn from a window spanning 39% represents a range rather than a level.
 
-*Why not a separate drift bound:* a drift of X% implies a range of at least X%, so a drift bound beside a range bound would gate the same property twice. Drift is reported as a DIAGNOSTIC beside the verdict (net drift, half-to-half shift, monotone fraction) rather than gated separately.
+*Why not a separate drift bound:* a drift of X% implies a range of at least X%, so a drift bound beside a range bound would gate the same property twice -- and drift turned out not to be what these runs do. Drift is reported as a DIAGNOSTIC beside the verdict (net drift, half-to-half shift, monotone fraction) so a future run that DOES walk is visible, rather than gated separately.
 
 *Ordered before:* any baseline run was taken and any band was registered, at the researcher's instruction. An inadequacy found after the baselines exist can only be fixed by re-running them.
 

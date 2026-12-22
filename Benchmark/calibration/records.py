@@ -210,13 +210,16 @@ SELECTION_FRACTION = 0.4
 # cannot pass the gate. Two samples is the smallest window that admits one.
 MIN_WINDOW_SAMPLES = 2
 
-# Ratified 2026-12-22, before any tuning run existed: the band is fitted from
-# TWO independent tuning runs per runtime, as the maximum across both times
-# the margin. Two realisations make a maximum a stronger estimator than one,
-# which is what justifies a margin this small by measurement rather than by
-# convention -- and the spread between each runtime's two runs is reported as
-# the evidence for it.
-TUNING_RUNS_PER_RUNTIME = 2
+# Ratified 2026-12-22 before any tuning run existed, and AMENDED 2026-12-23
+# from two runs to FOUR after the first eight were measured: node's and
+# python's two runs differed by 2.03x and 2.04x in the fitted statistic, which
+# EXCEEDS the 1.5 margin meant to absorb run-to-run variation. The margin was
+# deliberately NOT widened in response -- a larger allowance would carry no
+# more statistical support than the smaller one -- so the estimator was
+# strengthened instead: the maximum is now taken across four realisations per
+# runtime. The margin stays at 1.5 and stays a ratified engineering
+# allowance, not an estimate.
+TUNING_RUNS_PER_RUNTIME = 4
 BAND_MARGIN = 1.5
 
 def steady_state_selection():
@@ -304,6 +307,47 @@ def _steady_state_selection():
                 "in for another's",
             "criterion_amendments": [
                 {
+                    "date": "2026-12-23",
+                    "amendment":
+                        "the band is fitted from FOUR independent tuning runs "
+                        "per runtime rather than two. The margin is unchanged "
+                        "at 1.5 and the statistic is unchanged",
+                    "why":
+                        "the first eight tuning runs showed a within-pair "
+                        "ratio in the fitted statistic of 1.09x (go), 1.15x "
+                        "(java), 2.03x (node) and 2.04x (python). For half "
+                        "the matrix, two runs under IDENTICAL conditions "
+                        "differed by more than the margin that exists to "
+                        "absorb run-to-run variation -- so a band of "
+                        "max(pair) x 1.5 had a real chance of being exceeded "
+                        "by a third run from the same process, and node's and "
+                        "python's baselines would have failed the gate for a "
+                        "reason that is a property of the procedure rather "
+                        "than of the runtime",
+                    "why_not_a_larger_margin":
+                        "widening the margin after seeing the maxima would "
+                        "carry no more statistical support than 1.5 does, and "
+                        "the researcher's instruction was explicitly not to "
+                        "treat 1.5 as validated. The defect is a WEAK "
+                        "ESTIMATOR -- a maximum over two draws -- and the fix "
+                        "for a weak estimator is more evidence, not a larger "
+                        "allowance. Four runs per runtime; the margin is left "
+                        "exactly where it was ratified",
+                    "why_not_a_separate_drift_bound":
+                        "not applicable to this amendment; see the entry "
+                        "below",
+                    "ordered_before":
+                        "any baseline run was taken and any band was "
+                        "registered. The first eight tuning runs are RETAINED "
+                        "and contribute to the fit alongside the eight added, "
+                        "since nothing about them was invalid -- they were "
+                        "simply too few",
+                    "runs_retained":
+                        "all sixteen tuning runs, the first eight included. "
+                        "The amendment adds evidence rather than discarding "
+                        "any",
+                },
+                {
                     "date": "2026-12-22",
                     "amendment":
                         "a second, independent bound on the selected window's "
@@ -313,21 +357,35 @@ def _steady_state_selection():
                         "for the other",
                     "why":
                         "the original criterion bounds each per-sample "
-                        "|relative change| and is therefore BLIND TO GRADUAL "
-                        "DRIFT: a window that walks steadily from one level "
-                        "to another passes a per-step bound with room to "
-                        "spare, and the baseline then takes the mean of two "
-                        "different regimes. Measured on the tuning runs "
-                        "before any band was registered: java's selected "
-                        "window spanned 37% (0.350..0.480 ms) with a net "
-                        "drift of only 3.3% and no step above 24.2%, so the "
-                        "blindness is not hypothetical at this load",
+                        "|relative change| and so cannot see how far the "
+                        "window travels in total, whether it gets there by "
+                        "drifting or by oscillating. Measured over all eight "
+                        "tuning windows before any band was registered: "
+                        "java's spanned 37% and 39%, node's 21% and 20%, "
+                        "python's 6% and 10%, with no step above 24.2% -- "
+                        "and a baseline takes the MEAN of such a window, so "
+                        "a figure drawn from a window spanning 39% "
+                        "represents a range rather than a level",
+                    "correction_to_the_original_motivation":
+                        "this amendment was first justified by GRADUAL DRIFT, "
+                        "and the measurement does not support that reading. "
+                        "Net drift is small in every window (at most +7.6%, "
+                        "java r2) and the monotone fraction sits at 0.50..0.54 "
+                        "throughout, which is symmetric noise and not a walk. "
+                        "What the step bound actually misses here is "
+                        "OSCILLATION AMPLITUDE. The range bound catches "
+                        "either, so the amendment stands, but the stated "
+                        "reason is corrected rather than left to look like "
+                        "evidence of something the runs did not show",
                     "why_not_a_separate_drift_bound":
                         "a drift of X% implies a range of at least X%, so a "
                         "drift bound beside a range bound would gate the same "
-                        "property twice. Drift is reported as a DIAGNOSTIC "
-                        "beside the verdict (net drift, half-to-half shift, "
-                        "monotone fraction) rather than gated separately",
+                        "property twice -- and drift turned out not to be "
+                        "what these runs do. Drift is reported as a "
+                        "DIAGNOSTIC beside the verdict (net drift, "
+                        "half-to-half shift, monotone fraction) so a future "
+                        "run that DOES walk is visible, rather than gated "
+                        "separately",
                     "ordered_before":
                         "any baseline run was taken and any band was "
                         "registered, at the researcher's instruction. An "

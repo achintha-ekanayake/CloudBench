@@ -65,7 +65,7 @@
     "what_it_is": "the absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed"
   },
   "registration": {
-    "content_sha256": "2dba060830283b313a7fc029a31d9d93fa94e96fde2d9c6010de4eb9e7ffa1cd",
+    "content_sha256": "be905ac83a259d3a010c286cb8e80c5a2ad5f16174e81d4892dd26b023f1ad3f",
     "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
@@ -103,18 +103,28 @@
         },
         "second_statistic": "max_window_range",
         "statistic": "max_absolute_relative_change",
-        "tuning_runs_per_runtime": 2,
+        "tuning_runs_per_runtime": 4,
         "why_the_maximum_and_not_a_percentile": "the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates",
         "why_two_runs": "one run's maximum is a weak estimator of the population maximum it stands for, and two independent runs make it a less weak one. The spread between each runtime's two runs is reported beside its band so a reader can see how far apart two realisations fell. That spread is NOT a statistical validation of the margin and must not be cited as one: n=2 per runtime supports no confidence statement, and two runs agreeing closely is consistent both with a stable process and with a pair of correlated draws from a variable one. The margin of 1.5 is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the researcher before any run existed and defensible as a decision, not as an estimate. Anything stronger needs a sample size this procedure does not take"
       },
       "criterion_amendments": [
         {
+          "amendment": "the band is fitted from FOUR independent tuning runs per runtime rather than two. The margin is unchanged at 1.5 and the statistic is unchanged",
+          "date": "2026-12-23",
+          "ordered_before": "any baseline run was taken and any band was registered. The first eight tuning runs are RETAINED and contribute to the fit alongside the eight added, since nothing about them was invalid -- they were simply too few",
+          "runs_retained": "all sixteen tuning runs, the first eight included. The amendment adds evidence rather than discarding any",
+          "why": "the first eight tuning runs showed a within-pair ratio in the fitted statistic of 1.09x (go), 1.15x (java), 2.03x (node) and 2.04x (python). For half the matrix, two runs under IDENTICAL conditions differed by more than the margin that exists to absorb run-to-run variation -- so a band of max(pair) x 1.5 had a real chance of being exceeded by a third run from the same process, and node's and python's baselines would have failed the gate for a reason that is a property of the procedure rather than of the runtime",
+          "why_not_a_larger_margin": "widening the margin after seeing the maxima would carry no more statistical support than 1.5 does, and the researcher's instruction was explicitly not to treat 1.5 as validated. The defect is a WEAK ESTIMATOR -- a maximum over two draws -- and the fix for a weak estimator is more evidence, not a larger allowance. Four runs per runtime; the margin is left exactly where it was ratified",
+          "why_not_a_separate_drift_bound": "not applicable to this amendment; see the entry below"
+        },
+        {
           "amendment": "a second, independent bound on the selected window's RANGE ((max - min) / min), fitted by the same procedure and the same ratified margin as the step bound. Both bounds must pass and neither substitutes for the other",
+          "correction_to_the_original_motivation": "this amendment was first justified by GRADUAL DRIFT, and the measurement does not support that reading. Net drift is small in every window (at most +7.6%, java r2) and the monotone fraction sits at 0.50..0.54 throughout, which is symmetric noise and not a walk. What the step bound actually misses here is OSCILLATION AMPLITUDE. The range bound catches either, so the amendment stands, but the stated reason is corrected rather than left to look like evidence of something the runs did not show",
           "date": "2026-12-22",
           "ordered_before": "any baseline run was taken and any band was registered, at the researcher's instruction. An inadequacy found after the baselines exist can only be fixed by re-running them",
           "runs_retained": "every tuning run taken under the unamended criterion is RETAINED, including any that the amended criterion refuses. A run that fails a gate is evidence about the gate and about the runtime, and deleting it would hide both",
-          "why": "the original criterion bounds each per-sample |relative change| and is therefore BLIND TO GRADUAL DRIFT: a window that walks steadily from one level to another passes a per-step bound with room to spare, and the baseline then takes the mean of two different regimes. Measured on the tuning runs before any band was registered: java's selected window spanned 37% (0.350..0.480 ms) with a net drift of only 3.3% and no step above 24.2%, so the blindness is not hypothetical at this load",
-          "why_not_a_separate_drift_bound": "a drift of X% implies a range of at least X%, so a drift bound beside a range bound would gate the same property twice. Drift is reported as a DIAGNOSTIC beside the verdict (net drift, half-to-half shift, monotone fraction) rather than gated separately"
+          "why": "the original criterion bounds each per-sample |relative change| and so cannot see how far the window travels in total, whether it gets there by drifting or by oscillating. Measured over all eight tuning windows before any band was registered: java's spanned 37% and 39%, node's 21% and 20%, python's 6% and 10%, with no step above 24.2% -- and a baseline takes the MEAN of such a window, so a figure drawn from a window spanning 39% represents a range rather than a level",
+          "why_not_a_separate_drift_bound": "a drift of X% implies a range of at least X%, so a drift bound beside a range bound would gate the same property twice -- and drift turned out not to be what these runs do. Drift is reported as a DIAGNOSTIC beside the verdict (net drift, half-to-half shift, monotone fraction) so a future run that DOES walk is visible, rather than gated separately"
         }
       ],
       "evaluated_per_run": "each run independently -- never pooled across runtimes, and never pooled across the two runs that make one baseline. Both runs must pass. One runtime's steadiness never stands in for another's",
