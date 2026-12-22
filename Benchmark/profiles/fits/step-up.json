@@ -32,9 +32,10 @@
   "comparison": {
    "agree": true,
    "rule": "the floor was first identified by matching the pilot's WHOLE-TRACE published figures, which is not the tuning sub-range. That identification stays in the record as the provenance of the hypothesis and is labelled as such. A measurement convention is not a parameter value and carries no window-specific information, but the distinction is argued rather than obvious, so the fit tool RE-IDENTIFIES the floor inside the declared sub-range and reports both. Agreement is the evidence that no whole-trace figure influenced a range",
+   "stated_window_correction": "decision A originally stated this window as 55..65 counts per bucket. That was a DESCRIPTIVE statement of where the four figures are constant and not a threshold anything was judged against, and it was narrower than the measurement. Re-measured by the rule above it is 53..67 for the whole trace, which CONTAINS the superseded 55..65, so correcting the statement TIGHTENS the containment check rather than relaxing it. The identification is untouched either way: what pins the rate is that exactly one whole rate lies inside the window, and both windows admit only one. Corrected 2026-12-22 by Story 9.7, which is the story that measured it; the superseded figure is carried beside it in `superseded_stated_window_counts`",
    "stated_window_counts": [
-    55,
-    65
+    53,
+    67
    ],
    "sub_range": {
     "floor_counts_per_bucket": 60,
@@ -48,7 +49,11 @@
     "first_bucket_epoch_utc": 893973600,
     "span_seconds": 1209600
    },
-   "the_evidence_this_is": "both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. The whole-trace window re-measures WIDER than the window the story record states -- the stated window is contained in it -- which is recorded here rather than smoothed over: a narrower stated window is a stricter claim and the measurement admits it",
+   "superseded_stated_window_counts": [
+    55,
+    65
+   ],
+   "the_evidence_this_is": "both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. What pins the rate is not the width of either window but that exactly one whole rate lies INSIDE it: 53..67 and 49..69 each admit only 60 counts per bucket, the next whole rates being 0 and 120, so a wider window identifies the rate as strictly as a narrow one would",
    "whole_trace": {
     "floor_counts_per_bucket": 60,
     "is": "the provenance of the hypothesis, identified against the pilot's whole-trace published figures",
@@ -103,7 +108,7 @@
  ],
  "ramp_ceiling_rule": "a ramp rises at its fitted per-bucket slope from its drawn starting level until the NEXT value would reach the table's top band edge, or until the fitted hold length is spent, whichever comes first. The stop is the table's own ceiling rather than a chosen length: a ramp carried through the top edge is demand above what the maximum replicas serve, which is the `saturation` family the registered vocabulary declares a gap. How many buckets that leaves is therefore a property of the table and the fitted slope together, and it is recorded per shape rather than assumed",
  "registration": {
-  "content_sha256": "64314efd06adfdc3aa30c16846849e24d2aa511a40a75af8cffb32c70e5a6600",
+  "content_sha256": "180ef5cb53c51dfa871012069f929308a0039f826d68a5f5b3e774b9fdaa0c5f",
   "hashed_over": "this record with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
   "why_one_hash_per_shape": "a fit record is the fit of ONE shape. Pooling the shapes under one hash would make re-fitting one of them move the rest, and a shape whose range has no source has nothing to re-fit"
  },

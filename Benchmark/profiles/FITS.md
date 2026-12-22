@@ -47,7 +47,16 @@ The floor was first identified by matching the pilot's WHOLE-TRACE published fig
 | whole trace | `1` | `60` | `53`..`67` | yes |
 | sub range | `1` | `60` | `49`..`69` | yes |
 
-Both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. The whole-trace window re-measures WIDER than the window the story record states -- the stated window is contained in it -- which is recorded here rather than smoothed over: a narrower stated window is a stricter claim and the measurement admits it.
+Both identifications name the same rate and both windows contain the stated window, so no whole-trace figure influenced a fitted range. What pins the rate is not the width of either window but that exactly one whole rate lies INSIDE it: 53..67 and 49..69 each admit only 60 counts per bucket, the next whole rates being 0 and 120, so a wider window identifies the rate as strictly as a narrow one would.
+
+**The stated window was corrected to the measurement on 2026-12-22.** Decision A originally stated this window as 55..65 counts per bucket. That was a DESCRIPTIVE statement of where the four figures are constant and not a threshold anything was judged against, and it was narrower than the measurement. Re-measured by the rule above it is 53..67 for the whole trace, which CONTAINS the superseded 55..65, so correcting the statement TIGHTENS the containment check rather than relaxing it. The identification is untouched either way: what pins the rate is that exactly one whole rate lies inside the window, and both windows admit only one. Corrected 2026-12-22 by Story 9.7, which is the story that measured it; the superseded figure is carried beside it in `superseded_stated_window_counts`.
+
+| The window | Counts per bucket | Whole rates inside it |
+|---|---|---|
+| stated, as corrected | `53`..`67` | `60` (`1` req/s) |
+| stated, superseded | `55`..`65` | `60` (`1` req/s) |
+
+The superseded window is contained in the corrected one, and both admit the same single whole rate, so the correction moves no figure in this document.
 
 The sub-range was measured over `20160` buckets at the fit width, spanning `1209600` seconds from first bucket `893973600`.
 
@@ -188,14 +197,14 @@ The gate reads these rather than the archive, which is why they are committed an
 
 | Shape | Extends | Fit target field | Generatable | Content property | Record hash |
 |---|---|---|---|---|---|
-| `static` | `plateau` | `series.60s.runs_above.above_p50.longest_run_buckets` | yes | holds | `f91a76029dc8f0bc` |
-| `step-up` | `step` | `series.60s.relative_change.p99` | yes | tracks | `64314efd06adfdc3` |
-| `step-down` | `step` | `series.60s.relative_change.p99` | yes | tracks | `a3dd5b0637d52f5f` |
-| `ramp` | `ramp` | `series.60s.relative_change.p50` | yes | tracks | `67fba04dcf10082b` |
-| `burst` | `step` | `series.60s.peak_shape.peak_over_p99` | yes | sub_delay | `66504ab1844c149b` |
-| `periodic` | `periodic cycle` | `series.60s.periodicity.lags` | yes | tracks | `49564499c85cc38a` |
-| `fluctuation` | `bounded random walk` | `series.60s.relative_change.p90` | yes | holds | `ce50983833a52f96` |
-| `idle-to-active` | `plateau` | `series.60s.idle_runs.longest_run_buckets` | yes | sub_delay | `16a9a3a19d2ee0ae` |
-| `saturation` | `plateau` | `none: a declared gap` | no | none | `5c74143421f4220f` |
-| `mixed-real` | `bounded random walk` | `none: a declared gap` | no | none | `52135bf438418229` |
+| `static` | `plateau` | `series.60s.runs_above.above_p50.longest_run_buckets` | yes | holds | `ba5f3e0793db9577` |
+| `step-up` | `step` | `series.60s.relative_change.p99` | yes | tracks | `180ef5cb53c51dfa` |
+| `step-down` | `step` | `series.60s.relative_change.p99` | yes | tracks | `cee6a91391cb56b1` |
+| `ramp` | `ramp` | `series.60s.relative_change.p50` | yes | tracks | `1131342a3c697048` |
+| `burst` | `step` | `series.60s.peak_shape.peak_over_p99` | yes | sub_delay | `4c8f15bfc5d7fbd6` |
+| `periodic` | `periodic cycle` | `series.60s.periodicity.lags` | yes | tracks | `5c28c8dcdda98e41` |
+| `fluctuation` | `bounded random walk` | `series.60s.relative_change.p90` | yes | holds | `7ac71d48396686b3` |
+| `idle-to-active` | `plateau` | `series.60s.idle_runs.longest_run_buckets` | yes | sub_delay | `13db6d1d9c1b33b3` |
+| `saturation` | `plateau` | `none: a declared gap` | no | none | `7fd0ae7d7c2832b9` |
+| `mixed-real` | `bounded random walk` | `none: a declared gap` | no | none | `b7bc32588ace8801` |
 

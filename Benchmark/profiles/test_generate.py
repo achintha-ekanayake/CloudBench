@@ -286,7 +286,66 @@ class TheFloorComparison(unittest.TestCase):
         whole, sub = self._pair((53, 67), (49, 69))
         result = generate.compare_floor_identifications(whole, sub)
         self.assertTrue(result["agree"])
-        self.assertEqual([55, 65], result["stated_window_counts"])
+        self.assertEqual([53, 67], result["stated_window_counts"])
+        self.assertEqual([55, 65],
+                         result["superseded_stated_window_counts"])
+
+    def test_the_stated_window_is_the_measured_one_and_not_a_claim(self):
+        """The 2026-12-22 correction, pinned against the committed records.
+
+        Decision A stated the window as 55..65, which the measurement contains
+        rather than equals. A statement that drifts from the measurement it
+        describes is the defect the correction closed, so it is checked here
+        against the committed whole-trace identification rather than left to a
+        constant nobody compares. Runs on a checkout with no archive, which is
+        why it reads the record instead of re-measuring.
+        """
+        for shape, record in Committed.state()["fits"].items():
+            comparison = record["convention"]["comparison"]
+            whole = comparison["whole_trace"]
+            self.assertEqual(
+                [whole["window_first_count"], whole["window_last_count"]],
+                comparison["stated_window_counts"],
+                "%s states a window the whole-trace identification does not "
+                "measure" % shape)
+            superseded = comparison["superseded_stated_window_counts"]
+            self.assertEqual([55, 65], superseded, shape)
+            # The superseded claim must stay CONTAINED in the corrected one:
+            # that containment is why the correction tightened the gate
+            # instead of relaxing it, and it is the whole argument for making
+            # the correction at all.
+            self.assertLessEqual(comparison["stated_window_counts"][0],
+                                 superseded[0], shape)
+            self.assertGreaterEqual(comparison["stated_window_counts"][1],
+                                    superseded[1], shape)
+
+    def test_each_window_admits_exactly_one_whole_rate(self):
+        """The acceptance rule itself, read out of the committed records.
+
+        The shipped scan band is 30..100 counts, so `floor_identification`'s
+        own uniqueness refusal enumerates only one candidate at a 60 s bucket
+        (`100 // 60 == 1`) and cannot fire there. The rule it would enforce is
+        therefore checked here directly, over the whole range of whole rates a
+        bucket this wide admits, so the widened windows are held to it rather
+        than exempted by the band.
+        """
+        for shape, record in Committed.state()["fits"].items():
+            comparison = record["convention"]["comparison"]
+            for name in ("whole_trace", "sub_range"):
+                block = comparison[name]
+                width = record["width_seconds"]
+                inside = [rate * width
+                          for rate in range(0, 1000)
+                          if block["window_first_count"] <= rate * width
+                          <= block["window_last_count"]]
+                self.assertEqual(
+                    [block["floor_counts_per_bucket"]], inside,
+                    "%s's %s window %d..%d admits the whole rates %r and the "
+                    "candidate is %d; a window admitting more than one does "
+                    "not pin the rate"
+                    % (shape, name, block["window_first_count"],
+                       block["window_last_count"], inside,
+                       block["floor_counts_per_bucket"]))
 
     def test_a_different_rate_is_a_refusal_and_not_a_tie_break(self):
         whole, sub = self._pair((53, 67), (49, 69), sub_floor=120)

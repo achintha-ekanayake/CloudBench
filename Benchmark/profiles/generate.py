@@ -1258,7 +1258,42 @@ def one_width(fits):
 #: The count window Story 9.7's whole-trace identification stated. The
 #: sub-range identification must agree over it; a disagreement beyond it is a
 #: refusal and a FINDING, never a tie-break.
-STATED_FLOOR_WINDOW_COUNTS = (55, 65)
+#:
+#: CORRECTED 2026-12-22, by this story's own re-measurement. Decision A
+#: originally stated this window as `(55, 65)`. That was a DESCRIPTIVE
+#: statement of where the four figures are constant, not a threshold anything
+#: was judged against, and it was narrower than the measurement: the maximal
+#: run of integer floors over which p50, p90, p99 and the maximum are all
+#: constant at the reported precision is 53..67 for the whole trace -- it ends
+#: on a real change in p99 (0.444 at 52, 0.443 inside, 0.442 at 68) and not at
+#: the scan band's edge, so widening the band to 1..400 leaves it unchanged.
+#: The superseded 55..65 is contained in it. Correcting the statement TIGHTENS
+#: the containment gate below rather than relaxing it, and changes no
+#: identification: what pins the rate is that exactly one whole rate lies
+#: inside the window, and 53..67 and the sub-range's 49..69 each admit only 60
+#: counts per bucket -- 2 req/s is 120, far outside both.
+STATED_FLOOR_WINDOW_COUNTS = (53, 67)
+
+#: What the stated window was before the correction above. Kept so the record
+#: carries the superseded claim beside the measurement rather than quietly
+#: replacing it, and so a reader who met the old figure can find it.
+SUPERSEDED_STATED_FLOOR_WINDOW_COUNTS = (55, 65)
+
+#: Decision A's descriptive statement of the window, and its correction. Read
+#: into every fit record so the superseded claim travels with the measurement.
+STATED_WINDOW_CORRECTION = (
+    "decision A originally stated this window as 55..65 counts per bucket. "
+    "That was a DESCRIPTIVE statement of where the four figures are constant "
+    "and not a threshold anything was judged against, and it was narrower "
+    "than the measurement. Re-measured by the rule above it is 53..67 for the "
+    "whole trace, which CONTAINS the superseded 55..65, so correcting the "
+    "statement TIGHTENS the containment check rather than relaxing it. "
+    "The identification is untouched either way: what pins the rate is that "
+    "exactly one whole rate lies inside the window, and both windows admit "
+    "only one. Corrected 2026-12-22 by Story 9.7, which is the story that "
+    "measured it; the superseded figure is carried beside it in "
+    "`superseded_stated_window_counts`"
+)
 
 FLOOR_PROVENANCE = (
     "the floor was first identified by matching the pilot's WHOLE-TRACE "
@@ -1278,6 +1313,9 @@ def compare_floor_identifications(whole_trace, sub_range):
     result = {
         "rule": FLOOR_PROVENANCE,
         "stated_window_counts": [stated_low, stated_high],
+        "superseded_stated_window_counts": list(
+            SUPERSEDED_STATED_FLOOR_WINDOW_COUNTS),
+        "stated_window_correction": STATED_WINDOW_CORRECTION,
         "whole_trace": {
             "window_first_count": whole_trace["window_first_count"],
             "window_last_count": whole_trace["window_last_count"],
@@ -1296,6 +1334,7 @@ def compare_floor_identifications(whole_trace, sub_range):
                   "same intrinsic rule, with no pilot figure read",
         },
     }
+    candidate = sub_range["floor_counts_per_bucket"]
     problems = []
     if whole_trace["floor_counts_per_bucket"] != \
             sub_range["floor_counts_per_bucket"]:
@@ -1323,10 +1362,14 @@ def compare_floor_identifications(whole_trace, sub_range):
     result["the_evidence_this_is"] = (
         "both identifications name the same rate and both windows contain the "
         "stated window, so no whole-trace figure influenced a fitted range. "
-        "The whole-trace window re-measures WIDER than the window the story "
-        "record states -- the stated window is contained in it -- which is "
-        "recorded here rather than smoothed over: a narrower stated window is "
-        "a stricter claim and the measurement admits it")
+        "What pins the rate is not the width of either window but that "
+        "exactly one whole rate lies INSIDE it: %d..%d and %d..%d each admit "
+        "only %d counts per bucket, the next whole rates being 0 and %d, so "
+        "a wider window identifies the rate as strictly as a narrow one would"
+        % (whole_trace["window_first_count"],
+           whole_trace["window_last_count"],
+           sub_range["window_first_count"], sub_range["window_last_count"],
+           candidate, 2 * candidate))
     return result
 
 
@@ -2051,6 +2094,27 @@ def render_report(fits, gate=None):
                                         ("sub range",
                                          comparison["sub_range"]))])
     lines += ["", sentence(comparison["the_evidence_this_is"]), "",
+              "**The stated window was corrected to the measurement on "
+              "2026-12-22.** %s"
+              % sentence(comparison["stated_window_correction"]),
+              "",
+              "| The window | Counts per bucket | Whole rates inside it |",
+              "|---|---|---|",
+              "| stated, as corrected | `%d`..`%d` | `%d` (`%d` req/s) |"
+              % (comparison["stated_window_counts"][0],
+                 comparison["stated_window_counts"][1],
+                 comparison["sub_range"]["floor_counts_per_bucket"],
+                 comparison["sub_range"]["requests_per_second"]),
+              "| stated, superseded | `%d`..`%d` | `%d` (`%d` req/s) |"
+              % (comparison["superseded_stated_window_counts"][0],
+                 comparison["superseded_stated_window_counts"][1],
+                 comparison["sub_range"]["floor_counts_per_bucket"],
+                 comparison["sub_range"]["requests_per_second"]),
+              "",
+              "The superseded window is contained in the corrected one, and "
+              "both admit the same single whole rate, so the correction moves "
+              "no figure in this document.",
+              "",
               "The sub-range was measured over `%d` buckets at the fit width, "
               "spanning `%d` seconds from first bucket `%d`."
               % (comparison["sub_range_window"]["buckets_at_the_fit_width"],
