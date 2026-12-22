@@ -48,15 +48,30 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 	v.MeasuredUnder.CPULimit = "250m"
 	v.MeasuredUnder.ImageDigest = "sha256:abc"
 	v.MeasuredUnder.PerPodRate = 200
+	v.MeasuredUnder.MemoryLimit = "256Mi"
 	th.WarmBaseline.RecordedAtPerPodRate = 200
 
 	ctx := EvidenceContext{
 		RegisteredRecordSHA256: fixtureHash,
 		HistogramBucketsSHA256: fixtureBuckets,
 		RatifiedPerPodRate:     200,
+		SelectionFraction:      0.4,
+		// Resolved, so the accepting path is reachable at all. The committed
+		// record's band is provisional and under it NO baseline can be valid;
+		// TestVerifyEvidence_RefusesAPassClaimWhileTheBandIsProvisional
+		// pins that, and this fixture stands in for the band Story 10.4's
+		// declared tuning run will resolve.
+		SteadinessBandResolved: true,
+		RatifiedCPULimit:       "250m",
+		RatifiedMemoryLimit:    "256Mi",
 	}
+	// 240 comparable samples in the run, of which the registered rule selects
+	// the last 40% -- 96. The baseline states 192, the two runs' selected
+	// windows pooled, which is the figure calibration/runs/README.md records
+	// for the real 2026-10-27 runs. A verifier recomputing the RUN TOTAL
+	// would want 480 here and refuse the truthful baseline.
 	rec := RunRecord{OfferedRate: 200, CPULimit: "250m", Mode: "bootstrap",
-		ImageDigest: "sha256:abc", ComparableSamples: 96}
+		ImageDigest: "sha256:abc", ComparableSamples: 240}
 	return th, ctx, stubResolver{recs: map[string]RunRecord{"r2": rec, "r3": rec}}
 }
 
@@ -293,5 +308,106 @@ func TestDirRunResolver_RefusesARunIdThatEscapesTheRoot(t *testing.T) {
 		if _, err := (DirRunResolver{Root: t.TempDir()}).Resolve(id); err == nil {
 			t.Fatalf("Resolve(%q) was accepted", id)
 		}
+	}
+}
+
+// TestVerifyEvidence_RefusesAPassClaimWhileTheBandIsProvisional is the case
+// the review's most serious finding asked for. The first implementation
+// compared the baseline's own steadinessState to the literal "PASS" and read
+// the registered band nowhere, so the only thing stopping a baseline from
+// passing the gate was nobody having typed PASS -- the same bare assertion
+// p95LatencyMsValid was, moved one field down.
+func TestVerifyEvidence_RefusesAPassClaimWhileTheBandIsProvisional(t *testing.T) {
+	th, ctx, res := agreeing(t)
+	ctx.SteadinessBandResolved = false
+	err := th.VerifyEvidence(ctx, res)
+	if err == nil {
+		t.Fatal("a PASS claim was accepted while the registered band carries no value")
+	}
+	for _, want := range []string{"UNDECIDABLE", "carries no value"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
+		}
+	}
+}
+
+// TestVerifyEvidence_CountsTheSelectedWindowNotTheRunTotal is the
+// discriminating case: a verifier recomputing the run total accepts 480 and
+// refuses the truthful 192.
+func TestVerifyEvidence_CountsTheSelectedWindowNotTheRunTotal(t *testing.T) {
+	th, ctx, res := agreeing(t)
+	if err := th.VerifyEvidence(ctx, res); err != nil {
+		t.Fatalf("the truthful selected-window count was refused: %v", err)
+	}
+	th.WarmBaseline.Validity.Evidence.SampleCount = 480
+	err := th.VerifyEvidence(ctx, res)
+	if err == nil {
+		t.Fatal("the run total was accepted where the selected window was required")
+	}
+	if !strings.Contains(err.Error(), "SELECTED window") {
+		t.Errorf("refusal %q does not say which quantity it wanted", err)
+	}
+}
+
+func TestSelectedSampleCount_AgreesWithTheRegisteredRule(t *testing.T) {
+	// The same boundaries calibration/test_records.py pins, so the Go and
+	// Python halves of the rule cannot drift. 5 is the tie case: Go's
+	// math.Round goes away from zero, Python's round() to even, and both
+	// must land on 2 -- which is why the arithmetic here is an explicit
+	// floor(x+0.5) rather than either language's default.
+	for _, c := range []struct{ total, want int }{
+		{240, 96}, {10, 4}, {7, 3}, {5, 2}, {3, 1}, {2, 1}, {1, 1},
+	} {
+		if got := selectedSampleCount(c.total, 0.4); got != c.want {
+			t.Errorf("selectedSampleCount(%d, 0.4) = %d, want %d", c.total, got, c.want)
+		}
+	}
+}
+
+func TestVerifyEvidence_RefusesTheRemainingDisagreements(t *testing.T) {
+	cases := []struct {
+		name string
+		mut  func(*Thresholds, *EvidenceContext, *stubResolver)
+		want string
+	}{
+		{"the same run is named twice", func(th *Thresholds, _ *EvidenceContext, _ *stubResolver) {
+			th.WarmBaseline.Validity.Evidence.Runs = []string{"r2", "r2"}
+		}, "twice"},
+		{"a run record carries no image digest", func(_ *Thresholds, _ *EvidenceContext, r *stubResolver) {
+			rec := r.recs["r2"]
+			rec.ImageDigest = ""
+			r.recs["r2"] = rec
+		}, "records no image digest"},
+		{"the cpu limit is not the ratified one", func(th *Thresholds, _ *EvidenceContext, r *stubResolver) {
+			th.WarmBaseline.Validity.MeasuredUnder.CPULimit = "500m"
+			rec := r.recs["r2"]
+			rec.CPULimit = "500m"
+			r.recs["r2"] = rec
+			rec2 := r.recs["r3"]
+			rec2.CPULimit = "500m"
+			r.recs["r3"] = rec2
+		}, "ratified condition set"},
+		{"the memory limit is not the ratified one", func(th *Thresholds, _ *EvidenceContext, _ *stubResolver) {
+			th.WarmBaseline.Validity.MeasuredUnder.MemoryLimit = "512Mi"
+		}, "memory limit"},
+		{"the condition set was not supplied", func(_ *Thresholds, c *EvidenceContext, _ *stubResolver) {
+			c.RatifiedCPULimit = ""
+		}, "condition set was not supplied"},
+		{"the selection fraction was not supplied", func(_ *Thresholds, c *EvidenceContext, _ *stubResolver) {
+			c.SelectionFraction = 0
+		}, "selection fraction"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			th, ctx, res := agreeing(t)
+			c.mut(&th, &ctx, &res)
+			err := th.VerifyEvidence(ctx, res)
+			if err == nil {
+				t.Fatalf("%s was accepted", c.name)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("refusal %q does not name %q", err, c.want)
+			}
+		})
 	}
 }

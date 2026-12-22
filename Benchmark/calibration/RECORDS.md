@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: d3e7f7889d3099cb33c295af671e1c0d3abcdf0afca9c3aa77504e8412315448
+    content_sha256: c124c0e26cc85ef925d8d305eb79e185721ece75760b16c31c2b59dd27858b74
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -12,7 +12,7 @@ Fixed before any baseline is measured. The rule, the gate and the tuning-run bar
 
 **200 req/s per pod**, ratified by the researcher on 2026-12-22.
 
-The absolute offered rate per pod that the latency baseline is measured at. ad-29 makes this configuration, chosen and recorded by the researcher, and explicitly not a fraction of capacity -- which this value satisfies by construction, having been chosen for cap-8 before any capacity figure existed.
+The absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed.
 
 ### The condition set it is measured under
 
@@ -84,7 +84,7 @@ The longest suffix of comparable samples over which the per-sample |relative cha
 
 ## The tuning-run bar
 
-A run used to fit the steadiness band is a tuning run and is permanently barred from contributing to any published baseline, for every runtime. a baseline naming a barred run in its evidence is refused.
+A run used to fit the steadiness band is a TUNING run and is permanently barred from contributing to any published baseline, for every runtime. A baseline naming a barred run in its evidence is refused.
 
 Declared before any measurement: **True**. Barred run ids: **none yet**.
 

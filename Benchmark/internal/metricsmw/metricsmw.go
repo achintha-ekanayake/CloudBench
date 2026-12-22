@@ -137,9 +137,18 @@ func BucketBoundaries() []float64 {
 // rather than rounding: rounding one would make two different configurations
 // hash the same, which is precisely the confusion this hash exists to stop.
 func BucketBoundariesSHA256() string {
-	parts := make([]string, 0, len(bucketBoundaries))
+	sum := sha256.Sum256([]byte(canonicalBoundaries(bucketBoundaries)))
+	return hex.EncodeToString(sum[:])
+}
+
+// canonicalBoundaries is the canonical form itself, split out from the hash
+// so its two guards can be exercised directly. They were unreachable from a
+// test while this read the package-level slice, and an unexercised guard is
+// one nobody has seen fire.
+func canonicalBoundaries(boundaries []float64) string {
+	parts := make([]string, 0, len(boundaries))
 	prev := int64(-1)
-	for _, v := range bucketBoundaries {
+	for _, v := range boundaries {
 		scaled := v * 1e6
 		rounded := math.Round(scaled)
 		if math.Abs(scaled-rounded) > 1e-6 {
@@ -157,8 +166,7 @@ func BucketBoundariesSHA256() string {
 		prev = micros
 		parts = append(parts, strconv.FormatInt(micros, 10))
 	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, ",")))
-	return hex.EncodeToString(sum[:])
+	return strings.Join(parts, ",")
 }
 
 // New returns HTTP middleware that instruments next with this service's RED

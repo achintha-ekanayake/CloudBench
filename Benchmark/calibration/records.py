@@ -40,6 +40,50 @@ class Refusal(Exception):
         self.detail = detail
 
 
+# Every refusal this tool can raise. Declared rather than discovered so
+# test_records.py can hold each one to being raised by some case: a key
+# no case raises is a refusal nobody has seen fire.
+REFUSAL_KEYS = (
+    "a_boundary_is_not_a_whole_number_of_microseconds",
+    "a_declared_binding_condition_is_missing",
+    "a_named_run_carries_no_record",
+    "a_named_run_carries_no_sample_series",
+    "a_named_run_does_not_resolve",
+    "a_named_run_is_not_a_bootstrap_run",
+    "a_named_run_is_not_steady_over_the_selected_window",
+    "a_named_run_records_no_image_digest",
+    "a_named_run_was_not_taken_at_the_ratified_reference_load",
+    "a_named_run_was_taken_on_a_different_image",
+    "a_named_run_was_taken_under_a_different_cpu_limit",
+    "a_run_id_is_not_a_path",
+    "a_valid_baseline_carries_no_evidence",
+    "a_valid_baseline_carries_no_measured_under",
+    "a_valid_baseline_carries_no_validity_block",
+    "the_artifact_carries_no_registration_block",
+    "the_artifact_was_edited_after_registration",
+    "the_baseline_does_not_declare_p95_latency_ms_valid",
+    "the_baseline_rate_is_not_the_ratified_reference_load",
+    "the_boundaries_are_not_ascending",
+    "the_evidence_is_incomplete",
+    "the_evidence_names_a_barred_tuning_run",
+    "the_evidence_names_no_runs",
+    "the_exported_boundaries_cannot_be_read",
+    "the_file_carries_no_warm_baseline",
+    "the_measured_under_configuration_is_incomplete",
+    "the_measured_under_configuration_is_not_the_ratified_one",
+    "the_measured_under_rate_is_not_the_ratified_reference_load",
+    "the_recorded_histogram_boundaries_are_not_the_exported_ones",
+    "the_reference_load_hash_does_not_match_the_registered_record",
+    "the_registration_block_carries_no_content_sha256",
+    "the_run_carries_no_comparable_samples",
+    "the_selection_rule_hash_does_not_match_the_registered_record",
+    "the_stated_sample_count_does_not_recompute",
+    "the_stated_sample_count_is_not_a_positive_count",
+    "the_steadiness_band_is_provisional",
+    "the_steadiness_gate_did_not_pass",
+)
+
+
 # ---------------------------------------------------------------------------
 # Block 1 -- the reference load. Configuration, ratified by the researcher.
 # ---------------------------------------------------------------------------
@@ -138,6 +182,10 @@ def reference_load():
 
 SELECTION_FRACTION = 0.4
 
+# A window admitting no transition cannot be measured for steadiness, and so
+# cannot pass the gate. Two samples is the smallest window that admits one.
+MIN_WINDOW_SAMPLES = 2
+
 def steady_state_selection():
     return {
         "rule": {
@@ -158,6 +206,22 @@ def steady_state_selection():
                 "of one known condition at finer resolution, which is what "
                 "makes the reassessment a real comparison rather than two "
                 "unrelated numbers",
+            "rounding":
+                "the selected count is round(n * fraction), with a floor of "
+                "one sample, where n is the run's comparable-sample count. "
+                "Declared because it is otherwise underdetermined for any n "
+                "that is not a multiple of 5: 7 samples select 3, not 2 and "
+                "not 4, and Python's round() breaks ties to even, so 5 "
+                "samples select 2 rather than 3. A consumer reimplementing "
+                "this rule must reproduce those two cases",
+            "counted_over":
+                "the SELECTED WINDOW, never the run total. This is the figure "
+                "a baseline's sampleCount is checked against: the two "
+                "committed Go bootstrap runs carry 240 comparable samples "
+                "each, 480 together, and the baselines they produced were "
+                "pooled from 192 -- the last 40% of each. A verifier "
+                "recomputing the run total would refuse a truthful baseline "
+                "and accept a false one",
             "its_own_weakness":
                 "40% is a fraction, not a detection of steadiness. Nothing in "
                 "the rule measures whether the tail it selects was actually "
@@ -213,6 +277,27 @@ def steady_state_selection():
                     "its held-out set. A band fitted on a run that also feeds "
                     "a baseline is circular and is refused",
             },
+            "minimum_window_samples": MIN_WINDOW_SAMPLES,
+            "a_window_admitting_no_transition_is_undecidable":
+                "fewer than two samples in the selected window means no "
+                "transition was measured, and a gate that returns PASS having "
+                "measured nothing is the bare assertion this record exists to "
+                "remove. Such a window is UNDECIDABLE, not steady",
+            "the_transition_into_the_window_counts":
+                "the steady region must begin BEFORE the window opens, so a "
+                "run still settling at the window's edge FAILS even when "
+                "every transition strictly inside the window is within the "
+                "band. A window whose first sample is the end of a jump is "
+                "not a steady window. Where the window is the whole series "
+                "there is no transition into it and none is required",
+            "zero_reference_transitions":
+                "a transition out of a zero p95 has no defined relative "
+                "change. It is EXCLUDED AND COUNTED -- profiles/README.md's "
+                "convention for this repository -- and reported beside the "
+                "verdict, never treated as a band violation. A zero p95 is a "
+                "comparable sample by the rule above, so breaking on one "
+                "would make a run unpassable for a reason invisible to the "
+                "reader",
             "state_while_unresolved": "UNDECIDABLE",
             "undecidable_never_passes":
                 "a gate whose threshold carries no value cannot be satisfied. "
@@ -261,60 +346,127 @@ def select_window(samples, fraction=SELECTION_FRACTION):
 
 def steady_suffix(samples, band):
     """The GATE's measurement: the longest suffix over which every per-sample
-    |relative change| stays within `band`. Returns the start index.
+    |relative change| stays within `band`. Returns `(start index, zero
+    reference count)`.
 
     Deliberately returns an INDEX and not a window: nothing in this module may
-    hand the caller a suffix that could be mistaken for a selection."""
+    hand the caller a suffix that could be mistaken for a selection.
+
+    A transition out of a ZERO reference bucket has no defined relative
+    change. It is EXCLUDED AND COUNTED, which is the convention
+    profiles/README.md already established for this repository -- not treated
+    as a band violation. A zero p95 is a comparable sample by the registered
+    rule (`p95 >= 0`), so breaking on one would convert a legitimate sample
+    into unsteadiness and make the run unpassable for a reason the reader
+    could not see.
+    """
     if band is None:
         raise Refusal("the_steadiness_band_is_provisional",
                       "the band carries no value, so steadiness is "
                       "UNDECIDABLE and no baseline can pass the gate")
     if len(samples) < 2:
-        return 0
+        return 0, 0
     start = len(samples) - 1
+    zeros = 0
     i = len(samples) - 1
     while i > 0:
         prev, cur = samples[i - 1], samples[i]
         if prev == 0:
-            break
-        if abs(cur - prev) / abs(prev) > band:
+            zeros += 1
+        elif abs(cur - prev) / abs(prev) > band:
             break
         start = i - 1
         i -= 1
-    return start
+    return start, zeros
 
 
 def steadiness(samples, band):
     """What the gate reports for one run. `state` is the verdict; `passes` is
-    never true while the band is provisional."""
-    sel_start, _ = select_window(samples)
-    if band is None:
-        return {
-            "state": "UNDECIDABLE",
-            "passes": False,
-            "why": "the steadiness band is provisional and carries no value",
-            "selected_window_start_index": sel_start,
-            "steady_suffix_start_index": None,
-            "band": None,
-        }
-    steady_start = steady_suffix(samples, band)
-    return {
-        "state": "PASS" if steady_start <= sel_start else "FAIL",
-        "passes": steady_start <= sel_start,
-        "why": ("every transition inside the selected window is within the band"
-                if steady_start <= sel_start else
-                "the selected window contains a transition outside the band, "
-                "so the window the rule selected was not steady. The window is "
-                "NOT re-selected: this run needs re-running"),
+    never true while the band is provisional.
+
+    Two properties this makes checkable rather than promised:
+
+    * The gate NEVER moves the window. It reads the index the rule chose and
+      reports on it; a FAIL means the run is re-run, not re-selected.
+    * A window admitting no transition cannot PASS. Fewer than two samples
+      means nothing was measured, and a gate that returns PASS when it
+      measured nothing is the bare assertion this whole story exists to
+      remove.
+    """
+    sel_start, window = select_window(samples)
+    base = {
         "selected_window_start_index": sel_start,
-        "steady_suffix_start_index": steady_start,
+        "selected_window_samples": len(window),
         "band": band,
     }
+    if band is None:
+        base.update({
+            "state": "UNDECIDABLE", "passes": False,
+            "why": "the steadiness band is provisional and carries no value",
+            "steady_suffix_start_index": None,
+            "zero_reference_transitions": None,
+        })
+        return base
+    if len(window) < MIN_WINDOW_SAMPLES:
+        base.update({
+            "state": "UNDECIDABLE", "passes": False,
+            "why": ("the selected window holds %d sample(s) and admits no "
+                    "transition, so its steadiness was not measured. A window "
+                    "that cannot be measured does not pass"
+                    % len(window)),
+            "steady_suffix_start_index": None,
+            "zero_reference_transitions": None,
+        })
+        return base
+    steady_start, zeros = steady_suffix(samples, band)
+    # The transition INTO the window counts. A run still settling at the
+    # window's edge is exactly what this gate is for, so the steady region
+    # must have begun BEFORE the window opened -- except where the window is
+    # the whole series and there is no transition into it.
+    required = max(0, sel_start - 1)
+    passes = steady_start <= required
+    base.update({
+        "state": "PASS" if passes else "FAIL",
+        "passes": passes,
+        "why": ("every transition inside the selected window, and the "
+                "transition into it, is within the band"
+                if passes else
+                "the selected window contains a transition outside the band "
+                "(or opens on one), so the window the rule selected was not "
+                "steady. The window is NOT re-selected: this run needs "
+                "re-running"),
+        "steady_suffix_start_index": steady_start,
+        "zero_reference_transitions": zeros,
+    })
+    return base
 
 
 # ---------------------------------------------------------------------------
 # Registration -- the convention profiles/criteria.py established.
 # ---------------------------------------------------------------------------
+
+def _condition(reference_load, cond_id):
+    """One binding condition, by id. By POSITION it was silently wrong the
+    moment a condition is added or reordered, and this one carries the knee
+    caveat -- the guard on the extrapolated ceiling a sweep is most likely to
+    reach for."""
+    for c in reference_load["binding_conditions"]:
+        if c["id"] == cond_id:
+            return c
+    raise Refusal("a_declared_binding_condition_is_missing",
+                  "the reference load declares no condition %r, so the "
+                  "document cannot be rendered from it" % cond_id)
+
+
+def sentence(text):
+    """Upper-case the first letter and leave the rest alone.
+
+    NOT str.capitalize(), which lower-cases the whole remainder: it published
+    `ad-29`, `cap-8` and `like-for-like` into RECORDS.md, and an identifier
+    that has been case-folded is no longer greppable against the documents
+    that define it."""
+    return text[:1].upper() + text[1:]
+
 
 def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"),
@@ -432,9 +584,18 @@ def canonical_boundaries(seconds):
                 "%r is %r microseconds. Rounding it would make two different "
                 "configurations hash the same" % (v, scaled))
         micros.append(int(rounded))
-    if micros != sorted(micros):
-        raise Refusal("the_boundaries_are_not_ascending",
-                      "%r" % (micros,))
+    for i in range(1, len(micros)):
+        # STRICTLY ascending, as metricsmw's Go guard is. Comparing against
+        # sorted() accepted duplicates, which Go panics on -- so the two
+        # canonicalisers disagreed on a configuration neither should accept,
+        # and the shared-hash fixed point could not see it because it only
+        # compares them on the current list.
+        if micros[i] <= micros[i - 1]:
+            raise Refusal(
+                "the_boundaries_are_not_ascending",
+                "boundary %d (%d us) does not exceed boundary %d (%d us): "
+                "boundaries must be strictly ascending"
+                % (i, micros[i], i - 1, micros[i - 1]))
     return ",".join(str(m) for m in micros)
 
 
@@ -448,7 +609,13 @@ def exported_boundaries():
     `test_calibration.py` uses to hold all four runtimes to one list, which is
     why ONE recorded boundary hash is sufficient for all four: if that parity
     ever broke, check-calibration fails before any baseline is consulted."""
-    src = open(GO_BUCKETS).read()
+    try:
+        src = open(GO_BUCKETS).read()
+    except OSError as exc:
+        raise Refusal("the_exported_boundaries_cannot_be_read",
+                      "%s could not be read (%s), so the boundaries a "
+                      "baseline binds to cannot be derived from the binary's "
+                      "own declaration" % (GO_BUCKETS, exc))
     m = re.search(r"bucketBoundaries\s*=\s*\[\]float64\{(.*?)\}", src, re.S)
     if not m:
         raise Refusal("the_exported_boundaries_cannot_be_read",
@@ -473,7 +640,21 @@ REQUIRED_MEASURED_UNDER = ("histogramBucketsSha256", "cpuLimit", "memoryLimit",
                            "referenceLoadSha256")
 
 
+def _check_run_id(run_id):
+    """A run id is a DIRECTORY NAME, never a path. Without this a baseline
+    naming `../outside` could point at a record outside the runs tree, and
+    this is the implementation `make verify` runs -- so the weaker of the two
+    would have been the gate. internal/warmjudge/evidence.go refuses the same
+    set; the two must not diverge."""
+    if (not run_id or run_id in (".", "..")
+            or "/" in run_id or "\\" in run_id):
+        raise Refusal("a_run_id_is_not_a_path",
+                      "%r is not a run id: a run id names a directory under "
+                      "calibration/runs and may not reach outside it" % run_id)
+
+
 def _run_record(run_id):
+    _check_run_id(run_id)
     path = os.path.join(RUNS, run_id, "run.json")
     if not os.path.isdir(os.path.join(RUNS, run_id)):
         raise Refusal("a_named_run_does_not_resolve",
@@ -487,8 +668,56 @@ def _run_record(run_id):
         return json.load(fh)
 
 
+def _comparable_series(run_id):
+    """The run's comparable p95 samples, in order. The series the selection
+    rule is applied to and the steadiness gate is measured over."""
+    _check_run_id(run_id)
+    d = os.path.join(RUNS, run_id)
+    names = sorted(f for f in os.listdir(d)
+                   if f.startswith("scaleout-samples") and f.endswith(".jsonl"))
+    if not names:
+        raise Refusal("a_named_run_carries_no_sample_series",
+                      "run %r has no scaleout-samples*.jsonl, so its sample "
+                      "count cannot be recomputed and the stated one cannot "
+                      "be trusted" % run_id)
+    series = []
+    for name in names:
+        with open(os.path.join(d, name)) as fh:
+            for lineno, line in enumerate(fh, 1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    # Skip, as the Go reader does. A malformed line must not
+                    # crash the gate, and the two readers must agree on what
+                    # they ignore.
+                    continue
+                rate = row.get("served_rate_per_cpu")
+                p95 = row.get("p95_latency_ms")
+                if rate is None or p95 is None:
+                    continue
+                if rate > 0 and p95 >= 0:
+                    series.append(p95)
+    return series
+
+
+def _selected_count(run_id, fraction=SELECTION_FRACTION):
+    """The count the REGISTERED RULE selects, not the run's total.
+
+    This distinction is the whole point and it was wrong first time round: the
+    two committed Go bootstrap runs carry 240 comparable samples each, 480
+    together, while the baselines they produced were pooled from 192 -- the
+    last 40% of each. A verifier recomputing the run total would therefore
+    REFUSE a truthful baseline, and accept one stating 480, which is the
+    opposite of binding the figure to the rule."""
+    return len(select_window(_comparable_series(run_id), fraction)[1])
+
+
 def _sample_count(run_id):
-    """Recompute the comparable-sample count from the run's own series."""
+    """The run's total comparable samples. Kept for reporting; it is NOT what
+    a baseline's sampleCount is checked against -- see _selected_count."""
     d = os.path.join(RUNS, run_id)
     series = [f for f in os.listdir(d) if f.startswith("scaleout-samples")
               and f.endswith(".jsonl")]
@@ -555,16 +784,22 @@ def verify_baseline(thresholds, registered, exported=None):
         if k not in measured:
             raise Refusal("the_measured_under_configuration_is_incomplete",
                           "measuredUnder.%s is missing" % k)
+    # Present is not the same as meaningful, and the Go half refused these
+    # while this one -- the implementation `make verify` actually runs -- did
+    # not. A baseline the two verifiers disagree about is worse than either.
+    if not isinstance(evidence["sampleCount"], int) or \
+            evidence["sampleCount"] <= 0:
+        raise Refusal("the_stated_sample_count_is_not_a_positive_count",
+                      "evidence.sampleCount is %r" % evidence["sampleCount"])
+    if not evidence["runs"]:
+        raise Refusal("the_evidence_names_no_runs",
+                      "a baseline with no runs behind it is an assertion")
+    for k in ("cpuLimit", "memoryLimit", "imageDigest"):
+        if not str(measured.get(k) or "").strip():
+            raise Refusal("the_measured_under_configuration_is_incomplete",
+                          "measuredUnder.%s is empty, and an empty value "
+                          "cannot be compared to anything" % k)
 
-    # The gate. An UNDECIDABLE steadiness never grants validity.
-    state = evidence["steadinessState"]
-    if state != "PASS":
-        raise Refusal(
-            "the_steadiness_gate_did_not_pass",
-            "evidence.steadinessState is %r. A baseline may declare itself "
-            "valid only when the window the rule selected was measured steady; "
-            "UNDECIDABLE means the band carries no value yet and so cannot be "
-            "satisfied" % state)
 
     # The registered hashes. Equality, not presence.
     want = registered["registration"]["content_sha256"]
@@ -580,8 +815,26 @@ def verify_baseline(thresholds, registered, exported=None):
             "the_reference_load_hash_does_not_match_the_registered_record",
             "measuredUnder.referenceLoadSha256 is %r but records.json "
             "registers %r" % (measured["referenceLoadSha256"], want))
+    band = registered["steady_state_selection"]["gate"]["band"]
     checks.append(("ok", "both registered hashes equal records.json's "
                          "content_sha256"))
+
+    # The registered condition set, compared rather than rendered. It was read
+    # only by the document generator before, so a baseline measured at another
+    # limit passed while contradicting the reference load it claimed.
+    cond = registered["reference_load"]["condition_set"]
+    fraction = (registered["steady_state_selection"]["rule"]["fraction"])
+    for claim_key, cond_key in (("cpuLimit", "cpu_limit"),
+                                ("memoryLimit", "memory_limit")):
+        if str(measured[claim_key]) != str(cond[cond_key]):
+            raise Refusal(
+                "the_measured_under_configuration_is_not_the_ratified_one",
+                "measuredUnder.%s is %r and the ratified condition set says "
+                "%s %r. A baseline measured under other conditions is not a "
+                "baseline at this reference load"
+                % (claim_key, measured[claim_key], cond_key, cond[cond_key]))
+    checks.append(("ok", "cpu and memory limits equal the ratified condition "
+                         "set"))
 
     # The monitoring configuration, checked against what the binary exports.
     if exported is None:
@@ -648,25 +901,80 @@ def verify_baseline(thresholds, registered, exported=None):
                 "a_named_run_was_taken_under_a_different_cpu_limit",
                 "run %r records cpu_limit %r and the baseline claims %r"
                 % (run_id, rec.get("cpu_limit"), measured["cpuLimit"]))
+        # The image digest is compared, or the absence is refused -- never
+        # skipped while the report still says it agreed. A comparison that
+        # silently no-ops and then publishes a positive verdict is worse than
+        # no comparison, because a reader cannot tell the two apart.
         digest = rec.get("image_digest")
-        if digest and measured["imageDigest"] and \
-                digest != measured["imageDigest"]:
+        if not digest:
+            raise Refusal(
+                "a_named_run_records_no_image_digest",
+                "run %r records no image_digest, so the baseline's claimed "
+                "image %r cannot be checked against it. The check is refused "
+                "rather than skipped: reporting that the digest agreed when "
+                "no comparison happened is the failure this refuses"
+                % (run_id, measured["imageDigest"]))
+        if digest != measured["imageDigest"]:
             raise Refusal(
                 "a_named_run_was_taken_on_a_different_image",
                 "run %r records image digest %r and the baseline claims %r"
                 % (run_id, digest, measured["imageDigest"]))
-        total += _sample_count(run_id)
+        # The count the REGISTERED RULE selects, not the run's total.
+        total += _selected_count(run_id, fraction)
+        if band.get("resolved"):
+            verdict = steadiness(_comparable_series(run_id), band["value"])
+            if not verdict["passes"]:
+                raise Refusal(
+                    "a_named_run_is_not_steady_over_the_selected_window",
+                    "run %r: %s. The window is NOT re-selected -- this run "
+                    "needs re-running" % (run_id, verdict["why"]))
     checks.append(("ok", "%d run record(s) resolved; rate, mode, cpu limit "
-                         "and image digest each agree" % len(runs)))
+                         "and image digest each compared and agreeing"
+                         % len(runs)))
 
     stated = evidence["sampleCount"]
     if stated != total:
         raise Refusal(
             "the_stated_sample_count_does_not_recompute",
-            "evidence.sampleCount is %r and the named runs' own series "
-            "recompute to %r comparable samples. The count is recomputed "
-            "rather than trusted" % (stated, total))
-    checks.append(("ok", "sample count recomputes to %d" % total))
+            "evidence.sampleCount is %r and the last %g of each named run's "
+            "comparable samples -- the window the registered rule selects -- "
+            "recomputes to %r. The count is recomputed rather than trusted, "
+            "and it is the SELECTED window's count, not the run's total"
+            % (stated, fraction, total))
+    checks.append(("ok", "sample count recomputes to %d over the selected "
+                         "window" % total))
+
+    # The gate, decided against the REGISTERED BAND and -- when that band has
+    # a value -- RECOMPUTED from each run's own series.
+    #
+    # This was the review's most serious finding and it was correct: the first
+    # implementation compared the baseline's own steadinessState string to
+    # "PASS" and read the band nowhere, so the only thing stopping a baseline
+    # from passing the gate was nobody having typed PASS. That is the same
+    # bare-assertion hole as the old p95LatencyMsValid boolean, moved one field
+    # down -- and it defeated this story's own acceptance criterion.
+    unresolved_state = (registered["steady_state_selection"]["gate"]
+                        ["state_while_unresolved"])
+    state = evidence["steadinessState"]
+    if not band.get("resolved"):
+        # No value, so the gate cannot be satisfied by anyone, whatever they
+        # wrote in the file. Refused even when the claim says PASS -- ESPECIALLY
+        # then, because that is the claim that would otherwise slip through.
+        raise Refusal(
+            "the_steadiness_band_is_provisional",
+            "the registered steadiness band carries no value, so the gate is "
+            "%s and no baseline can satisfy it. This baseline claims %r. The "
+            "band resolves only from a declared tuning run, barred from every "
+            "published baseline (Story 10.4)"
+            % (unresolved_state, state))
+    if state != "PASS":
+        raise Refusal(
+            "the_steadiness_gate_did_not_pass",
+            "evidence.steadinessState is %r. A baseline may declare itself "
+            "valid only when the window the rule selected was measured steady"
+            % state)
+    checks.append(("ok", "the steadiness gate passed against the registered "
+                         "band"))
     return checks
 
 
@@ -704,7 +1012,7 @@ def render(registered):
       % (rl["value_per_pod_requests_per_second"], rl["ratified_by"],
          rl["ratified_on"]))
     w("")
-    w("%s." % rl["what_it_is"].capitalize())
+    w("%s." % sentence(rl["what_it_is"]))
     w("")
     w("### The condition set it is measured under")
     w("")
@@ -725,13 +1033,13 @@ def render(registered):
         w("   *Why:* %s." % c["why"])
         w("")
     w("> The ~875 req/s per-pod knee is an **estimate**, not a measurement: %s."
-      % rl["binding_conditions"][3]["why"])
+      % _condition(rl, "estimated_knee_stays_provisional")["why"])
     w("")
 
     w("## The steady-state selection rule")
     w("")
     w("**%s** (`%s`, fraction %s)."
-      % (rule["statement"].capitalize(), rule["id"], rule["fraction"]))
+      % (sentence(rule["statement"]), rule["id"], rule["fraction"]))
     w("")
     w("*Comparable:* %s." % rule["comparable"])
     w("")
@@ -744,7 +1052,7 @@ def render(registered):
     w("")
     w("`%s` gates **%s**." % (gate["id"], gate["gates"]))
     w("")
-    w("%s." % gate["what_it_checks"].capitalize())
+    w("%s." % sentence(gate["what_it_checks"]))
     w("")
     w("**The gate cannot move the window.** %s" % gate["never_selects"]
       .split("THE GATE CANNOT MOVE THE WINDOW. ")[1])
@@ -776,7 +1084,7 @@ def render(registered):
 
     w("## The tuning-run bar")
     w("")
-    w("%s" % bar["rule"].capitalize() + ".")
+    w("%s" % sentence(bar["rule"]) + ".")
     w("")
     w("Declared before any measurement: **%s**. Barred run ids: **%s**."
       % (bar["declared_before_any_measurement"],
@@ -863,13 +1171,19 @@ def main(argv=None):
         return 0
 
     if args.verify_baseline:
-        import yaml
-        with open(ARTIFACT) as fh:
-            registered = json.load(fh)
-        verify_registration(registered)
-        with open(args.verify_baseline) as fh:
-            thresholds = yaml.safe_load(fh)
         try:
+            import yaml
+        except ImportError:
+            # The gate degrades rather than dying, which is the property
+            # AGENTS.md records for every one of these recipes.
+            print("SKIPPED --verify-baseline: pyyaml not installed")
+            return 0
+        try:
+            with open(ARTIFACT) as fh:
+                registered = json.load(fh)
+            verify_registration(registered)
+            with open(args.verify_baseline) as fh:
+                thresholds = yaml.safe_load(fh)
             for level, detail in verify_baseline(thresholds, registered):
                 print("   [%-7s] %s" % (level, detail))
         except Refusal as exc:

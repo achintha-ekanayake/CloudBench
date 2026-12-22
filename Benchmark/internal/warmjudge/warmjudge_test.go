@@ -74,6 +74,27 @@ func TestValidate_RejectsIncompleteArtifactNamingTheField(t *testing.T) {
 		mutate  func(*Thresholds)
 		wantMsg string
 	}{
+		// The validity block. Without these rows the whole binding could be
+		// deleted from Validate() with every Go test in the module still
+		// green -- which a review mutation demonstrated. episode.Reset and
+		// cmd/control-plane call Validate() and never VerifyEvidence, so for
+		// the two paths that gate CAP-4 this is the ONLY check on a validity
+		// claim.
+		{"a valid baseline with no validity block at all", func(th *Thresholds) {
+			th.WarmBaseline.Validity = nil
+		}, "warmBaseline.validity"},
+		{"a valid baseline with no evidence half", func(th *Thresholds) {
+			th.WarmBaseline.Validity.Evidence = nil
+		}, "runs"},
+		{"a valid baseline with no measuredUnder half", func(th *Thresholds) {
+			th.WarmBaseline.Validity.MeasuredUnder = nil
+		}, "measuredUnder"},
+		{"a validity block whose rate contradicts the baseline's", func(th *Thresholds) {
+			th.WarmBaseline.Validity.MeasuredUnder.PerPodRate = 100
+		}, "recordedAtPerPodRate"},
+		{"a non-positive sample count", func(th *Thresholds) {
+			th.WarmBaseline.Validity.Evidence.SampleCount = 0
+		}, "sampleCount"},
 		{"missing window", func(th *Thresholds) { th.Window = "" }, "window is required"},
 		{"unparseable window", func(th *Thresholds) { th.Window = "ten seconds" }, "not a valid duration"},
 		{"zero window", func(th *Thresholds) { th.Window = "0s" }, "must be > 0"},

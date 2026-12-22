@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,5 +219,66 @@ warmBaseline:
 	})
 	if err != nil && strings.Contains(err.Error(), "A claim nothing was compared to is refused") {
 		t.Fatalf("an invalid baseline was verified anyway: %v", err)
+	}
+}
+
+// TestVerifyBaselineEvidence_ReadsTheRealRegisteredRecord drives the decode
+// against the committed calibration/records.json.
+//
+// Every other case here points --thresholds at a temp dir, so records.json is
+// always absent and the function dies one statement before the decode. A
+// shape change in the registered artifact would therefore turn every valid
+// baseline into a blanket refusal naming the wrong cause, with the Go gate
+// green. This case reaches the decode and asserts the three fields a baseline
+// is verified against actually resolve.
+func TestVerifyBaselineEvidence_ReadsTheRealRegisteredRecord(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "calibration", "records.json"))
+	if err != nil {
+		t.Fatalf("the registered calibration record is unreadable: %v", err)
+	}
+	var rec struct {
+		Registration struct {
+			ContentSHA256 string `json:"content_sha256"`
+		} `json:"registration"`
+		ReferenceLoad struct {
+			PerPodRate   float64 `json:"value_per_pod_requests_per_second"`
+			ConditionSet struct {
+				CPULimit    string `json:"cpu_limit"`
+				MemoryLimit string `json:"memory_limit"`
+			} `json:"condition_set"`
+		} `json:"reference_load"`
+		Selection struct {
+			Rule struct {
+				Fraction float64 `json:"fraction"`
+			} `json:"rule"`
+			Gate struct {
+				Band struct {
+					Resolved bool `json:"resolved"`
+				} `json:"band"`
+			} `json:"gate"`
+		} `json:"steady_state_selection"`
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatalf("records.json does not decode: %v", err)
+	}
+	if rec.Registration.ContentSHA256 == "" {
+		t.Error("registration.content_sha256 does not resolve")
+	}
+	if rec.ReferenceLoad.PerPodRate != 200 {
+		t.Errorf("the ratified reference load decoded as %v, want 200", rec.ReferenceLoad.PerPodRate)
+	}
+	if rec.ReferenceLoad.ConditionSet.CPULimit == "" || rec.ReferenceLoad.ConditionSet.MemoryLimit == "" {
+		t.Error("the ratified condition set does not resolve")
+	}
+	if rec.Selection.Rule.Fraction != 0.4 {
+		t.Errorf("the selection fraction decoded as %v, want 0.4", rec.Selection.Rule.Fraction)
+	}
+	// The committed band is provisional, and while it is, no baseline is
+	// valid and CAP-4's episode reset stays refused for every runtime. When
+	// Story 10.4 resolves it this assertion is the one that must be revisited
+	// deliberately rather than discovered.
+	if rec.Selection.Gate.Band.Resolved {
+		t.Error("the committed steadiness band is resolved; every published " +
+			"consequence of it being provisional needs re-reading")
 	}
 }

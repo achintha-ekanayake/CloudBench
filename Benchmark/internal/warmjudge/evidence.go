@@ -3,6 +3,7 @@ package warmjudge
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -61,6 +62,23 @@ type EvidenceContext struct {
 	// naming one is refused: a band fitted on a run that also feeds a
 	// baseline is circular.
 	BarredTuningRuns []string
+	// SelectionFraction is the registered rule's fraction. A baseline's
+	// sampleCount is checked against the count this selects, NOT the run
+	// total: the committed Go bootstrap runs carry 240 comparable samples
+	// each and the baselines they produced were pooled from 192.
+	SelectionFraction float64
+	// SteadinessBandResolved reports whether the registered steadiness band
+	// carries a value. While it does not, the gate cannot be satisfied by
+	// anyone and every validity claim is refused -- whatever the baseline's
+	// own steadinessState says. Reading the claim alone was this story's
+	// most serious review finding: it left the gate satisfiable by typing
+	// "PASS", which is the same bare assertion p95LatencyMsValid was.
+	SteadinessBandResolved bool
+	// RatifiedCPULimit and RatifiedMemoryLimit are the registered condition
+	// set. A baseline measured under other limits is not a baseline at this
+	// reference load.
+	RatifiedCPULimit    string
+	RatifiedMemoryLimit string
 }
 
 // VerifyEvidence checks a baseline's validity claim against the records it
@@ -108,6 +126,24 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		return fmt.Errorf("the baseline records %v req/s per pod and the ratified reference load is %v", b.RecordedAtPerPodRate, ctx.RatifiedPerPodRate)
 	}
 
+	// The ratified condition set. Carried in the record and compared here:
+	// before this, cpuLimit was checked against the RUN and memoryLimit
+	// against nothing, so a baseline and its runs could agree at 500m while
+	// both contradicted the reference load they claimed.
+	if ctx.RatifiedCPULimit == "" || ctx.RatifiedMemoryLimit == "" {
+		return fmt.Errorf("the ratified condition set was not supplied, so the baseline's measurement conditions cannot be checked against it")
+	}
+	if m.CPULimit != ctx.RatifiedCPULimit {
+		return fmt.Errorf("the baseline was measured under cpu limit %q and the ratified condition set is %q: a baseline measured under other conditions is not a baseline at this reference load", m.CPULimit, ctx.RatifiedCPULimit)
+	}
+	if m.MemoryLimit != ctx.RatifiedMemoryLimit {
+		return fmt.Errorf("the baseline was measured under memory limit %q and the ratified condition set is %q", m.MemoryLimit, ctx.RatifiedMemoryLimit)
+	}
+
+	if ctx.SelectionFraction <= 0 || ctx.SelectionFraction > 1 {
+		return fmt.Errorf("the registered selection fraction %v is not in (0, 1], so the selected window cannot be recomputed", ctx.SelectionFraction)
+	}
+
 	barred := make(map[string]bool, len(ctx.BarredTuningRuns))
 	for _, r := range ctx.BarredTuningRuns {
 		barred[r] = true
@@ -117,8 +153,13 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	// time rather than whichever the map happened to yield first.
 	runs := append([]string(nil), e.Runs...)
 	sort.Strings(runs)
+	seen := make(map[string]bool, len(runs))
 	total := 0
 	for _, id := range runs {
+		if seen[id] {
+			return fmt.Errorf("the evidence names run %q twice. One run named twice is one run: it would satisfy a two-run pooling rule and double the recomputed sample count", id)
+		}
+		seen[id] = true
 		if barred[id] {
 			return fmt.Errorf("the evidence names run %q, which was used to fit the steadiness band and is permanently barred from contributing to any published baseline: a band fitted on a run that also feeds a baseline is circular", id)
 		}
@@ -135,13 +176,29 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		if rec.CPULimit != m.CPULimit {
 			return fmt.Errorf("run %q was taken under cpu limit %q and the baseline claims %q: a baseline cannot claim conditions its runs did not have", id, rec.CPULimit, m.CPULimit)
 		}
-		if rec.ImageDigest != "" && m.ImageDigest != "" && rec.ImageDigest != m.ImageDigest {
+		// Compared, or the absence refused -- never skipped. Skipping while
+		// the caller still reports a positive verdict is worse than not
+		// checking, because a reader cannot tell the two apart.
+		if rec.ImageDigest == "" {
+			return fmt.Errorf("run %q records no image digest, so the baseline's claimed image %q cannot be checked against it: refusing rather than passing a comparison that did not happen", id, m.ImageDigest)
+		}
+		if rec.ImageDigest != m.ImageDigest {
 			return fmt.Errorf("run %q was taken on image %q and the baseline claims %q", id, rec.ImageDigest, m.ImageDigest)
 		}
-		total += rec.ComparableSamples
+		// The SELECTED window's count, not the run total.
+		total += selectedSampleCount(rec.ComparableSamples, ctx.SelectionFraction)
 	}
 	if e.SampleCount != total {
-		return fmt.Errorf("the baseline states %d comparable samples and the named runs' own series recompute to %d: the count is recomputed rather than trusted", e.SampleCount, total)
+		return fmt.Errorf("the baseline states %d comparable samples and the last %g of each named run's comparable samples -- the window the registered rule selects -- recomputes to %d. The count is recomputed rather than trusted, and it is the SELECTED window's count, not the run's total", e.SampleCount, ctx.SelectionFraction, total)
+	}
+
+	// The gate, decided against the REGISTERED band rather than against the
+	// baseline's own word for itself. While the band carries no value the
+	// gate cannot be satisfied by anyone, so a claim of PASS is refused --
+	// especially a claim of PASS, since that is the one that would otherwise
+	// slip through.
+	if !ctx.SteadinessBandResolved {
+		return fmt.Errorf("the registered steadiness band carries no value, so the gate is UNDECIDABLE and no baseline can satisfy it; this baseline claims %q. The band resolves only from a declared tuning run, barred from every published baseline (Story 10.4 of spec-calibration-records)", e.SteadinessState)
 	}
 	return nil
 }
@@ -187,6 +244,26 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 // own series, applying the same comparability rule the judge applies: both
 // signals present, a positive rate-per-CPU and a non-negative p95. An idle pod
 // is not a fast pod.
+// selectWindowStart is the registered selection rule: the last `fraction` of
+// a run's comparable samples, rounded to nearest with a floor of one sample.
+// It is the Go half of calibration/records.py's select_window, and the two
+// must agree -- 7 samples select 3, and Go's math.Round breaks ties away from
+// zero where Python's round() breaks to even, which is why 5 samples are
+// pinned in both suites.
+func selectedSampleCount(total int, fraction float64) int {
+	if total <= 0 {
+		return 0
+	}
+	keep := int(math.Floor(float64(total)*fraction + 0.5))
+	if keep < 1 {
+		keep = 1
+	}
+	if keep > total {
+		keep = total
+	}
+	return keep
+}
+
 func countComparableSamples(dir string) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

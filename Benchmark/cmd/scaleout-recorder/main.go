@@ -266,9 +266,21 @@ func verifyBaselineEvidence(th warmjudge.Thresholds, thresholdsPath string) erro
 			ContentSHA256 string `json:"content_sha256"`
 		} `json:"registration"`
 		ReferenceLoad struct {
-			PerPodRate float64 `json:"value_per_pod_requests_per_second"`
+			PerPodRate   float64 `json:"value_per_pod_requests_per_second"`
+			ConditionSet struct {
+				CPULimit    string `json:"cpu_limit"`
+				MemoryLimit string `json:"memory_limit"`
+			} `json:"condition_set"`
 		} `json:"reference_load"`
 		Selection struct {
+			Rule struct {
+				Fraction float64 `json:"fraction"`
+			} `json:"rule"`
+			Gate struct {
+				Band struct {
+					Resolved bool `json:"resolved"`
+				} `json:"band"`
+			} `json:"gate"`
 			TuningRunBar struct {
 				Barred []string `json:"barred_run_ids"`
 			} `json:"tuning_run_bar"`
@@ -277,10 +289,22 @@ func verifyBaselineEvidence(th warmjudge.Thresholds, thresholdsPath string) erro
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return fmt.Errorf("the registered calibration record at %s is unreadable: %w", recordPath, err)
 	}
+	// Every field the verifier needs comes from the record, and a shape
+	// change that silently decoded to a zero value would turn into a
+	// misleading blanket refusal naming the wrong cause. So the three that
+	// cannot legitimately be zero are checked here, where the path is named.
+	if rec.Registration.ContentSHA256 == "" || rec.ReferenceLoad.PerPodRate <= 0 ||
+		rec.Selection.Rule.Fraction <= 0 || rec.ReferenceLoad.ConditionSet.CPULimit == "" {
+		return fmt.Errorf("the registered calibration record at %s did not yield the fields a baseline is verified against (content hash, reference load, selection fraction, condition set). Its shape has changed: regenerate it with calibration/records.py and re-check this reader", recordPath)
+	}
 	return th.VerifyEvidence(warmjudge.EvidenceContext{
 		RegisteredRecordSHA256: rec.Registration.ContentSHA256,
 		HistogramBucketsSHA256: metricsmw.BucketBoundariesSHA256(),
 		RatifiedPerPodRate:     rec.ReferenceLoad.PerPodRate,
 		BarredTuningRuns:       rec.Selection.TuningRunBar.Barred,
+		SelectionFraction:      rec.Selection.Rule.Fraction,
+		SteadinessBandResolved: rec.Selection.Gate.Band.Resolved,
+		RatifiedCPULimit:       rec.ReferenceLoad.ConditionSet.CPULimit,
+		RatifiedMemoryLimit:    rec.ReferenceLoad.ConditionSet.MemoryLimit,
 	}, warmjudge.DirRunResolver{Root: filepath.Join(calDir, "runs")})
 }

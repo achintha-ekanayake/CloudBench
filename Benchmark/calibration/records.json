@@ -65,13 +65,14 @@
     "what_it_is": "the absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed"
   },
   "registration": {
-    "content_sha256": "d3e7f7889d3099cb33c295af671e1c0d3abcdf0afca9c3aa77504e8412315448",
+    "content_sha256": "c124c0e26cc85ef925d8d305eb79e185721ece75760b16c31c2b59dd27858b74",
     "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
   },
   "steady_state_selection": {
     "gate": {
+      "a_window_admitting_no_transition_is_undecidable": "fewer than two samples in the selected window means no transition was measured, and a gate that returns PASS having measured nothing is the bare assertion this record exists to remove. Such a window is UNDECIDABLE, not steady",
       "band": {
         "awaits": "the first bootstrap runs taken under the histogram boundaries Story 10.1 installed. The band is a bound on the per-sample |relative change| of p95 within the selected window",
         "how_it_resolves": "from a DECLARED TUNING RUN per runtime, fixed before the measurements and permanently barred from contributing to any published baseline -- the same separation the load-profiles epic uses to keep a fitted range out of its held-out set. A band fitted on a run that also feeds a baseline is circular and is refused",
@@ -83,17 +84,22 @@
       "failure_is_a_refusal_not_a_correction": "when the selected window is not steady, the baseline is refused validity and the run is reported as needing re-running under better conditions. Nothing is salvaged by re-selecting",
       "gates": "baseline validity",
       "id": "selected_window_is_steady",
+      "minimum_window_samples": 2,
       "never_selects": "THE GATE CANNOT MOVE THE WINDOW. The selected window is the last 40% of comparable samples, always, whatever this gate finds. A failing gate refuses the baseline's validity; it never shrinks, grows, re-centres or substitutes the window, and no partial window is published. Selection and validity are separate decisions and this is the line between them",
       "state_while_unresolved": "UNDECIDABLE",
+      "the_transition_into_the_window_counts": "the steady region must begin BEFORE the window opens, so a run still settling at the window's edge FAILS even when every transition strictly inside the window is within the band. A window whose first sample is the end of a jump is not a steady window. Where the window is the whole series there is no transition into it and none is required",
       "undecidable_never_passes": "a gate whose threshold carries no value cannot be satisfied. A baseline whose steadiness is UNDECIDABLE may NOT declare itself valid, so today no baseline can -- and therefore CAP-4's episode reset stays refused for every runtime. That consequence is published rather than engineered around: the researcher's ordering is that the reset returns only after valid baselines exist, and this is that ordering reaching one step further back than expected",
-      "what_it_checks": "the longest suffix of comparable samples over which the per-sample |relative change| of p95 stays within the band below, compared against the window the rule selected"
+      "what_it_checks": "the longest suffix of comparable samples over which the per-sample |relative change| of p95 stays within the band below, compared against the window the rule selected",
+      "zero_reference_transitions": "a transition out of a zero p95 has no defined relative change. It is EXCLUDED AND COUNTED -- profiles/README.md's convention for this repository -- and reported beside the verdict, never treated as a band violation. A zero p95 is a comparable sample by the rule above, so breaking on one would make a run unpassable for a reason invisible to the reader"
     },
     "rule": {
       "comparable": "a sample is comparable when it carries both signals the warm criterion compares -- a positive served-rate-per-CPU and a non-negative p95. An idle pod is not a fast pod",
+      "counted_over": "the SELECTED WINDOW, never the run total. This is the figure a baseline's sampleCount is checked against: the two committed Go bootstrap runs carry 240 comparable samples each, 480 together, and the baselines they produced were pooled from 192 -- the last 40% of each. A verifier recomputing the run total would refuse a truthful baseline and accept a false one",
       "fraction": 0.4,
       "id": "last_fraction_of_comparable_samples",
       "its_own_weakness": "40% is a fraction, not a detection of steadiness. Nothing in the rule measures whether the tail it selects was actually steady. That is what the gate below is for, and recording the weakness here is why the gate exists rather than a wider fraction",
       "registered_as_is_because": "this is the convention the 2026-10-27 runs were selected under, stated in calibration/runs/README.md. Registering it unchanged keeps the re-measurement a LIKE-FOR-LIKE re-reading of one known condition at finer resolution, which is what makes the reassessment a real comparison rather than two unrelated numbers",
+      "rounding": "the selected count is round(n * fraction), with a floor of one sample, where n is the run's comparable-sample count. Declared because it is otherwise underdetermined for any n that is not a multiple of 5: 7 samples select 3, not 2 and not 4, and Python's round() breaks ties to even, so 5 samples select 2 rather than 3. A consumer reimplementing this rule must reproduce those two cases",
       "statement": "the baseline is computed from the last 40% of each run's comparable samples, per run, and the two runs that pool into one baseline each contribute their own last 40%"
     },
     "tuning_run_bar": {

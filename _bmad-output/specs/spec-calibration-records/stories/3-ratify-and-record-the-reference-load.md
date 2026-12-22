@@ -248,7 +248,8 @@ of them can be chosen to suit the numbers.
       the same verification on the Python side, wired into `make verify`, so every
       committed threshold file claiming validity is re-verified against the real run
       records on every gate run rather than only when a Go caller happens to look.
-- [x] `Benchmark/calibration/test_calibration.py` -- suites for the registration
+- [x] `Benchmark/calibration/test_records.py` (a NEW suite, not an extension of
+      `test_calibration.py` as this task first said) -- suites for the registration
       (hash recomputes; artifact and document each refused when falsified; every
       declared field resolves; the four binding conditions are read **out of the
       committed artifact and the rendered document**, not computed in the test).
@@ -265,9 +266,13 @@ of them can be chosen to suit the numbers.
 - [x] `AGENTS.md` -- one entry: where the record lives, that it is generated, that
       validity is content-derived and boundary-bound, and that CAP-4's reset returns
       per runtime by measurement.
-- [x] `_bmad-output/implementation-artifacts/sprint-status.yaml` -- 10.3 `done`,
-      10.4 `in-progress`; also correct 10.1's and 10.2's story-file frontmatter,
-      which still says `review` while sprint-status says `done`.
+- [x] `_bmad-output/implementation-artifacts/sprint-status.yaml` -- 10.3 and 10.4
+      `in-progress` during the run, with 10.3 moving to `done` on merge as this
+      project's workflow does rather than ahead of it (an earlier draft of this
+      task said `done` outright, which would have had the tracking file claim a
+      completion the PR had not yet reached); also correct 10.1's and 10.2's
+      story-file frontmatter, which still says `review` while sprint-status says
+      `done`.
 
 **Acceptance Criteria:**
 - Given the committed `records.json`, when a reader recomputes the hash over the
@@ -336,10 +341,15 @@ new suite, 33 tests). `go test -race` clean on `warmjudge`, `metricsmw`, `episod
    the gate rightly passed and the test proved nothing. The guard assertion
    (`steady_suffix_start > selected_window_start`) is in the test now, so the next
    non-discriminating fixture fails loudly.
-2. Story 10.1 moved the bucket literal into a named `var`, which silently broke the
-   regex in `test_calibration.py`'s cross-runtime parity suite as well as the new
-   reader. Both were updated together; the parity suite still passes, which is what
-   makes one recorded boundary hash sufficient for all four runtimes.
+2. **This story**, not Story 10.1, moved the bucket literal into a named `var` --
+   the baseline commit `9c8c11a` still has `Buckets: []float64{` inline. An earlier
+   draft of this note blamed 10.1 and called the resulting regex break *silent*;
+   both halves were wrong, and the review caught them. The parity suite asserts
+   `assertIsNotNone` on its match with a message about the declaration having
+   moved, so a stale regex there fails loudly. Both readers were updated together
+   and the parity suite still passes, which is what makes one recorded boundary
+   hash sufficient for all four runtimes. Recorded in full because a wrong
+   attribution in a story record becomes pitfall lore that outlives the story.
 
 **Verified non-vacuous.** Disabling the sample-count comparison in `evidence.go`
 makes `TestVerifyEvidence_RefusesEachDisagreement/the_stated_sample_count_does_not_recompute`
@@ -400,3 +410,164 @@ Adding a bypass would reintroduce exactly the hole Story 10.2 closed.
 - `calibration/RECORDS.md` states the ratified value, the ratifier, the date, the
   condition set and all four binding conditions, each readable without consulting
   `SPEC.md`.
+
+## Review Triage Log
+
+Three layers ran (blind-hunter, edge-case-hunter, verification-gap), the full
+list the dispatch route's `review_layers` configures -- checked against
+`manifest.json` first, because Story 9.8 shipped with one of three after
+following the one-shot step file by mistake, and that skip is ledger entry
+"Story 9.8's first review pass". Diff 215,129 B, finding floor N = 10;
+the layers returned 16, 25 and 8 items. Severities the subagents assigned were
+disregarded and each item re-judged here.
+
+### Accepted and fixed -- defects that defeated an acceptance criterion
+
+1. **The steadiness gate read the claim, not the registered band.** All three
+   layers found this and it is the most serious item in the review. The first
+   implementation compared `evidence.steadinessState` to the literal `"PASS"`
+   and read `records.json`'s band nowhere, so the only thing stopping a
+   baseline from passing the gate was nobody having typed `PASS` -- the same
+   bare assertion `p95LatencyMsValid` was, moved one field down, and a direct
+   failure of this story's own criterion ("given the band is provisional, any
+   validity claim is refused as UNDECIDABLE"). Both verifiers now decide
+   against the registered band, and recompute steadiness per run from the
+   run's own series once the band resolves. `verify_baseline`'s positive case
+   had asserted exactly the behaviour that defeated the criterion, so it was
+   split: under the committed (provisional) band **no** baseline is accepted,
+   and the accepting path runs against a resolved-band fixture.
+
+2. **`sampleCount` recomputed the run total, not the selected window.** Found
+   by two layers, confirmed by measurement: the two committed Go bootstrap
+   runs carry 240 comparable samples each, 480 together, and the baselines
+   they produced were pooled from **192** -- the last 40% of each, exactly as
+   `runs/README.md` records. The verifier would therefore have **refused a
+   truthful Story 10.4 baseline** and accepted a false one, inverting the one
+   figure that binds a baseline to the selection rule. Both implementations
+   now count the selected window; `selectedSampleCount` is the Go half and the
+   two are pinned against the same boundary table.
+
+3. **The gate could pass having measured nothing.** A window of fewer than two
+   samples admits no transition, and the first implementation returned PASS
+   for it. Now `UNDECIDABLE`, declared in the artifact and tested.
+
+4. **The Python verifier accepted a run id that escapes the runs root** while
+   its Go twin refused one by design -- and the Python path is the one
+   `make verify` runs, so the weaker implementation was the gate. Ported, with
+   the refusal tested on four shapes.
+
+5. **The image-digest comparison silently no-opped and then reported that it
+   agreed.** Both implementations skipped the check when either side was
+   empty, while `records.py` still printed "...and image digest each agree".
+   Publishing a positive verdict for a comparison that did not happen is worse
+   than not comparing, because a reader cannot tell the two apart. The absence
+   is now refused in both.
+
+6. **The ratified condition set was decorative.** `cpuLimit` was compared to
+   the run and `memoryLimit` to nothing, so a baseline and its runs could
+   agree at `500m`/`512Mi` while both contradicted the reference load they
+   claimed. Both limits are now compared to `reference_load.condition_set`.
+
+7. **`Validate()`'s whole validity binding could be deleted with every Go test
+   still passing** -- demonstrated by the verification-gap layer's mutation,
+   and the two paths that gate CAP-4 (`episode.Reset`, `cmd/control-plane`)
+   call `Validate()` and never `VerifyEvidence`, so for them it is the only
+   check there is. Five rows added; re-running the same mutation now fails the
+   suite, which is recorded here because the rows are worthless otherwise.
+
+8. **The two canonicalisers disagreed on duplicate boundaries** -- Go panics,
+   Python compared against `sorted()` and accepted them. The shared-hash fixed
+   point could not see it, since it compares the two only on the current list.
+   Python is now strictly ascending and both suites carry the case.
+
+9. **A zero p95 was silently converted into a band violation.** A zero is a
+   comparable sample by the registered rule, so `prev == 0` breaking the
+   suffix made a run unpassable for a reason invisible to the reader.
+   Now excluded **and counted**, which is `profiles/README.md`'s existing
+   convention for this repository.
+
+10. **Fifteen declared refusal keys were raised by no case.** The sibling
+    suites enforce this with a module teardown and this one did not. Added,
+    along with `REFUSAL_KEYS`; it found the gap itself, and a case per key
+    closed it.
+
+11. **`make verify` hard-failed without PyYAML** where the convention -- and
+    `AGENTS.md`'s own note about the 2026-12-20 fix -- is to skip. Both the
+    tool and the suite now degrade.
+
+12. **The rounding convention existed only in code.** `round(n * fraction)`
+    with a floor of one is underdetermined for any n that is not a multiple of
+    5, and Python's ties-to-even makes 5 samples select 2 rather than 3. Now
+    declared in the artifact and pinned by table in both languages.
+
+13. **Rendering defects in published output:** `str.capitalize()` was emitting
+    `ad-29`, `cap-8` and `like-for-like` into `RECORDS.md`, case-folding
+    identifiers out of greppability; the knee blockquote was selected by
+    hardcoded index, so adding or reordering a condition would silently
+    misattribute the one caveat guarding the extrapolated ceiling.
+
+14. **Two test-hygiene defects:** the check-mode helper redirected only
+    stderr, printing "records.json and RECORDS.md are current" from a temp
+    copy into the gate's real output, and `addCleanup(lambda: None)` was a
+    no-op where `shutil.rmtree` was intended, leaking a temp tree per run.
+
+### Accepted and fixed -- false statements in the record
+
+15. **My own implementation note blamed Story 10.1 for moving the bucket
+    literal and called the resulting regex break silent.** Both halves are
+    wrong: `9c8c11a` has `Buckets: []float64{` inline, so **this** story moved
+    it, and the parity suite asserts `assertIsNotNone` with a message about the
+    declaration having moved, so a stale regex there fails loudly. Corrected
+    in place and the reasoning kept, because a wrong attribution in a story
+    record becomes pitfall lore that outlives the story.
+
+16. **Story 10.4's record dropped one of the four binding conditions** --
+    heading it "the three" and then claiming all were registered, while five
+    other artifacts say four. The missing one is the knee caveat, the guard on
+    the extrapolated ~875 req/s ceiling a sweep's upper bound is most likely to
+    reach for. Restored, and the honest limitation stated with it: three of the
+    four are honoured by review rather than by the gate, because no field
+    carries achieved rate, served share or a saturation signal. Naming that in
+    10.4's own record is where the fields would be added if it adds any.
+
+17. **`AGENTS.md` contradicted itself about Epic 10** -- still reading "No code
+    yet", "Story 10.1 ... is the next actionable task" and "200 req/s is
+    *proposed* ... do not default to it", so a fresh agent reading top-down was
+    told not to use the value the next entry ratifies. This is the repo's own
+    "update the directing artifact too" pitfall. Corrected, and a new entry
+    records what the two declarations bind.
+
+18. **Tracking inconsistencies:** the task list named `test_calibration.py` for
+    suites that shipped as `test_records.py`, and said sprint-status should
+    read 10.3 `done` during the run rather than on merge; the ledger entry
+    carried `source_spec: none` while Story 10.4's file exists; and
+    `runs/README.md`'s prose rule had no pointer to the record that now
+    registers it -- two live declarations with nothing holding them together,
+    which is the condition `test_profiles.py`'s role-agreement check exists to
+    prevent elsewhere.
+
+### Accepted, deferred with the measurement phase
+
+19. **The band blocker is a prerequisite of 10.4's measurement phase, not just
+    of its stamping.** Recorded on ledger entry "Story 10.4's MEASUREMENT
+    phase": re-measuring is necessary but not sufficient, and a phase that
+    takes eight runs and then cannot stamp any of them is the failure that note
+    now prevents.
+
+### Judged correct as built
+
+20. **The single content hash covers prose and a list 10.4 must mutate**, so a
+    typo fix in a `why` string invalidates every baseline citing it. Real, and
+    deliberate: the artifact's own `why_one_hash` says the load and the rule
+    register together so no consumer can pair one version of the load with
+    another version of the rule, and a sub-hash per block would reintroduce
+    exactly that pairing. Regeneration is cheap and invalidation is the
+    intended direction of failure. Not changed.
+
+21. **`verifyBaselineEvidence` resolves `records.json` by two `Dir()` hops with
+    no flag**, so a thresholds file kept elsewhere is refused on location. Left
+    as is -- the recorder's thresholds argument is a path into the calibration
+    tree by construction -- but a shape change in the record now refuses with a
+    message naming the record and the cause, instead of decoding to zero and
+    blaming the reference load, and a test drives the decode against the real
+    committed artifact.

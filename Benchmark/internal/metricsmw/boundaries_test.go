@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,38 @@ func TestBucketBoundaries_ReturnsACopy(t *testing.T) {
 	got[0] = 999
 	if after := BucketBoundariesSHA256(); after != before {
 		t.Fatal("mutating the returned slice changed the hash, so it is not a copy")
+	}
+}
+
+// TestBucketBoundariesSHA256_GuardsAreReachable exercises the two panic
+// guards. They were unexercised: a Go/Python divergence would eventually
+// break the shared-hash assertion above, but the guards themselves had never
+// been seen to fire, and one of them is what stops two different
+// configurations hashing the same.
+func TestBucketBoundariesSHA256_GuardsAreReachable(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   []float64
+		want string
+	}{
+		{"a boundary that is not a whole number of microseconds",
+			[]float64{0.0000005}, "microsecond"},
+		{"duplicate boundaries", []float64{0.00005, 0.00005}, "ascending"},
+		{"descending boundaries", []float64{0.0001, 0.00005}, "ascending"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatalf("%s did not panic", c.name)
+				}
+				if msg, ok := r.(string); ok && !strings.Contains(msg, c.want) {
+					t.Errorf("panic %q does not name %q", msg, c.want)
+				} else if err, ok := r.(error); ok && !strings.Contains(err.Error(), c.want) {
+					t.Errorf("panic %q does not name %q", err, c.want)
+				}
+			}()
+			canonicalBoundaries(c.in)
+		})
 	}
 }

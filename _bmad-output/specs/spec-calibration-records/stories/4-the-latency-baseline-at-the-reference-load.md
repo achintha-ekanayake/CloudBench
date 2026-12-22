@@ -69,14 +69,26 @@ from another. The three calibration runtime images are not built on this machine
 only `cloudbench/{catalog,checkout,frontend,control-plane}:dev` exist — so
 `make build-calibration-images` and `make load-images-kind` precede any run.
 
-## The three binding conditions from the ratification
+## The four binding conditions from the ratification
 
 A baseline without them is incomplete however good its distribution looks:
 aggregate throughput verified (achieved rate and served share reported, never
 assumed from the request), per-pod distribution verified wherever more than one pod
-is present, and absence of harness saturation shown by evidence for the generator,
-the request path and the node. All three are in `records.json` and `RECORDS.md`, so
-a reader of the record finds them without consulting the spec.
+is present, absence of harness saturation shown by evidence for the generator,
+the request path and the node, and **the estimated knee stays provisional until
+measured** -- the condition guarding the extrapolated ~875 req/s ceiling that a
+sweep's upper bound is the most likely thing in this story to reach for. All four
+are in `records.json` and `RECORDS.md`, so a reader of the record finds them
+without consulting the spec.
+
+Three of the four are honoured **by review, not by the gate**: `evidence` and
+`measuredUnder` carry no field for achieved rate, served share, per-pod split or
+any saturation signal, so `verify_baseline` and `VerifyEvidence` cannot check
+them. That is stated here rather than implied, because a binding condition no
+tool can see is exactly the prose-in-a-hashed-artifact this epic exists to stop,
+and this story is where the fields to carry them would be added if it adds any.
+The fourth is checkable today: the knee is registered provisional and the record
+carries no value for it.
 
 ## What this story does NOT close
 
