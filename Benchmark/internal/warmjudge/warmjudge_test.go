@@ -13,6 +13,30 @@ import (
 // validThresholds is the artifact every judgement test starts from. The
 // figures are arbitrary test fixtures, not proposed defaults -- nothing in
 // this package ships a tuning value.
+// validFixtureValidity is the shape a baseline must carry to claim validity.
+// Arbitrary fixture figures, not proposed values -- the point is only that
+// every required field is present, so tests of OTHER refusals are not
+// swallowed by this one. The record-resolving checks live in evidence_test.go
+// and deliberately do not run here.
+func validFixtureValidity() *Validity {
+	return &Validity{
+		Evidence: &Evidence{
+			Runs:                []string{"fixture-run-r2", "fixture-run-r3"},
+			SampleCount:         192,
+			SelectionRuleSHA256: "fixture-selection-rule-hash",
+			SteadinessState:     SteadinessPass,
+		},
+		MeasuredUnder: &MeasuredUnder{
+			HistogramBucketsSHA256: "fixture-boundary-hash",
+			CPULimit:               "250m",
+			MemoryLimit:            "256Mi",
+			PerPodRate:             200,
+			ImageDigest:            "sha256:fixture",
+			ReferenceLoadSHA256:    "fixture-reference-load-hash",
+		},
+	}
+}
+
 func validThresholds(t *testing.T) Thresholds {
 	t.Helper()
 	latency, rate := 0.2, 0.2
@@ -25,6 +49,7 @@ func validThresholds(t *testing.T) Thresholds {
 		WarmBaseline: &Baseline{
 			P95LatencyMs:         10,
 			P95LatencyMsValid:    &valid,
+			Validity:             validFixtureValidity(),
 			ServedRatePerCPU:     100,
 			RecordedFrom:         "fixture",
 			RecordedAtPerPodRate: 200,
@@ -246,6 +271,19 @@ warmBaseline:
   servedRatePerCPU: 40.0
   recordedFrom: "run-2026-10-27-catalog-go"
   recordedAtPerPodRate: 200
+  validity:
+    evidence:
+      runs: ["run-2026-10-27-catalog-go-r2", "run-2026-10-27-catalog-go-r3"]
+      sampleCount: 192
+      selectionRuleSha256: "abc123"
+      steadinessState: "PASS"
+    measuredUnder:
+      histogramBucketsSha256: "def456"
+      cpuLimit: "250m"
+      memoryLimit: "256Mi"
+      perPodRate: 200
+      imageDigest: "sha256:deadbeef"
+      referenceLoadSha256: "abc123"
 `)
 	th, err := Load(path)
 	if err != nil {
@@ -256,6 +294,25 @@ warmBaseline:
 	}
 	if th.WarmBaseline.RecordedFrom != "run-2026-10-27-catalog-go" {
 		t.Fatalf("RecordedFrom = %q, want the run name from the file", th.WarmBaseline.RecordedFrom)
+	}
+	// The nested validity block has to survive YAML decoding, not merely
+	// satisfy Validate: a block that decoded to zero values would pass no
+	// refusal here but would fail every record check later, far from the
+	// cause.
+	if th.WarmBaseline.Validity == nil {
+		t.Fatal("validity did not decode from the artifact")
+	}
+	if got := th.WarmBaseline.Validity.Evidence.Runs; len(got) != 2 {
+		t.Fatalf("evidence.runs decoded as %v, want the two runs in the file", got)
+	}
+	if got := th.WarmBaseline.Validity.Evidence.SampleCount; got != 192 {
+		t.Fatalf("evidence.sampleCount = %d, want 192", got)
+	}
+	if got := th.WarmBaseline.Validity.MeasuredUnder.CPULimit; got != "250m" {
+		t.Fatalf("measuredUnder.cpuLimit = %q, want 250m", got)
+	}
+	if got := th.WarmBaseline.Validity.MeasuredUnder.PerPodRate; got != 200 {
+		t.Fatalf("measuredUnder.perPodRate = %v, want 200", got)
 	}
 	if th.WarmBaseline.RecordedAtPerPodRate != 200 {
 		t.Fatalf("RecordedAtPerPodRate = %v, want 200 from the file", th.WarmBaseline.RecordedAtPerPodRate)

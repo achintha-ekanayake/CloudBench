@@ -9,7 +9,13 @@
 package metricsmw
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -89,12 +95,71 @@ var (
 		// at 4m CPU / 31Mi, and the ingestion allowlist in prometheus-config
 		// already bounds what is kept. Revisit if the route cardinality grows:
 		// the series count is linear in boundaries x routes x scrape targets.
-		Buckets: []float64{
-			0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, // 0.05ms - 2.5ms, new
-			0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, // the defaults, unchanged
-		},
+		Buckets: bucketBoundaries,
 	}, []string{"service", "route"})
 )
+
+// bucketBoundaries is the single declaration of this histogram's boundaries.
+// It is exported through BucketBoundaries and hashed by BucketBoundariesSHA256
+// so that a calibration baseline can bind to the monitoring configuration it
+// was measured under: Story 10.1's defect was a figure outliving the
+// configuration that produced it, and a baseline that records this hash is
+// invalidated automatically by the next resolution change rather than relying
+// on somebody remembering to re-check.
+//
+// The three ported calibration runtimes carry the same list in their own
+// sources, held to it by calibration/test_calibration.py's
+// HistogramBucketsAgreeAcrossEveryRuntime. That parity is why ONE recorded
+// hash is sufficient for all four runtimes.
+var bucketBoundaries = []float64{
+	0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, // 0.05ms - 2.5ms, new
+	0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, // the defaults, unchanged
+}
+
+// BucketBoundaries returns a copy of the boundaries this service's
+// request-duration histogram uses. A copy, because a caller that mutated the
+// slice would silently change what every later hash is taken over.
+func BucketBoundaries() []float64 {
+	out := make([]float64, len(bucketBoundaries))
+	copy(out, bucketBoundaries)
+	return out
+}
+
+// BucketBoundariesSHA256 is the canonical hash of those boundaries.
+//
+// The canonical form is the boundaries in WHOLE MICROSECONDS, ascending,
+// joined by commas -- integers, deliberately. Go's 'f' verb at precision -1
+// and Python's repr disagree on the shortest round-tripping form of 5e-05,
+// which is the very first boundary here, and a hash that depends on which
+// language rendered it is not a hash of the configuration. The calibration
+// tooling recomputes this same string in Python, so the two must agree byte
+// for byte. A boundary that is not a whole number of microseconds panics
+// rather than rounding: rounding one would make two different configurations
+// hash the same, which is precisely the confusion this hash exists to stop.
+func BucketBoundariesSHA256() string {
+	parts := make([]string, 0, len(bucketBoundaries))
+	prev := int64(-1)
+	for _, v := range bucketBoundaries {
+		scaled := v * 1e6
+		rounded := math.Round(scaled)
+		if math.Abs(scaled-rounded) > 1e-6 {
+			panic(fmt.Sprintf(
+				"metricsmw: bucket boundary %v is %v microseconds, not a "+
+					"whole number; rounding it would make two different "+
+					"configurations hash the same", v, scaled))
+		}
+		micros := int64(rounded)
+		if micros <= prev {
+			panic(fmt.Sprintf(
+				"metricsmw: bucket boundaries are not strictly ascending at %v",
+				v))
+		}
+		prev = micros
+		parts = append(parts, strconv.FormatInt(micros, 10))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, ",")))
+	return hex.EncodeToString(sum[:])
+}
 
 // New returns HTTP middleware that instruments next with this service's RED
 // metrics under the literal service name (hardcoded per call site --

@@ -20,10 +20,24 @@ ratePerCPUEpsilon: 0.15
 warmSustainedFor: 30s
 warmBaseline:
   p95LatencyMs: 12.0
-  p95LatencyMsValid: true
+  p95LatencyMsValid: false
   servedRatePerCPU: 40.0
   recordedFrom: "fixture"
   recordedAtPerPodRate: 200
+  validity:
+    evidence:
+      runs: ["fixture-r2", "fixture-r3"]
+      sampleCount: 192
+      selectionRuleSha256: "fixture-rule"
+      steadinessState: "PASS"
+    measuredUnder:
+      histogramBucketsSha256: "fixture-buckets"
+      cpuLimit: "250m"
+      memoryLimit: "256Mi"
+      perPodRate: 200
+      imageDigest: "sha256:fixture"
+      referenceLoadSha256: "fixture-ref"
+
 `)
 
 	tests := []struct {
@@ -140,4 +154,69 @@ func writeThresholds(t *testing.T, body string) string {
 		t.Fatalf("write fixture: %v", err)
 	}
 	return path
+}
+
+// The evidence verification has to be REACHED by the recorder, not merely to
+// exist in warmjudge. Both directions are asserted: a baseline claiming to be
+// a measurement is refused when the registered calibration record it must be
+// checked against is not there, and the identical file declaring itself
+// invalid passes straight through, because an invalid baseline makes no claim
+// to verify.
+func TestRun_VerifiesAClaimedMeasurementAgainstTheCalibrationRecord(t *testing.T) {
+	body := func(valid string) string {
+		return `window: 10s
+latencyEpsilon: 0.15
+ratePerCPUEpsilon: 0.15
+warmSustainedFor: 30s
+warmBaseline:
+  p95LatencyMs: 12.0
+  p95LatencyMsValid: ` + valid + `
+  servedRatePerCPU: 40.0
+  recordedFrom: "fixture"
+  recordedAtPerPodRate: 200
+  validity:
+    evidence:
+      runs: ["r2", "r3"]
+      sampleCount: 192
+      selectionRuleSha256: "rule"
+      steadinessState: "PASS"
+    measuredUnder:
+      histogramBucketsSha256: "buckets"
+      cpuLimit: "250m"
+      memoryLimit: "256Mi"
+      perPodRate: 200
+      imageDigest: "sha256:fixture"
+      referenceLoadSha256: "ref"
+`
+	}
+
+	// Claiming validity, with no records.json anywhere near it.
+	err := run([]string{
+		"--kubeconfig", filepath.Join(t.TempDir(), "absent"),
+		"--service", "catalog",
+		"--thresholds", writeThresholds(t, body("true")),
+		"--interval", "1s", "--duration", "1s",
+		"--output-dir", filepath.Join(t.TempDir(), "out"),
+	})
+	if err == nil {
+		t.Fatal("a baseline claiming to be a measurement was accepted with no calibration record to verify it against")
+	}
+	if !strings.Contains(err.Error(), "A claim nothing was compared to is refused") {
+		t.Fatalf("run() = %v, want the unverifiable-claim refusal", err)
+	}
+
+	// The same file, declaring itself invalid: the verification is skipped,
+	// so the run proceeds far enough to fail on the absent kubeconfig
+	// instead. Without this half, the case above would also pass if the
+	// recorder refused every threshold file it saw.
+	err = run([]string{
+		"--kubeconfig", filepath.Join(t.TempDir(), "absent"),
+		"--service", "catalog",
+		"--thresholds", writeThresholds(t, body("false")),
+		"--interval", "1s", "--duration", "1s",
+		"--output-dir", filepath.Join(t.TempDir(), "out"),
+	})
+	if err != nil && strings.Contains(err.Error(), "A claim nothing was compared to is refused") {
+		t.Fatalf("an invalid baseline was verified anyway: %v", err)
+	}
 }

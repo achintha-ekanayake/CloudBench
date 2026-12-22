@@ -2,7 +2,7 @@
 story_id: '1'
 spec: spec-calibration-records
 title: Histogram resolution and the metric-series budget
-status: 'review'
+status: 'done'
 started: '2026-12-22'
 ---
 

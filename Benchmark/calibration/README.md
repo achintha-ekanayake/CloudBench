@@ -134,6 +134,18 @@ Three of those are not obvious and each was forced by a measurement:
   seconds either way, and one procedure across the matrix is what
   "identical conditions" means.
 
+**`records.py`** declares what every measurement here is taken under: the ratified
+reference load (200 req/s per pod, with its condition set and its four binding
+conditions) and the steady-state selection rule (the last 40% of each run's
+comparable samples), registered together under one content hash in `records.json`
+with `RECORDS.md` generated from it -- regenerate that document, never edit it.
+The rule is registered **before** any baseline is measured, which is what makes it
+a rule rather than a description of whatever was done. A gate on it decides
+baseline *validity* and **cannot move the selected window**; its band is
+provisional, so the gate is `UNDECIDABLE` and no baseline can be stamped valid
+yet. `records.py --verify-baseline <file>` checks one threshold file's claim
+against the records it names, and `make verify` runs it over all of them.
+
 **`bootstrap` mode** produces a runtime's warm baseline and nothing else.
 It runs one pod with no scale, and its output is the steady tail of the raw
 series -- never the `stage` column, which is inert by construction because

@@ -282,7 +282,7 @@ class HistogramBucketsAgreeAcrossEveryRuntime(unittest.TestCase):
     SOURCES = (
         ("go/internal/metricsmw",
          "internal/metricsmw/metricsmw.go",
-         r"Buckets:\s*\[\]float64\{(.*?)\}"),
+         r"bucketBoundaries\s*=\s*\[\]float64\{(.*?)\}"),
         ("java/catalog-java",
          "calibration/catalog-java/src/main/java/cloudbench/calibration/catalog/Contract.java",
          r"double\[\]\s+BUCKETS\s*=\s*\{(.*?)\}"),
