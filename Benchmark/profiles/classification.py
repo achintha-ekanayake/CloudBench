@@ -152,11 +152,23 @@ REFUSAL_KEYS = {
         "declared tuning-only sub-range. Refused BEFORE any value is read, "
         "because reading a held-out unit is the leakage the split refuses "
         "and a value already read cannot be unread",
+    "a_declared_bound_the_records_contradict":
+        "a statistic's declared lower or upper bound is contradicted by a "
+        "value in a committed measured window, or resolves against no "
+        "measured value at all. A bound is published as a property of the "
+        "statistic and a later tool picks a gap scale from it, so it is "
+        "resolved against every value every window carries at that path -- "
+        "not against whatever a reducer selects out of them",
     "a_boundary_carries_an_unsourced_number":
         "the artifact carries a bare number under a path it does not exempt. "
         "A boundary is read from a committed record or derived from one by "
         "the declared cut rule; a number typed in is the invented figure "
         "this component refuses",
+    "a_family_no_clause_of_which_can_bite":
+        "a family declares no clause that can be compared against a window -- "
+        "every one of them is enforced upstream, or it declares none at all. "
+        "A family like that matches every window it is shown, so `classify` "
+        "refuses the declaration rather than naming it for each window",
     "a_window_matches_more_than_one_family":
         "one window satisfies every clause of two or more families. The "
         "families are reported together and the match is never silently "
@@ -248,8 +260,11 @@ ADOPTION_RULE = (
 
 CUT_RULE = {
     "rule": "the boundary is the smallest value strictly above the "
-            "distribution's largest gap. Every window at or above it "
-            "satisfies the clause and every window below it does not",
+            "distribution's largest gap. Which side of it satisfies the "
+            "clause is the CLAUSE's to declare, not this rule's: a clause "
+            "declares `>=` or `<=` and the published support count is "
+            "counted on that side. Stating `at or above` here was wrong for "
+            "any `<=` clause, in the headline sentence a reader quotes",
     "scale_rule": "the gap is measured RELATIVELY for a ratio statistic, "
                   "which is unbounded above, and ABSOLUTELY for a bounded "
                   "one. Which applies is read from the statistic's own "
@@ -307,11 +322,14 @@ STATISTIC_SCALES = {
         "bounds": "an autocorrelation, within [-1, 1] by construction, with "
                   "the strongest tested lag taken as the window's strength. "
                   "The bound is NOT the unit interval and this declaration "
-                  "said so wrongly until it was resolved against the records: "
-                  "101 of the census's 1,449 tested lags are negative, the "
-                  "lowest at -0.564775, and a negative autocorrelation is a "
-                  "measurement -- demand that alternates about its own mean "
-                  "at the lag asked about -- not a floor artifact. "
+                  "said so wrongly until it was resolved against the records. "
+                  "A negative autocorrelation is a measurement -- demand that "
+                  "alternates about its own mean at the lag asked about -- "
+                  "not a floor artifact; how many of the census's tested lags "
+                  "are negative is counted in `negative_tested_lags` below "
+                  "rather than written into this sentence, because the census "
+                  "is re-emitted by a later story and a typed figure would "
+                  "drift. "
                   "`check_declared_bounds_resolve` now resolves every "
                   "declared bound against every committed measured window, so "
                   "a bound the records contradict fails the build rather than "
@@ -365,6 +383,62 @@ REDUCERS = {
 }
 
 
+def _bound_candidates(found, reducers):
+    """Every number a declared bound must hold for, at one window and path.
+
+    A bound is a property of the STATISTIC, so it has to hold for each value
+    the window carries at that path -- not merely for whatever each reducer
+    selects out of them. For a scalar the two are the same; for the lag list
+    they are not, and that difference is what let a tested autocorrelation
+    below the lower bound pass while the window's `max` sat inside it.
+    """
+    values = []
+    if isinstance(found, list):
+        for row in found:
+            if isinstance(row, dict) and row.get("tested") \
+                    and isinstance(row.get("autocorrelation"), (int, float)) \
+                    and not isinstance(row.get("autocorrelation"), bool):
+                values.append(row["autocorrelation"])
+    for reducer in reducers:
+        value = reducer(found)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and value not in values:
+            values.append(value)
+    return values
+
+
+def negative_tested_lags(extraction):
+    """How many committed tested autocorrelations are below zero.
+
+    DERIVED, because it is the evidence the correlation bound rests on and it
+    was typed into a prose string for three published figures. The census is
+    re-emitted by a later story, so a typed figure drifts and nothing here
+    could see it -- `check_no_unsourced_numbers` walks numeric JSON values
+    and never numbers inside strings.
+    """
+    read_as = measured_path("series.{width}.periodicity.lags")
+    tested, negative, lowest = 0, 0, None
+    for trace_key in sorted(extraction):
+        for candidate in extraction[trace_key]["candidates"]:
+            if candidate.get("measured") is None:
+                continue
+            for value in _bound_candidates(
+                    dig_measured(candidate["measured"], read_as), []):
+                tested += 1
+                if value < 0:
+                    negative += 1
+                    lowest = value if lowest is None else min(lowest, value)
+    return {
+        "tested": tested,
+        "negative": negative,
+        "lowest": lowest,
+        "counted_from": "every `tested: true` lag of every measured window "
+                        "the census committed, walked here rather than "
+                        "quoted, so the figures cannot drift when the census "
+                        "is re-emitted",
+    }
+
+
 def check_declared_bounds_resolve(extraction):
     """Every declared bound, resolved against every committed measured window.
 
@@ -372,17 +446,29 @@ def check_declared_bounds_resolve(extraction):
     tool choosing a gap scale -- takes it as true. Declaring one and never
     resolving it is the same hole the epic's pitfall list records for field
     paths: this declaration said an autocorrelation lies in the unit interval
-    while 101 of the census's own tested lags are negative. Resolving it is
+    while the census's own tested lags include negatives. Resolving it is
     cheap and it is the only thing that makes the bound a measurement rather
     than an assumption.
     """
     errors = []
     for path, scale in sorted(STATISTIC_SCALES.items()):
-        reducer = None
+        # EVERY fitted clause on this path, not the last one the loop saw: a
+        # second clause reading one path left the first unresolved. A clause
+        # declaring no reducer is refused rather than indexed, because
+        # `REDUCERS[None]` is a KeyError with no key.
+        reducers = []
         for clause in CLAUSES:
-            if clause["reads"] == path and clause["resolution"] == "fitted":
-                reducer = REDUCERS[clause["reducer"]]["function"]
-        if reducer is None:
+            if clause["reads"] != path or clause["resolution"] != "fitted":
+                continue
+            if clause["reducer"] not in REDUCERS:
+                errors.append(
+                    "%s.%s is fitted on %s and declares reducer %r, which is "
+                    "not in the closed registry"
+                    % (clause["family"], clause["clause"], path,
+                       clause["reducer"]))
+                continue
+            reducers.append(REDUCERS[clause["reducer"]]["function"])
+        if not reducers:
             errors.append(
                 "%s declares a scale and no fitted clause reads it, so the "
                 "bound is resolved against nothing" % path)
@@ -393,24 +479,33 @@ def check_declared_bounds_resolve(extraction):
             for candidate in extraction[trace_key]["candidates"]:
                 if candidate.get("measured") is None:
                     continue
-                value = reducer(dig_measured(candidate["measured"], read_as))
-                if value is None:
-                    continue
-                seen += 1
-                if low is not None and value < low:
-                    errors.append(
-                        "%s declares a lower bound of %r and %s unit %s at %s "
-                        "measures %r. A bound the committed records "
-                        "contradict is not a property of the statistic"
-                        % (path, low, trace_key,
-                           candidate["axis_unit"]["index"],
-                           candidate["width"], value))
-                if high is not None and value > high:
-                    errors.append(
-                        "%s declares an upper bound of %r and %s unit %s at "
-                        "%s measures %r" % (path, high, trace_key,
-                                            candidate["axis_unit"]["index"],
-                                            candidate["width"], value))
+                found = dig_measured(candidate["measured"], read_as)
+                # EVERY value the window carries at this path, not only what
+                # the reducer selects. `strongest_tested_autocorrelation` is
+                # a `max`, so resolving the bound against its output checked
+                # the single largest tested lag per window and a value below
+                # the lower bound anywhere else passed clean. Today every
+                # window tests exactly one of its three declared lags, which
+                # is the only reason the 101 negatives were visible at all.
+                values = _bound_candidates(found, reducers)
+                for value in values:
+                    seen += 1
+                    if low is not None and value < low:
+                        errors.append(
+                            "%s declares a lower bound of %r and %s unit %s "
+                            "at %s measures %r. A bound the committed "
+                            "records contradict is not a property of the "
+                            "statistic"
+                            % (path, low, trace_key,
+                               candidate["axis_unit"]["index"],
+                               candidate["width"], value))
+                    if high is not None and value > high:
+                        errors.append(
+                            "%s declares an upper bound of %r and %s unit %s "
+                            "at %s measures %r"
+                            % (path, high, trace_key,
+                               candidate["axis_unit"]["index"],
+                               candidate["width"], value))
         if not seen:
             errors.append(
                 "%s's bound was resolved against no measured value at all, so "
@@ -474,6 +569,10 @@ def derived_cut(rows, scale_kind, admits_when=">="):
             None if next_largest is None
             else ("unbounded" if next_largest == 0
                   else largest / next_largest)),
+        # Published on the declined branch too: the side a clause admits on
+        # is the clause's declaration, whether or not a cut was drawn, and a
+        # key present on one branch only cannot be asserted uniformly.
+        "admits_when": admits_when,
         "fitted": False,
         "declined": None,
     }
@@ -551,21 +650,36 @@ def leave_one_out(rows, scale_kind, admits_when=">="):
         elif result["boundary"] == base["boundary"]:
             reproduce += 1
         else:
-            move = {"dropped": label, "boundary": result["boundary"]}
-            if base["boundary"] == 0:
-                # Reachable on a bounded statistic, where a measured zero is a
-                # measurement. A relative change against it is undefined, so
-                # the absolute move is reported instead of dividing.
-                move["absolute_change"] = result["boundary"]
-                move["no_relative_change_because"] = (
-                    "the base boundary is zero and a change relative to zero "
-                    "is undefined. On a bounded statistic a measured zero is "
-                    "a measurement, not a missing value")
+            # ONE change block, always the same shape, so the exemption
+            # that covers its number is never "an exemption covering
+            # nothing". Two alternative keys put the absolute branch's number
+            # at a path no exemption could name without being inert on every
+            # other run, which made that branch unpublishable.
+            delta = result["boundary"] - base["boundary"]
+            if base["boundary"] > 0:
+                change = {"kind": "relative",
+                          "value": delta / base["boundary"],
+                          "why_this_kind":
+                              "the base boundary is positive, so the move is "
+                              "reported as a fraction of it"}
             else:
-                move["relative_change"] = ((result["boundary"]
-                                            - base["boundary"])
-                                           / base["boundary"])
-            moved.append(move)
+                # Reachable on a bounded statistic: `bounded_correlation`'s
+                # lower bound is -1 and 101 committed tested lags are
+                # negative. Dividing by a NEGATIVE base inverts the sign of
+                # the reported change, so a rise reads as a fall; dividing by
+                # zero raises outright. Neither is reported as a ratio.
+                change = {"kind": "absolute", "value": delta,
+                          "why_this_kind":
+                              "a change relative to a base boundary of %r is "
+                              "%s, so the absolute move is reported instead. "
+                              "On a bounded statistic a measured zero or "
+                              "negative value is a measurement, not a missing "
+                              "one"
+                              % (base["boundary"],
+                                 "undefined" if base["boundary"] == 0
+                                 else "sign-inverting")}
+            moved.append({"dropped": label, "boundary": result["boundary"],
+                          "change": change})
     return {
         "deletions": len(rows),
         "reproduce_the_boundary": reproduce,
@@ -576,7 +690,9 @@ def leave_one_out(rows, scale_kind, admits_when=">="):
         "what_this_measures": "whether the boundary is a property of the "
                               "distribution or of a few observations in it. A "
                               "cut whose existence rests on the observations "
-                              "that are above it has a source but not "
+                              "on its ADMITTING side -- whichever side the "
+                              "clause declares, reported beside the count as "
+                              "`which_side_that_is` -- has a source but not "
                               "standing",
     }
 
@@ -693,15 +809,19 @@ CLAUSES = [
                  "discarded",
         "why": "the family is a single UPWARD transition and nothing in the "
                "committed fields carries the sign of a transition. Without "
-               "this clause `step-up` and `step-down` declare the same "
-               "boundary over the same paths with the same relations, so the "
-               "day the ladder and the delay record land EVERY step window "
-               "would satisfy both and `classify` would refuse "
-               "`a_window_matches_more_than_one_family` across the whole "
-               "corpus. Declaring the gap is what keeps that from arriving as "
-               "a surprise: the two families are not separable yet, and the "
-               "artifact says so rather than implying a separation the fields "
-               "cannot make",
+               "this clause `step-up`'s clause set is a strict SUBSET of "
+               "`step-down`'s -- the same paths with the same relations, "
+               "minus `step-down`'s `landing_above_idle`, for which `step-up` "
+               "has no counterpart. So the day the ladder and the delay "
+               "record land, every window satisfying `step-down` also "
+               "satisfies `step-up` and `classify` refuses "
+               "`a_window_matches_more_than_one_family` for it. (Not the "
+               "reverse: a step window whose minimum sits below the first "
+               "band edge satisfies `step-up` alone, so the overlap runs one "
+               "way rather than both.) Declaring the gap is what keeps that "
+               "from arriving as a surprise: the two families are not "
+               "separable yet, and the artifact says so rather than implying "
+               "a separation the fields cannot make",
     },
     # --- step-down --------------------------------------------------------
     {
@@ -1142,12 +1262,13 @@ UNEXPRESSIBLE_OWNERS = {
                     "step-down.the_transition_is_downward",
                     "ramp.movement_is_sustained_in_one_direction"],
         "owner_story":
-            "unassigned at the time of writing, and logged as its own "
-            "deferred-work entry rather than attached to a story that cannot "
-            "take it: the field is `characterize.py`'s to measure (Story "
-            "9.2's tool) and the vocabulary's to declare (Story 9.3's), and "
-            "both artifacts are registered, so the change is a two-artifact "
-            "migration and not an edit",
+            "UNASSIGNED, deliberately, and logged as its own deferred-work "
+            "entry rather than attached to a story that cannot take it: the "
+            "field is `characterize.py`'s to measure and the vocabulary's to "
+            "declare, both artifacts are registered under content hashes, so "
+            "closing it is a two-artifact migration and not an edit. No "
+            "story id is named here because naming one that does not own it "
+            "reads as assigned while nobody is holding it",
         "what_would_have_to_exist":
             "a signed per-bucket change statistic, or a direction/trend "
             "statistic, measured per window. `characterize.py` measures "
@@ -1188,18 +1309,42 @@ def check_every_gap_has_an_owner(clauses):
     owned = set()
     for row in UNEXPRESSIBLE_OWNERS.values():
         owned.update(row["clauses"])
+    awaited = {clause["record"] for clause in clauses
+               if clause["resolution"] == "awaits_record"}
     for clause in clauses:
         name = "%s.%s" % (clause["family"], clause["clause"])
-        if clause["resolution"] == "awaits_record" \
-                and clause["record"] not in AWAITED_RECORD_OWNERS:
-            errors.append(
-                "%s awaits %r and no entry in AWAITED_RECORD_OWNERS places "
-                "it. A clause that names a record nobody owes is an open "
-                "dependency with no addressee" % (name, clause["record"]))
+        if clause["resolution"] == "awaits_record":
+            if clause["record"] not in AWAITED_RECORD_OWNERS:
+                errors.append(
+                    "%s awaits %r and no entry in AWAITED_RECORD_OWNERS "
+                    "places it. A clause that names a record nobody owes is "
+                    "an open dependency with no addressee"
+                    % (name, clause["record"]))
+            if clause["record"] not in RECORD_FIELDS:
+                # Without this the build died with a bare `KeyError` naming
+                # only the record string -- no refusal key, no clause -- at
+                # `criteria.threshold(field=RECORD_FIELDS[...])`.
+                errors.append(
+                    "%s awaits %r and RECORD_FIELDS declares no field of it. "
+                    "`criteria.threshold` publishes a record, a FIELD of it "
+                    "and a statistic over that field, so a record with no "
+                    "declared field cannot go through the threshold model"
+                    % (name, clause["record"]))
         if clause["resolution"] == UNEXPRESSIBLE and name not in owned:
             errors.append(
                 "%s is declared unexpressible and no entry in "
                 "UNEXPRESSIBLE_OWNERS owns it" % name)
+    # The reverse direction for BOTH registries, which is what the artifact
+    # and the README claim. Only the unexpressible half had it.
+    for record in sorted(set(AWAITED_RECORD_OWNERS) - awaited):
+        errors.append(
+            "AWAITED_RECORD_OWNERS places %r and no clause awaits it. An "
+            "owner for a record nobody needs is how published ownership "
+            "comes to describe work nobody owes" % record)
+    for record in sorted(set(RECORD_FIELDS) - awaited):
+        errors.append(
+            "RECORD_FIELDS declares a field of %r and no clause awaits that "
+            "record" % record)
     for need, row in UNEXPRESSIBLE_OWNERS.items():
         declared = {"%s.%s" % (c["family"], c["clause"]) for c in clauses
                     if c["resolution"] == UNEXPRESSIBLE}
@@ -1213,6 +1358,9 @@ def check_every_gap_has_an_owner(clauses):
     return errors
 
 
+# The partition of RESOLUTIONS, asserted at import rather than merely
+# written down: both tuples were read by no code and no test, so a resolution
+# added to RESOLUTIONS and to neither tuple went unnoticed.
 RESOLVING_RESOLUTIONS = ("enforced_elsewhere",)
 PROVISIONAL_RESOLUTIONS = ("awaits_record", "fitted", "declared_gap",
                            UNEXPRESSIBLE)
@@ -1250,23 +1398,30 @@ def two_sidedness_of(family_name, clauses, vocabulary_field):
         }
     weak = [role for role in (FLOOR, EXCLUDES)
             if not out[role]["rests_on_a_clause_that_can_bite"]]
-    if weak:
-        out["limitation"] = (
-            "this family declares both roles and the %s side rests on no "
-            "clause that can ever be compared against a window: every clause "
-            "of that side is a declared gap, a behaviour the committed fields "
-            "cannot express, or a case already refused upstream. The family "
-            "is therefore two-sided in its declaration and NOT in substance, "
-            "and the clause set says which half is missing rather than "
-            "leaving the role labels to imply a bound that will never be "
-            "drawn%s"
-            % (" and ".join("`%s`" % role for role in weak),
+    # PER ROLE, so the sentence is about the side it sits under and the
+    # document can render one row per weak side. One shared sentence had to
+    # name the weak roles itself, which produced "the `a` and `b` side rests"
+    # -- plural subject, singular verb -- and claimed "the clause set says
+    # which half is missing" on the path where BOTH halves are.
+    for role in weak:
+        out[role]["limitation"] = (
+            "this family declares the %s role and no clause of it can ever be "
+            "compared against a window: every one is a declared gap, a "
+            "behaviour the committed fields cannot express, or a case already "
+            "refused upstream. The role is therefore satisfied in the "
+            "declaration and NOT in substance%s%s"
+            % (role,
+               " -- and so is the other role, so the family is two-sided by "
+               "label alone" if len(weak) == 2 else
+               ", while the other role does rest on a clause that can bite",
                ". This is a true statement about the records rather than a "
                "gap in the tooling: `vocabulary.json` names no field for this "
                "family at all"
                if vocabulary_field is None else
                ". The clause naming what would have to be measured is in the "
                "set above"))
+    out["both_roles_are_label_only"] = len(weak) == 2
+    out["roles_that_cannot_bite"] = weak
     return out
 
 
@@ -1467,6 +1622,21 @@ def sub_range_windows(extraction, width, units=None):
             if candidate.get("measured") is not None
             and candidate.get("width") == width
             and candidate["axis_unit"]["index"] in wanted]
+    # One window per (axis unit, width), as the census cuts them. A repeated
+    # pair inflates the distribution a cut is drawn over and makes the
+    # withheld cut look MORE stable than it was measured to be -- the
+    # cross-file `trace_key` guard catches nothing here, because both
+    # candidates live in one record.
+    units = [unit for unit, _ in rows]
+    repeated = sorted({u for u in units if units.count(u) > 1})
+    if repeated:
+        raise Refusal(
+            "field_resolves_in_no_committed_record",
+            "%r carries more than one measured window at %s for axis unit%s "
+            "%s. The distribution a cut is drawn over would count it twice, "
+            "which makes the cut look more stable than it was measured to be"
+            % (trace_key, width, "" if len(repeated) == 1 else "s",
+               ", ".join(str(u) for u in repeated)))
     return sorted(rows, key=lambda row: row[0])
 
 
@@ -1553,13 +1723,32 @@ def fit_distribution(clause, extraction, width, units=None):
 
 def fit_clause(clause, extraction, units=None):
     """A fitted clause at every width the sub-range carries, with stability."""
-    scale = STATISTIC_SCALES[clause["reads"]]
+    # `.get` and the declared refusal, not `[...]`: a bare KeyError here
+    # made `the_statistics_scale_is_not_declared` -- which this artifact
+    # publishes in its refusal table -- unreachable from the build, because
+    # this lookup runs before `fit_distribution` raises it.
+    scale = STATISTIC_SCALES.get(clause["reads"])
+    if scale is None:
+        raise Refusal(
+            "the_statistics_scale_is_not_declared",
+            "clause %s.%s is fitted on %r and this tool declares no scale for "
+            "that statistic. Whether a gap is measured relatively or "
+            "absolutely follows from the statistic's scale and is never "
+            "chosen per case"
+            % (clause["family"], clause["clause"], clause["reads"]))
     widths = sub_range_widths(extraction, units=units)
     at_width = []
     for width in widths:
         distribution = fit_distribution(clause, extraction, width, units=units)
         rows = distribution["rows"]
-        cut = derived_cut(rows, distribution["scale_kind"])
+        # The clause's OWN relation. Passing it was the whole point of the
+        # parameter: without it the only production caller took the `">="`
+        # default, so `cut.admits_when`, `cut.admits` and
+        # `leave_one_out.which_side_that_is` were all the default's --
+        # published beside `clause_block`'s own `admits_when`, from which
+        # they could silently disagree.
+        cut = derived_cut(rows, distribution["scale_kind"],
+                          admits_when=clause["admits_when"])
         row = {
             "width": width,
             "window_count": len(rows),
@@ -1570,8 +1759,9 @@ def fit_clause(clause, extraction, units=None):
             "cut": cut,
         }
         if cut["fitted"]:
-            row["leave_one_out"] = leave_one_out(rows,
-                                                 distribution["scale_kind"])
+            row["leave_one_out"] = leave_one_out(
+                rows, distribution["scale_kind"],
+                admits_when=clause["admits_when"])
         at_width.append(row)
     return {
         "family": clause["family"],
@@ -1628,7 +1818,8 @@ def judge_fitted_clause(fit):
         # Only the moves that carry a relative change contribute to the "the
         # largest by N%" clause. A move off a zero boundary carries an
         # absolute change instead and is counted but not ranked.
-        relative_moves = [m for m in moved if "relative_change" in m]
+        relative_moves = [m for m in moved
+                          if m["change"]["kind"] == "relative"]
         rests_on = stability["windows_on_the_admitting_side"]
         reasons.append(
             "at %s the cut is %r: the largest gap stands %s above the next, "
@@ -1641,7 +1832,7 @@ def judge_fitted_clause(fit):
                stability["reproduce_the_boundary"], stability["deletions"],
                len(moved), plural(len(moved), "moves", "move"),
                (" (the largest by %.1f%%)"
-                % (100 * max(abs(m["relative_change"])
+                % (100 * max(abs(m["change"]["value"])
                              for m in relative_moves))
                 if relative_moves else ""),
                len(stability["leave_the_fit_refused"]),
@@ -1657,8 +1848,8 @@ def judge_fitted_clause(fit):
         "state": "provisional",
         "no_value_because":
             "the derived cut RESOLVES and is not adopted. %s A boundary "
-            "whose existence rests on a handful of the %d observations the "
-            "sub-range carries at this width is an estimate with a source "
+            "whose existence rests on a handful of the observations the "
+            "sub-range carries (%s) is an estimate with a source "
             "but not with standing, and a cut whose largest gap barely "
             "exceeds the next names a boundary the next observation could "
             "move. The computed figures are published above so the decision "
@@ -1669,7 +1860,12 @@ def judge_fitted_clause(fit):
             # middle of a clause, in a sentence published verbatim in the
             # document and in the artifact.
             % (" ".join(sentence(reason) + "." for reason in reasons),
-               max(row["leave_one_out"]["deletions"] for row in resolved)),
+               # The per-width reasons above already state their own counts;
+               # this outer figure said "at this width" while taking the max
+               # across widths, which is only correct while they agree.
+               " and ".join(
+                   "%d at %s" % (row["leave_one_out"]["deletions"],
+                                 row["width"]) for row in resolved)),
         "declined_by_guards": sorted(
             {row["cut"]["declined"]["guard"] for row in declined}),
         "computed_but_not_adopted_at_widths":
@@ -1733,9 +1929,22 @@ def clause_block(clause, vocabulary, records, declared, fits):
             # the branch is coherent on the day a cut is adopted -- reading it
             # off a key the judgement does not carry would have raised a
             # KeyError the first time anyone adopted one.
-            out["boundary_at_width"] = {
-                row["width"]: row["cut"]["boundary"]
-                for row in fit["at_width"] if row["cut"]["fitted"]}
+            #
+            # A LIST of rows, not a width-keyed dict: `normalize_path` strips
+            # `[0]` and cannot generalise a DICT key, so a width-keyed map
+            # needed one literal exemption per width and the first adoption
+            # would have failed the unsourced-number gate instead. "Coherent
+            # on the day a cut is adopted" was not true of the dict.
+            # A REFERENCE, not a copy of the number. Publishing the
+            # boundary again under the clause put the same derived figure at
+            # a second path, which then needed its own exemption -- and an
+            # exemption for a path only an adopted cut reaches reads as
+            # covering nothing, so the adopted branch could not be published
+            # at all. `classify` resolves this reference against the
+            # artifact's own `fitted_clauses`, so there is exactly one copy
+            # of every boundary and the two cannot drift.
+            out["boundary_from_fitted_clause"] = "%s.%s" % (
+                clause["family"], clause["clause"])
     elif clause["resolution"] == "declared_gap":
         gap = next(f for f in vocabulary["family_vocabulary"]["families"]
                    if f["name"] == clause["family"])["declared_gap"]
@@ -1905,6 +2114,17 @@ def build(vocabulary, records, extraction):
             "unresolved_clauses": unresolved,
         })
 
+    # IN the build, because the artifact says "a bound the records
+    # contradict fails the build". It used to run in `main` only, after
+    # `build` returned, so `classify`, any importer and every suite calling
+    # `build` directly resolved no bound at all. It runs AFTER the
+    # declaration-consistency checks, because dropping a clause breaks both
+    # and the inconsistency is the more specific diagnosis.
+    bound_errors = check_declared_bounds_resolve(extraction)
+    if bound_errors:
+        raise Refusal("a_declared_bound_the_records_contradict",
+                      " ".join(bound_errors))
+
     resolved = [family["name"] for family in families
                 if family["state"] == "RESOLVED"]
     coverage = classification_coverage(extraction, families)
@@ -1934,28 +2154,49 @@ def build(vocabulary, records, extraction):
         "families": families,
         "resolved_family_count": len(resolved),
         "how_many_of_the_ten_resolve":
-            "%s. %s of the ten families has a resolvable boundary today, and "
+            "%s. %s of the ten families %s a resolvable boundary today, and "
             "the reasons differ: %s await a record that does not exist yet "
             "(the per-pod capacity ladder or the actuation-delay "
             "distribution), %s %s the vocabulary's own declared gaps, %s "
             "declare a clause no committed field can express, and %s %s a "
             "sub-clause that reduces to neither record, fitted by the "
-            "declared cut rule and not adopted -- one declined by a guard at "
-            "both widths, one computed and held provisional on its own "
-            "stability result. This sentence is stated rather than left to be "
+            "declared cut rule and not adopted (%s). This sentence is "
+            "stated rather than left to be "
             "counted, because a reader counting `UNDECIDABLE` rows could "
             "mistake an incomplete artifact for a partly resolved one. Its "
             "counts are derived from the clause blocks below, not written "
             "here by hand: a family is counted once per reason it carries, so "
             "the figures overlap and do not sum to ten"
             % ("NONE" if not resolved else "%s OF TEN" % len(resolved),
-               "Not one" if not resolved else "%s" % len(resolved),
+               "Not one" if not resolved
+               else "Only %s" % len(resolved),
+               "has" if len(resolved) <= 1 else "have",
                reason_counts["awaits_record"],
                reason_counts["declared_gap"],
                "is" if reason_counts["declared_gap"] == 1 else "are",
                reason_counts["unexpressible_from_the_committed_fields"],
                reason_counts["fitted"],
-               "carries" if reason_counts["fitted"] == 1 else "carry"),
+               "carries" if reason_counts["fitted"] == 1 else "carry",
+               # DERIVED from the judgements. This tail used to be a literal
+               # -- "one declined by a guard at both widths, one computed and
+               # held provisional" -- sitting beside counts that were
+               # derived, which is the same drift the derivation exists to
+               # stop.
+               "; ".join(
+                   "`%s.%s` %s" % (
+                       row["family"], row["clause"],
+                       ("is declined by %s at %s"
+                        % (" and ".join("`%s`" % g
+                                        for g in row["judgement"][
+                                            "declined_by_guards"]),
+                           ", ".join(row["at_width"][i]["width"]
+                                     for i in range(len(row["at_width"]))))
+                        if row["judgement"]["declined_by_guards"]
+                        else "computes a cut at %s and is held provisional "
+                             "on its own stability result"
+                             % ", ".join(row["judgement"][
+                                 "computed_but_not_adopted_at_widths"])))
+                   for row in (fits[key] for key in sorted(fits)))),
         "reasons_no_family_resolves": [
             {"resolution": name, "families": by_reason[name],
              "family_count": reason_counts[name],
@@ -1986,15 +2227,19 @@ def build(vocabulary, records, extraction):
         "cut_rule": CUT_RULE,
         "statistic_scales": [dict(row, statistic=field) for field, row
                              in sorted(STATISTIC_SCALES.items())],
+        "negative_tested_lags": negative_tested_lags(extraction),
         "reducers": {name: row["reads"] for name, row in REDUCERS.items()},
         "who_owes_what_is_missing": {
             "why_this_block_exists":
                 "declaring that a clause awaits something is not the same as "
                 "saying who owes it. Every awaited record and every "
-                "unexpressible clause is placed with a story here, and the "
-                "build refuses a clause whose gap this block does not own, "
-                "so a downstream story inherits an addressee rather than an "
-                "open dependency",
+                "unexpressible clause is placed here -- with a story where "
+                "one owns it, and explicitly as UNASSIGNED where none does, "
+                "which is the signed change statistic's case and is a "
+                "statement rather than an omission. The build refuses a "
+                "clause whose gap this block does not place, so a downstream "
+                "story inherits an addressee or a named vacancy rather than "
+                "an open dependency",
             "awaited_records": [
                 dict(row, record=record) for record, row
                 in sorted(AWAITED_RECORD_OWNERS.items())],
@@ -2121,6 +2366,33 @@ def _default_declaration():
     return _DEFAULT_DECLARATION[0]
 
 
+def _boundary_for(row, width, declaration):
+    """The boundary one resolved clause judges a window at, at one width.
+
+    Either carried inline -- which only a synthetic declaration does, and the
+    suite relies on it to reach branches no committed clause reaches -- or
+    resolved by reference against the artifact's own `fitted_clauses`, which
+    is how a real adopted cut is read. A reference rather than a copy, so the
+    number exists once.
+    """
+    inline = row.get("boundary_at_width")
+    if inline is not None:
+        return next((r["boundary"] for r in inline
+                     if r["width"] == width), None)
+    key = row.get("boundary_from_fitted_clause")
+    if key is None:
+        return None
+    family, clause = key.split(".", 1)
+    for fit in declaration.get("fitted_clauses") or []:
+        if fit["family"] != family or fit["clause"] != clause:
+            continue
+        if not fit["judgement"]["adopted"]:
+            return None
+        return next((r["cut"]["boundary"] for r in fit["at_width"]
+                     if r["width"] == width and r["cut"]["fitted"]), None)
+    return None
+
+
 def classify(measured, declaration=None):
     """The family one measured window belongs to, or `undecidable`.
 
@@ -2133,6 +2405,22 @@ def classify(measured, declaration=None):
     if declaration is None:
         declaration = _default_declaration()
     width = width_of(measured)
+    # A family whose every clause is `enforced_elsewhere` (or which declares
+    # none) has nothing to compare and would match EVERY window handed to
+    # `classify` -- silently, since `open_clauses` and `unsatisfied` are both
+    # empty. `two_sidedness_of` only REPORTS that; nothing refused it.
+    ghosts = [family["name"] for family in declaration["families"]
+              if not [row for row in family["clauses"]
+                      if row["resolution"] != "enforced_elsewhere"]]
+    if ghosts:
+        raise Refusal(
+            "a_family_no_clause_of_which_can_bite",
+            "%s declare%s no clause this tool can compare against a window: "
+            "every clause is enforced upstream, or there are none. Such a "
+            "family matches every window it is shown, which is not a "
+            "classification"
+            % (" and ".join(repr(name) for name in ghosts),
+               "s" if len(ghosts) == 1 else ""))
     matched, unresolved, failed = [], {}, {}
     for family in declaration["families"]:
         open_clauses = [row["clause"] for row in family["clauses"]
@@ -2144,7 +2432,7 @@ def classify(measured, declaration=None):
         for row in family["clauses"]:
             if row["resolution"] == "enforced_elsewhere":
                 continue
-            boundary = (row.get("boundary_at_width") or {}).get(width)
+            boundary = _boundary_for(row, width, declaration)
             if boundary is None:
                 unsatisfied.append("%s (no boundary at %s)"
                                    % (row["clause"], width))
@@ -2206,6 +2494,15 @@ def classification_coverage(extraction, families):
                     refusal.key,
                     "%s (classifying candidate %r of trace %r)"
                     % (refusal.message,
+                       candidate.get("candidate_id", "<unidentified>"),
+                       trace_key))
+            except (KeyError, TypeError, ValueError, AttributeError) as bad:
+                # The malformed-record case is exactly the one the id exists
+                # for, and it does not arrive as a Refusal.
+                raise Refusal(
+                    "field_resolves_in_no_committed_record",
+                    "%s: %s (classifying candidate %r of trace %r)"
+                    % (type(bad).__name__, bad,
                        candidate.get("candidate_id", "<unidentified>"),
                        trace_key))
             outcomes[result["family"]] = outcomes.get(result["family"], 0) + 1
@@ -2319,6 +2616,13 @@ THRESHOLD_CHECK_EXEMPT_PATHS = {
         "read from generate.py's declaration",
     "tuning_sub_range.units":
         "the sub-range's membership, read from generate.py",
+    "negative_tested_lags.tested":
+        "how many `tested: true` lags the committed measured windows carry, "
+        "counted from them",
+    "negative_tested_lags.negative":
+        "how many of those are below zero, counted from them",
+    "negative_tested_lags.lowest":
+        "the lowest of them, read from the committed record it sits in",
     "statistic_scales[].lower_bound":
         "a mathematical property of the statistic, not a boundary -- and not "
         "taken on trust: `check_declared_bounds_resolve` resolves it against "
@@ -2384,9 +2688,14 @@ THRESHOLD_CHECK_EXEMPT_PATHS = {
         "where the boundary moves to -- again a value read from a committed "
         "record and selected by the declared rule",
     "fitted_clauses[].at_width[].leave_one_out.move_the_boundary[]."
-    "relative_change":
-        "how far it moves, as a fraction of the base boundary. Computed from "
-        "the two boundaries above",
+    "change.value":
+        "how far the boundary moves, computed from the two boundaries above. "
+        "ONE path for both kinds -- a fraction of the base boundary when that "
+        "base is positive, the absolute difference when it is zero or "
+        "negative, with `change.kind` saying which was read. Two alternative "
+        "keys put the absolute branch's number at a path no exemption could "
+        "name without being inert on every other run, so that branch could "
+        "not be published at all",
     "fitted_clauses[].at_width[].leave_one_out.leave_the_fit_refused[]."
     "dropped":
         "the axis unit whose deletion leaves the fit refused, read from the "
@@ -2463,9 +2772,14 @@ def _covers_a_number(value):
     """
     if not _is_scalar_or_scalar_list(value):
         return False
+    def is_number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
     if isinstance(value, list):
-        return True
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+        # An EMPTY list counts (see above). A non-empty one counts only if it
+        # actually holds a number: a list of labels suppresses nothing, which
+        # is the same hole as a lone label and was not covered.
+        return not value or any(is_number(v) for v in value)
+    return is_number(value)
 
 
 def _exempt_paths_present(node, path=""):
@@ -2658,13 +2972,10 @@ def render(registered):
                 ""]
             if stability["move_the_boundary"]:
                 lines += table(
-                    ["Dropped unit", "Boundary becomes", "Change"],
+                    ["Dropped unit", "Boundary becomes", "Change", "Kind"],
                     [[cell(move["dropped"]), cell(move["boundary"]),
-                      cell(move["relative_change"])
-                      if "relative_change" in move
-                      else "%s absolute (%s)"
-                      % (cell(move["absolute_change"]),
-                         move["no_relative_change_because"])]
+                      cell(move["change"]["value"]),
+                      move["change"]["kind"]]
                      for move in stability["move_the_boundary"]])
                 lines += [""]
             if stability["leave_the_fit_refused"]:
@@ -2743,6 +3054,24 @@ def render(registered):
                     for row in registered["classification_coverage"][
                         "by_outcome"]])
     owners = registered["who_owes_what_is_missing"]
+    weak = [(family["name"], role, family["two_sidedness"][role])
+            for family in registered["families"]
+            for role in ("floor_on_the_behaviour",
+                         "excludes_the_degenerate_case")
+            if not family["two_sidedness"][role][
+                "rests_on_a_clause_that_can_bite"]]
+    lines += ["",
+              "## Two-sided by label, and not in substance",
+              "",
+              "Every family declares both roles. These do not rest on a "
+              "clause that can ever be compared against a window, so the "
+              "role is satisfied structurally and not in substance -- the "
+              "weaker failure the structural check cannot refuse.",
+              ""]
+    lines += table(
+        ["Family", "Role", "Why it cannot bite"],
+        [["`%s`" % name, "`%s`" % role, row["limitation"]]
+         for name, role, row in weak])
     lines += ["",
               "## Who owes what is missing",
               "",
@@ -2856,8 +3185,10 @@ def main(argv=None):
         print("REFUSED: %s" % refusal, file=sys.stderr)
         return 1
 
-    errors = (check_no_unsourced_numbers(registered)
-              + check_declared_bounds_resolve(extraction))
+    # `check_declared_bounds_resolve` is not called here: it runs inside
+    # `build` above, so a contradicted bound refuses before anything is
+    # registered rather than after.
+    errors = check_no_unsourced_numbers(registered)
     if errors:
         for error in errors:
             print("REFUSED: %s" % error, file=sys.stderr)

@@ -81,17 +81,18 @@ stating them, and `CLASSIFICATION.md` renders the breakdown. Read the section
 below before quoting any figure from it; `classify` returns `undecidable` for
 every measured window the census committed.
 
-**Every open boundary names who owes it.** `classification.json`'s
-`who_owes_what_is_missing` block places each gap with a story and the build
-refuses a clause whose gap it does not own, so the assignment cannot go stale
-in either direction. The capacity ladder is Story 10.8 of
+**Every open boundary is placed with an owner, or with a named vacancy.**
+`classification.json`'s `who_owes_what_is_missing` block places each gap, and
+the build refuses one it does not place — a clause awaiting a record no
+registry names, *and* a registry entry no clause awaits, so the assignment
+cannot go stale in either direction. The capacity ladder is Story 10.8 of
 `spec-calibration-records` and the per-condition delay distribution is Story
 10.9; neither is this epic's to measure. The signed change statistic the three
-direction clauses need is unassigned on purpose — it is a two-artifact
-migration across `characterize.py` and `vocabulary.py` — and it is a hard
-precondition for emitting a `behaviour_label` or arguing discriminability,
-because while `|relative change|` is unsigned `step-up` and `step-down`
-declare the same clause set.
+direction clauses need is **unassigned** on purpose — it is a two-artifact
+migration across `characterize.py` and `vocabulary.py`, so no existing story
+can take it — and it is a hard precondition for emitting a `behaviour_label`
+or arguing discriminability, because while `|relative change|` is unsigned
+`step-up`'s clause set is a strict subset of `step-down`'s.
 
 The generator is `generate.py`, with one committed fit record per shape under
 `fits/` and the generated report `FITS.md`. Every parameter range it carries

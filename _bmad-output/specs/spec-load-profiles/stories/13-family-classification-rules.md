@@ -295,6 +295,153 @@ baseline.)
 
 ## Review Triage Log
 
+**Layer configuration verified before reviewing, as this project's pitfall
+list requires.** `_bmad/render/bmad-build/cloudbench-d9cc5f902fe1/18f3459075476d94a0d0/manifest.json`
+resolves `customization.workflow.review_layers` to three
+(`blind-hunter`, `edge-case-hunter`, `verification-gap`) and
+`oneshot_review_layers` to one; the step-04 file in that render carries all
+three sections, and the other render's carries one. All three were run.
+Story 9.8 shipped a single-layer review on exactly this mistake.
+
+**Two passes.** The first covered the implementation; its findings were
+applied. A second pass then ran over the **post-fix delta** -- the applied
+fixes plus the ownership registry, which the first pass never saw. The second
+pass is what the findings below come from: 16 + 14 + 6 raised, heavily
+overlapping, with the top items reproduced independently by two or three
+layers.
+
+**Applied. Code defects, each with a reproduction.**
+
+1. **The `admits_when` fix was dead on the production path.** All three
+   layers. `fit_clause` called `derived_cut`/`leave_one_out` without the
+   argument, so both took the `">="` default and the parameter was reached
+   only by the suite -- while `clause_block` published the clause's real
+   relation beside it, from which it could silently disagree. Both fitted
+   clauses are floors, so every published figure happened to be right.
+   Fixed; proved by flipping `burst.magnitude` to `<=` and re-running
+   `fit_clause`, which now reports `<=` / 13 where it reported `>=` / 2.
+2. **The adopted-cut branch was unbuildable.** Two layers. The branch existed
+   to be "coherent on the day a cut is adopted" and published the boundary
+   under a width-keyed dict, a path `normalize_path` cannot generalise, so
+   the first adoption failed the unsourced-number gate. Fixed by publishing a
+   **reference** (`boundary_from_fitted_clause`) rather than a second copy of
+   the number: there is now exactly one copy of every boundary, `classify`
+   resolves the reference against `fitted_clauses`, and nothing new needs
+   exempting. (An earlier attempt added machinery to forgive an exemption
+   under an empty container; it was reverted as the wrong shape.)
+3. **The declared-bound check resolved against the reducer's output.** Two
+   layers. `strongest_tested_autocorrelation` is a `max`, so the bound was
+   checked against one lag per window and a violation anywhere else passed
+   clean -- a tested autocorrelation of -7.5 hidden behind a larger value was
+   accepted. It is reachable: every window today tests exactly one of its
+   three declared lags, which is the only reason the negatives were visible
+   at all. Fixed to resolve against **every** value a window carries at the
+   path.
+4. **That check also ran in `main` only**, never in `build`, while the
+   artifact said a contradicted bound "fails the build" -- so `classify`, any
+   importer and every suite calling `build` resolved no bound. Moved into
+   `build`, after the declaration-consistency checks, with its own refusal
+   key.
+5. **`RECORD_FIELDS` was unguarded in both directions.** Two layers. A record
+   placed in `AWAITED_RECORD_OWNERS` but absent from `RECORD_FIELDS` died
+   with a bare `KeyError` naming only the record string. Guarded.
+6. **`AWAITED_RECORD_OWNERS` had no stale check** while the artifact and
+   README both claimed "both directions" -- only the unexpressible half had
+   one. Added for both registries.
+7. **A negative base boundary inverted the reported direction.** Dividing by
+   a negative base published a rise as a fall; reachable, since
+   `bounded_correlation`'s lower bound is -1 and 101 committed tested lags
+   are negative. Fixed, and folded together with the zero-base branch into
+   **one** always-present `change` block with a `kind`, which also fixed the
+   second half of this: the absolute branch's number sat at a path no
+   exemption could name without being inert on every other run, so that
+   branch was unpublishable too.
+8. **A duplicate `(axis unit, width)` inside one record inflated the
+   distribution**, making the withheld cut look more stable than measured.
+   The cross-file `trace_key` guard catches nothing there. Refused.
+9. **`classify` named a family whose every clause is `enforced_elsewhere`**
+   for any window, silently -- `open_clauses` and `unsatisfied` are both
+   empty. `two_sidedness_of` only reported that weakness. Now refused, with
+   its own key.
+10. **A published refusal was unreachable from the build**: `fit_clause`'s
+    `STATISTIC_SCALES[...]` raised `KeyError` before `fit_distribution` could
+    raise `the_statistics_scale_is_not_declared`, which the artifact lists in
+    its refusal table.
+11. **The coverage walk lost the candidate id for the malformed-record case**
+    -- the exact case the id was added for -- because it caught only
+    `Refusal`.
+12. **`two_sidedness` was computed, published and rendered nowhere**, and
+    asserted by nothing: the component's most load-bearing self-criticism
+    (three of ten families have a role that can never bite) could be deleted
+    by a one-token change. Now rendered as its own document section and
+    graded.
+13. **Three census figures were typed into a prose string** (101 / 1,449 /
+    -0.564775), invisible to the unsourced-number check, which walks JSON
+    values and never numbers inside strings -- and Story 9.14 re-emits the
+    census. Now derived into `negative_tested_lags` and recomputed by the
+    suite.
+14. **The headline sentence's tail was hardcoded** beside its derived counts
+    ("one declined by a guard... one computed"), which is the drift the
+    derivation exists to stop. Derived from the judgements.
+15. **Two published direction sentences hardcoded `>=`** -- the cut rule's
+    "every window at or above it", which is the headline a reader quotes, and
+    `what_this_measures`'s "the observations that are above it", published
+    beside the freshly renamed `windows_on_the_admitting_side`.
+16. Smaller: `"at this width"` took the max across widths; the `limitation`
+    sentence read "the `a` and `b` side rests" and claimed "which half is
+    missing" when both were; `_covers_a_number` counted a list of labels as
+    covering a number; `step-up`'s `why` overstated the overlap with
+    `step-down` (its clause set is a strict **subset**, not identical);
+    `_default_declaration`'s docstring claimed a cache discipline the suite
+    did not have.
+
+**Applied. Test gaps, each with the mutation that survived.** `return []`
+in the bound check, `if False` on its unchecked branch, and a loosened
+comparison all survived the whole suite -- it had no case at all, only
+`run_cli(["--check"])` asserting success on an artifact with no violation.
+`min` for `max` in the reducer regenerated a **byte-identical** artifact,
+because 0 of 1,449 windows test two lags. `rests_on_a_clause_that_can_bite:
+True` deleted every `limitation` and stayed green. Reverting the
+`RECORD_FIELDS` fix restored the duplicate-field defect silently. The
+owner-story check pulled an id out of `Story 10.N` and tested membership
+only, so `Story 10.1` or `10.10` would have passed as the ladder's owner;
+it now grades the story's **title** against the record. The suite went 143
+-> 170 cases, and all four headline mutations now fail.
+
+**Applied. Two overclaims the review was right to call.** The ownership block
+said "every ... is placed with a story" while one `owner_story` field read
+"unassigned", and the one test written to catch a fake owner iterated the
+awaited records only. Both the artifact and README now say "with a story
+where one owns it, and explicitly as UNASSIGNED where none does", and the
+unassigned owner is graded -- asserted to name no story id at all.
+
+**Not applied, with reasons.**
+
+- **`criteria.DELAY_RECORD`'s step-7/step-6 misattribution** is published
+  beside the imported string rather than corrected, because correcting it
+  moves `criteria.json`'s hash. Logged with its owner; the suite asserts the
+  imported string still carries the wrong step, so the day it is fixed
+  upstream this artifact's note is flagged stale.
+- **`normalize_path` does not escape dots in dict keys**, so a key containing
+  a literal dot could collide with a nested path. Latent: only string values
+  sit at such keys today. Not fixed, because escaping changes every exemption
+  path at once and the collision has no current instance.
+- **`PROVISIONAL_RESOLUTIONS`/`RESOLVING_RESOLUTIONS`** are read by no code.
+  Left in place with a comment; the partition they encode is enforced by
+  `clause_block`'s per-branch `resolves` instead, and `test_every_declared_
+  resolution_kind_is_used` already catches a resolution added to neither.
+- **The three `UNEXPRESSIBLE` clauses publish `admits_when: ">="`** for a
+  clause with `reads: None`. Left: a sentinel would be more honest, but the
+  value is unread for those clauses and changing it moves the hash for no
+  behavioural gain.
+
+**Process note.** A review subagent committed the working tree unasked
+(`c2b5de7`), with a `Co-Authored-By` line this project forbids. Nothing was
+pushed, the contents were this story's own nine files, and no `.docx` or lock
+file was caught up in it -- verified before the commit was amended to strip
+the line. Reviewers should not take git actions; flagged here rather than
+left for a retro to find.
+
 ## Design Notes
 
 **Why clause sets rather than one number per family.** The taxonomy Story 9.6 published already

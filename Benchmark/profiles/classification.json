@@ -76,7 +76,7 @@
    "tie_between_two_largest_gaps": "two gaps are exactly the largest, so the rule names two boundaries. Refused rather than broken: a tie-break would be the chosen number the derived rule exists to avoid. This component already refuses to tie-break elsewhere and this guard restates that constraint rather than introducing one"
   },
   "provenance_of_the_guards": "recorded because it affects how much they can be trusted. The two guards were NOT specified in advance. They were introduced during planning, after the bare largest-gap rule had been run against the tuning sub-range and seen to put `periodic`'s cut between one outlier and the other thirteen. They are therefore a data-dependent addition -- researcher degrees of freedom -- and the honest statement is that the rule was adjusted in response to the data it was about to be applied to. Two things bound the damage and neither removes it: the data examined was TUNING-ONLY, the sub-range permanently barred from the held-out set, so no held-out or selection evidence informed them; and each guard restates a constraint this component already held independently -- two-sidedness, and refusing to tie-break -- rather than introducing a new criterion chosen to produce a wanted answer. A reader comparing boundaries across stories should know the guards post-date the first look at the distribution",
-  "rule": "the boundary is the smallest value strictly above the distribution's largest gap. Every window at or above it satisfies the clause and every window below it does not",
+  "rule": "the boundary is the smallest value strictly above the distribution's largest gap. Which side of it satisfies the clause is the CLAUSE's to declare, not this rule's: a clause declares `>=` or `<=` and the published support count is counted on that side. Stating `at or above` here was wrong for any `<=` clause, in the headline sentence a reader quotes",
   "scale_rule": "the gap is measured RELATIVELY for a ratio statistic, which is unbounded above, and ABSOLUTELY for a bounded one. Which applies is read from the statistic's own declared scale below rather than picked per case, so the rule is the same rule wherever it is applied",
   "stability_rule": "a cut the rule resolves is published with a leave-one-out result beside it: how far the largest gap stands above the next, how many single-window deletions reproduce the boundary, which move it and by how much, and which leave the fit refused. A boundary nothing has stress-tested is a number with a source but no standing, so the stability result is part of the declaration rather than a note about it"
  },
@@ -271,6 +271,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "a static family scored only on low movement ranks an idle window top. The floor is a level to hold, not only an absence of change",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "level_does_not_move"
@@ -283,7 +284,8 @@
       "holds_a_real_level"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "hold_length",
@@ -479,7 +481,7 @@
      "resolution": "unexpressible_from_the_committed_fields",
      "resolves": false,
      "role": "floor_on_the_behaviour",
-     "why": "the family is a single UPWARD transition and nothing in the committed fields carries the sign of a transition. Without this clause `step-up` and `step-down` declare the same boundary over the same paths with the same relations, so the day the ladder and the delay record land EVERY step window would satisfy both and `classify` would refuse `a_window_matches_more_than_one_family` across the whole corpus. Declaring the gap is what keeps that from arriving as a surprise: the two families are not separable yet, and the artifact says so rather than implying a separation the fields cannot make"
+     "why": "the family is a single UPWARD transition and nothing in the committed fields carries the sign of a transition. Without this clause `step-up`'s clause set is a strict SUBSET of `step-down`'s -- the same paths with the same relations, minus `step-down`'s `landing_above_idle`, for which `step-up` has no counterpart. So the day the ladder and the delay record land, every window satisfying `step-down` also satisfies `step-up` and `classify` refuses `a_window_matches_more_than_one_family` for it. (Not the reverse: a step window whose minimum sits below the first band edge satisfies `step-up` alone, so the overlap runs one way rather than both.) Declaring the gap is what keeps that from arriving as a surprise: the two families are not separable yet, and the artifact says so rather than implying a separation the fields cannot make"
     }
    ],
    "clauses_beyond_the_census_groups": [
@@ -493,6 +495,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "scored only on the size of the jump, the family selects for instantaneous spikes; scored only on the settle, it selects for ramps",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "transition_is_followable"
@@ -505,7 +508,8 @@
       "levels_are_held"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "transition_moves_the_count",
@@ -771,6 +775,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "a recovery family that permits a landing at zero scores an orderly shutdown as its best case, which tests nothing about settling at a new level",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "transition_is_followable",
@@ -784,7 +789,8 @@
       "levels_are_held"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "transition_moves_the_count",
@@ -943,6 +949,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "both ends collapse the family into a neighbouring one, and only the pair of bounds distinguishes gradual adaptation from either",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "slope_moves_the_count",
@@ -952,9 +959,12 @@
     },
     "floor_on_the_behaviour": {
      "clauses_that_can_bite": [],
+     "limitation": "this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance, while the other role does rest on a clause that can bite. The clause naming what would have to be measured is in the set above",
      "rests_on_a_clause_that_can_bite": false
     },
-    "limitation": "this family declares both roles and the `floor_on_the_behaviour` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. The clause naming what would have to be measured is in the set above"
+    "roles_that_cannot_bite": [
+     "floor_on_the_behaviour"
+    ]
    },
    "unresolved_clauses": [
     "movement_is_sustained_in_one_direction",
@@ -992,7 +1002,7 @@
        "60s"
       ],
       "declined_by_guards": [],
-      "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the 14 observations the sub-range carries at this width is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
+      "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the observations the sub-range carries (14 at 1s and 14 at 60s) is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
       "state": "provisional"
      },
      "read_as": "peak_shape.peak_over_p99",
@@ -1157,6 +1167,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "peak-to-mean alone cannot tell a one-bucket spike from a sustained busy period: the characterization measured 14.2 peak-to-mean on a series where one bucket of 721 carried it, which is why `peak_shape` exists and why this family is scored on it rather than on the ratio",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "duration_ceiling"
@@ -1169,7 +1180,8 @@
       "duration_floor"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "magnitude",
@@ -1354,6 +1366,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "a family that rewards any detected periodicity admits a sub-delay oscillation as its strongest example, which is the fluctuation family's question and not this one's",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "period_is_followable"
@@ -1365,7 +1378,8 @@
       "strength"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "strength",
@@ -1562,6 +1576,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "this family requires untrackable segments by construction, so it is the one family a window refused by the tracking gate is re-offered to; scoring it only on movement would make every such refusal an automatic admission here",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "crossings_are_not_thrash",
@@ -1574,7 +1589,8 @@
       "movement_moves_the_count"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "movement_moves_the_count",
@@ -1806,6 +1822,7 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "this is the only family under which a quiet stretch is the declared question rather than filler, so it is the family most exposed to a filled gap being mistaken for its subject. The component's 'a missing observation is never an observed zero' convention is load-bearing here rather than incidental",
    "two_sidedness": {
+    "both_roles_are_label_only": false,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [
       "the_quiet_is_not_the_whole_window"
@@ -1818,7 +1835,8 @@
       "active_requires_more"
      ],
      "rests_on_a_clause_that_can_bite": true
-    }
+    },
+    "roles_that_cannot_bite": []
    },
    "unresolved_clauses": [
     "quiet_length",
@@ -1881,15 +1899,21 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "a saturation window that never reaches the ceiling tests nothing, and one that never leaves it tests only the ceiling; both bounds are needed and neither can be written down before the ladder exists",
    "two_sidedness": {
+    "both_roles_are_label_only": true,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [],
+     "limitation": "this family declares the excludes_the_degenerate_case role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all",
      "rests_on_a_clause_that_can_bite": false
     },
     "floor_on_the_behaviour": {
      "clauses_that_can_bite": [],
+     "limitation": "this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all",
      "rests_on_a_clause_that_can_bite": false
     },
-    "limitation": "this family declares both roles and the `floor_on_the_behaviour` and `excludes_the_degenerate_case` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all"
+    "roles_that_cannot_bite": [
+     "floor_on_the_behaviour",
+     "excludes_the_degenerate_case"
+    ]
    },
    "unresolved_clauses": [
     "demand_reaches_the_ceiling",
@@ -1951,15 +1975,21 @@
    "state": "UNDECIDABLE",
    "two_sided_because": "scored only on how many behaviours appear, the family rewards stitching; scored only on smoothness, it rewards a single behaviour wearing a composite label",
    "two_sidedness": {
+    "both_roles_are_label_only": true,
     "excludes_the_degenerate_case": {
      "clauses_that_can_bite": [],
+     "limitation": "this family declares the excludes_the_degenerate_case role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all",
      "rests_on_a_clause_that_can_bite": false
     },
     "floor_on_the_behaviour": {
      "clauses_that_can_bite": [],
+     "limitation": "this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all",
      "rests_on_a_clause_that_can_bite": false
     },
-    "limitation": "this family declares both roles and the `floor_on_the_behaviour` and `excludes_the_degenerate_case` side rests on no clause that can ever be compared against a window: every clause of that side is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The family is therefore two-sided in its declaration and NOT in substance, and the clause set says which half is missing rather than leaving the role labels to imply a bound that will never be drawn. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all"
+    "roles_that_cannot_bite": [
+     "floor_on_the_behaviour",
+     "excludes_the_degenerate_case"
+    ]
    },
    "unresolved_clauses": [
     "more_than_one_behaviour",
@@ -1999,12 +2029,16 @@
       "move_the_boundary": [
        {
         "boundary": 6.083333,
-        "dropped": 16,
-        "relative_change": -0.6061492641713275
+        "change": {
+         "kind": "relative",
+         "value": -0.6061492641713275,
+         "why_this_kind": "the base boundary is positive, so the move is reported as a fraction of it"
+        },
+        "dropped": 16
        }
       ],
       "reproduce_the_boundary": 11,
-      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations that are above it has a source but not standing",
+      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations on its ADMITTING side -- whichever side the clause declares, reported beside the count as `which_side_that_is` -- has a source but not standing",
       "which_side_that_is": ">=",
       "windows_on_the_admitting_side": 2
      },
@@ -2097,7 +2131,7 @@
       ],
       "move_the_boundary": [],
       "reproduce_the_boundary": 12,
-      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations that are above it has a source but not standing",
+      "what_this_measures": "whether the boundary is a property of the distribution or of a few observations in it. A cut whose existence rests on the observations on its ADMITTING side -- whichever side the clause declares, reported beside the count as `which_side_that_is` -- has a source but not standing",
       "which_side_that_is": ">=",
       "windows_on_the_admitting_side": 2
      },
@@ -2178,7 +2212,7 @@
      "60s"
     ],
     "declined_by_guards": [],
-    "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the 14 observations the sub-range carries at this width is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
+    "no_value_because": "the derived cut RESOLVES and is not adopted. At 1s the cut is 15.445783: the largest gap stands 1.07x above the next, 11 of 14 single-window deletions reproduce the boundary, 1 moves it (the largest by 60.6%), and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. At 60s the cut is 4.986423: the largest gap stands 3.67x above the next, 12 of 14 single-window deletions reproduce the boundary, 0 move it, and 2 leave the fit refused -- dropping unit 17 refuses the fit (`break_at_an_extreme_index`), dropping unit 19 refuses the fit (`break_at_an_extreme_index`). Its existence rests on the 2 windows on the admitting side. A boundary whose existence rests on a handful of the observations the sub-range carries (14 at 1s and 14 at 60s) is an estimate with a source but not with standing, and a cut whose largest gap barely exceeds the next names a boundary the next observation could move. The computed figures are published above so the decision can be revisited against them rather than silently re-derived",
     "state": "provisional"
    },
    "read_as": "peak_shape.peak_over_p99",
@@ -2198,6 +2232,7 @@
    "at_width": [
     {
      "cut": {
+      "admits_when": ">=",
       "at_index": 0,
       "declined": {
        "guard": "break_at_an_extreme_index",
@@ -2273,6 +2308,7 @@
     },
     {
      "cut": {
+      "admits_when": ">=",
       "at_index": 0,
       "declined": {
        "guard": "break_at_an_extreme_index",
@@ -2366,7 +2402,7 @@
    "reducer": "strongest_tested_autocorrelation",
    "refused_at_every_other_width": "a cut is fitted PER bucket width and is never borrowed across widths: this clause carries one independently derived cut for each width the sub-range holds a distribution at, and no cut at any other. Asked for at a width the sub-range carries no distribution at, this clause refuses `clause_is_not_fitted_at_this_bucket_width` rather than borrowing another width's figure -- per-bucket demand scales with the width, so the two compare quantities a factor apart",
    "scale": {
-    "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records: 101 of the census's 1,449 tested lags are negative, the lowest at -0.564775, and a negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
+    "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records. A negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact; how many of the census's tested lags are negative is counted in `negative_tested_lags` below rather than written into this sentence, because the census is re-emitted by a later story and a typed figure would drift. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
     "gap_measured": "absolutely",
     "kind": "bounded_correlation",
     "lower_bound": -1,
@@ -2376,7 +2412,13 @@
    "statistic": "the measured distribution of the strongest tested autocorrelation over the declared tuning sub-range"
   }
  ],
- "how_many_of_the_ten_resolve": "NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, 3 declare a clause no committed field can express, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted -- one declined by a guard at both widths, one computed and held provisional on its own stability result. This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten",
+ "how_many_of_the_ten_resolve": "NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, 3 declare a clause no committed field can express, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted (`burst.magnitude` computes a cut at 1s, 60s and is held provisional on its own stability result; `periodic.strength` is declined by `break_at_an_extreme_index` at 1s, 60s). This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten",
+ "negative_tested_lags": {
+  "counted_from": "every `tested: true` lag of every measured window the census committed, walked here rather than quoted, so the figures cannot drift when the census is re-emitted",
+  "lowest": -0.564775,
+  "negative": 101,
+  "tested": 1449
+ },
  "reads": {
   "characterization/*.json": "every declared path is resolved against these, so a path that resolves nowhere fails the build",
   "criteria.py": "the resolved/provisional threshold model, the state precedence and the delay record's wording",
@@ -2437,7 +2479,9 @@
  "refusal_keys": {
   "a_boundary_carries_an_unsourced_number": "the artifact carries a bare number under a path it does not exempt. A boundary is read from a committed record or derived from one by the declared cut rule; a number typed in is the invented figure this component refuses",
   "a_cut_over_fewer_than_two_values_is_not_a_cut": "the derived cut was asked for over fewer than two values, so the distribution has no gap at all. Not a declined fit -- there is nothing to decline",
+  "a_declared_bound_the_records_contradict": "a statistic's declared lower or upper bound is contradicted by a value in a committed measured window, or resolves against no measured value at all. A bound is published as a property of the statistic and a later tool picks a gap scale from it, so it is resolved against every value every window carries at that path -- not against whatever a reducer selects out of them",
   "a_declined_fit_has_no_stability_result": "a leave-one-out check was asked for over a cut the guards declined. There is no boundary to delete an observation from. Its own key, because the no-gap case above says in as many words that it is not this one, and a shared key would have made the artifact's refusal table describe a condition it is not raised for",
+  "a_family_no_clause_of_which_can_bite": "a family declares no clause that can be compared against a window -- every one of them is enforced upstream, or it declares none at all. A family like that matches every window it is shown, so `classify` refuses the declaration rather than naming it for each window",
   "a_relative_gap_needs_a_positive_lower_value": "a relative gap was asked for across a value at or below zero, where the ratio is undefined or infinite. A ratio statistic is bounded below by construction, so a non-positive value is a malformed record rather than a small one",
   "a_window_matches_more_than_one_family": "one window satisfies every clause of two or more families. The families are reported together and the match is never silently tie-broken: a tie-break here would encode a precedence this declaration does not have",
   "clause_is_not_fitted_at_this_bucket_width": "a fitted clause was asked for at a bucket width the declared tuning sub-range carries no window at, or fewer than two of them. A cut is a property of a distribution and the sub-range has none at that width; the widths it does carry are named in the message",
@@ -2450,7 +2494,7 @@
   "the_statistics_scale_is_not_declared": "a clause was fitted on a statistic whose scale this tool does not declare. Whether a gap is measured relatively or absolutely follows from the statistic's own scale, and reading it from a registry is what keeps that from becoming a per-case choice"
  },
  "registration": {
-  "content_sha256": "7970696a844bd8ac181967171f13842d1a07a7f53a539c5be663eb386115843a",
+  "content_sha256": "c8b92a917b8cdcce3c35ef6a364145d0ea1c1316d7d901225b3cf293cceb5d75",
   "covers": "the ten clause sets, the cut rule and the fitted clauses together, because a consumer that reads one boundary must know which version of the rule the others were drawn under",
   "derived_from": "vocabulary.json, the committed characterization records and the committed candidate records, which is why check-profiles can rebuild and compare this artifact without the source archives",
   "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare"
@@ -2485,7 +2529,7 @@
    "why": "a ratio has no top, so an absolute gap between two large values and the same absolute gap between two small ones are not comparable quantities. The ratio of consecutive values is the gap on this statistic's own scale"
   },
   {
-   "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records: 101 of the census's 1,449 tested lags are negative, the lowest at -0.564775, and a negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
+   "bounds": "an autocorrelation, within [-1, 1] by construction, with the strongest tested lag taken as the window's strength. The bound is NOT the unit interval and this declaration said so wrongly until it was resolved against the records. A negative autocorrelation is a measurement -- demand that alternates about its own mean at the lag asked about -- not a floor artifact; how many of the census's tested lags are negative is counted in `negative_tested_lags` below rather than written into this sentence, because the census is re-emitted by a later story and a typed figure would drift. `check_declared_bounds_resolve` now resolves every declared bound against every committed measured window, so a bound the records contradict fails the build rather than shipping as a property of a statistic",
    "gap_measured": "absolutely",
    "kind": "bounded_correlation",
    "lower_bound": -1,
@@ -2551,13 +2595,13 @@
      "step-down.the_transition_is_downward",
      "ramp.movement_is_sustained_in_one_direction"
     ],
-    "owner_story": "unassigned at the time of writing, and logged as its own deferred-work entry rather than attached to a story that cannot take it: the field is `characterize.py`'s to measure (Story 9.2's tool) and the vocabulary's to declare (Story 9.3's), and both artifacts are registered, so the change is a two-artifact migration and not an edit",
+    "owner_story": "UNASSIGNED, deliberately, and logged as its own deferred-work entry rather than attached to a story that cannot take it: the field is `characterize.py`'s to measure and the vocabulary's to declare, both artifacts are registered under content hashes, so closing it is a two-artifact migration and not an edit. No story id is named here because naming one that does not own it reads as assigned while nobody is holding it",
     "statistic_needed": "a SIGNED change statistic",
     "what_would_have_to_exist": "a signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it",
     "why_it_cannot_be_worked_around_here": "deriving a sign from the committed fields is not possible and guessing one is worse than declaring the gap: `step-up` and `step-down` would otherwise declare the SAME clause set and `classify` would report a multi-match refusal for any window satisfying either, which reads as a tool defect rather than as the missing measurement it is"
    }
   ],
-  "why_this_block_exists": "declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed with a story here, and the build refuses a clause whose gap this block does not own, so a downstream story inherits an addressee rather than an open dependency"
+  "why_this_block_exists": "declaring that a clause awaits something is not the same as saying who owes it. Every awaited record and every unexpressible clause is placed here -- with a story where one owns it, and explicitly as UNASSIGNED where none does, which is the signed change statistic's case and is a statement rather than an omission. The build refuses a clause whose gap this block does not place, so a downstream story inherits an addressee or a named vacancy rather than an open dependency"
  },
  "writes_no_scenario_and_no_census": "this tool declares and classifies. It does not re-run the census, rewrite a candidate record or move an existing content hash, so the gate stays runnable on a checkout with no archive. The census keeps reporting `undecidable` until the emission story re-emits it"
 }

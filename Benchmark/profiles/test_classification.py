@@ -84,6 +84,16 @@ def read(path):
 
 
 class Case(unittest.TestCase):
+    def setUp(self):
+        # The memoized default declaration is process-wide, and
+        # `_default_declaration`'s docstring says the suite clears it when it
+        # substitutes inputs. Nothing did. A case that patches
+        # `load_vocabulary`, `load_extraction_records` or `build` and then
+        # calls `classify(measured)` would otherwise poison it for the rest
+        # of the session, or read a stale clean one.
+        classification._DEFAULT_DECLARATION.clear()
+        super().setUp()
+
     """Records that the case was ATTEMPTED, so a narrowed run is detectable.
 
     Recorded in `run` rather than `setUp`, for the reason `test_split.py`
@@ -696,7 +706,11 @@ class LeaveOneOut(Case):
         self.assertEqual(6, result["deletions"])
         self.assertEqual(5, result["reproduce_the_boundary"])
         self.assertEqual([{"dropped": 20, "boundary": 21.0,
-                           "relative_change": 0.05}],
+                           "change": {
+                               "kind": "relative", "value": 0.05,
+                               "why_this_kind":
+                                   "the base boundary is positive, so the "
+                                   "move is reported as a fraction of it"}}],
                          result["move_the_boundary"])
         self.assertEqual([], result["leave_the_fit_refused"])
         self.assertEqual(3, result["windows_on_the_admitting_side"])
@@ -738,9 +752,32 @@ class LeaveOneOut(Case):
         moves = stability["move_the_boundary"]
         self.assertTrue(moves, stability)
         for move in moves:
-            self.assertNotIn("relative_change", move)
-            self.assertEqual(move["boundary"], move["absolute_change"])
-            self.assertIn("undefined", move["no_relative_change_because"])
+            self.assertEqual("absolute", move["change"]["kind"])
+            self.assertEqual(move["boundary"] - base["boundary"],
+                             move["change"]["value"])
+            self.assertIn("undefined", move["change"]["why_this_kind"])
+
+    def test_a_move_off_a_negative_boundary_is_not_reported_as_a_ratio(self):
+        """Dividing by a negative base INVERTS the reported direction.
+
+        Reachable, not hypothetical: `bounded_correlation`'s lower bound is
+        -1 and the committed records carry negative tested lags. Over
+        -0.95, -0.90, -0.50, -0.45, -0.40 the base boundary is -0.5, and
+        dropping the -0.50 window RAISES the boundary to -0.45 -- which a
+        ratio against the negative base published as a 10% fall.
+        """
+        rows = [(-0.95, 1), (-0.90, 2), (-0.50, 3), (-0.45, 4), (-0.40, 5)]
+        base = classification.derived_cut(rows, "bounded_correlation")
+        self.assertEqual(-0.5, base["boundary"])
+        stability = classification.leave_one_out(rows, "bounded_correlation")
+        moves = stability["move_the_boundary"]
+        self.assertTrue(moves, stability)
+        for move in moves:
+            self.assertEqual("absolute", move["change"]["kind"])
+            self.assertIn("sign-inverting", move["change"]["why_this_kind"])
+            # The sign of the reported change matches the real direction.
+            self.assertEqual(move["boundary"] > base["boundary"],
+                             move["change"]["value"] > 0)
 
     def test_a_declined_fit_has_no_stability_result(self):
         refuses(self,
@@ -770,6 +807,31 @@ class Reducers(Case):
                  "tested": False, "autocorrelation": 0.95,
                  "not_tested_because": "does not fit in half the series"}]
         self.assertEqual(0.25, reduce(lags))
+
+    def test_the_strongest_of_several_tested_lags_is_taken(self):
+        """`min` for `max` was invisible: no committed window tests two lags.
+
+        0 of 1,449 measured windows carry two or more `tested: true` lags, so
+        every alternative returns the same value on every committed input and
+        only a synthetic fixture can tell them apart.
+        """
+        reducer = classification.REDUCERS[
+            "strongest_tested_autocorrelation"]["function"]
+        self.assertEqual(
+            0.7,
+            reducer([{"lag_seconds": 3600, "tested": True,
+                      "autocorrelation": 0.2},
+                     {"lag_seconds": 86400, "tested": True,
+                      "autocorrelation": 0.7},
+                     {"lag_seconds": 604800, "tested": False,
+                      "autocorrelation": 0.95,
+                      "why_not": "the lag does not fit in half the series"}]))
+        # And negatives do not win by magnitude: the strongest is the
+        # greatest, not the largest in absolute value.
+        self.assertEqual(
+            0.1,
+            reducer([{"tested": True, "autocorrelation": -0.9},
+                     {"tested": True, "autocorrelation": 0.1}]))
 
     def test_no_tested_lag_reduces_to_none_rather_than_zero(self):
         reduce = classification.REDUCERS[
@@ -1088,7 +1150,12 @@ class TheFittedClauses(Case):
                              row["width"])
             self.assertEqual(
                 [{"dropped": unit, "boundary": boundary,
-                  "relative_change": (boundary - base) / base}
+                  "change": {
+                      "kind": "relative",
+                      "value": (boundary - base) / base,
+                      "why_this_kind":
+                          "the base boundary is positive, so the move is "
+                          "reported as a fraction of it"}}
                  for unit, boundary in moved],
                 published["move_the_boundary"], row["width"])
             self.assertEqual(
@@ -1198,10 +1265,34 @@ class TheFittedClauses(Case):
             classification.declared_paths(state["vocabulary"]),
             {"burst.magnitude": adopted})
         self.assertTrue(block["resolves"])
+        # A REFERENCE, not a copy. Publishing the number again under the
+        # clause put one derived figure at two paths, and the second needed
+        # an exemption that reads as covering nothing while no cut is
+        # adopted -- so the branch could not be published at all.
+        self.assertEqual("burst.magnitude",
+                         block["boundary_from_fitted_clause"])
+        self.assertNotIn("boundary_at_width", block)
+        # And the reference RESOLVES: `classify` reaches the real boundary
+        # through it, so the branch is coherent rather than merely present.
+        declaration = {"families": [{"name": "burst", "clauses": [block],
+                                     "unresolved_clauses": []}],
+                       "fitted_clauses": [adopted]}
+        at_1s = next(r for r in fit["at_width"] if r["width"] == "1s")
         self.assertEqual(
-            {row["width"]: row["cut"]["boundary"]
-             for row in fit["at_width"] if row["cut"]["fitted"]},
-            block["boundary_at_width"])
+            at_1s["cut"]["boundary"],
+            classification._boundary_for(block, "1s", declaration))
+        # And a window at the boundary is named; one below it is not.
+        self.assertEqual(
+            "burst",
+            classification.classify(
+                {"bucket_seconds": 1,
+                 "peak_shape": {"peak_over_p99": at_1s["cut"]["boundary"]}},
+                declaration=declaration)["family"])
+        self.assertEqual(
+            "undecidable",
+            classification.classify(
+                {"bucket_seconds": 1, "peak_shape": {"peak_over_p99": 1.0}},
+                declaration=declaration)["family"])
 
     def test_neither_fitted_clause_publishes_a_boundary_to_judge_against(self):
         """A declined or unadopted cut reaches no consumer.
@@ -1383,7 +1474,8 @@ class Classifying(Case):
                     "resolution": "fitted", "reads": "series.{width}." + path,
                     "read_as": path, "reducer": "value",
                     "admits_when": relation, "resolves": True,
-                    "boundary_at_width": {"60s": boundary},
+                    "boundary_at_width": [{"width": "60s",
+                                           "boundary": boundary}],
                 }],
                 "unresolved_clauses": [],
             })
@@ -1449,6 +1541,10 @@ class Classifying(Case):
 
     def test_an_enforced_elsewhere_clause_needs_no_boundary(self):
         """It resolves, and `classify` does not look for a number for it."""
+        # The family also carries a clause that CAN bite. A family whose
+        # every clause is enforced upstream has nothing to compare and is now
+        # refused, so this fixture is the realistic shape: one enforced
+        # clause beside one that is judged.
         declaration = {"families": [{
             "name": "idle-to-active",
             "clauses": [{"clause": "quiet_is_measured_not_unobserved",
@@ -1458,11 +1554,50 @@ class Classifying(Case):
                          "read_as": "zero_bucket_fraction",
                          "reducer": "value",
                          "admits_when": "declared elsewhere",
+                         "resolves": True},
+                        {"clause": "quiet_depth", "role": classification.FLOOR,
+                         "resolution": "fitted",
+                         "reads": "series.{width}.zero_bucket_fraction",
+                         "read_as": "zero_bucket_fraction",
+                         "reducer": "value", "admits_when": ">=",
+                         "resolves": True,
+                         "boundary_at_width": [{"width": "60s",
+                                                "boundary": 0.5}]}],
+            "unresolved_clauses": []}]}
+        result = classification.classify(
+            {"bucket_seconds": 60, "zero_bucket_fraction": 0.9},
+            declaration=declaration)
+        self.assertEqual("idle-to-active", result["family"])
+        # The enforced clause contributed no comparison; the biting one did.
+        self.assertEqual({}, result["clauses_not_satisfied"])
+
+    def test_a_family_no_clause_of_which_can_bite_is_refused(self):
+        """It would match every window it is shown, silently.
+
+        `open_clauses` and `unsatisfied` are both empty for a family whose
+        every clause is `enforced_elsewhere`, so nothing stopped it being
+        named for an empty measured block. `two_sidedness_of` reports that
+        weakness; only this refuses it.
+        """
+        declaration = {"families": [{
+            "name": "ghost",
+            "clauses": [{"clause": "only", "role": classification.EXCLUDES,
+                         "resolution": "enforced_elsewhere",
+                         "reads": None, "read_as": None, "reducer": None,
+                         "admits_when": "declared elsewhere",
                          "resolves": True}],
             "unresolved_clauses": []}]}
-        result = classification.classify({"bucket_seconds": 60},
-                                         declaration=declaration)
-        self.assertEqual("idle-to-active", result["family"])
+        refuses(self,
+                lambda: classification.classify({"bucket_seconds": 60},
+                                                declaration=declaration),
+                "a_family_no_clause_of_which_can_bite")
+        # And a family with NO clauses at all, which is the same hazard.
+        empty = {"families": [{"name": "ghost", "clauses": [],
+                               "unresolved_clauses": []}]}
+        refuses(self,
+                lambda: classification.classify({"bucket_seconds": 60},
+                                                declaration=empty),
+                "a_family_no_clause_of_which_can_bite")
 
     def test_the_default_declaration_path_works(self):
         """`classify(measured)` with no declaration builds the registered one.
@@ -1577,6 +1712,36 @@ class UnsourcedNumbers(Case):
         self.assertTrue(
             any("tuning_sub_range.units is exempted" in e for e in errors),
             errors)
+
+    def test_an_exemption_over_a_label_covers_nothing(self):
+        """The branch `_covers_a_number` names and nothing reached.
+
+        Reachable, not hypothetical: `margin_over_the_next_largest` is an
+        exempt path whose published value is the STRING "unbounded" whenever
+        the next-largest gap is exactly zero.
+        """
+        registered = copy.deepcopy(Committed.state()["artifact"])
+        touched = 0
+        for fit in registered["fitted_clauses"]:
+            for row in fit["at_width"]:
+                row["cut"]["margin_over_the_next_largest"] = "unbounded"
+                touched += 1
+        self.assertTrue(touched)
+        errors = classification.check_no_unsourced_numbers(registered)
+        self.assertTrue(
+            any("margin_over_the_next_largest" in e and "covers nothing" in e
+                for e in errors), errors)
+
+    def test_an_exemption_over_a_list_of_labels_covers_nothing(self):
+        """The same hole one level out: a non-empty list holding no number."""
+        self.assertFalse(classification._covers_a_number(["a", "b"]))
+        self.assertFalse(classification._covers_a_number("a"))
+        self.assertFalse(classification._covers_a_number(None))
+        self.assertFalse(classification._covers_a_number(True))
+        # And the two that do count.
+        self.assertTrue(classification._covers_a_number([]))
+        self.assertTrue(classification._covers_a_number([1, "a"]))
+        self.assertTrue(classification._covers_a_number(2.5))
 
     def test_an_exemption_that_covers_nothing_is_refused(self):
         """The other half of the same hole: an open door with no value behind
@@ -1721,6 +1886,302 @@ class ImportedNotRestated(Case):
                          "or used and not declared")
 
 
+class ThePublishedRelation(Case):
+    """Every published side-of-the-boundary figure is the CLAUSE's own.
+
+    `fit_clause` took the `">="` default, so the artifact carried two
+    relations for one clause from two unconnected sources. Both fitted
+    clauses are floors, so every figure happened to be right.
+    """
+
+    def test_each_fitted_clause_publishes_its_own_relation(self):
+        artifact = Committed.state()["artifact"]
+        declared = {"%s.%s" % (family["name"], row["clause"]):
+                    row["admits_when"]
+                    for family in artifact["families"]
+                    for row in family["clauses"]}
+        for fit in artifact["fitted_clauses"]:
+            key = "%s.%s" % (fit["family"], fit["clause"])
+            self.assertIn(key, declared)
+            for row in fit["at_width"]:
+                self.assertEqual(declared[key], row["cut"]["admits_when"],
+                                 "%s at %s" % (key, row["width"]))
+                if "leave_one_out" in row:
+                    self.assertEqual(
+                        declared[key],
+                        row["leave_one_out"]["which_side_that_is"],
+                        "%s at %s" % (key, row["width"]))
+
+    def test_the_support_count_is_counted_on_the_declared_side(self):
+        """Recomputed with the clause's relation, not with a literal `>=`.
+
+        The two cases that read this count hardcoded `>=` in the test, so
+        they could not observe the relation either.
+        """
+        artifact = Committed.state()["artifact"]
+        relations = {">=": lambda v, b: v >= b, "<=": lambda v, b: v <= b}
+        for fit in artifact["fitted_clauses"]:
+            for row in fit["at_width"]:
+                if not row["cut"]["fitted"]:
+                    continue
+                relation = relations[row["cut"]["admits_when"]]
+                expected = sum(1 for w in row["windows"]
+                               if relation(w["value"],
+                                           row["cut"]["boundary"]))
+                self.assertEqual(expected, row["cut"]["admits"],
+                                 "%s.%s at %s" % (fit["family"],
+                                                  fit["clause"],
+                                                  row["width"]))
+
+    def test_flipping_a_clauses_relation_moves_the_published_side(self):
+        """The production path, not the helper signature.
+
+        `test_the_admitting_side_follows_the_clauses_own_relation` calls the
+        helpers with explicit arguments, which proves they honour the
+        parameter and says nothing about whether `fit_clause` supplies it.
+        """
+        extraction = Committed.state()["extraction"]
+        clause = dict(next(c for c in classification.CLAUSES
+                           if c["clause"] == "magnitude"))
+        self.assertEqual(">=", clause["admits_when"])
+        floor = classification.fit_clause(clause, extraction)
+        clause["admits_when"] = "<="
+        ceiling = classification.fit_clause(clause, extraction)
+        for a, b in zip(floor["at_width"], ceiling["at_width"]):
+            self.assertEqual(">=", a["cut"]["admits_when"])
+            self.assertEqual("<=", b["cut"]["admits_when"])
+            self.assertEqual("<=", b["leave_one_out"]["which_side_that_is"])
+            self.assertNotEqual(a["cut"]["admits"], b["cut"]["admits"],
+                                "%s: the two sides admit the same count, so "
+                                "this fixture cannot discriminate"
+                                % a["width"])
+
+    def test_the_cut_rule_does_not_claim_one_side(self):
+        """The headline sentence a reader quotes."""
+        rule = Committed.state()["artifact"]["cut_rule"]["rule"]
+        self.assertNotIn("at or above it", rule)
+        self.assertIn("CLAUSE", rule)
+        self.assertIn(classification.sentence(rule),
+                      Committed.state()["document"])
+
+
+class TwoSidedInSubstance(Case):
+    """The weaker failure the structural check cannot refuse.
+
+    `two_sidedness_of` was computed, written to the artifact and asserted by
+    nothing: flipping `rests_on_a_clause_that_can_bite` to a literal `True`
+    deleted every `limitation` sentence and the suite stayed green.
+    """
+
+    def family(self, name):
+        return next(f for f in Committed.state()["artifact"]["families"]
+                    if f["name"] == name)
+
+    def test_ramps_floor_rests_on_no_clause_that_can_bite(self):
+        row = self.family("ramp")["two_sidedness"]
+        self.assertFalse(
+            row[classification.FLOOR]["rests_on_a_clause_that_can_bite"])
+        self.assertIn("limitation", row[classification.FLOOR])
+        self.assertTrue(
+            row[classification.EXCLUDES]["rests_on_a_clause_that_can_bite"],
+            "ramp's other role must still bite, or this is the both-weak case")
+        self.assertFalse(row["both_roles_are_label_only"])
+
+    def test_the_declared_gaps_are_label_only_on_both_roles(self):
+        for name in ("saturation", "mixed-real"):
+            row = self.family(name)["two_sidedness"]
+            self.assertTrue(row["both_roles_are_label_only"], name)
+            for role in (classification.FLOOR, classification.EXCLUDES):
+                self.assertFalse(
+                    row[role]["rests_on_a_clause_that_can_bite"], name)
+                self.assertIn("two-sided by label alone",
+                              row[role]["limitation"], name)
+
+    def test_the_other_seven_families_have_a_biting_floor(self):
+        weak = {name for name in ("ramp", "saturation", "mixed-real")}
+        for family in Committed.state()["artifact"]["families"]:
+            if family["name"] in weak:
+                continue
+            row = family["two_sidedness"]
+            self.assertTrue(
+                row[classification.FLOOR]["rests_on_a_clause_that_can_bite"],
+                family["name"])
+            self.assertNotIn("limitation", row[classification.FLOOR])
+
+    def test_only_a_boundary_bearing_resolution_can_bite(self):
+        """A gap, an upstream enforcement and an inexpressible clause cannot.
+
+        Dropping the resolution filter made every clause count as biting and
+        the suite stayed green.
+        """
+        for resolution in classification.RESOLUTIONS:
+            clauses = [{"clause": "only", "role": classification.FLOOR,
+                        "resolution": resolution},
+                       {"clause": "other", "role": classification.EXCLUDES,
+                        "resolution": "awaits_record"}]
+            row = classification.two_sidedness_of("synthetic", clauses, "f")
+            expected = resolution in classification.BOUNDARY_BEARING_RESOLUTIONS
+            self.assertEqual(
+                expected,
+                row[classification.FLOOR]["rests_on_a_clause_that_can_bite"],
+                resolution)
+
+    def test_the_document_carries_every_limitation(self):
+        """Computing a value is not publishing it."""
+        document = Committed.state()["document"]
+        self.assertIn("## Two-sided by label, and not in substance", document)
+        found = 0
+        for family in Committed.state()["artifact"]["families"]:
+            for role in (classification.FLOOR, classification.EXCLUDES):
+                row = family["two_sidedness"][role]
+                if "limitation" in row:
+                    found += 1
+                    self.assertIn(row["limitation"], document,
+                                  "%s.%s" % (family["name"], role))
+        self.assertEqual(5, found,
+                         "ramp's floor plus both roles of the two declared "
+                         "gaps is five; the document table must carry each")
+
+
+class DeclaredBounds(Case):
+    """The declared lower/upper bounds, resolved against the records.
+
+    The check had no case at all: `run_cli(["--check"])` exercised it on an
+    artifact with no violation, which is "run a check and assert success" --
+    this project's recorded pitfall (2). Gutting the function to `return []`
+    left the whole suite green.
+    """
+
+    def test_the_committed_records_satisfy_every_declared_bound(self):
+        self.assertEqual(
+            [], classification.check_declared_bounds_resolve(
+                Committed.state()["extraction"]))
+
+    def test_the_correlation_bound_is_not_the_unit_interval(self):
+        """The correction this check was written to catch, read two ways."""
+        scale = classification.STATISTIC_SCALES[
+            "series.{width}.periodicity.lags"]
+        self.assertEqual(-1, scale["lower_bound"])
+        self.assertEqual(1, scale["upper_bound"])
+        # And the records are what make it so: tightening the floor to zero
+        # must produce errors, naming a real trace and a real value.
+        tightened = copy.deepcopy(classification.STATISTIC_SCALES)
+        tightened["series.{width}.periodicity.lags"]["lower_bound"] = 0
+        with mock.patch.object(classification, "STATISTIC_SCALES", tightened):
+            errors = classification.check_declared_bounds_resolve(
+                Committed.state()["extraction"])
+        self.assertTrue(errors, "no committed lag is negative, so the unit "
+                                "interval would have been a fine bound")
+        self.assertTrue(any("lower bound of 0" in e for e in errors), errors)
+
+    def test_a_violation_below_the_strongest_lag_is_still_caught(self):
+        """The bound holds for EVERY tested lag, not the reducer's winner.
+
+        `strongest_tested_autocorrelation` is a `max`, so resolving the bound
+        against its output checked one lag per window and a value below the
+        floor anywhere else passed clean. Every window today tests exactly one
+        of its three declared lags, which is the only reason the negatives
+        were visible at all.
+        """
+        extraction = copy.deepcopy(Committed.state()["extraction"])
+        planted = None
+        for trace_key in sorted(extraction):
+            for candidate in extraction[trace_key]["candidates"]:
+                measured = candidate.get("measured")
+                if not measured:
+                    continue
+                lags = (measured.get("periodicity") or {}).get("lags")
+                if not isinstance(lags, list) or not lags:
+                    continue
+                # A violating lag BELOW a larger tested one, so the window's
+                # own `max` stays comfortably inside the bound.
+                lags.append({"lag_seconds": 1, "tested": True,
+                             "autocorrelation": -7.5})
+                planted = trace_key
+                break
+            if planted:
+                break
+        self.assertIsNotNone(planted, "no committed window carries a lag list")
+        reducer = classification.REDUCERS[
+            "strongest_tested_autocorrelation"]["function"]
+        errors = classification.check_declared_bounds_resolve(extraction)
+        self.assertTrue(errors, "a tested lag of -7.5 passed the bound check")
+        self.assertTrue(any("-7.5" in e and planted in e for e in errors),
+                        errors)
+        # And the reducer itself still reports the strongest, so the
+        # violation really was invisible to it.
+        self.assertGreater(
+            reducer([{"tested": True, "autocorrelation": 0.5},
+                     {"tested": True, "autocorrelation": -7.5}]), 0)
+
+    def test_the_build_refuses_a_contradicted_bound(self):
+        """"Fails the build" is what the artifact says, so it must."""
+        tightened = copy.deepcopy(classification.STATISTIC_SCALES)
+        tightened["series.{width}.periodicity.lags"]["lower_bound"] = 0
+        state = Committed.state()
+        with mock.patch.object(classification, "STATISTIC_SCALES", tightened):
+            refuses(self,
+                    lambda: classification.build(state["vocabulary"],
+                                                 state["records"],
+                                                 state["extraction"]),
+                    "a_declared_bound_the_records_contradict")
+
+    def test_a_scale_no_fitted_clause_reads_is_refused(self):
+        """The declared-and-unchecked branch, which also had no case."""
+        extra = dict(classification.STATISTIC_SCALES)
+        extra["series.{width}.nobody_reads_this"] = {
+            "kind": "bounded_correlation", "gap_measured": "absolutely",
+            "bounds": "synthetic", "lower_bound": -1, "upper_bound": 1}
+        with mock.patch.object(classification, "STATISTIC_SCALES", extra):
+            errors = classification.check_declared_bounds_resolve(
+                Committed.state()["extraction"])
+        self.assertTrue(any("resolved against nothing" in e for e in errors),
+                        errors)
+
+    def test_the_negative_lag_census_is_counted_not_quoted(self):
+        """Three figures that used to be typed into a prose string.
+
+        `check_no_unsourced_numbers` walks numeric JSON values and never
+        numbers inside strings, so a figure written into prose was invisible
+        to it and would drift when Story 9.14 re-emits the census.
+        """
+        published = Committed.state()["artifact"]["negative_tested_lags"]
+        tested = negative = 0
+        lowest = None
+        for record in Committed.state()["extraction"].values():
+            for candidate in record["candidates"]:
+                measured = candidate.get("measured")
+                if not measured:
+                    continue
+                for row in (measured.get("periodicity") or {}).get("lags") \
+                        or []:
+                    if not row.get("tested"):
+                        continue
+                    value = row["autocorrelation"]
+                    tested += 1
+                    if value < 0:
+                        negative += 1
+                        lowest = value if lowest is None \
+                            else min(lowest, value)
+        self.assertEqual(tested, published["tested"])
+        self.assertEqual(negative, published["negative"])
+        self.assertEqual(lowest, published["lowest"])
+        self.assertGreater(negative, 0,
+                           "no committed lag is negative, so the bound "
+                           "correction has no evidence behind it")
+
+    def test_a_reducer_outside_the_registry_is_reported(self):
+        clauses = [dict(c) for c in classification.CLAUSES]
+        for clause in clauses:
+            if clause["resolution"] == "fitted":
+                clause["reducer"] = "not_a_declared_reducer"
+                break
+        with mock.patch.object(classification, "CLAUSES", clauses):
+            errors = classification.check_declared_bounds_resolve(
+                Committed.state()["extraction"])
+        self.assertTrue(any("closed registry" in e for e in errors), errors)
+
+
 class Ownership(Case):
     """Every gap is placed with a story, and the placement is graded."""
 
@@ -1797,6 +2258,20 @@ class Ownership(Case):
             self.assertIn(match.group(1), ids,
                           "%s is owned by Story 10.%s, which that spec does "
                           "not declare" % (row["record"], match.group(1)))
+            # And the story is about the right THING. The id alone would
+            # accept Story 10.1 (histogram resolution) or 10.10 (the
+            # timebase) as the ladder's owner, which is exactly the
+            # misassignment this case exists to catch.
+            title = re.search(
+                r'^- id: "%s"\n  title: (.+)$' % match.group(1), text, re.M)
+            self.assertTrue(title, match.group(1))
+            subject = title.group(1).strip().lower()
+            expected = ("capacity ladder" if "ladder" in row["record"]
+                        else "delay distribution")
+            self.assertIn(
+                expected, subject,
+                "%s is owned by Story 10.%s %r, whose subject is not %r"
+                % (row["record"], match.group(1), title.group(1), expected))
 
     def test_the_ad_29_step_is_the_specs_and_not_the_imported_strings(self):
         """The imported record string misattributes the delay record.
@@ -1817,6 +2292,99 @@ class Ownership(Case):
             "step 6",
             delay["inherited_attribution_is_wrong_and_is_not_corrected_here"])
         self.assertIn("Story 10.9", delay["owner_story"])
+
+    def test_the_unassigned_owner_says_so_and_is_not_a_fake_story(self):
+        """The one owner that names nobody, asserted to name nobody.
+
+        `test_each_owner_story_exists_in_the_calibration_spec` iterates the
+        awaited records only, so the unexpressible half passed ungraded by
+        the very case written to catch an owner naming a story that does not
+        exist.
+        """
+        for row in self.owners()["unexpressible_statistics"]:
+            owner = row["owner_story"]
+            self.assertNotRegex(
+                owner, r"Story \d+\.\d+",
+                "%s names a story; if it has an owner, grade it against that "
+                "spec's story list like the awaited records are"
+                % row["statistic_needed"])
+            self.assertIn("unassigned", owner.lower(),
+                          row["statistic_needed"])
+            # And it says why it is unassigned rather than merely that it is.
+            self.assertIn("migration", owner.lower(),
+                          row["statistic_needed"])
+
+    def test_the_block_does_not_claim_every_gap_has_a_story(self):
+        """It did, while one owner field read "unassigned"."""
+        why = self.owners()["why_this_block_exists"]
+        self.assertNotIn("is placed with a story here", why)
+        self.assertIn("unassigned", why.lower())
+
+    def test_a_record_nobody_awaits_fails_the_build(self):
+        """The reverse direction for the awaited half.
+
+        Only the unexpressible registry had it, while the artifact and the
+        README both claimed "both directions".
+        """
+        owners = dict(classification.AWAITED_RECORD_OWNERS)
+        owners["a record no clause awaits"] = dict(
+            next(iter(classification.AWAITED_RECORD_OWNERS.values())))
+        state = Committed.state()
+        with mock.patch.object(classification, "AWAITED_RECORD_OWNERS",
+                               owners):
+            refusal = refuses(
+                self,
+                lambda: classification.build(state["vocabulary"],
+                                             state["records"],
+                                             state["extraction"]),
+                "the_clause_declaration_is_inconsistent")
+        self.assertIn("no clause awaits it", refusal.message)
+
+    def test_a_record_with_no_declared_field_fails_the_build(self):
+        """It used to die with a bare KeyError naming only the record."""
+        fields = {k: v for k, v in classification.RECORD_FIELDS.items()
+                  if k != classification.DELAY_RECORD}
+        state = Committed.state()
+        with mock.patch.object(classification, "RECORD_FIELDS", fields):
+            refusal = refuses(
+                self,
+                lambda: classification.build(state["vocabulary"],
+                                             state["records"],
+                                             state["extraction"]),
+                "the_clause_declaration_is_inconsistent")
+        self.assertIn("RECORD_FIELDS declares no field", refusal.message)
+
+    def test_the_awaited_field_is_not_a_copy_of_its_own_statistic(self):
+        """The defect `RECORD_FIELDS` was introduced to fix.
+
+        The only case that touched `awaits_field` rebuilt the block from its
+        OWN published values and compared, so the two agreed by construction
+        whatever the field said.
+        """
+        for family in Committed.state()["artifact"]["families"]:
+            for row in family["clauses"]:
+                block = row.get("threshold")
+                if not block:
+                    continue
+                self.assertNotEqual(
+                    block["awaits_field"], block["awaits_statistic"],
+                    "%s.%s awaits one quantity under two keys"
+                    % (family["name"], row["clause"]))
+                self.assertEqual(
+                    classification.RECORD_FIELDS[block["awaits_record"]],
+                    block["awaits_field"],
+                    "%s.%s" % (family["name"], row["clause"]))
+        # The two records must declare DIFFERENT fields, or transposing them
+        # would be invisible.
+        values = list(classification.RECORD_FIELDS.values())
+        self.assertEqual(len(values), len(set(values)))
+
+    def test_the_ladder_field_is_the_wording_the_criteria_use(self):
+        """Held to `criteria.py`'s own, the way the record string is."""
+        field = classification.RECORD_FIELDS[classification.LADDER_RECORD]
+        self.assertIn(field, read(os.path.join(HERE, "criteria.py")),
+                      "the ladder's field wording is not `criteria.py`'s, so "
+                      "the two declarations of one record have forked")
 
     def test_neither_record_is_owed_by_this_epic(self):
         for row in self.owners()["awaited_records"]:
