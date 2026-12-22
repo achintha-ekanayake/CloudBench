@@ -19,6 +19,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"syscall"
 	"time"
 
+	"cloudbench/internal/metricsmw"
 	"cloudbench/internal/scaleout"
 	"cloudbench/internal/warmjudge"
 )
@@ -114,6 +116,25 @@ func run(args []string) error {
 		if replicas < 0 {
 			return fmt.Errorf("--scale-to %d must be >= 0", replicas)
 		}
+	}
+
+	// A baseline that CLAIMS to be a measurement is verified against the
+	// calibration records it names, here, where those records live. Validate
+	// checks the block's shape and nothing more: a complete-looking block
+	// proves nothing, and this is the check that resolves the run ids and
+	// recomputes the sample count rather than trusting them.
+	//
+	// Placed after the flag validation above and before any cluster call,
+	// deliberately. A records file that cannot be found IS a real refusal,
+	// but it must not mask a typo in --interval or --scale-to, which the
+	// caller can fix without ever reaching the calibration records -- the
+	// same reason validateValidity runs last inside Thresholds.Validate.
+	//
+	// A baseline declaring itself invalid is not verified, because it makes
+	// no claim -- so this is inert for every threshold file shipped today and
+	// becomes load-bearing the moment Story 10.4 stamps one valid.
+	if err := verifyBaselineEvidence(thresholds, *thresholdsPath); err != nil {
+		return fmt.Errorf("thresholds %q: %w", *thresholdsPath, err)
 	}
 
 	// Installed before any slow work, so an interrupt is observable from
@@ -223,4 +244,67 @@ func createOutput(dir, name string) (*os.File, error) {
 		return nil, fmt.Errorf("create %q: %w", path, err)
 	}
 	return f, nil
+}
+
+// verifyBaselineEvidence checks a valid baseline against the registered
+// calibration record and the runs it names. The record is found beside the
+// threshold file -- both live under calibration/ -- so a file moved away from
+// its records is refused rather than silently unverified.
+func verifyBaselineEvidence(th warmjudge.Thresholds, thresholdsPath string) error {
+	b := th.WarmBaseline
+	if b == nil || b.P95LatencyMsValid == nil || !*b.P95LatencyMsValid {
+		return nil
+	}
+	calDir := filepath.Dir(filepath.Dir(thresholdsPath))
+	recordPath := filepath.Join(calDir, "records.json")
+	raw, err := os.ReadFile(recordPath)
+	if err != nil {
+		return fmt.Errorf("this baseline claims to be a measurement, and the registered calibration record it must be verified against could not be read at %s: %w. A claim nothing was compared to is refused rather than accepted", recordPath, err)
+	}
+	var rec struct {
+		Registration struct {
+			ContentSHA256 string `json:"content_sha256"`
+		} `json:"registration"`
+		ReferenceLoad struct {
+			PerPodRate   float64 `json:"value_per_pod_requests_per_second"`
+			ConditionSet struct {
+				CPULimit    string `json:"cpu_limit"`
+				MemoryLimit string `json:"memory_limit"`
+			} `json:"condition_set"`
+		} `json:"reference_load"`
+		Selection struct {
+			Rule struct {
+				Fraction float64 `json:"fraction"`
+			} `json:"rule"`
+			Gate struct {
+				Band struct {
+					Resolved bool `json:"resolved"`
+				} `json:"band"`
+			} `json:"gate"`
+			TuningRunBar struct {
+				Barred []string `json:"barred_run_ids"`
+			} `json:"tuning_run_bar"`
+		} `json:"steady_state_selection"`
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return fmt.Errorf("the registered calibration record at %s is unreadable: %w", recordPath, err)
+	}
+	// Every field the verifier needs comes from the record, and a shape
+	// change that silently decoded to a zero value would turn into a
+	// misleading blanket refusal naming the wrong cause. So the three that
+	// cannot legitimately be zero are checked here, where the path is named.
+	if rec.Registration.ContentSHA256 == "" || rec.ReferenceLoad.PerPodRate <= 0 ||
+		rec.Selection.Rule.Fraction <= 0 || rec.ReferenceLoad.ConditionSet.CPULimit == "" {
+		return fmt.Errorf("the registered calibration record at %s did not yield the fields a baseline is verified against (content hash, reference load, selection fraction, condition set). Its shape has changed: regenerate it with calibration/records.py and re-check this reader", recordPath)
+	}
+	return th.VerifyEvidence(warmjudge.EvidenceContext{
+		RegisteredRecordSHA256: rec.Registration.ContentSHA256,
+		HistogramBucketsSHA256: metricsmw.BucketBoundariesSHA256(),
+		RatifiedPerPodRate:     rec.ReferenceLoad.PerPodRate,
+		BarredTuningRuns:       rec.Selection.TuningRunBar.Barred,
+		SelectionFraction:      rec.Selection.Rule.Fraction,
+		SteadinessBandResolved: rec.Selection.Gate.Band.Resolved,
+		RatifiedCPULimit:       rec.ReferenceLoad.ConditionSet.CPULimit,
+		RatifiedMemoryLimit:    rec.ReferenceLoad.ConditionSet.MemoryLimit,
+	}, warmjudge.DirRunResolver{Root: filepath.Join(calDir, "runs")})
 }

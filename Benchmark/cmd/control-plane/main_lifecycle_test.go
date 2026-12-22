@@ -445,6 +445,20 @@ warmBaseline:
   servedRatePerCPU: 3505.2
   recordedFrom: "fixture"
   recordedAtPerPodRate: 200
+  validity:
+    evidence:
+      runs: ["fixture-r2", "fixture-r3"]
+      sampleCount: 192
+      selectionRuleSha256: "fixture-rule"
+      steadinessState: "PASS"
+    measuredUnder:
+      histogramBucketsSha256: "fixture-buckets"
+      cpuLimit: "250m"
+      memoryLimit: "256Mi"
+      perPodRate: 200
+      imageDigest: "sha256:fixture"
+      referenceLoadSha256: "fixture-ref"
+
 `
 
 // TestRunLifecycle_ResetDispatchRejectsUnknownFlag confirms "reset" is

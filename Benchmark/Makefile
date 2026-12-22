@@ -205,7 +205,9 @@ test-race: ## Run the Go tests under -race
 
 check-calibration: ## Test the calibration tools (which runs are measurements)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }; \
-	cd calibration && python3 test_calibration.py
+	cd calibration && python3 test_calibration.py && python3 test_records.py && \
+	python3 records.py && \
+	for f in thresholds/*.yaml; do python3 records.py --verify-baseline "$$f" >/dev/null || exit 1; done
 
 check-trace-replay: ## Test the trace-replay tools (which figures may be quoted)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-trace-replay: python3 not found, SKIPPED (the trace-replay tools are unverified in this run)"; exit 0; }; \
