@@ -25,6 +25,22 @@
 # warm detection here rests on servedRatePerCPU alone, and finer buckets
 # would be an AD-4 change to internal/metricsmw, outside this story.
 #
+# SUPERSEDED 2026-12-22 -- THE p95LatencyMs BELOW IS INVALID AND IS NOT TO BE
+# USED, QUOTED OR CARRIED FORWARD (Story 10.2, spec-calibration-records).
+# The AD-4 change this caveat said was "outside this story" landed as Story
+# 10.1: internal/metricsmw and all three ported runtimes now carry boundaries
+# down to 0.05ms, and the measured p95 on the Go catalog at this same 200 req/s
+# is 0.4617ms -- so the figure below is not merely unresolved, it is high by
+# roughly an order of magnitude. It is left in place for ONE reason: warmjudge
+# refuses a file whose warmBaseline.p95LatencyMs is <= 0, so removing or
+# zeroing it would make this file unloadable. It has NOT been re-stamped,
+# because the retained runs recorded only the interpolated p95 and resolution
+# lost at WRITE time cannot be recovered at read time by any replay -- a fresh
+# run under the new boundaries is the only way to obtain a real figure, and
+# that run is Story 10.4's, not this one's. Treat the latency half of any
+# verdict judged with this file as carrying no information. servedRatePerCPU
+# below is unaffected: it was never read from the histogram.
+#
 # NOTE ON THIS RUNTIME. A warm JVM at 200 req/s is as CPU-efficient as
 # the Go original (3529 against 3505 served-rate-per-CPU), so the figure
 # below is NOT a slow runtime's baseline -- it is the warm target a cold
@@ -121,6 +137,16 @@ latencyEpsilon: 0.05
 ratePerCPUEpsilon: 0.05
 warmBaseline:
   p95LatencyMs: 4.7598
+  # p95LatencyMsValid -- false. The figure above is the pre-Story-10.1
+  # histogram artifact (see the SUPERSEDED block in the header) and is
+  # NOT a latency measurement at the resolution metricsmw now carries.
+  # Declaring it false makes warmjudge refuse to reach an authoritative
+  # warm verdict against it, instead of passing the latency half
+  # untested. A run that needs a judgeable verdict must reach
+  # AuthorityMedian -- two live warm pods, which is what scaling 2 -> 3
+  # already arranges -- or wait for Story 10.4 to re-measure this
+  # baseline under the new boundaries.
+  p95LatencyMsValid: false
   servedRatePerCPU: 3529.0
   recordedFrom: "20261027T183226Z-java-bootstrap-r2 + 20261027T190124Z-java-bootstrap-r3 (pooled steady tails; java catalog, image sha256:d6bf283401c0, 200 req/s, 250m)"
   # recordedAtPerPodRate -- the per-pod offered rate the two figures above

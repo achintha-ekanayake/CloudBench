@@ -16,6 +16,7 @@ import (
 func validThresholds(t *testing.T) Thresholds {
 	t.Helper()
 	latency, rate := 0.2, 0.2
+	valid := true
 	return Thresholds{
 		Window:            "10s",
 		WarmSustainedFor:  "1s",
@@ -23,6 +24,7 @@ func validThresholds(t *testing.T) Thresholds {
 		RatePerCPUEpsilon: &rate,
 		WarmBaseline: &Baseline{
 			P95LatencyMs:         10,
+			P95LatencyMsValid:    &valid,
 			ServedRatePerCPU:     100,
 			RecordedFrom:         "fixture",
 			RecordedAtPerPodRate: 200,
@@ -130,6 +132,109 @@ func TestLoad_RejectsMissingFile(t *testing.T) {
 	}
 }
 
+// An invalid latency baseline must not produce an authoritative warm verdict.
+// These cases pin the WHOLE behaviour, not just that a flag is read: the
+// refusal has to deny warmth, deny the streak that leads to it, survive
+// repetition, and -- critically -- stop applying as soon as a real reference
+// exists. Before Story 10.2 the stale 4.75ms artifact passed the latency half
+// of every verdict untested, so a case that merely asserted "not warm" would
+// have passed against the old code too for the wrong reason.
+func TestJudge_RefusesAnAuthoritativeVerdictOnAnInvalidLatencyBaseline(t *testing.T) {
+	th := validThresholds(t)
+	invalid := false
+	th.WarmBaseline.P95LatencyMsValid = &invalid
+	// A sample that WOULD be warm against this baseline on both halves, so
+	// the refusal is doing the work rather than the sample failing anyway.
+	good := Sample{P95LatencyMs: 1, ServedRatePerCPU: 1000}
+
+	j := New(th, 1)
+	v := j.Judge(map[string]Sample{"pod-a": good})["pod-a"]
+
+	if v.Authority != AuthorityRefused {
+		t.Fatalf("Authority = %q, want %q", v.Authority, AuthorityRefused)
+	}
+	if v.Stage == warmup.StageWarm {
+		t.Fatal("a pod was latched warm against a baseline declared invalid")
+	}
+	if v.WarmStreak != 0 {
+		t.Fatalf("WarmStreak = %d, want 0: a refused round must not count toward a latch", v.WarmStreak)
+	}
+	if v.RefP95LatencyMs != 0 {
+		t.Fatalf("RefP95LatencyMs = %v, want 0: there is no latency reference to report", v.RefP95LatencyMs)
+	}
+	// The rate reference IS still valid and is reported, so a reader can see
+	// which half was missing rather than reading two zeros as a scrape failure.
+	if v.RefServedRatePerCPU != th.WarmBaseline.ServedRatePerCPU {
+		t.Fatalf("RefServedRatePerCPU = %v, want the baseline's %v", v.RefServedRatePerCPU, th.WarmBaseline.ServedRatePerCPU)
+	}
+
+	// Repetition must not wear the refusal down.
+	for round := 0; round < 10; round++ {
+		if got := j.Judge(map[string]Sample{"pod-a": good})["pod-a"]; got.Stage == warmup.StageWarm {
+			t.Fatalf("round %d latched warm under a refused authority", round+2)
+		}
+	}
+}
+
+// An UNDECLARED validity must refuse too, and must not panic. Judge is
+// reachable without Validate() -- internal/scaleoutreport's fixtures build
+// Thresholds directly -- so nil has to behave like false rather than like
+// true or like a crash. A nil dereference here is how this case was found.
+func TestJudge_AnUndeclaredLatencyValidityRefusesRatherThanGrants(t *testing.T) {
+	th := validThresholds(t)
+	th.WarmBaseline.P95LatencyMsValid = nil
+
+	j := New(th, 1)
+	v := j.Judge(map[string]Sample{"pod-a": {P95LatencyMs: 1, ServedRatePerCPU: 1000}})["pod-a"]
+
+	if v.Authority != AuthorityRefused {
+		t.Fatalf("Authority = %q, want %q: an undeclared validity must never grant authority", v.Authority, AuthorityRefused)
+	}
+	if v.Stage == warmup.StageWarm {
+		t.Fatal("a pod was latched warm against a baseline that never declared its p95 valid")
+	}
+}
+
+// The same thresholds must become judgeable the moment a real reference
+// exists. This is the procedure a calibration run under an invalid baseline
+// has to follow, so it is pinned rather than described: seed two live warm
+// pods, reach AuthorityMedian, and the stale baseline never governs.
+func TestJudge_AnInvalidBaselineStopsMatteringOnceTheMedianGoverns(t *testing.T) {
+	th := validThresholds(t)
+	invalid := false
+	th.WarmBaseline.P95LatencyMsValid = &invalid
+
+	j := New(th, 1)
+	j.SeedPreWindowWarm("warm-1", "warm-2")
+	samples := map[string]Sample{
+		"warm-1":   {P95LatencyMs: 10, ServedRatePerCPU: 100},
+		"warm-2":   {P95LatencyMs: 10, ServedRatePerCPU: 100},
+		"newcomer": {P95LatencyMs: 10, ServedRatePerCPU: 100},
+	}
+	v := j.Judge(samples)["newcomer"]
+
+	if v.Authority != AuthorityMedian {
+		t.Fatalf("Authority = %q, want %q: two live warm pods are a reference the stale baseline cannot veto", v.Authority, AuthorityMedian)
+	}
+	if v.Stage != warmup.StageWarm {
+		t.Fatalf("Stage = %q, want warm: the newcomer matches the live median on both halves", v.Stage)
+	}
+}
+
+// Absence is refused rather than assumed valid. This is the case that stops
+// the whole mechanism from being bypassed by simply not writing the field.
+func TestValidate_RequiresTheLatencyValidityDeclaration(t *testing.T) {
+	th := validThresholds(t)
+	th.WarmBaseline.P95LatencyMsValid = nil
+	err := th.Validate()
+	if err == nil {
+		t.Fatal("Validate() accepted a baseline that does not declare whether its p95 is valid")
+	}
+	if !strings.Contains(err.Error(), "p95LatencyMsValid is required") {
+		t.Fatalf("Validate() = %v, want it to name the missing declaration", err)
+	}
+}
+
 func TestLoad_ReadsACompleteArtifact(t *testing.T) {
 	path := writeArtifact(t, `window: 10s
 latencyEpsilon: 0.15
@@ -137,6 +242,7 @@ ratePerCPUEpsilon: 0.15
 warmSustainedFor: 30s
 warmBaseline:
   p95LatencyMs: 12.0
+  p95LatencyMsValid: true
   servedRatePerCPU: 40.0
   recordedFrom: "run-2026-10-27-catalog-go"
   recordedAtPerPodRate: 200

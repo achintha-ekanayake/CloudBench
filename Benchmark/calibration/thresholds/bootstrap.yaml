@@ -39,6 +39,14 @@ latencyEpsilon: 0.0
 ratePerCPUEpsilon: 0.0
 warmBaseline:
   p95LatencyMs: 0.000001
+  # p95LatencyMsValid -- false. This file's baseline is a deliberately
+  # unmatchable sentinel, not a measurement, so the latency half of any
+  # verdict judged with it was never meant to carry information. Declaring
+  # it false makes warmjudge REFUSE an authoritative verdict rather than
+  # emit an inert one, which is what this file's README already promised
+  # in prose: "every verdict it emits is inert and meaningless by
+  # construction". The promise is now enforced instead of documented.
+  p95LatencyMsValid: false
   servedRatePerCPU: 1000000000.0
   recordedFrom: "none -- bootstrap sentinel, not a measurement (Story 7)"
   # recordedAtPerPodRate -- 200 req/s, the single-pod offered rate every

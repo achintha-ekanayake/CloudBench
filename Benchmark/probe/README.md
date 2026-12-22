@@ -295,6 +295,23 @@ rendered in, so the PDF path is unverified.**
    means "no pod's p95 left the first bucket", not "the SLO was met
    comfortably". Finer buckets would be an AD-4 change.
 
+   **AMENDED 2026-12-22 (Story 10.2, `spec-calibration-records`). The AD-4
+   change landed as Story 10.1 and this paragraph's premise no longer holds
+   for new runs, but the figures recorded in `runs/` are unchanged and still
+   have to be read under it.** The boundaries now reach 0.05ms and a warm Go
+   pod's measured p95 at the ratified 200 req/s is 0.4617ms. For the retained
+   matrix that means a clean split, and the split is the useful part:
+   `worst_pod_p95_ms` values sitting at ~4.75 (the matrix carries
+   4.750000000000001, 4.750678765361531 and 4.750000000000001) are the
+   **interpolation artifact and carry no latency information**, while a value
+   materially above 5ms — such as the 164.05ms arm quoted earlier in this
+   document — was **always a real measurement**, because it left the first
+   bucket. That rule is general: across every record in this repository, a
+   figure at or near 4.75 is an artifact and a figure well above 5ms is not.
+   The three artifact values are **not** re-stamped here: the probe stored
+   only the derived p95, so a real figure needs a fresh run under the new
+   boundaries, and that run is not this story's.
+
    The declared `error_rate_max` has **no counterpart here**: the recorder
    scrapes `cloudbench_requests_served_total` and not the offered counter,
    so a per-pod error rate is not derivable from the retained series. The

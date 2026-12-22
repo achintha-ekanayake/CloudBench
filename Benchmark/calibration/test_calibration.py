@@ -17,6 +17,7 @@ about a second, because the measurements are already on disk.
 """
 import importlib.util
 import os
+import re
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -259,6 +260,112 @@ class TheServedLoadFloorIsPinned(unittest.TestCase):
 
     def test_just_above_the_floor_passes(self):
         self.assertEqual(self._served_load_level(0.51), "PASS")
+
+
+class HistogramBucketsAgreeAcrossEveryRuntime(unittest.TestCase):
+    """The four runtimes must declare ONE set of bucket boundaries, and
+    conformance.sh's contract check must pin that same set.
+
+    Why this exists: Story 10.1 changed `internal/metricsmw`'s boundaries and
+    left the three ported runtimes on the old eleven defaults. Nothing caught
+    it. `conformance.sh` DOES assert the contract, but it is a manual script
+    run against a live image and is not in `make verify`, and the Go catalog is
+    the oracle the ports are checked against -- so the oracle silently stopped
+    satisfying the contract it defines. CAP-8 compares the four runtimes at one
+    offered rate; a p95 computed from different boundaries is not a comparison.
+
+    This is a STATIC check against the four source files, so it runs in the
+    gate with no cluster and no images.
+    """
+
+    #: (label, path relative to the repo's Benchmark/, regex capturing the list body)
+    SOURCES = (
+        ("go/internal/metricsmw",
+         "internal/metricsmw/metricsmw.go",
+         r"Buckets:\s*\[\]float64\{(.*?)\}"),
+        ("java/catalog-java",
+         "calibration/catalog-java/src/main/java/cloudbench/calibration/catalog/Contract.java",
+         r"double\[\]\s+BUCKETS\s*=\s*\{(.*?)\}"),
+        ("node/catalog-node",
+         "calibration/catalog-node/index.js",
+         r"BUCKETS\s*=\s*\[(.*?)\]"),
+        ("python/catalog-python",
+         "calibration/catalog-python/app.py",
+         r"BUCKETS\s*=\s*\((.*?)\)"),
+    )
+
+    @staticmethod
+    def _numbers(body):
+        """Every numeric literal in a list body, comments stripped, as floats."""
+        # Strip // and # line comments so a commented-out boundary cannot count.
+        lines = []
+        for line in body.split("\n"):
+            line = re.split(r"//|#", line, maxsplit=1)[0]
+            lines.append(line)
+        text = " ".join(lines)
+        return [float(tok) for tok in re.findall(r"[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?", text)]
+
+    def _declared(self):
+        benchmark = os.path.dirname(HERE)
+        found = {}
+        for label, rel, pattern in self.SOURCES:
+            path = os.path.join(benchmark, rel)
+            self.assertTrue(
+                os.path.exists(path),
+                "%s does not exist at %s -- this guard names the file that "
+                "declares each runtime's boundaries, so a move has to update "
+                "the guard rather than silently drop a runtime from it"
+                % (label, path))
+            with open(path, encoding="utf-8") as handle:
+                source = handle.read()
+            match = re.search(pattern, source, re.DOTALL)
+            self.assertIsNotNone(
+                match,
+                "%s: no bucket list matched %r in %s. The declaration moved or "
+                "was renamed; fix this guard rather than deleting the case, or "
+                "the runtime stops being compared at all."
+                % (label, pattern, rel))
+            numbers = self._numbers(match.group(1))
+            self.assertTrue(numbers, "%s: matched an EMPTY bucket list" % label)
+            found[label] = numbers
+        return found
+
+    def test_all_four_runtimes_declare_the_same_boundaries(self):
+        found = self._declared()
+        oracle_label = "go/internal/metricsmw"
+        oracle = found[oracle_label]
+        for label, numbers in sorted(found.items()):
+            if label == oracle_label:
+                continue
+            self.assertEqual(
+                numbers, oracle,
+                "%s declares %d boundaries and %s declares %d; they must be "
+                "identical because CAP-8 compares the runtimes at one offered "
+                "rate and a p95 read from different boundaries is not a "
+                "comparison. %s is the oracle the ports are graded against "
+                "(calibration/README.md), so a change there has to land in all "
+                "four files and in conformance.sh's EXPECTED_BUCKETS together."
+                % (label, len(numbers), oracle_label, len(oracle), oracle_label))
+
+    def test_conformance_sh_pins_the_boundaries_the_code_declares(self):
+        """The shipped contract check must agree with the code, normalised the
+        way conformance.sh itself normalises (awk %g, sort -u, space-joined)."""
+        oracle = self._declared()["go/internal/metricsmw"]
+        rendered = sorted(set(["+Inf"] + ["%g" % value for value in oracle]))
+        expected = " ".join(rendered)
+
+        path = os.path.join(HERE, "conformance.sh")
+        with open(path, encoding="utf-8") as handle:
+            script = handle.read()
+        match = re.search(r'EXPECTED_BUCKETS="([^"]*)"', script)
+        self.assertIsNotNone(match, "conformance.sh declares no EXPECTED_BUCKETS")
+        self.assertEqual(
+            match.group(1), expected,
+            "conformance.sh's EXPECTED_BUCKETS does not match what the code "
+            "declares. That script is the contract check every ported image is "
+            "graded by, and the Go catalog is the oracle -- so a stale value "
+            "here means either the oracle fails its own contract or a port "
+            "passes while disagreeing with it. Both happened after Story 10.1.")
 
 
 if __name__ == "__main__":

@@ -368,6 +368,20 @@ func validate(opts Options) (window time.Duration, sustainedRounds int, err erro
 	if err := opts.Thresholds.Validate(); err != nil {
 		return 0, 0, fmt.Errorf("reset: thresholds: %w", err)
 	}
+	// Refuse EARLY and say why. A reset begins with no warm pods, so its
+	// first rounds can only reach AuthorityBaseline (warmjudge's
+	// MinWarmPodsForMedian doc names "an episode reset" as one of the cases
+	// the fallback exists for). When the baseline declares its latency
+	// figure invalid, warmjudge answers AuthorityRefused and no pod ever
+	// latches -- so without this check the operator sees a timeout and a
+	// pod that "never warmed", with nothing anywhere naming the cause.
+	// Failing here converts a confusing timeout into a stated reason; it
+	// does not change whether the reset could have succeeded.
+	if v := opts.Thresholds.WarmBaseline.P95LatencyMsValid; v == nil || !*v {
+		return 0, 0, fmt.Errorf(
+			"reset: this thresholds file declares warmBaseline.p95LatencyMsValid=false (or omits it), so its p95 of %gms is not a latency measurement at the histogram's current resolution. A reset starts with no warm pods and therefore depends on the single-pod baseline fallback, which warmjudge now refuses rather than passing the latency half untested -- no pod would ever latch and this call could only time out. There is no flag to override it: re-measure the baseline under the ratified 200 req/s reference load (Story 10.4 of spec-calibration-records) and set p95LatencyMsValid=true for THIS runtime, or run against a thresholds file that already carries a re-measured baseline",
+			opts.Thresholds.WarmBaseline.P95LatencyMs)
+	}
 	window, err = opts.Thresholds.WindowDuration()
 	if err != nil {
 		return 0, 0, err

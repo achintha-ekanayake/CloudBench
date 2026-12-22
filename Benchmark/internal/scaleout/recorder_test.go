@@ -90,6 +90,7 @@ func (f *fakeCluster) Scrape(_ context.Context, pod PodState) Scrape {
 func thresholds(t *testing.T) warmjudge.Thresholds {
 	t.Helper()
 	eps := 0.2
+	baselineValid := true
 	th := warmjudge.Thresholds{
 		Window:            "10s",
 		WarmSustainedFor:  "1s",
@@ -97,6 +98,7 @@ func thresholds(t *testing.T) warmjudge.Thresholds {
 		RatePerCPUEpsilon: &eps,
 		WarmBaseline: &warmjudge.Baseline{
 			P95LatencyMs:         20,
+			P95LatencyMsValid:    &baselineValid,
 			ServedRatePerCPU:     50,
 			RecordedFrom:         "fixture",
 			RecordedAtPerPodRate: 200,

@@ -37,6 +37,20 @@ import (
 const (
 	AuthorityMedian   = "median-warm-pod"
 	AuthorityBaseline = "supplied-baseline"
+	// AuthorityRefused is recorded when the only available reference would
+	// be a supplied baseline whose latency figure is declared invalid. No
+	// pod is newly latched warm under it. This exists because an invalid
+	// p95 baseline does not make a verdict WRONG so much as make it a
+	// FICTION: isWarm requires both halves, and a baseline of 4.75ms --
+	// the interpolation artifact every shipped threshold file carried
+	// before Story 10.1 -- passes anything at or below 4.9875ms against a
+	// real p95 near 0.46ms. The latency half was therefore satisfied
+	// without being tested, while the verdict still claimed to have tested
+	// it. Refusing is the only honest option: judging on the rate half
+	// alone would be a different criterion than the one AD-24 declares,
+	// and silently narrowing a criterion is how a measurement becomes a
+	// claim nobody can audit.
+	AuthorityRefused = "refused-invalid-latency-baseline"
 )
 
 // MinWarmPodsForMedian is AD-24's base case, stated as a constant because
@@ -60,9 +74,18 @@ const MinWarmPodsForMedian = 2
 // unknown is an invented number, and CAP-8 requires every preset to name
 // its runs.
 type Baseline struct {
-	P95LatencyMs     float64 `json:"p95LatencyMs"`
-	ServedRatePerCPU float64 `json:"servedRatePerCPU"`
-	RecordedFrom     string  `json:"recordedFrom"`
+	P95LatencyMs float64 `json:"p95LatencyMs"`
+	// P95LatencyMsValid declares whether P95LatencyMs is a real measurement
+	// at the resolution the histogram now carries. It is REQUIRED and has
+	// no default, like the two epsilons: a file that omits it is refused
+	// rather than assumed valid, because the failure this field exists to
+	// stop is precisely a stale figure being trusted by default. Set false
+	// where the figure is the pre-Story-10.1 bucket artifact; the figure
+	// itself is kept because this struct refuses a non-positive one, and
+	// the comment in each threshold file says why it may not be quoted.
+	P95LatencyMsValid *bool   `json:"p95LatencyMsValid"`
+	ServedRatePerCPU  float64 `json:"servedRatePerCPU"`
+	RecordedFrom      string  `json:"recordedFrom"`
 	// RecordedAtPerPodRate is the per-pod offered request rate the two
 	// figures above were measured at, in req/s.
 	//
@@ -158,6 +181,9 @@ func (t Thresholds) Validate() error {
 	}
 	if t.WarmBaseline.P95LatencyMs <= 0 {
 		return fmt.Errorf("warmBaseline.p95LatencyMs %v must be > 0", t.WarmBaseline.P95LatencyMs)
+	}
+	if t.WarmBaseline.P95LatencyMsValid == nil {
+		return errors.New("warmBaseline.p95LatencyMsValid is required (there is no default: it declares whether p95LatencyMs is a real measurement at the histogram's current resolution, and defaulting it to true is exactly how the pre-Story-10.1 bucket artifact came to satisfy the latency half of every warm verdict without being tested)")
 	}
 	if t.WarmBaseline.ServedRatePerCPU <= 0 {
 		return fmt.Errorf("warmBaseline.servedRatePerCPU %v must be > 0", t.WarmBaseline.ServedRatePerCPU)
@@ -386,6 +412,16 @@ func (j *Judge) Judge(samples map[string]Sample) map[string]Verdict {
 		case j.warm[pod]:
 			// Latched: no sample can take `warm` away again.
 			v.Stage = warmup.StageWarm
+		case authority == AuthorityRefused:
+			// No reference, so no warmth can be established this round and
+			// no streak may accumulate toward one. Deliberately placed
+			// AFTER the latch case: a pod already warm was latched under a
+			// valid authority (or seeded from a live pre-window pod) and
+			// does not lose that because a later round lost its reference.
+			// Reaching AuthorityMedian -- two live warm pods -- is what
+			// makes a run judgeable again, and that is the procedure a
+			// calibration run under an invalid baseline has to follow.
+			delete(j.streak, pod)
 		case j.isWarm(s, refP95, refRate):
 			// Meeting the criterion is necessary but not sufficient: it has
 			// to hold for sustained consecutive rounds. See
@@ -486,6 +522,23 @@ func (j *Judge) reference(samples map[string]Sample) (p95, rate float64, authori
 		}
 	}
 	if len(p95s) < MinWarmPodsForMedian {
+		// The fallback is only usable if the baseline's latency figure is
+		// a real measurement. When it is not, there is no reference at all
+		// and the round reaches no authoritative verdict. The rate figure
+		// is still reported because it IS valid -- it was never read from
+		// the histogram -- so the record shows exactly which half was
+		// missing rather than two zeros that look like a scrape failure.
+		// nil is treated exactly like false, and deliberately so. Validate()
+		// refuses an undeclared field, but Judge can be reached by a caller
+		// that built Thresholds directly -- the round-trip and sensitivity
+		// fixtures in internal/scaleoutreport do precisely that -- and an
+		// undeclared validity must never GRANT authority. Refusing is the
+		// fail-safe direction: the worst case is a run that reports no warm
+		// verdict, against a worst case of a fictional one. A nil must also
+		// not panic here, which is how this branch was found.
+		if j.th.WarmBaseline.P95LatencyMsValid == nil || !*j.th.WarmBaseline.P95LatencyMsValid {
+			return 0, j.th.WarmBaseline.ServedRatePerCPU, AuthorityRefused
+		}
 		return j.th.WarmBaseline.P95LatencyMs, j.th.WarmBaseline.ServedRatePerCPU, AuthorityBaseline
 	}
 	return median(p95s), median(rates), AuthorityMedian
