@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 12-22-2026 14:39
+last_updated: 12-22-2026 15:30
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -115,6 +115,19 @@ development_status:
   9-13-family-classification-rules: backlog
   9-14-scenario-emission-from-candidate-records: backlog
   epic-9-retrospective: optional
+
+  epic-10: backlog
+  10-1-histogram-resolution-and-the-metric-series-budget: backlog
+  10-2-reassess-the-committed-records-against-the-new-resolution: backlog
+  10-3-ratify-and-record-the-reference-load: backlog
+  10-4-the-latency-baseline-at-the-reference-load: backlog
+  10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
+  10-6-end-to-end-load-path-verification: backlog
+  10-7-the-replica-ceiling-on-one-machine: backlog
+  10-8-the-capacity-ladder: backlog
+  10-9-g3-as-a-per-condition-delay-distribution: backlog
+  10-10-the-timebase: backlog
+  epic-10-retrospective: optional
 action_items:
   - id: "epic-2-retro-item-1-fix-liveness-probe-before-ready-race-in"
     epic: 2

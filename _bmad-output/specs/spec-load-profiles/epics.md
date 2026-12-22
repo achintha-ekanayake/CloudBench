@@ -10,11 +10,13 @@ stories. It exists so `bmad-sprint-planning` can fold this spec into
 (`epic-N`, `N-M-slug`), so each follow-up spec is tracked as one epic continuing
 the Reference Benchmark's 1-6. Spec story `N` is sprint-status story `9.N`;
 commit subjects for this spec say `(Story N, spec-load-profiles)`.
-Regenerate `sprint-status.yaml` by passing all four epic files together --
+Regenerate `sprint-status.yaml` by passing all **five** epic files together --
 `_bmad-output/planning-artifacts/epics.md`, which carries Epics 1-6, and each
 follow-up spec's own file: `_bmad-output/specs/spec-load-profile-driver/epics.md`
-(Epic 7), `_bmad-output/specs/spec-autoscaler-readiness/epics.md` (Epic 8) and
-`_bmad-output/specs/spec-load-profiles/epics.md` (Epic 9). Passing fewer drops
+(Epic 7), `_bmad-output/specs/spec-autoscaler-readiness/epics.md` (Epic 8),
+`_bmad-output/specs/spec-load-profiles/epics.md` (Epic 9) and
+`_bmad-output/specs/spec-calibration-records/epics.md` (Epic 10, added
+2026-12-22). Passing fewer drops
 the omitted epics' entries as orphans, because the generator rebuilds
 `development_status` from only the epic files it is given -- and for the same
 reason a comment written inside `development_status` does not survive the next
@@ -43,7 +45,10 @@ because the band table a scenario must carry has no record behind it, and
 Story 9.8's freeze therefore ships exercised and refuses every scenario that
 exists, so CAP-6 is not complete on it. Story 9.12 is deliberately gated on the
 capacity ladder, a G3 percentile and the timebase, and additionally on the
-near-duplicate threshold Story 9.8 left provisional.
+near-duplicate threshold Story 9.8 left provisional. Those records are
+**Epic 10** (`_bmad-output/specs/spec-calibration-records/`), created
+2026-12-22 because AD-29 steps 2, 3, 4, 6 and 7 were owned by no epic, spec or
+story at all. This epic consumes them and must not measure any of them.
 
 ### Story 9.1: Dataset hygiene, roles and the component skeleton
 
@@ -99,6 +104,6 @@ Declares the numeric boundary that assigns a window to each of the ten families 
 
 ### Story 9.14: Scenario emission from candidate records
 
-The gated step that turns Story 9.6's committed candidate records and Story 9.7's shape declarations into validated, annotated scenario files on disk. Separated from Story 9.6 because emission is a **calibration dependency, not a tooling one**: `replica_bands` is a mandatory schema field whose `derived_from` must name the capacity ladder, a non-fixture table is refused because that record does not exist, and a fixture table is refused outside the golden-vector directory — verified against the shipped validator in Story 9.6, five escape routes and five refusals. No corpus scenario file is writable by anyone until the ladder lands. Depends on Stories 6 and 7 and on AD-29 step 4; **blocks Stories 9.8, 9.9, 9.10, 9.11 and 9.12**, each of which presupposes scenario files on disk. It writes no new arithmetic — Story 9.6 ships the anchoring and annotation as a function of (capacity table, maximum replicas); this story supplies the real table and files the survivors.
+The gated step that turns Story 9.6's committed candidate records and Story 9.7's shape declarations into validated, annotated scenario files on disk. Separated from Story 9.6 because emission is a **calibration dependency, not a tooling one**: `replica_bands` is a mandatory schema field whose `derived_from` must name the capacity ladder, a non-fixture table is refused because that record does not exist, and a fixture table is refused outside the golden-vector directory — verified against the shipped validator in Story 9.6, five escape routes and five refusals. No corpus scenario file is writable by anyone until the ladder lands. Depends on Stories 6 and 7 and on AD-29 step 4, which is **Story 10.8** (`spec-calibration-records`, created 2026-12-22) and was unowned before it; **blocks Stories 9.8, 9.9, 9.10, 9.11 and 9.12**, each of which presupposes scenario files on disk. It writes no new arithmetic — Story 9.6 ships the anchoring and annotation as a function of (capacity table, maximum replicas). **This story CITES the measured capacity ladder; it does not produce one.** Corrected 2026-12-22: the earlier wording "this story supplies the real table" read as if 9.14 measures the ladder, which this spec's own scope exclusions forbid — measuring it is AD-29 step 4 and `spec-load-profiles/SPEC.md` states that this spec is step 8 and "consumes their records and does not produce them". What 9.14 does is read the ladder record Story 10.8 writes, run Story 9.6's function over the committed candidate records, hand each document to `scenario_schema.validate`, and file the survivors. Reaching this story before 10.8 lands means reporting the gate and stopping — never flagging a fixture table to get a file written.
 
 **Blocking prerequisite — the WorldCup day boundary and unit numbering.** `scenario_schema.py` derives a `day` axis unit as `epoch // 86400`: a day beginning at UTC midnight, numbered in whole days since the epoch. The registered vocabulary draws `worldcup98`'s axis on the *provider's* day, which begins at 22:00 UTC — Story 9.6's committed record has day 6 starting at epoch 893973600, 79200 s into UTC day 10346. Every provider-day window therefore straddles two UTC days and the validator refuses it with `window_straddles_two_units_of_the_declared_split_axis` before the band table is reached. WorldCup is blocked at the **axis layer, not the capacity ladder**, and Story 9.6's three assembly routes record exactly that. Resolve it before emitting any WorldCup scenario, as a declaration change (the schema reads the source's declared day boundary from the vocabulary, or the vocabulary re-derives the axis onto UTC days and Story 9.6's unit indices for this trace are re-cut) — both touch a content-hashed registered artifact, so both are human decisions. The existing refusal evidence is preserved, not replaced.
