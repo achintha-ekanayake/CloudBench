@@ -1,0 +1,112 @@
+{
+  "monitoring_configuration": {
+    "canonical_form": "whole microseconds, ascending, comma-joined. Integers deliberately: Go's 'f' verb and Python's repr disagree on the shortest round-tripping form of 5e-05, the first boundary here, and a hash that depends on which language rendered it is not a hash of the configuration",
+    "histogram_boundaries_canonical": "50,100,250,500,1000,2500,5000,10000,25000,50000,100000,250000,500000,1000000,2500000,5000000,10000000",
+    "histogram_boundaries_seconds": [
+      5e-05,
+      0.0001,
+      0.00025,
+      0.0005,
+      0.001,
+      0.0025,
+      0.005,
+      0.01,
+      0.025,
+      0.05,
+      0.1,
+      0.25,
+      0.5,
+      1.0,
+      2.5,
+      5.0,
+      10.0
+    ],
+    "histogram_boundaries_sha256": "dea64bcdb6b91002bc3f33a2336bf16086c38fedb1c87ec3f24017d6d94ff9b7",
+    "read_from": "internal/metricsmw/metricsmw.go",
+    "why_recorded_here": "a baseline binds to the boundaries it was measured under. Recording them in the registered artifact means a boundary change moves this artifact's content hash, so every baseline citing the old hash is invalidated by regeneration rather than by anyone remembering to re-check"
+  },
+  "reference_load": {
+    "binding_conditions": [
+      {
+        "id": "aggregate_throughput_verified",
+        "requirement": "the offered rate per pod is shown to have been actually offered and actually served -- achieved rate and served share reported beside the baseline, never assumed from the request",
+        "why": "a baseline computed from a window where the load was not actually delivered describes the generator, not the application"
+      },
+      {
+        "id": "per_pod_distribution_verified",
+        "requirement": "wherever more than one pod is present, the per-pod split is reported",
+        "why": "long-lived connections pin traffic unevenly -- this project measured 555/408/239 req/s across three pods after a 1 -> 3 scale-out -- and a per-pod baseline taken while one pod carried twice its share is not a per-pod baseline"
+      },
+      {
+        "id": "harness_saturation_ruled_out",
+        "requirement": "the generator, the request path and the node are each shown not to be the binding constraint in the measurement window: achieved against offered, error counts, and the saturation signals this project has measured -- TIME_WAIT climbing toward the port range, conntrack, host load",
+        "why": "folding a harness limit into the application's normal range propagates silently into AD-25's threshold and from there into every violation verdict the benchmark ever reports. This is the one error here that is invisible downstream"
+      },
+      {
+        "id": "estimated_knee_stays_provisional",
+        "requirement": "the ~875 req/s per-pod knee is labelled an extrapolation wherever it appears. No story may cite it as measured, derive a band edge from it, or size a sweep's upper bound on it without stating what it is",
+        "why": "it is servedRatePerCPU 3505.2 x 0.25 CPU -- an extrapolation FROM a measurement taken at 200 req/s, not a measurement of a knee. The capacity ladder settles it"
+      }
+    ],
+    "condition_set": {
+      "cpu_limit": "250m",
+      "images": "pre-loaded into the cluster before the run",
+      "liveness_probe": "runway widened to initialDelay 180s, failureThreshold 6",
+      "memory_limit": "256Mi",
+      "node": "single node with nothing else scheduled",
+      "pods": "single pod, no scale",
+      "warm_up_ladder": "50 + 100 + 150 req/s ahead of the measurement window"
+    },
+    "knee_estimate_note": "the ~875 req/s per-pod figure that appears in the surrounding discussion is an ESTIMATE and is recorded here only to be labelled one. It is not a measured value and nothing in this artifact derives from it",
+    "ratification_is_recorded_not_made_here": "this record carries a decision that was already taken. A tool that proposed a reference load would be deciding configuration, which AD-29 assigns to the researcher",
+    "ratified_by": "researcher",
+    "ratified_on": "2026-12-22",
+    "value_per_pod_requests_per_second": 200,
+    "what_it_is": "the absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed"
+  },
+  "registration": {
+    "content_sha256": "c124c0e26cc85ef925d8d305eb79e185721ece75760b16c31c2b59dd27858b74",
+    "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
+    "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+    "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
+  },
+  "steady_state_selection": {
+    "gate": {
+      "a_window_admitting_no_transition_is_undecidable": "fewer than two samples in the selected window means no transition was measured, and a gate that returns PASS having measured nothing is the bare assertion this record exists to remove. Such a window is UNDECIDABLE, not steady",
+      "band": {
+        "awaits": "the first bootstrap runs taken under the histogram boundaries Story 10.1 installed. The band is a bound on the per-sample |relative change| of p95 within the selected window",
+        "how_it_resolves": "from a DECLARED TUNING RUN per runtime, fixed before the measurements and permanently barred from contributing to any published baseline -- the same separation the load-profiles epic uses to keep a fitted range out of its held-out set. A band fitted on a run that also feeds a baseline is circular and is refused",
+        "resolved": false,
+        "value": null,
+        "why_it_cannot_be_fitted_from_the_retained_runs": "the retained runs' p95 series IS the interpolation artifact -- a near-constant pinned at the first bucket's edge -- and a constant series is MAXIMALLY STEADY by this measure. Fitting a steadiness band to it would calibrate the gate on exactly the data that proves nothing, and would then pass every run including the ones the gate exists to catch"
+      },
+      "evaluated_per_run": "each run independently -- never pooled across runtimes, and never pooled across the two runs that make one baseline. Both runs must pass. One runtime's steadiness never stands in for another's",
+      "failure_is_a_refusal_not_a_correction": "when the selected window is not steady, the baseline is refused validity and the run is reported as needing re-running under better conditions. Nothing is salvaged by re-selecting",
+      "gates": "baseline validity",
+      "id": "selected_window_is_steady",
+      "minimum_window_samples": 2,
+      "never_selects": "THE GATE CANNOT MOVE THE WINDOW. The selected window is the last 40% of comparable samples, always, whatever this gate finds. A failing gate refuses the baseline's validity; it never shrinks, grows, re-centres or substitutes the window, and no partial window is published. Selection and validity are separate decisions and this is the line between them",
+      "state_while_unresolved": "UNDECIDABLE",
+      "the_transition_into_the_window_counts": "the steady region must begin BEFORE the window opens, so a run still settling at the window's edge FAILS even when every transition strictly inside the window is within the band. A window whose first sample is the end of a jump is not a steady window. Where the window is the whole series there is no transition into it and none is required",
+      "undecidable_never_passes": "a gate whose threshold carries no value cannot be satisfied. A baseline whose steadiness is UNDECIDABLE may NOT declare itself valid, so today no baseline can -- and therefore CAP-4's episode reset stays refused for every runtime. That consequence is published rather than engineered around: the researcher's ordering is that the reset returns only after valid baselines exist, and this is that ordering reaching one step further back than expected",
+      "what_it_checks": "the longest suffix of comparable samples over which the per-sample |relative change| of p95 stays within the band below, compared against the window the rule selected",
+      "zero_reference_transitions": "a transition out of a zero p95 has no defined relative change. It is EXCLUDED AND COUNTED -- profiles/README.md's convention for this repository -- and reported beside the verdict, never treated as a band violation. A zero p95 is a comparable sample by the rule above, so breaking on one would make a run unpassable for a reason invisible to the reader"
+    },
+    "rule": {
+      "comparable": "a sample is comparable when it carries both signals the warm criterion compares -- a positive served-rate-per-CPU and a non-negative p95. An idle pod is not a fast pod",
+      "counted_over": "the SELECTED WINDOW, never the run total. This is the figure a baseline's sampleCount is checked against: the two committed Go bootstrap runs carry 240 comparable samples each, 480 together, and the baselines they produced were pooled from 192 -- the last 40% of each. A verifier recomputing the run total would refuse a truthful baseline and accept a false one",
+      "fraction": 0.4,
+      "id": "last_fraction_of_comparable_samples",
+      "its_own_weakness": "40% is a fraction, not a detection of steadiness. Nothing in the rule measures whether the tail it selects was actually steady. That is what the gate below is for, and recording the weakness here is why the gate exists rather than a wider fraction",
+      "registered_as_is_because": "this is the convention the 2026-10-27 runs were selected under, stated in calibration/runs/README.md. Registering it unchanged keeps the re-measurement a LIKE-FOR-LIKE re-reading of one known condition at finer resolution, which is what makes the reassessment a real comparison rather than two unrelated numbers",
+      "rounding": "the selected count is round(n * fraction), with a floor of one sample, where n is the run's comparable-sample count. Declared because it is otherwise underdetermined for any n that is not a multiple of 5: 7 samples select 3, not 2 and not 4, and Python's round() breaks ties to even, so 5 samples select 2 rather than 3. A consumer reimplementing this rule must reproduce those two cases",
+      "statement": "the baseline is computed from the last 40% of each run's comparable samples, per run, and the two runs that pool into one baseline each contribute their own last 40%"
+    },
+    "tuning_run_bar": {
+      "barred_run_ids": [],
+      "declared_before_any_measurement": true,
+      "rule": "a run used to fit the steadiness band is a TUNING run and is permanently barred from contributing to any published baseline, for every runtime. A baseline naming a barred run in its evidence is refused",
+      "why_the_list_is_empty": "no tuning run has been taken yet. The list is declared now, before the measurements, so the bar predates the runs it bars rather than being written around whichever run turns out to be convenient"
+    }
+  }
+}

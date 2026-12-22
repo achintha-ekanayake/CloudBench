@@ -99,6 +99,7 @@ func thresholds(t *testing.T) warmjudge.Thresholds {
 		WarmBaseline: &warmjudge.Baseline{
 			P95LatencyMs:         20,
 			P95LatencyMsValid:    &baselineValid,
+			Validity:             fixtureValidity(),
 			ServedRatePerCPU:     50,
 			RecordedFrom:         "fixture",
 			RecordedAtPerPodRate: 200,
@@ -1691,5 +1692,29 @@ func TestRecorder_RoundIndexDoesNotAdvanceWhenTheTickAbandonsBeforeJudging(t *te
 	}
 	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("round indices = %v, want [1 2] -- an abandoned tick judged nothing and must leave no gap", got)
+	}
+}
+
+// fixtureValidity is the shape a baseline must carry to claim validity.
+// Arbitrary fixture figures: the point is that every required field is
+// present, so tests of other behaviour are not swallowed by the validity
+// refusal. The record-resolving checks need real run records and live in
+// warmjudge's own evidence tests.
+func fixtureValidity() *warmjudge.Validity {
+	return &warmjudge.Validity{
+		Evidence: &warmjudge.Evidence{
+			Runs:                []string{"fixture-r2", "fixture-r3"},
+			SampleCount:         192,
+			SelectionRuleSHA256: "fixture-rule",
+			SteadinessState:     warmjudge.SteadinessPass,
+		},
+		MeasuredUnder: &warmjudge.MeasuredUnder{
+			HistogramBucketsSHA256: "fixture-buckets",
+			CPULimit:               "250m",
+			MemoryLimit:            "256Mi",
+			PerPodRate:             200,
+			ImageDigest:            "sha256:fixture",
+			ReferenceLoadSHA256:    "fixture-ref",
+		},
 	}
 }

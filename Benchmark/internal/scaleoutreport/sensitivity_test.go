@@ -346,7 +346,7 @@ func TestBuildSensitivity_RefusesADerivedCadence(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "thresholds.yaml")
 	artifact := "window: 10s\nwarmSustainedFor: 5s\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
-		"warmBaseline:\n  p95LatencyMs: 20\n  p95LatencyMsValid: true\n  servedRatePerCPU: 50\n  recordedFrom: \"synthetic fixture\"\n  recordedAtPerPodRate: 200\n"
+		"warmBaseline:\n  p95LatencyMs: 20\n  p95LatencyMsValid: true\n  servedRatePerCPU: 50\n  recordedFrom: \"synthetic fixture\"\n  recordedAtPerPodRate: 200\n  validity:\n    evidence:\n      runs: [\"fixture-r2\"]\n      sampleCount: 96\n      selectionRuleSha256: \"fixture-rule\"\n      steadinessState: \"PASS\"\n    measuredUnder:\n      histogramBucketsSha256: \"fixture-buckets\"\n      cpuLimit: \"250m\"\n      memoryLimit: \"256Mi\"\n      perPodRate: 200\n      imageDigest: \"sha256:fixture\"\n      referenceLoadSha256: \"fixture-ref\"\n"
 	if err := os.WriteFile(path, []byte(artifact), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestBuildSensitivity_ReplayMatchesLiveAcrossBothDivergenceStates(t *testing
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "thresholds.yaml")
 		body := "window: 10s\nwarmSustainedFor: 3s\nlatencyEpsilon: 0.05\nratePerCPUEpsilon: 0.05\n" +
-			"warmBaseline:\n  p95LatencyMs: 20\n  p95LatencyMsValid: true\n  servedRatePerCPU: 50\n  recordedFrom: \"fixture\"\n  recordedAtPerPodRate: 200\n"
+			"warmBaseline:\n  p95LatencyMs: 20\n  p95LatencyMsValid: true\n  servedRatePerCPU: 50\n  recordedFrom: \"fixture\"\n  recordedAtPerPodRate: 200\n  validity:\n    evidence:\n      runs: [\"fixture-r2\"]\n      sampleCount: 96\n      selectionRuleSha256: \"fixture-rule\"\n      steadinessState: \"PASS\"\n    measuredUnder:\n      histogramBucketsSha256: \"fixture-buckets\"\n      cpuLimit: \"250m\"\n      memoryLimit: \"256Mi\"\n      perPodRate: 200\n      imageDigest: \"sha256:fixture\"\n      referenceLoadSha256: \"fixture-ref\"\n"
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -47,7 +47,13 @@ record it as `null`. That is an absent field, not a count of zero.
 Each `../thresholds/<runtime>.yaml` names **both** its `r2` and `r3`
 bootstrap runs in `recordedFrom`, and its `warmBaseline` is the pooled
 steady tail of the two — the last 40% of each run's comparable samples, 192
-samples in all. Pooling two independent runs rather than picking one makes
+samples in all. That convention is **registered** in `../records.json`
+(`steady_state_selection.rule`) and generated into `../RECORDS.md`; this
+paragraph is prose about it, not a second declaration. The registered record
+is what `make verify` checks a baseline against, including the rounding rule
+and the fact that the count is the **selected window's**, never the run's
+total — each of these runs carries 240 comparable samples, so the run totals
+are 480 where the baselines cite 192. Pooling two independent runs rather than picking one makes
 the run-to-run drift visible instead of hidden: between the two means it
 came out at 3.6% (Go), 0.1% (Node), 0.7% (Python) and 2.7% (Java).
 

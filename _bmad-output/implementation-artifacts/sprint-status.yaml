@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 12-22-2026 17:30
+last_updated: 12-22-2026 21:40
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -119,8 +119,8 @@ development_status:
   epic-10: in-progress
   10-1-histogram-resolution-and-the-metric-series-budget: done
   10-2-reassess-the-committed-records-against-the-new-resolution: done
-  10-3-ratify-and-record-the-reference-load: backlog
-  10-4-the-latency-baseline-at-the-reference-load: backlog
+  10-3-ratify-and-record-the-reference-load: in-progress
+  10-4-the-latency-baseline-at-the-reference-load: in-progress
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: backlog
   10-7-the-replica-ceiling-on-one-machine: backlog

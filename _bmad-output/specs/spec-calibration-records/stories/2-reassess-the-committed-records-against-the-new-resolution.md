@@ -2,7 +2,7 @@
 story_id: '2'
 spec: spec-calibration-records
 title: Reassess the committed records against the new resolution
-status: 'review'
+status: 'done'
 started: '2026-12-22'
 ---
 

@@ -83,9 +83,20 @@ type Baseline struct {
 	// where the figure is the pre-Story-10.1 bucket artifact; the figure
 	// itself is kept because this struct refuses a non-positive one, and
 	// the comment in each threshold file says why it may not be quoted.
-	P95LatencyMsValid *bool   `json:"p95LatencyMsValid"`
-	ServedRatePerCPU  float64 `json:"servedRatePerCPU"`
-	RecordedFrom      string  `json:"recordedFrom"`
+	P95LatencyMsValid *bool `json:"p95LatencyMsValid"`
+	// Validity is what makes P95LatencyMsValid unforgeable. A baseline may
+	// declare itself valid only while it carries the evidence it was
+	// derived from and the configuration it was measured under, and those
+	// are checked by RESOLVING records and RECOMPUTING figures -- never by
+	// being present. This repository's own pitfall list names the failure
+	// being avoided: a refusal for an unresolvable field is not a test
+	// that the fields resolve.
+	//
+	// Required when P95LatencyMsValid is true; not consulted when it is
+	// false, because an invalid baseline makes no claim that needs backing.
+	Validity         *Validity `json:"validity,omitempty"`
+	ServedRatePerCPU float64   `json:"servedRatePerCPU"`
+	RecordedFrom     string    `json:"recordedFrom"`
 	// RecordedAtPerPodRate is the per-pod offered request rate the two
 	// figures above were measured at, in req/s.
 	//
@@ -160,6 +171,104 @@ func Load(path string) (Thresholds, error) {
 // AD-24 makes the baseline "not optional", and the window and epsilons
 // have no defaults by design, so a partially-filled artifact is rejected
 // rather than completed with figures nobody measured.
+// Validity is the evidence behind a baseline's claim to be a measurement.
+type Validity struct {
+	Evidence      *Evidence      `json:"evidence"`
+	MeasuredUnder *MeasuredUnder `json:"measuredUnder"`
+}
+
+// Evidence names the calibration records the baseline was derived from.
+// Every field here is verified against something outside this struct.
+type Evidence struct {
+	// Runs are the bootstrap run ids. Each must resolve to a run record on
+	// disk; a run id is not evidence until it resolves.
+	Runs []string `json:"runs"`
+	// SampleCount is recomputed from those runs' own sample series, never
+	// trusted as stated.
+	SampleCount int `json:"sampleCount"`
+	// SelectionRuleSHA256 must equal the registered calibration record's
+	// content hash, so a baseline selected under a superseded rule is
+	// refused rather than silently accepted.
+	SelectionRuleSHA256 string `json:"selectionRuleSha256"`
+	// SteadinessState is the gate's verdict on the window the rule
+	// selected. Only SteadinessPass grants validity: "UNDECIDABLE" means
+	// the band carries no value yet and therefore cannot be satisfied.
+	SteadinessState string `json:"steadinessState"`
+}
+
+// MeasuredUnder is the configuration the baseline was measured under.
+type MeasuredUnder struct {
+	// HistogramBucketsSHA256 binds the baseline to the monitoring
+	// configuration. This is the field that makes Story 10.1's defect
+	// structurally unrepeatable: the next resolution change invalidates
+	// every stale baseline by itself, instead of relying on somebody
+	// remembering to re-check.
+	HistogramBucketsSHA256 string `json:"histogramBucketsSha256"`
+	CPULimit               string `json:"cpuLimit"`
+	MemoryLimit            string `json:"memoryLimit"`
+	// PerPodRate must equal the ratified reference load AND each named
+	// run's own recorded offered rate -- three figures agreeing, not one
+	// copied from another.
+	PerPodRate          float64 `json:"perPodRate"`
+	ImageDigest         string  `json:"imageDigest"`
+	ReferenceLoadSHA256 string  `json:"referenceLoadSha256"`
+}
+
+// SteadinessPass is the only steadiness state that grants validity.
+const SteadinessPass = "PASS"
+
+// validateValidity applies the refusals that need nothing outside the
+// artifact. The checks that need the calibration records themselves live in
+// evidence.go, because Validate must stay callable without a filesystem.
+func (t Thresholds) validateValidity() error {
+	b := t.WarmBaseline
+	if b.P95LatencyMsValid == nil || !*b.P95LatencyMsValid {
+		// Nothing to back, and the block is not consulted. An invalid
+		// baseline carrying a Validity block is not refused for carrying
+		// one: refusing would punish honesty about a figure already
+		// declared unusable.
+		return nil
+	}
+	if b.Validity == nil {
+		return errors.New("warmBaseline.validity is required when p95LatencyMsValid is true: validity is verified against the calibration records a baseline names, not asserted by a boolean. Carry the evidence (runs, sampleCount, selectionRuleSha256, steadinessState) and the configuration it was measured under (histogramBucketsSha256, cpuLimit, memoryLimit, perPodRate, imageDigest, referenceLoadSha256)")
+	}
+	if b.Validity.Evidence == nil {
+		return errors.New("warmBaseline.validity.evidence is required when p95LatencyMsValid is true: a baseline claiming to be a measurement has to name the runs it was measured from")
+	}
+	if b.Validity.MeasuredUnder == nil {
+		return errors.New("warmBaseline.validity.measuredUnder is required when p95LatencyMsValid is true: a measurement that does not record the configuration it was taken under cannot be invalidated when that configuration changes, which is the defect Story 10.1 found")
+	}
+	e, m := b.Validity.Evidence, b.Validity.MeasuredUnder
+	if len(e.Runs) == 0 {
+		return errors.New("warmBaseline.validity.evidence.runs is empty: a valid baseline must name the bootstrap runs it was derived from")
+	}
+	if e.SampleCount <= 0 {
+		return fmt.Errorf("warmBaseline.validity.evidence.sampleCount %d must be > 0", e.SampleCount)
+	}
+	if e.SelectionRuleSHA256 == "" {
+		return errors.New("warmBaseline.validity.evidence.selectionRuleSha256 is required: it says which registered selection rule this baseline's window was chosen under")
+	}
+	if e.SteadinessState != SteadinessPass {
+		return fmt.Errorf("warmBaseline.validity.evidence.steadinessState is %q, and only %q grants validity: the gate decides whether the window the rule selected was measured steady, and an UNDECIDABLE gate -- one whose band carries no value yet -- can never be satisfied", e.SteadinessState, SteadinessPass)
+	}
+	if m.HistogramBucketsSHA256 == "" {
+		return errors.New("warmBaseline.validity.measuredUnder.histogramBucketsSha256 is required: it binds the baseline to the monitoring configuration it was measured under")
+	}
+	if m.CPULimit == "" || m.MemoryLimit == "" {
+		return errors.New("warmBaseline.validity.measuredUnder.cpuLimit and .memoryLimit are both required: they are part of the condition set the reference load is defined under")
+	}
+	if m.PerPodRate <= 0 {
+		return fmt.Errorf("warmBaseline.validity.measuredUnder.perPodRate %v must be > 0", m.PerPodRate)
+	}
+	if m.ReferenceLoadSHA256 == "" {
+		return errors.New("warmBaseline.validity.measuredUnder.referenceLoadSha256 is required: it says which registered reference load this baseline was measured at")
+	}
+	if m.PerPodRate != b.RecordedAtPerPodRate {
+		return fmt.Errorf("warmBaseline.validity.measuredUnder.perPodRate %v and warmBaseline.recordedAtPerPodRate %v disagree: both describe the same measurement, so one of them was copied rather than recorded", m.PerPodRate, b.RecordedAtPerPodRate)
+	}
+	return nil
+}
+
 func (t Thresholds) Validate() error {
 	if _, err := t.WindowDuration(); err != nil {
 		return err
@@ -195,6 +304,13 @@ func (t Thresholds) Validate() error {
 		return fmt.Errorf("warmBaseline.recordedAtPerPodRate %v must be > 0: it is the per-pod offered rate the baseline was measured at, which a consumer has to match before comparing a pod against it (Story 8.7, Finding 5 -- a warm pod reads up to 15.8%% lower once it shares the offered rate), and recordedFrom is free text that must never be parsed for it", t.WarmBaseline.RecordedAtPerPodRate)
 	}
 	if _, err := t.WarmSustainedForDuration(); err != nil {
+		return err
+	}
+	// Last, deliberately. The validity binding is the newest and loudest
+	// refusal in this function, and running it first would mask a missing
+	// servedRatePerCPU or recordedFrom behind a message about evidence --
+	// a field-level error should still name its own field.
+	if err := t.validateValidity(); err != nil {
 		return err
 	}
 	return nil
