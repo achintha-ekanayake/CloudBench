@@ -36,10 +36,14 @@ behaviour from reasonable behaviour before anything is frozen. Tracked as a foll
 (`_bmad-output/specs/spec-load-profiles/SPEC.md`), not part of the Reference
 Benchmark's original six epics.
 
-Stories 9.1-9.11 need none of AD-29's missing calibration records and can run
-now, in order. Story 9.12 is deliberately gated on the capacity ladder, a G3
-percentile and the timebase; Stories 9.6 and 9.7 emit provisional scenarios
-until it runs.
+Stories 9.1-9.11 can all be *run* without AD-29's missing calibration records,
+in order, and Stories 9.1-9.9 have been. Running is not the same as finishing:
+Stories 9.6 and 9.7 write no scenario file at all -- not a provisional one --
+because the band table a scenario must carry has no record behind it, and
+Story 9.8's freeze therefore ships exercised and refuses every scenario that
+exists, so CAP-6 is not complete on it. Story 9.12 is deliberately gated on the
+capacity ladder, a G3 percentile and the timebase, and additionally on the
+near-duplicate threshold Story 9.8 left provisional.
 
 ### Story 9.1: Dataset hygiene, roles and the component skeleton
 
@@ -87,7 +91,7 @@ Replays each scenario's own annotated series against trivial declared policies a
 
 ### Story 9.12: Freeze the first three sets
 
-Re-derives every scenario against the real calibration records once the capacity ladder, a G3 percentile and the timebase exist, reclassifies and reselects where the corrected band edges change the answer, revalidates, and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half). Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7, which are outside this spec.
+Re-derives every scenario against the real calibration records once the capacity ladder, a G3 percentile and the timebase exist, reclassifies and reselects where the corrected band edges change the answer, revalidates, and registers the three set hashes (SPEC.md CAP-4 and CAP-6, gated half). Depends on Stories 6, 7, 8, 10 and 11, and on AD-29 steps 4, 6 and 7, which are outside this spec (Epic 10, `spec-calibration-records`). **Additionally blocked as of 2026-12-22 by the near-duplicate threshold Story 9.8 left provisional** — every merely-similar scenario pair is UNDECIDABLE until it resolves, so the corpus cannot be shown free of near-duplicates and the freeze may not complete on the three calibration records alone. The threshold needs no further measurement here: its relationship to the delay percentile is declared in `split.json`, so it resolves when Epic 10's delay record lands.
 
 ### Story 9.13: Family classification rules
 

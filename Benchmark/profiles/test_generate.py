@@ -1655,13 +1655,36 @@ class NativeExpansion(unittest.TestCase):
 class Wiring(unittest.TestCase):
 
     def test_the_makefile_runs_this_suite(self):
+        """The recipe's actual suite list, not a word counting them.
+
+        This assertion used to pin the literal string `seven suites`, which
+        Story 9.9 kept true by making the Makefile comment carry both counts --
+        so it would then have matched whatever the real number became and was
+        already toothless. Reading the list is what can go stale; a number in
+        prose is not. Changed by Story 9.8, the story that added the ninth
+        suite, as `deferred-work.md` assigned.
+        """
         makefile = read(MAKEFILE)
         recipe = _check_profiles_recipe()
         self.assertIn("python3 test_generate.py", recipe,
                       "check-profiles does not run this suite")
-        self.assertIn("seven suites", makefile,
-                      "the gate's own description still names a different "
-                      "number of suites")
+        suites = re.findall(r"python3 (test_\w+\.py)", recipe)
+        self.assertEqual(sorted(set(suites)), sorted(suites),
+                         "a suite is listed twice in the recipe")
+        for suite in suites:
+            self.assertTrue(os.path.exists(os.path.join(HERE, suite)),
+                            "the recipe runs %s and no such file exists"
+                            % suite)
+        words = {7: "seven", 8: "eight", 9: "nine", 10: "ten", 11: "eleven"}
+        expected = words.get(len(suites))
+        self.assertIsNotNone(
+            expected,
+            "check-profiles runs %d suites and this case has no word for "
+            "that count; extend the table" % len(suites))
+        self.assertIn("%s suites" % expected, makefile,
+                      "check-profiles runs %d suites (%s) and the gate's own "
+                      "description does not say so"
+                      % (len(suites), suites))
 
     def test_the_skip_guard_stays_joined_to_the_run(self):
         recipe = _check_profiles_recipe()

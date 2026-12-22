@@ -58,6 +58,8 @@ EXTRACTION_DOC = os.path.join(HERE, "EXTRACTION.md")
 EXTRACTION_DIR = os.path.join(HERE, "extraction")
 FITS_DOC = os.path.join(HERE, "FITS.md")
 FITS_DIR = os.path.join(HERE, "fits")
+SPLIT_DOC = os.path.join(HERE, "SPLIT.md")
+SPLIT_ARTIFACT = os.path.join(HERE, "split.json")
 GOLDEN_DIR = os.path.join(HERE, "golden")
 PROVENANCE = os.path.join(REPO_ROOT, "Datasets", "PROVENANCE.md")
 DICTIONARY = os.path.join(REPO_ROOT, "Datasets", "raw_data_dictionary.md")
@@ -458,7 +460,7 @@ def check_must_stay_ignored(entries, tracked=None):
 PROFILES_SUITES = ("test_profiles.py", "test_characterize.py",
                    "test_vocabulary.py", "test_criteria.py",
                    "test_scenario_schema.py", "test_extract.py",
-                   "test_generate.py", "test_compile.py")
+                   "test_generate.py", "test_compile.py", "test_split.py")
 
 
 def check_make_wiring(makefile_text):
@@ -580,6 +582,10 @@ class RepositoryState(unittest.TestCase):
         cls.extraction_doc = (read(EXTRACTION_DOC)
                               if os.path.exists(EXTRACTION_DOC) else None)
         cls.fits_doc = (read(FITS_DOC) if os.path.exists(FITS_DOC) else None)
+        cls.split_doc = (read(SPLIT_DOC)
+                         if os.path.exists(SPLIT_DOC) else None)
+        cls.split_artifact = (read(SPLIT_ARTIFACT)
+                              if os.path.exists(SPLIT_ARTIFACT) else None)
         cls.gitignore = read(GITIGNORE)
 
     def test_readme_declares_a_role_vocabulary(self):
@@ -776,7 +782,9 @@ class RepositoryState(unittest.TestCase):
                 ("scenario-schema.json", self.scenario_schema_artifact,
                  "scenario_schema.py"),
                 ("EXTRACTION.md", self.extraction_doc, "extract.py"),
-                ("FITS.md", self.fits_doc, "generate.py")):
+                ("FITS.md", self.fits_doc, "generate.py"),
+                ("SPLIT.md", self.split_doc, "split.py"),
+                ("split.json", self.split_artifact, "split.py")):
             self.assertIsNotNone(
                 text,
                 "%s is not committed, so that declaration is held to "
