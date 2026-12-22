@@ -2,7 +2,7 @@
 title: 'Scenario-to-profile compiler with floor accounting'
 type: 'feature'
 created: '2026-12-22'
-status: 'done' # draft | ready-for-dev | in-progress | in-review | done
+status: 'in-review' # draft | ready-for-dev | in-progress | in-review | done
 baseline_commit: 'b2dbf863ebf3577bc8b1f80320cbb4fe98e7ad2a'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -232,11 +232,109 @@ re-tested by this session rather than taken from the implementation's report.**
 (`check-profiles` 705 → 709). Re-run after staging as well as before.**
 
 
-**No formal review pass has been run on this story.** The implementation session ended at
-`make verify` green; `bmad-review` / `bmad-code-review` were not invoked. Flagged here as a
-named risk rather than left for a retrospective to discover, per this project's own pitfall
-list. Nothing in the diff is concurrent — there are no goroutines, channels or mutexes — so
-`make test-race` adds nothing here; the Go tree is untouched apart from being *read*.
+**Superseded 2026-12-22 — the review risk below is discharged, and the paragraph is kept
+dated rather than deleted so the record shows the gap existed and when it closed.** As first
+implemented, no formal review pass had been run: the implementation session ended at
+`make verify` green and neither `bmad-review` nor `bmad-code-review` was invoked, which this
+project's pitfall list says to carry as a named risk. Both passes have since run — a
+build-stage pass (14 findings, logged above) and the full four-layer `bmad-code-review` pass
+(logged below) — so the risk is closed, not live. Nothing in the diff is concurrent: there are
+no goroutines, channels or mutexes, so `make test-race` adds nothing here, and the Go tree is
+untouched apart from being *read*.
+
+### Code review pass, 2026-12-22 — `bmad-code-review`, all four layers
+
+Blind Hunter, Edge Case Hunter, Verification Gap and Acceptance Auditor all ran; none was
+skipped and none failed. Every claim was re-verified against the worktree by execution before
+a verdict — several reviewer claims were sharpened in the process, and one turned out worse
+than filed. CAP-7 stays explicitly incomplete and the zero-demand refusal stays a Story 9.14
+blocker, on the user's instruction; the Acceptance Auditor independently confirmed both are
+correctly held, and no finding proposed otherwise.
+
+| # | Verdict | Route | Evidence |
+|---|---------|-------|----------|
+| C1 | **high** | patch | Three layers, each confirming by execution. The `value <= 0` guard from the previous round covers `demand.values` only; a non-positive **anchor** term silently compiles to a negative-rate profile that clears every floor and is written under a banner asserting the opposite. Re-verified here on all four factors — `denominator = -1`, `numerator = -200`, `scale = -1000`, `target_bucket_seconds = -10` each yield `['-18','-38','-38']`. No floor fires because `floors()` derives `1.0/rate`, which goes negative with the rate. Reachable on `compile_document`, the entry point this spec names 9.10 and 9.14 as callers of. |
+| C2 | **high** | patch | A fractional `observation_interval_seconds` is truncated by `format_duration`'s `%d`. Verified: `10.5` renders `duration: "10s"` and a header reading `12 x 10s` while the floor verdicts were computed at the true 10.5; `0.5` renders `duration: "0s"` for all twelve stages, which `validateProfile` rejects. Silent wrong output, same class as C1 and on the same path. |
+| C3 | **high** | patch | `observation_interval_seconds` and `reaggregation.target_bucket_seconds` are read as independent paths and never checked to agree. **Worse than filed:** the reviewers reported the floor-A argument being falsified; re-verified here, interval 10 against target 5 compiles to **double** the rate (`36` where the vector means `18`) at the stated 10 s duration, so the profile offers twice the scenario's demand. Row 8 of the earlier pass closed only the schema half of this. |
+| C4 | **high** | patch | `PROFILES_SUITES` in `test_profiles.py` still lists five suites, omitting `test_compile.py`, `test_extract.py` and `test_generate.py`. Verified: `check_make_wiring` returns no error against a recipe with the compiler's line deleted, and the only assertion that the recipe runs it (`Wiring.test_the_gate_runs_this_suite`) lives *inside* the suite that then never runs — so 56 + 160 + 119 tests can go green-and-unrun at `make verify` exit 0. This is the same recurring omission as `COMMITTED_TOOLS`, which this story fixed one list over, and the guard's own comment names the failure mode. |
+| C5 | medium | patch | `write_profile` truncates an existing file unchecked. Verified: compiling over `golden/expected-profile-worldcup98-day10360.yaml` rewrote it and reported success. It currently writes identical bytes only because the compiler is correct; a regressed compiler silently replaces the independent pin with its own output. |
+| C6 | medium | patch | `README.md:586-588` claims regenerating that pin "is exactly the failure `test_the_compiled_profile_equals_the_hand_written_one` exists to catch". False, and verified so: that case compares the committed file against compiler output, so a regenerated file always matches and the case passes. The project's "self-consistency asserts almost nothing" pitfall, landing on the one artifact whose purpose is independence. Pairs with C5, which is what makes the regeneration possible. |
+| C7 | medium | patch | `compile.py:220` still carries the `.0`-trim clause while `README.md:599` now contradicts it correctly. **Triage row 6 of the earlier pass recorded this as corrected in both files; only the README was.** Verified by grep. Recorded here as an error in that log, not only in the code. |
+| C8 | medium | patch | `README.md:620` and `compile.py:321` publish the composed-floor band as `[1, 1.111)` with no statement of the predecessor it depends on, while `test_compile.py:442` and this spec pin `[1, 1/0.95)` = `[1, 1.0526)`. The band is `[1, 1/(1−prev_wake))` and moves with the predecessor's rate; `1.111` holds only for the unknown-predecessor first stage, so the published figure is the one the suite's own fixture contradicts. `AGENTS.md` tells readers to consult this README before quoting a figure. |
+| C9 | medium | patch | `test_the_emitted_keys_are_a_subset_of_the_runners_json_tags` scrapes `json:"…"` from the whole of `main.go`. Verified: `rate`/`duration` are carried by `Stage` (`:380-381`), `NamedStage` (`:394-395`), `RampStage` (`:406`) and two more structs, so a rename on `Stage` alone — the only struct `Profile.Stages` decodes into — leaves the case green while every compiled profile becomes a hard parse error. |
+| C10 | medium | patch | `tearDownModule` returns early on `len(EXECUTED) < declared_here`, and a skipped test never reaches `Case.setUp`, so one future `skipUnless` silently disables the refusal-key coverage check on a full run — the weakening the earlier row 4 was mutation-checked against. |
+| C11 | medium | patch | Raw exceptions escape the component's keyed-refusal guarantee on the library path: `numerator = 0` → `ZeroDivisionError`, fractional `target_bucket_seconds` → `TypeError` out of `Fraction`, `values[0] = 10**400` → `OverflowError`, non-list `demand.values` → `TypeError`, and a `SyntaxError` in the floor file escapes `the_floor_definitions_are_not_readable`. All verified. Graded below C1–C3 because each fails loudly rather than publishing a wrong profile. |
+| C12 | low | patch | `test_every_stage_of_every_accepted_vector_clears_every_floor` globs the vectors but hardcodes `if name == ON_THE_EDGE: continue`, so a second zero-demand vector errors instead of being handled — defeating the globbing. |
+| C13 | low | patch | Nothing reads the emitted header's anchor-formula numbers back against the scenario; verified no such assertion exists. For the pinned vector `scale` is 1000 and `denominator` is 1, so swapping the two is invisible in the committed bytes, and that line is what a reader checks the rates against. |
+| C14 | low | patch | The `golden/` sweep filters `(".json", ".yaml")` while its docstring claims the directory is swept so a later file is covered without anyone remembering. A `.yml` or extensionless file still escapes — the exact failure this story had to patch for `.yaml`. Only `.json` and `.yaml` are present today (50 and 1). |
+| C15 | low | patch | `test_no_committed_tool_reads_a_path_under_cmd`'s failure message still reads "The compiler is the one place the two representations meet", naming a `cmd/` exception this story deliberately did **not** grant now that `compile.py` is in `COMMITTED_TOOLS` and holds no such path. The comment above the tuple was updated; the message beneath it was not. The project's "update the directing artifact too" pitfall. |
+| C16 | medium | defer | No automated check loads a compiled profile through the runner's own `yaml.UnmarshalStrict` + `validateProfile`; verified that no `.go` file references `expected-profile` or `profiles/golden`. The fix is a Go case under `cmd/`, which this story's Never-list forbids. Filed as ledger entry 130 and assigned to Story 9.10. C9's narrowing closes the rename case meanwhile, but still parses no YAML. |
+| C17 | medium | defer | A compiled profile carries its `scenario_id` and `content_sha256` only in YAML comments, so no consumer reading it as data can trace it to its scenario, nor to the capacity record behind its anchor. Correct for the runner — strict unmarshalling admits no extra key — but a real gap for 9.10. Ledger entry 131; the sidecar-vs-`metadata`-field choice edits `cmd/` and needs its own spec. |
+| C18 | low | rejected | The story's frontmatter read `done` while `sprint-status.yaml` read `review`, and a superseded paragraph asserted no review pass had run beside a table of one. Rejected as fixes that edit the spec under review, then corrected as clerical housekeeping: the frontmatter is back to `in-review` (the review is still in flight), the stale figures in the Verification block are dated, and the superseded paragraph is kept but marked discharged rather than deleted, so the record shows the gap existed and when it closed. |
+| C19 | low | rejected | An empty `demand.values` still renders a stage-less `stages:`. Unchanged verdict from the earlier pass: the schema refuses it, the runner refuses the output cleanly, and the fix needs a new declared key. Re-confirmed by the Acceptance Auditor as cosmetic. |
+
+**Patches applied and re-verified 2026-12-22 (`c4c247b`). All fifteen patch rows fixed; every
+one re-tested here by execution, not read off the report — the previous round's row 6 is why.**
+
+- C1 — the guard moved onto the **computed rate**, so one check subsumes the demand value and
+  all four anchor terms. Re-verified: `denominator = -1`, `numerator = -200`, `scale = -1000`
+  and `values[2] = -38` all refuse `bucket_carries_no_demand`; `target = -10` is caught a step
+  earlier by the new width pin. The unmutated vector still compiles to `['18','38','38']`, so
+  the guard is not refusing everything.
+- C2 — a fractional or non-positive interval refuses
+  `the_observation_interval_is_not_a_positive_whole_number_of_seconds`. Re-verified at 10.5
+  and 0.5, the two cases that previously rendered `"10s"` and `"0s"`.
+- C3 — the width pin is enforced: interval 10 against target 5 refuses
+  `the_target_bucket_width_is_not_the_observation_interval` instead of compiling to double the
+  rate.
+- C4 — `PROFILES_SUITES` gains all three missing suites. **Mutation-checked:** against a recipe
+  with the compiler's line deleted, `check_make_wiring` now reports "that suite is green and
+  unrun", where it previously returned no error at all.
+- C5 — `write_profile` refuses an existing path (`the_output_file_already_exists`).
+  Re-verified by compiling over the committed pin: refused, and the pin is byte-unchanged.
+- C6 — the README now says plainly that **no suite can catch a regenerated pin**, because the
+  equality case compares the committed file against compiled output and a regenerated file
+  matches by construction; it names the overwrite refusal and commit review as what actually
+  protect it.
+- C7 — the `.0`-trim clause is gone from `compile.py` (verified by grep: 0 occurrences there,
+  the corrected wording only in the README). The implementation confirmed the earlier
+  mis-report's cause: a string replace that silently did not match, with an assertion satisfied
+  by a sibling edit.
+- C8 — the band is published as `[1/D, 1/(D − prev_wake))` in both files, giving `[1, 1.0526)`
+  for the suite's 20 req/s fixture and `[1, 1.111)` only for the unknown-predecessor first
+  stage. The two files and the suite now agree.
+- C9 — the tag scrape is scoped to the `Stage` struct body, with a guard that fails if that
+  struct is not found and an assertion that the regex has not run past into `RampStage`.
+- C10 — the teardown counts attempts in `Case.run` rather than `setUp`, because `run` is
+  entered for a skipped test and `setUp` is not. **Mutation-checked in the combination that was
+  missing:** a full run *with a skip present* still fails on an unreachable declared key, while
+  a narrowed run stays quiet.
+- C11 — every arithmetic failure is now one keyed refusal: `numerator = 0`, a fractional anchor
+  term, `10**400` and a non-list or empty series each come back with a key rather than a raw
+  `ZeroDivisionError`, `TypeError` or `OverflowError`. A broken floor file carries
+  `the_floor_definitions_are_not_readable` like an absent one.
+- C12, C13, C14, C15 — the all-vectors floor case catches the refusal instead of hardcoding a
+  filename; the header's four anchor numbers are asserted against the scenario position by
+  position, with `scale != denominator` asserted first so their order is genuinely tested; the
+  `golden/` sweep now reads every file with no suffix filter; and the `cmd/` guard's message no
+  longer claims an exception for the compiler.
+
+**Five new refusal keys were added** — the one place this round went beyond "no new public
+surface". Each is in `COMPILER_REFUSAL_KEYS`, published in the README's key table (verified by
+grep) and raised by some case, which the coverage teardown enforces. Accepted deliberately: the
+alternative was overloading `bucket_carries_no_demand` to mean four unrelated things, and this
+component's whole design is a closed, published key set.
+
+**Gate after the patches: `make verify` exit 0, 13 `OK` blocks, `test_compile.py` 56 → 63
+(`check-profiles` 709 → 716).** The runner parse check was not re-run: the committed profile is
+byte-unchanged, so those are the same bytes already verified to decode under
+`yaml.UnmarshalStrict`.
+
+**Process note carried out of this pass:** two of the earlier round's triage rows (6 and, partly, 7–8)
+were written from the implementation's report rather than from the file, and row 6 was wrong as a
+result — the clause it recorded as corrected in two files was corrected in one. Every row above was
+verified by execution or by reading the file. The lesson is the one already in this project's
+pitfall list, reached from the other direction: a report that a fix landed is not evidence it landed.
 
 ## Design Notes
 
@@ -306,9 +404,11 @@ Why the floors bite here and not in `trace-replay/`: a 1 s observation resolutio
 twice -- by the implementation and again independently during task verification -- the line
 says so rather than appearing twice.**
 - `make verify` -- exit 0, run twice: once as implemented, and again after task verification
-  added two cases (`test_compile.py` 50 -> 52). 13 `OK` blocks, one per Python suite: the five
+  added two cases (`test_compile.py` 50 -> 52, and later 56 after the code-review patches).
+  13 `OK` blocks, one per Python suite: the five
   check targets run thirteen suites between them (calibration 1, trace-replay 1, probe 2,
-  conformance 1, profiles 8), and `check-profiles` is eight of the thirteen (705 tests). The
+  conformance 1, profiles 8), and `check-profiles` is eight of the thirteen (705 tests at that
+  point, 709 after the code-review patches). The
   Go build, vet, gofmt and test run before them and print no `OK` block. Both added cases were
   mutation-checked: dropping the fixture's hash re-stamp makes the schema refuse it and the
   reachability case error, and raising the fixture's demand back above the floor fails both.
