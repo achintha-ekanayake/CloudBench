@@ -2,7 +2,7 @@
 story_id: '1'
 spec: spec-calibration-records
 title: Histogram resolution and the metric-series budget
-status: 'in-progress'
+status: 'review'
 started: '2026-12-22'
 ---
 
@@ -97,9 +97,56 @@ makes that function boundary-dependent.
 - `gofmt` clean, `go build ./...` clean.
 - `TestQuantileFromBucketDeltas` — 6 cases, including the new pair.
 
-## Open at time of writing
+### The acceptance test: p95 moved off 4.75
 
-- **Live end-to-end verification that p95 moves off 4.75** is the story's own
-  acceptance test and requires the rebuilt images rolled onto the cluster.
-- The generator was left running at 200 req/s for the measurement and must be
-  stopped when the story closes.
+Images rebuilt, loaded into kind and rolled out across all four domain services,
+then the ratified 200 req/s driven through the benchmark's own generator.
+**p95 read through Prometheus's `histogram_quantile` over the same 10 s window
+`get_metrics` uses:**
+
+| Route | p95 before | p95 after |
+|---|---|---|
+| `frontend` `POST /orders` | 4.75 ms | **2.4130 ms** |
+| `checkout` `POST /checkout` | 4.75 ms | **0.4895 ms** |
+| `catalog` `GET /catalog/{id}` | 4.75 ms | **0.4617 ms** |
+
+Three routes that were **indistinguishable** — all pinned to the same artifact —
+now separate by a factor of five, and the fan-out path is visibly the slow one.
+That separation is the capability AD-25's normal range needs and never had.
+
+The raw exposition shows the distribution the old histogram could not hold:
+of catalog's 16,038 observations, 0 below 0.05 ms, 11 in (0.05, 0.1], **11,517 in
+(0.1, 0.25]**, 4,479 in (0.25, 0.5], 21 in (0.5, 1], 10 in (1, 2.5] and none above.
+Computing p95 by hand off those counts gives 0.457 ms against Prometheus's
+0.4617 ms over a different window — consistent.
+
+### Cardinality: predicted, then measured
+
+Predicted before the change from the measured 12 `le` × 3 pairs: 54 bucket series
+of 80 total. **Measured after: 54 bucket series, 80 total, 18 distinct `le`
+values** — exactly as predicted, +29% on total series.
+
+### Ratification condition 1, incidentally evidenced
+
+The generator reported `achieved_rate` **199.99418115297394** against
+`target_rate` 200 for the measurement window — the aggregate-throughput evidence
+condition 1 requires, recorded here because this story happened to produce it.
+Conditions 2 and 3 are **not** discharged by this story and remain Story 10.4's:
+this was a single-pod-per-service measurement, so no per-pod split was at issue,
+and no saturation signals were gathered.
+
+## Housekeeping
+
+- The generator was stopped at the end of the run (`{"state":"stopped"}`) and the
+  port-forwards closed. The cluster is back to idle.
+
+## What this story does NOT close
+
+- AD-29 step 2 itself. This story made the baseline *measurable*; Story 10.4
+  measures it, as a normal range per runtime, under the ratification's three
+  binding conditions.
+- Story 10.2's reassessment. The four threshold files' `p95LatencyMs` fields are
+  still the old artifact, and this story deliberately re-stamped nothing — the
+  evidence above is precisely why they cannot be carried across resolutions.
+- The four calibration runtimes. Only Go is deployed on this cluster; the
+  java/node/python baselines are Story 10.2's and 10.4's to re-measure.
