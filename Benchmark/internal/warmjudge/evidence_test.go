@@ -64,6 +64,9 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 		SteadinessBandResolved: true,
 		RatifiedCPULimit:       "250m",
 		RatifiedMemoryLimit:    "256Mi",
+		// Per runtime. The fixture runs are go runs, so a band registered
+		// for another runtime must NOT judge them.
+		BandsPerRuntime: map[string]float64{"go": 0.4},
 	}
 	// 240 comparable samples in the run, of which the registered rule selects
 	// the last 40% -- 96. The baseline states 192, the two runs' selected
@@ -71,7 +74,7 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 	// for the real 2026-10-27 runs. A verifier recomputing the RUN TOTAL
 	// would want 480 here and refuse the truthful baseline.
 	rec := RunRecord{OfferedRate: 200, CPULimit: "250m", Mode: "bootstrap",
-		ImageDigest: "sha256:abc", ComparableSamples: 240}
+		ImageDigest: "sha256:abc", Runtime: "go", ComparableSamples: 240}
 	return th, ctx, stubResolver{recs: map[string]RunRecord{"r2": rec, "r3": rec}}
 }
 
@@ -409,5 +412,59 @@ func TestVerifyEvidence_RefusesTheRemainingDisagreements(t *testing.T) {
 				t.Errorf("refusal %q does not name %q", err, c.want)
 			}
 		})
+	}
+}
+
+// TestVerifyEvidence_TheBandIsPerRuntime pins "no figure is inferred from
+// another runtime" as a mechanical refusal rather than a convention.
+func TestVerifyEvidence_TheBandIsPerRuntime(t *testing.T) {
+	t.Run("another runtime's band does not judge this one", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		ctx.BandsPerRuntime = map[string]float64{"java": 0.4}
+		err := th.VerifyEvidence(ctx, res)
+		if err == nil {
+			t.Fatal("a go baseline was judged by java's band")
+		}
+		if !strings.Contains(err.Error(), "NOT a substitute") {
+			t.Errorf("refusal %q does not say why", err)
+		}
+	})
+	t.Run("a baseline pooling two runtimes is refused", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		other := res.recs["r3"]
+		other.Runtime = "java"
+		res.recs["r3"] = other
+		err := th.VerifyEvidence(ctx, res)
+		if err == nil {
+			t.Fatal("a baseline pooling a go and a java run was accepted")
+		}
+		if !strings.Contains(err.Error(), "ONE runtime") {
+			t.Errorf("refusal %q does not name the rule", err)
+		}
+	})
+	t.Run("a run declaring no runtime is refused", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		r := res.recs["r2"]
+		r.Runtime = ""
+		res.recs["r2"] = r
+		if err := th.VerifyEvidence(ctx, res); err == nil {
+			t.Fatal("a run with no runtime was accepted")
+		}
+	})
+}
+
+func TestRuntimeFromConditions(t *testing.T) {
+	// Graded against the real records' own condition strings, so the Go and
+	// Python readers cannot drift on the format they parse.
+	for in, want := range map[string]string{
+		"runtime-go,rate-200,cpu-limit-250m": "go",
+		"rate-200,runtime-java,single-node":  "java",
+		" runtime-python , rate-200 ":        "python",
+		"rate-200,cpu-limit-250m":            "",
+		"":                                   "",
+	} {
+		if got := runtimeFromConditions(in); got != want {
+			t.Errorf("runtimeFromConditions(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

@@ -34,6 +34,11 @@ type RunRecord struct {
 	CPULimit    string
 	Mode        string
 	ImageDigest string
+	// Runtime is read out of the run record's own declared conditions
+	// (`runtime-<name>`), never taken from a baseline's word for itself: the
+	// runtime decides which band judges the run, so a claimed runtime would
+	// let a run be judged by another runtime's band.
+	Runtime string
 	// ComparableSamples is recomputed from the run's own sample series by
 	// the resolver, never read from a field someone wrote down.
 	ComparableSamples int
@@ -67,6 +72,11 @@ type EvidenceContext struct {
 	// total: the committed Go bootstrap runs carry 240 comparable samples
 	// each and the baselines they produced were pooled from 192.
 	SelectionFraction float64
+	// BandsPerRuntime is the registered band for each runtime that has one.
+	// A runtime absent from this map has no band and its baseline cannot be
+	// judged -- another runtime's band is NOT a substitute, which is what
+	// "no figure is inferred from another runtime" means mechanically.
+	BandsPerRuntime map[string]float64
 	// SteadinessBandResolved reports whether the registered steadiness band
 	// carries a value. While it does not, the gate cannot be satisfied by
 	// anyone and every validity claim is refused -- whatever the baseline's
@@ -153,6 +163,7 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	// time rather than whichever the map happened to yield first.
 	runs := append([]string(nil), e.Runs...)
 	sort.Strings(runs)
+	runtime := ""
 	seen := make(map[string]bool, len(runs))
 	total := 0
 	for _, id := range runs {
@@ -185,6 +196,14 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		if rec.ImageDigest != m.ImageDigest {
 			return fmt.Errorf("run %q was taken on image %q and the baseline claims %q", id, rec.ImageDigest, m.ImageDigest)
 		}
+		if rec.Runtime == "" {
+			return fmt.Errorf("run %q declares no runtime among its conditions, so the band that judges it cannot be identified", id)
+		}
+		if runtime == "" {
+			runtime = rec.Runtime
+		} else if rec.Runtime != runtime {
+			return fmt.Errorf("run %q is a %q run and an earlier named run is a %q run: a baseline pools two runs of ONE runtime, and pooling across runtimes is the inference between runtimes this epic forbids", id, rec.Runtime, runtime)
+		}
 		// The SELECTED window's count, not the run total.
 		total += selectedSampleCount(rec.ComparableSamples, ctx.SelectionFraction)
 	}
@@ -200,12 +219,29 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	if !ctx.SteadinessBandResolved {
 		return fmt.Errorf("the registered steadiness band carries no value, so the gate is UNDECIDABLE and no baseline can satisfy it; this baseline claims %q. The band resolves only from a declared tuning run, barred from every published baseline (Story 10.4 of spec-calibration-records)", e.SteadinessState)
 	}
+	// Per runtime. Another runtime's band is not a substitute.
+	if _, ok := ctx.BandsPerRuntime[runtime]; !ok {
+		return fmt.Errorf("the steadiness band is resolved but carries no value for runtime %q, so this runtime's baseline cannot be judged; a band fitted for another runtime is NOT a substitute", runtime)
+	}
 	return nil
 }
 
 // DirRunResolver resolves run ids against a calibration runs directory. This
 // is the shipped resolver; tests use their own.
 type DirRunResolver struct{ Root string }
+
+// runtimeFromConditions reads `runtime-<name>` out of a run record's own
+// declared conditions. The Python half is records.run_runtime and the two
+// must agree.
+func runtimeFromConditions(conditions string) string {
+	for _, c := range strings.Split(conditions, ",") {
+		c = strings.TrimSpace(c)
+		if rest, ok := strings.CutPrefix(c, "runtime-"); ok {
+			return rest
+		}
+	}
+	return ""
+}
 
 func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 	// A run id is a directory name, never a path: a resolver that accepted
@@ -223,6 +259,7 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		CPULimit    string  `json:"cpu_limit"`
 		Mode        string  `json:"mode"`
 		ImageDigest string  `json:"image_digest"`
+		Conditions  string  `json:"conditions"`
 	}
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return RunRecord{}, fmt.Errorf("unreadable run record: %w", err)
@@ -236,6 +273,7 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		CPULimit:          rec.CPULimit,
 		Mode:              rec.Mode,
 		ImageDigest:       rec.ImageDigest,
+		Runtime:           runtimeFromConditions(rec.Conditions),
 		ComparableSamples: n,
 	}, nil
 }

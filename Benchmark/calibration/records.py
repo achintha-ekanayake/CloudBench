@@ -45,9 +45,12 @@ class Refusal(Exception):
 # no case raises is a refusal nobody has seen fire.
 REFUSAL_KEYS = (
     "a_boundary_is_not_a_whole_number_of_microseconds",
+    "a_carried_band_names_no_tuning_run",
     "a_declared_binding_condition_is_missing",
+    "a_fitted_runtime_carries_no_band",
     "a_named_run_carries_no_record",
     "a_named_run_carries_no_sample_series",
+    "a_named_run_declares_no_runtime",
     "a_named_run_does_not_resolve",
     "a_named_run_is_not_a_bootstrap_run",
     "a_named_run_is_not_steady_over_the_selected_window",
@@ -55,12 +58,21 @@ REFUSAL_KEYS = (
     "a_named_run_was_not_taken_at_the_ratified_reference_load",
     "a_named_run_was_taken_on_a_different_image",
     "a_named_run_was_taken_under_a_different_cpu_limit",
+    "a_registered_band_does_not_recompute",
+    "a_resolved_band_names_no_tuning_runs",
+    "a_resolved_band_rests_on_a_provisional_margin",
     "a_run_id_is_not_a_path",
     "a_valid_baseline_carries_no_evidence",
     "a_valid_baseline_carries_no_measured_under",
     "a_valid_baseline_carries_no_validity_block",
+    "an_unresolved_band_carries_a_value",
+    "an_unresolved_band_carries_per_runtime_values",
+    "an_unresolved_band_names_tuning_runs",
+    "no_band_is_registered_for_this_runtime",
     "the_artifact_carries_no_registration_block",
     "the_artifact_was_edited_after_registration",
+    "the_band_margin_is_below_one",
+    "the_band_margin_is_provisional",
     "the_baseline_does_not_declare_p95_latency_ms_valid",
     "the_baseline_rate_is_not_the_ratified_reference_load",
     "the_boundaries_are_not_ascending",
@@ -72,6 +84,7 @@ REFUSAL_KEYS = (
     "the_measured_under_configuration_is_incomplete",
     "the_measured_under_configuration_is_not_the_ratified_one",
     "the_measured_under_rate_is_not_the_ratified_reference_load",
+    "the_named_runs_are_not_all_one_runtime",
     "the_recorded_histogram_boundaries_are_not_the_exported_ones",
     "the_reference_load_hash_does_not_match_the_registered_record",
     "the_registration_block_carries_no_content_sha256",
@@ -81,6 +94,9 @@ REFUSAL_KEYS = (
     "the_stated_sample_count_is_not_a_positive_count",
     "the_steadiness_band_is_provisional",
     "the_steadiness_gate_did_not_pass",
+    "the_tuning_window_admits_no_transition",
+    "the_tuning_window_has_no_defined_transition",
+    "two_tuning_runs_name_the_same_runtime",
 )
 
 
@@ -253,9 +269,89 @@ def steady_state_selection():
                 "never pooled across the two runs that make one baseline. "
                 "Both runs must pass. One runtime's steadiness never stands "
                 "in for another's",
+            "band_fitting_procedure": {
+                "declared_before": "any tuning run exists, which is the "
+                "property that makes the band IDENTIFIED rather than chosen. "
+                "A procedure written after the series arrive can be picked to "
+                "suit them, and a band picked to suit the baseline runs it "
+                "will later judge is circular twice over",
+                "statistic": "max_absolute_relative_change",
+                "why_the_maximum_and_not_a_percentile":
+                    "the gate enforces a MAXIMUM -- every transition in the "
+                    "selected window must be within band -- so the band must "
+                    "be fitted from the same statistic it is enforced as. "
+                    "Fitting on a p99 and enforcing a max is a statistic "
+                    "mismatch: it would admit a band that the very run it was "
+                    "fitted from violates",
+                "measured_over":
+                    "the tuning run's own SELECTED WINDOW, by the registered "
+                    "rule above -- not the whole series. The band must "
+                    "describe the part of a run a baseline is computed from",
+                "margin": {
+                    "resolved": False,
+                    "value": None,
+                    "why_a_margin_is_needed":
+                        "a single tuning run's maximum UNDERESTIMATES the "
+                        "population maximum it stands for. With no margin, "
+                        "roughly half of otherwise sound baseline runs would "
+                        "exceed the band by chance alone -- and a gate that "
+                        "fails good runs at that rate is precisely the "
+                        "pressure that produces a retrofitted band later. The "
+                        "margin exists to absorb run-to-run variation, not to "
+                        "make any particular run pass",
+                    "awaits":
+                        "researcher ratification, like the reference load "
+                        "itself. AD-29 makes the reference load the "
+                        "researcher's decision and this is the same class of "
+                        "decision: a number that cannot be derived from the "
+                        "data it will govern without becoming circular. It is "
+                        "NOT to be defaulted, and no band can be fitted while "
+                        "it carries no value",
+                },
+                "per_runtime_not_shared": {
+                    "default": "per runtime -- four bands, one each",
+                    "why":
+                        "the four runtimes are four different programs with "
+                        "four different sources of latency variation (JIT "
+                        "warm-up, garbage collection, interpreter overhead, "
+                        "goroutine scheduling), and Story 10.4 verifies each "
+                        "runtime independently with no figure copied from or "
+                        "inferred from another. A single shared band pools "
+                        "four variability profiles into one number and would "
+                        "let the most variable runtime set a bound the "
+                        "steadiest is then judged by -- or the reverse",
+                    "a_shared_band_requires_justification":
+                        "it is not forbidden, but it must be EARNED by "
+                        "measurement and the measurement must be reported. "
+                        "The comparison is made after the four tuning runs "
+                        "exist and never before: whether one band is "
+                        "defensible is a property of the four measured "
+                        "distributions, not something decidable now",
+                    "what_would_justify_one":
+                        "the four fitted maxima agreeing closely enough that "
+                        "one band is not materially looser than any runtime's "
+                        "own -- a comparison this record reports rather than "
+                        "assumes. Pooling would otherwise hide exactly the "
+                        "per-runtime difference the four separate baselines "
+                        "exist to expose",
+                },
+            },
             "band": {
                 "resolved": False,
                 "value": None,
+                "fitted_from": [],
+                "fitted_values_per_runtime": {},
+                "must_recompute_from_its_tuning_runs":
+                    "a registered band is RECOMPUTED from the runs named in "
+                    "`fitted_from` and refused when it does not match, the "
+                    "same way a baseline's sample count is recomputed rather "
+                    "than trusted. This is the anti-retrofit guard and it is "
+                    "mechanical: a band cannot be widened to make a failing "
+                    "baseline run pass without either changing the tuning "
+                    "runs it names -- which is visible in the record and in "
+                    "the diff -- or being refused by the gate. Widening is "
+                    "not forbidden by politeness; it is refused by "
+                    "recomputation",
                 "awaits":
                     "the first bootstrap runs taken under the histogram "
                     "boundaries Story 10.1 installed. The band is a bound on "
@@ -378,6 +474,69 @@ def steady_suffix(samples, band):
         start = i - 1
         i -= 1
     return start, zeros
+
+
+def relative_changes(samples):
+    """Every defined per-sample |relative change| in order, and the count of
+    zero-reference transitions excluded. Same convention as the gate: a
+    transition out of a zero reference has no defined relative change and is
+    EXCLUDED AND COUNTED, never treated as a violation or as a zero."""
+    out, zeros = [], 0
+    for i in range(1, len(samples)):
+        prev, cur = samples[i - 1], samples[i]
+        if prev == 0:
+            zeros += 1
+            continue
+        out.append(abs(cur - prev) / abs(prev))
+    return out, zeros
+
+
+def fit_band(samples, margin):
+    """Fit a steadiness band from ONE tuning run's series, by the declared
+    procedure. Returns the fit with every intermediate figure, so a reader can
+    see what the band was derived from rather than only the result.
+
+    The statistic is the MAXIMUM over the tuning run's SELECTED WINDOW,
+    because that is the statistic the gate enforces. Fitting on a percentile
+    and enforcing a maximum would admit a band that the very run it was
+    fitted from violates.
+    """
+    if margin is None:
+        raise Refusal(
+            "the_band_margin_is_provisional",
+            "the fitting procedure's margin carries no value, so no band can "
+            "be fitted. It awaits researcher ratification and must not be "
+            "defaulted: a margin chosen to make a run pass is the retrofit "
+            "this procedure exists to prevent")
+    if margin < 1:
+        raise Refusal(
+            "the_band_margin_is_below_one",
+            "a margin of %r would fit a band TIGHTER than the tuning run's "
+            "own maximum, so the run the band was fitted from would violate "
+            "it" % margin)
+    start, window = select_window(samples)
+    if len(window) < MIN_WINDOW_SAMPLES:
+        raise Refusal(
+            "the_tuning_window_admits_no_transition",
+            "the tuning run's selected window holds %d sample(s), so there is "
+            "no transition to fit a band from" % len(window))
+    changes, zeros = relative_changes(window)
+    if not changes:
+        raise Refusal(
+            "the_tuning_window_has_no_defined_transition",
+            "every transition in the tuning run's selected window is out of a "
+            "zero reference, so no relative change is defined and no band can "
+            "be fitted from it")
+    observed = max(changes)
+    return {
+        "selected_window_start_index": start,
+        "selected_window_samples": len(window),
+        "transitions_measured": len(changes),
+        "zero_reference_transitions": zeros,
+        "observed_max_relative_change": observed,
+        "margin": margin,
+        "band": observed * margin,
+    }
 
 
 def steadiness(samples, band):
@@ -538,6 +697,123 @@ def register(registered):
             "numbers arrive can be chosen to suit them",
     }
     return registered
+
+
+def run_runtime(run_id):
+    """The runtime a run was taken on, read out of its own record's declared
+    conditions. Derived, never taken from a baseline's word for itself: the
+    runtime decides which band judges the run, so a claimed runtime would let
+    a run be judged by another runtime's band."""
+    rec = _run_record(run_id)
+    for cond in str(rec.get("conditions", "")).split(","):
+        cond = cond.strip()
+        if cond.startswith("runtime-"):
+            return cond[len("runtime-"):]
+    raise Refusal("a_named_run_declares_no_runtime",
+                  "run %r records no `runtime-<name>` among its conditions, "
+                  "so the band that judges it cannot be identified" % run_id)
+
+
+def verify_band_provenance(registered):
+    """THE ANTI-RETROFIT GUARD.
+
+    A registered band is recomputed from the tuning runs it names and refused
+    when it does not match -- the same way a baseline's sample count is
+    recomputed rather than trusted. The consequence is mechanical rather than
+    procedural: a band cannot be widened to make a failing baseline run pass
+    without changing the runs named in `fitted_from`, which is visible in both
+    the record and the diff. Widening is not discouraged here. It is refused.
+    """
+    sel = registered["steady_state_selection"]
+    band = sel["gate"]["band"]
+    proc = sel["gate"]["band_fitting_procedure"]
+    margin = proc["margin"]["value"]
+    checks = []
+
+    if not band.get("resolved"):
+        # Nothing is fitted, so nothing may be carried as if it were.
+        if band.get("value") is not None:
+            raise Refusal(
+                "an_unresolved_band_carries_a_value",
+                "the band is declared unresolved and carries %r. A "
+                "provisional threshold with a number in it is the hole this "
+                "whole record exists to close" % band["value"])
+        if band.get("fitted_from"):
+            raise Refusal(
+                "an_unresolved_band_names_tuning_runs",
+                "the band is unresolved but names %r as the runs it was "
+                "fitted from" % band["fitted_from"])
+        if band.get("fitted_values_per_runtime"):
+            raise Refusal(
+                "an_unresolved_band_carries_per_runtime_values",
+                "the band is unresolved but carries per-runtime values %r"
+                % sorted(band["fitted_values_per_runtime"]))
+        checks.append(("ok", "the band is provisional and carries no value, "
+                             "no tuning runs and no per-runtime figures"))
+        return checks
+
+    if margin is None:
+        raise Refusal(
+            "a_resolved_band_rests_on_a_provisional_margin",
+            "the band is resolved but the fitting procedure's margin carries "
+            "no value, so the band cannot have been fitted by the declared "
+            "procedure")
+    fitted_from = band.get("fitted_from") or []
+    if not fitted_from:
+        raise Refusal(
+            "a_resolved_band_names_no_tuning_runs",
+            "a band that names no run it was fitted from cannot be "
+            "recomputed, and a band that cannot be recomputed can be widened "
+            "silently -- which is the retrofit this guard refuses")
+    per_runtime = band.get("fitted_values_per_runtime") or {}
+
+    # Recompute each runtime's band from that runtime's own tuning run.
+    recomputed = {}
+    for run_id in sorted(fitted_from):
+        runtime = run_runtime(run_id)
+        if runtime in recomputed:
+            raise Refusal(
+                "two_tuning_runs_name_the_same_runtime",
+                "runs %r and %r are both tuning runs for runtime %r, so "
+                "which one the band was fitted from is ambiguous"
+                % (recomputed[runtime]["run"], run_id, runtime))
+        fit = fit_band(_comparable_series(run_id), margin)
+        recomputed[runtime] = {"run": run_id, "band": fit["band"],
+                               "observed": fit["observed_max_relative_change"]}
+
+    for runtime, got in sorted(recomputed.items()):
+        if runtime not in per_runtime:
+            raise Refusal(
+                "a_fitted_runtime_carries_no_band",
+                "tuning run %r fits runtime %r and the record carries no band "
+                "for it" % (got["run"], runtime))
+        stated = per_runtime[runtime]
+        if not _close(stated, got["band"]):
+            raise Refusal(
+                "a_registered_band_does_not_recompute",
+                "runtime %r carries band %r and tuning run %r recomputes to "
+                "%r by the declared procedure (max %r x margin %r). A band "
+                "that does not recompute from the run it names has been "
+                "edited, and editing it is how a failing baseline run is made "
+                "to pass"
+                % (runtime, stated, got["run"], got["band"],
+                   got["observed"], margin))
+    extra = sorted(set(per_runtime) - set(recomputed))
+    if extra:
+        raise Refusal(
+            "a_carried_band_names_no_tuning_run",
+            "the record carries bands for %r and no tuning run in "
+            "`fitted_from` fits them, so those figures recompute from nothing"
+            % extra)
+    checks.append(("ok", "every registered band recomputes from the tuning "
+                         "run it names (%s)"
+                         % ", ".join("%s=%.6g" % (r, v["band"])
+                                     for r, v in sorted(recomputed.items()))))
+    return checks
+
+
+def _close(a, b, tol=1e-12):
+    return abs(float(a) - float(b)) <= tol * max(1.0, abs(float(b)))
 
 
 def verify_registration(registered):
@@ -816,6 +1092,12 @@ def verify_baseline(thresholds, registered, exported=None):
             "measuredUnder.referenceLoadSha256 is %r but records.json "
             "registers %r" % (measured["referenceLoadSha256"], want))
     band = registered["steady_state_selection"]["gate"]["band"]
+    # The band is PER RUNTIME, and the runtime is derived from the runs' own
+    # records rather than taken from the baseline's word for itself -- a
+    # claimed runtime would let a run be judged by another runtime's band,
+    # which is the one thing four separate baselines exist to prevent.
+    band_for_runtime = None
+    baseline_runtime = None
     checks.append(("ok", "both registered hashes equal records.json's "
                          "content_sha256"))
 
@@ -921,8 +1203,28 @@ def verify_baseline(thresholds, registered, exported=None):
                 % (run_id, digest, measured["imageDigest"]))
         # The count the REGISTERED RULE selects, not the run's total.
         total += _selected_count(run_id, fraction)
+        runtime = run_runtime(run_id)
+        if baseline_runtime is None:
+            baseline_runtime = runtime
+        elif runtime != baseline_runtime:
+            raise Refusal(
+                "the_named_runs_are_not_all_one_runtime",
+                "run %r is a %s run and an earlier named run is a %s run. A "
+                "baseline pools two runs of ONE runtime; pooling across "
+                "runtimes is the inference between runtimes this story "
+                "forbids" % (run_id, runtime, baseline_runtime))
         if band.get("resolved"):
-            verdict = steadiness(_comparable_series(run_id), band["value"])
+            per_runtime = band.get("fitted_values_per_runtime") or {}
+            if runtime not in per_runtime:
+                raise Refusal(
+                    "no_band_is_registered_for_this_runtime",
+                    "the band is resolved but carries no value for runtime "
+                    "%r, so this runtime's baseline cannot be judged. A band "
+                    "fitted for another runtime is NOT a substitute: that is "
+                    "the inference between runtimes this story forbids"
+                    % runtime)
+            band_for_runtime = per_runtime[runtime]
+            verdict = steadiness(_comparable_series(run_id), band_for_runtime)
             if not verdict["passes"]:
                 raise Refusal(
                     "a_named_run_is_not_steady_over_the_selected_window",
@@ -973,8 +1275,9 @@ def verify_baseline(thresholds, registered, exported=None):
             "evidence.steadinessState is %r. A baseline may declare itself "
             "valid only when the window the rule selected was measured steady"
             % state)
-    checks.append(("ok", "the steadiness gate passed against the registered "
-                         "band"))
+    checks.append(("ok", "the steadiness gate passed against runtime %r's own "
+                         "registered band (%.6g)"
+                         % (baseline_runtime, band_for_runtime)))
     return checks
 
 
@@ -1082,6 +1385,55 @@ def render(registered):
       % gate["undecidable_never_passes"])
     w("")
 
+    # The fitting procedure, published because a procedure nobody can read is
+    # not a procedure anyone can check.
+    proc = gate["band_fitting_procedure"]
+    pr = proc["per_runtime_not_shared"]
+    mg = proc["margin"]
+    w("### How the band is fitted")
+    w("")
+    w("Declared before %s" % proc["declared_before"] + ".")
+    w("")
+    w("| | |")
+    w("| --- | --- |")
+    w("| statistic | `%s` |" % proc["statistic"])
+    w("| measured over | %s |" % proc["measured_over"])
+    w("| margin | %s |" % ("**provisional -- no value**"
+                           if mg["value"] is None else mg["value"]))
+    w("| scope | %s |" % pr["default"])
+    w("")
+    w("*Why the maximum and not a percentile:* %s."
+      % proc["why_the_maximum_and_not_a_percentile"])
+    w("")
+    w("*Why a margin is needed:* %s." % mg["why_a_margin_is_needed"])
+    w("")
+    w("*The margin awaits:* %s." % mg["awaits"])
+    w("")
+    w("**Per runtime, not shared.** %s" % pr["why"] + ".")
+    w("")
+    w("*A shared band is not forbidden:* %s."
+      % pr["a_shared_band_requires_justification"])
+    w("")
+    w("*What would justify one:* %s." % pr["what_would_justify_one"])
+    w("")
+    w("### The anti-retrofit guard")
+    w("")
+    w(sentence(band["must_recompute_from_its_tuning_runs"]) + ".")
+    w("")
+    if band.get("resolved"):
+        w("| runtime | band | fitted from |")
+        w("| --- | --- | --- |")
+        per = band.get("fitted_values_per_runtime") or {}
+        for rt in sorted(per):
+            w("| %s | %s | %s |" % (rt, per[rt],
+                                    ", ".join("`%s`" % r for r
+                                              in band.get("fitted_from", []))))
+    else:
+        w("No band is fitted, so there is nothing to recompute. "
+          "`fitted_from` is empty, every per-runtime figure is absent, and "
+          "the gate refuses every validity claim.")
+    w("")
+
     w("## The tuning-run bar")
     w("")
     w("%s" % sentence(bar["rule"]) + ".")
@@ -1153,6 +1505,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--write", action="store_true",
                     help="regenerate records.json and RECORDS.md")
+    ap.add_argument("--fit-band", metavar="RUN_ID",
+                    help="apply the declared fitting procedure to one tuning "
+                         "run and report the band it yields. Reports only: "
+                         "it writes nothing, because a band reaches the "
+                         "record through --write with the run named in "
+                         "`fitted_from`, where the guard recomputes it.")
     ap.add_argument("--verify-baseline", metavar="THRESHOLDS",
                     help="verify one threshold file's validity claim against "
                          "the calibration records it names")
@@ -1168,6 +1526,28 @@ def main(argv=None):
             fh.write(render(registered))
         print("wrote records.json and RECORDS.md (%s)"
               % registered["registration"]["content_sha256"][:12])
+        return 0
+
+    if args.fit_band:
+        with open(ARTIFACT) as fh:
+            registered = json.load(fh)
+        proc = (registered["steady_state_selection"]["gate"]
+                ["band_fitting_procedure"])
+        try:
+            runtime = run_runtime(args.fit_band)
+            fit = fit_band(_comparable_series(args.fit_band),
+                           proc["margin"]["value"])
+        except Refusal as exc:
+            print("REFUSED %s" % exc.key, file=sys.stderr)
+            print("        %s" % exc.detail, file=sys.stderr)
+            return 1
+        print("run %s (runtime %s)" % (args.fit_band, runtime))
+        for k in ("selected_window_start_index", "selected_window_samples",
+                  "transitions_measured", "zero_reference_transitions",
+                  "observed_max_relative_change", "margin", "band"):
+            print("   %-32s %s" % (k, fit[k]))
+        print("   NOTE: reported, not written. The band enters the record "
+              "through --write with %r named in fitted_from." % args.fit_band)
         return 0
 
     if args.verify_baseline:
@@ -1199,6 +1579,12 @@ def main(argv=None):
         registered = json.load(fh)
     try:
         digest = verify_registration(registered)
+        # THE ANTI-RETROFIT GUARD, on the default path: every gate run
+        # recomputes each registered band from the tuning run it names. A band
+        # widened by hand is refused here, whether or not any baseline cites
+        # it yet.
+        for level, detail in verify_band_provenance(registered):
+            print("   [%-7s] %s" % (level, detail))
     except Refusal as exc:
         print("REFUSED %s" % exc.key, file=sys.stderr)
         print("        %s" % exc.detail, file=sys.stderr)

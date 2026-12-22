@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: c124c0e26cc85ef925d8d305eb79e185721ece75760b16c31c2b59dd27858b74
+    content_sha256: ddd1407b2420a5d155405f4d3ff5146be3a96f815862ba8c4f50cd04aa916cbc
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -81,6 +81,35 @@ The longest suffix of comparable samples over which the per-sample |relative cha
 *How it resolves:* from a DECLARED TUNING RUN per runtime, fixed before the measurements and permanently barred from contributing to any published baseline -- the same separation the load-profiles epic uses to keep a fitted range out of its held-out set. A band fitted on a run that also feeds a baseline is circular and is refused.
 
 **Consequence, published rather than engineered around.** a gate whose threshold carries no value cannot be satisfied. A baseline whose steadiness is UNDECIDABLE may NOT declare itself valid, so today no baseline can -- and therefore CAP-4's episode reset stays refused for every runtime. That consequence is published rather than engineered around: the researcher's ordering is that the reset returns only after valid baselines exist, and this is that ordering reaching one step further back than expected
+
+### How the band is fitted
+
+Declared before any tuning run exists, which is the property that makes the band IDENTIFIED rather than chosen. A procedure written after the series arrive can be picked to suit them, and a band picked to suit the baseline runs it will later judge is circular twice over.
+
+| | |
+| --- | --- |
+| statistic | `max_absolute_relative_change` |
+| measured over | the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from |
+| margin | **provisional -- no value** |
+| scope | per runtime -- four bands, one each |
+
+*Why the maximum and not a percentile:* the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates.
+
+*Why a margin is needed:* a single tuning run's maximum UNDERESTIMATES the population maximum it stands for. With no margin, roughly half of otherwise sound baseline runs would exceed the band by chance alone -- and a gate that fails good runs at that rate is precisely the pressure that produces a retrofitted band later. The margin exists to absorb run-to-run variation, not to make any particular run pass.
+
+*The margin awaits:* researcher ratification, like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class of decision: a number that cannot be derived from the data it will govern without becoming circular. It is NOT to be defaulted, and no band can be fitted while it carries no value.
+
+**Per runtime, not shared.** the four runtimes are four different programs with four different sources of latency variation (JIT warm-up, garbage collection, interpreter overhead, goroutine scheduling), and Story 10.4 verifies each runtime independently with no figure copied from or inferred from another. A single shared band pools four variability profiles into one number and would let the most variable runtime set a bound the steadiest is then judged by -- or the reverse.
+
+*A shared band is not forbidden:* it is not forbidden, but it must be EARNED by measurement and the measurement must be reported. The comparison is made after the four tuning runs exist and never before: whether one band is defensible is a property of the four measured distributions, not something decidable now.
+
+*What would justify one:* the four fitted maxima agreeing closely enough that one band is not materially looser than any runtime's own -- a comparison this record reports rather than assumes. Pooling would otherwise hide exactly the per-runtime difference the four separate baselines exist to expose.
+
+### The anti-retrofit guard
+
+A registered band is RECOMPUTED from the runs named in `fitted_from` and refused when it does not match, the same way a baseline's sample count is recomputed rather than trusted. This is the anti-retrofit guard and it is mechanical: a band cannot be widened to make a failing baseline run pass without either changing the tuning runs it names -- which is visible in the record and in the diff -- or being refused by the gate. Widening is not forbidden by politeness; it is refused by recomputation.
+
+No band is fitted, so there is nothing to recompute. `fitted_from` is empty, every per-runtime figure is absent, and the gate refuses every validity claim.
 
 ## The tuning-run bar
 
