@@ -577,6 +577,15 @@ exception to "generated": it is **hand-written**, committed, and produced by no
 tool, for the same reason `golden/expected.json` is — byte-identity pinned
 against a second call to the same code is not pinned at all.
 
+That file nonetheless **opens with the generated banner, and must**: the banner
+is part of the bytes being pinned, so a copy without it would pin nothing. Read
+the banner there as a statement about profiles in general, not about that
+file — it is the one copy in the repository that the banner does not govern.
+Maintain it **by hand**; regenerating it with `compile.py` would replace the
+independent artifact with the compiler's own output and destroy the pin, which
+is exactly the failure `test_the_compiled_profile_equals_the_hand_written_one`
+exists to catch.
+
 **The decimal rule is declared, because byte-identity depends on it.** The rate
 is an exact rational; what is emitted is the **shortest decimal string that
 round-trips to the same IEEE-754 double**, written positionally. An integral
@@ -585,11 +594,14 @@ and written at full round-trip precision (`50/3` becomes
 `16.666666666666668`), never truncated to six significant figures and never at
 some chosen fixed precision, which would be an invented constant. The runner
 stores a `float64` regardless, so nothing downstream carries more precision
-than this. In Go the same string is `strconv.FormatFloat(f, 'f', -1, 64)` with
-the same trailing `.0` trim — the `'f'` verb rather than `'g'`, because `'g'`
-at precision −1 switches to exponent form at 1e+06 while Python's `repr` does
-not switch until 1e+16, and two implementations that disagree about which form
-to write do not produce the same bytes even when they agree about the digits.
+than this. In Go the same string is `strconv.FormatFloat(f, 'f', -1, 64)`
+alone: at precision −1 that already returns `18` for 18.0, so there is nothing
+to trim — the trailing `.0` trim in `compile.py` is a Python-side artifact of
+`repr`, not a step the rule itself has. The `'f'` verb rather than `'g'`,
+because `'g'` at precision −1 switches to exponent form at 1e+06 while Python's
+`repr` does not switch until 1e+16, and two implementations that disagree about
+which form to write do not produce the same bytes even when they agree about
+the digits.
 
 **Every compiled stage carries measurement, so a stage below a pacing floor is
 refused rather than warned about.** The three floors are the ones
@@ -643,6 +655,23 @@ about the runner. A missing observation is never an observed zero, and an
 observed zero is not a rate the runner can hold. Expect roughly a third of real
 quiet-stretch windows to hit this once a corpus exists; that frequency is
 itself worth reporting.
+
+Every refusal the compiler can raise, by key — a refusal a reader cannot look
+up is a refusal nobody can act on, which is the standard `SCHEMA.md` is already
+held to:
+
+| Key | When |
+|---|---|
+| `bucket_carries_no_demand` | a demand bucket is zero or negative. The runner's rule is `rate > 0` with no lower bound beneath it, so it can express neither a quiet stage nor a negative one |
+| `measurement_stage_below_the_request_interval_floor` | a stage is held for less than one request interval (`1/rate`), so it fires no requests at all |
+| `measurement_stage_below_the_wake_period_floor` | a stage is shorter than the generator's wake period, so its rate may never take effect and the preceding stage's may run instead. Not reachable from a validated scenario today, as above |
+| `measurement_stage_below_the_composed_floor` | a stage clears one request interval but not that plus the *preceding* stage's wake period, so it may fire nothing. Reported only where neither documented floor already fired |
+| `a_demand_bucket_is_not_a_whole_number_at_the_declared_scale` | a demand value is not an integer at the series' own fixed-point scale, so the conversion is not integer arithmetic |
+| `a_declared_scenario_field_does_not_resolve` | a field the compiler declares it reads is absent. Named, never defaulted |
+| `the_floor_definitions_are_not_readable` | the file the three floors are defined in could not be loaded, so no stage can be checked against them. Compiling without the floor check is what this refuses |
+
+A file the *schema* refuses keeps the schema's own key and is not re-reported
+under one of these; the two key sets are disjoint and the suite asserts it.
 
 Compile one, from `Benchmark/`:
 

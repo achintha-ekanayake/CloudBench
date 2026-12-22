@@ -56,6 +56,7 @@ import io
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from fractions import Fraction
@@ -117,13 +118,36 @@ def run_cli(argv):
         return compiler.main(argv)
 
 
+# Which test ids actually ran, so the coverage check below can tell a whole
+# run from a narrowed one. `Case` is the only reason every class here derives
+# from something other than `unittest.TestCase` directly.
+EXECUTED = set()
+
+
+class Case(unittest.TestCase):
+    """The suite's base case: records that it ran, and nothing else."""
+
+    def setUp(self):
+        EXECUTED.add(self.id())
+
+
 def tearDownModule():
     """Every declared refusal key must have been raised by some case.
 
     A module-level teardown rather than a test, because a test would depend on
     the order unittest happens to run the classes in -- and a coverage check
     that silently runs before half the suite is a check that grades nothing.
+
+    It asserts only when the module ran WHOLE. `python3 -m unittest
+    test_compile.Formatting` raises no refusal at all, and comparing a narrowed
+    run against the full declared set would fail every one of them -- so the
+    check would have to be weakened to suit both. Counting what ran keeps it
+    exact on a full run and silent on a partial one instead.
     """
+    declared_here = unittest.defaultTestLoader.loadTestsFromModule(
+        sys.modules[__name__]).countTestCases()
+    if len(EXECUTED) < declared_here:
+        return
     declared = set(compiler.COMPILER_REFUSAL_KEYS)
     if declared != RAISED:
         raise AssertionError(
@@ -142,7 +166,7 @@ def refuses(case, call, key):
     return caught.exception
 
 
-class Arithmetic(unittest.TestCase):
+class Arithmetic(Case):
     """The conversion, against hand-computed values.
 
     The lookup-gap vector's own raw counts make the check two-sided: bucket 0
@@ -226,7 +250,7 @@ class Arithmetic(unittest.TestCase):
                            "floor, so this case proves nothing" % CLARKNET)
 
 
-class Formatting(unittest.TestCase):
+class Formatting(Case):
     """The decimal rule, by the cases that discriminate it."""
 
     def test_an_integral_rate_carries_no_trailing_zero(self):
@@ -273,7 +297,7 @@ class Formatting(unittest.TestCase):
         self.assertEqual("5s", compiler.format_duration(5))
 
 
-class Floors(unittest.TestCase):
+class Floors(Case):
     """The three floors, reused from `gen-trace.py` and refused here.
 
     Each fixture is a copy of the lookup-gap vector with its observation
@@ -443,7 +467,8 @@ class Floors(unittest.TestCase):
         the floor loses 1/3 of a count. Three milli-units over a 5 s bucket is
         0.18 req/s, whose request interval is 5.56 s -- longer than the 5 s the
         stage is held for. The schema pins `target_bucket_seconds` to
-        `observation_interval_seconds` (`scenario_schema.py:1595`), so rate
+        `observation_interval_seconds` -- asserted directly by
+        `SchemaPropertiesThisCompilerRestsOn`, not merely cited -- so rate
         times duration is just the bucket's own count: floor A fires exactly
         where the ANCHORING floor has eaten a bucket down below one count.
         With `worldcup98`'s 200-count anchor, 1000 divides evenly, nothing is
@@ -510,6 +535,7 @@ class Floors(unittest.TestCase):
                          "a floor-refused scenario left a profile behind")
 
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
@@ -526,7 +552,7 @@ class Floors(unittest.TestCase):
                                      % (name, stage["bucket"] + 1, flag))
 
 
-class FloorsAreReusedNotRestated(unittest.TestCase):
+class FloorsAreReusedNotRestated(Case):
     """That the compiler CALLS the shared definitions, with teeth."""
 
     class StandIn:
@@ -582,7 +608,7 @@ class FloorsAreReusedNotRestated(unittest.TestCase):
                 "the_floor_definitions_are_not_readable")
 
 
-class ZeroDemand(unittest.TestCase):
+class ZeroDemand(Case):
     """One of the three accepted vectors is uncompilable, correctly."""
 
     def test_the_on_the_edge_vector_is_refused(self):
@@ -592,6 +618,28 @@ class ZeroDemand(unittest.TestCase):
             "bucket_carries_no_demand")
         self.assertIn("`demand.values[0]`", exc.message)
         self.assertIn("rate > 0", exc.message)
+
+    def test_a_negative_bucket_is_refused_under_the_same_key(self):
+        """Non-positive, not merely zero -- and the floors cannot catch it.
+
+        A negative demand value compiles to a negative rate, whose request
+        interval `1/rate` is negative too, so no stage is ever shorter than it
+        and every floor passes silently. The schema refuses such a series, but
+        `compile_document` is reachable without re-validation and already
+        re-checks integrality for that reason, so the same standard applies
+        here. Asserted through the arithmetic rather than by inspection: the
+        same document with the sign flipped back compiles.
+        """
+        doc = copy.deepcopy(golden(LOOKUP_GAP))
+        doc["demand"]["values"][2] = -38
+        exc = refuses(self, lambda: compiler.compile_document(doc),
+                      "bucket_carries_no_demand")
+        self.assertIn("`demand.values[2]`", exc.message)
+        self.assertIn("-38", exc.message)
+        doc["demand"]["values"][2] = 38
+        self.assertEqual(12, len(compiler.compile_document(doc)["stages"]),
+                         "the sign was the only thing wrong with it, so this "
+                         "case did not catch what it claims to")
 
     def test_the_vector_really_opens_with_a_zero_over_zero_source_counts(self):
         doc = golden(ON_THE_EDGE)
@@ -627,11 +675,12 @@ class ZeroDemand(unittest.TestCase):
                          "a refused scenario left a profile behind")
 
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
 
-class Output(unittest.TestCase):
+class Output(Case):
     """The emitted profile: byte-identity, determinism, and the key set."""
 
     def test_the_compiled_profile_equals_the_hand_written_one(self):
@@ -651,6 +700,15 @@ class Output(unittest.TestCase):
                 0, run_cli([os.path.join(GOLDEN, LOOKUP_GAP), "-o", out]))
         self.assertEqual(read(first), read(second))
         self.assertEqual(read(EXPECTED_PROFILE), read(first))
+
+    def test_with_no_output_flag_the_profile_goes_to_stdout(self):
+        """The documented default, which both other CLI cases bypass."""
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            with contextlib.redirect_stderr(io.StringIO()):
+                rc = compiler.main([os.path.join(GOLDEN, LOOKUP_GAP)])
+        self.assertEqual(0, rc)
+        self.assertEqual(read(EXPECTED_PROFILE), captured.getvalue())
 
     def test_the_profile_names_the_scenario_by_id_and_hash_not_by_path(self):
         """So the output is a function of the scenario's content.
@@ -720,11 +778,12 @@ class Output(unittest.TestCase):
         self.assertIn("do not edit", text)
 
     def setUp(self):
+        super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
 
-class DeclaredPaths(unittest.TestCase):
+class DeclaredPaths(Case):
     """Every path the compiler declares it reads, asserted to resolve.
 
     A refusal for an unresolvable path is not a test that the declared ones
@@ -765,7 +824,7 @@ class DeclaredPaths(unittest.TestCase):
         self.assertIn("[3]", exc.message)
 
 
-class RefusalKeys(unittest.TestCase):
+class RefusalKeys(Case):
     """The compiler's keys are its own, closed, and all of them grade."""
 
     def test_the_compiler_never_extends_the_schemas_key_set(self):
@@ -774,6 +833,19 @@ class RefusalKeys(unittest.TestCase):
                          "the compiler and the schema share the refusal key(s) "
                          "%s, so a caller cannot tell which tool refused"
                          % sorted(overlap))
+
+    def test_the_readme_carries_every_refusal_key_the_tool_can_raise(self):
+        """A refusal a reader cannot look up is a refusal nobody can act on.
+
+        The same standard `test_scenario_schema.py` holds `SCHEMA.md` to. This
+        component has no generated document for the compiler, so the README's
+        compiler section is where a key is published.
+        """
+        readme = read(os.path.join(HERE, "README.md"))
+        missing = [key for key in compiler.COMPILER_REFUSAL_KEYS
+                   if key not in readme]
+        self.assertEqual([], missing,
+                         "profiles/README.md does not document %s" % missing)
 
     def test_every_declared_key_has_a_reason(self):
         for key, why in compiler.COMPILER_REFUSAL_KEYS.items():
@@ -810,7 +882,7 @@ class RefusalKeys(unittest.TestCase):
             % sorted(raised - set(compiler.COMPILER_REFUSAL_KEYS)))
 
 
-class ControlStageClauseIsUnexercised(unittest.TestCase):
+class ControlStageClauseIsUnexercised(Case):
     """CAP-7's labelled-control-stage clause has no input, and says so.
 
     CAP-7 permits a stage explicitly labelled a control stage to sit below a
@@ -834,7 +906,44 @@ class ControlStageClauseIsUnexercised(unittest.TestCase):
             self.assertNotIn("control stage", text.lower(), name)
 
 
-class Provisionality(unittest.TestCase):
+class SchemaPropertiesThisCompilerRestsOn(Case):
+    """Schema guarantees the compiler's published reasoning depends on.
+
+    Asserted here in the manner of `ControlStageClauseIsUnexercised`: if the
+    schema relaxes one of them, this fails rather than three documents quietly
+    becoming wrong.
+    """
+
+    def test_the_schema_pins_the_target_width_to_the_observation_interval(self):
+        """The step that makes `rate x duration` the bucket's own count.
+
+        The compiler divides by `reaggregation.target_bucket_seconds` and holds
+        each stage for `observation_interval_seconds`. Those are two fields, and
+        the whole floor-A reachability argument published in README.md,
+        compile.py and this story's record collapses if they can differ. The
+        schema refuses a file where they do, and the refusal key is asserted
+        rather than a line number cited -- a line number goes stale silently.
+        """
+        for name in accepted_vectors():
+            doc = golden(name)
+            self.assertEqual(doc["observation_interval_seconds"],
+                             doc["reaggregation"]["target_bucket_seconds"],
+                             name)
+        doc = copy.deepcopy(golden(LOOKUP_GAP))
+        doc["reaggregation"]["target_bucket_seconds"] = \
+            doc["observation_interval_seconds"] * 2
+        doc["registration"]["content_sha256"] = ss.scenario_content_hash(doc)
+        with self.assertRaises(ss.Refusal) as caught:
+            ss.validate(doc, os.path.join(GOLDEN, LOOKUP_GAP))
+        self.assertEqual("span_interval_and_series_length_disagree",
+                         caught.exception.key,
+                         "the schema no longer pins the target bucket width to "
+                         "the observation interval, so `rate x duration` is no "
+                         "longer the bucket's own source count and three "
+                         "documents now say something false")
+
+
+class Provisionality(Case):
     """Provisionality gates the freeze, not compilation."""
 
     def test_a_provisional_scenario_still_compiles(self):
@@ -860,7 +969,7 @@ class Provisionality(unittest.TestCase):
                              "compilation" % forbidden)
 
 
-class Wiring(unittest.TestCase):
+class Wiring(Case):
     """That the gate actually runs this suite, and names what it runs.
 
     The suite COUNT is graded here rather than only in the Makefile's prose:

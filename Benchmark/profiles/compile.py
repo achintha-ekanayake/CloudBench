@@ -117,8 +117,9 @@ SCENARIO_PATHS = {
 
 COMPILER_REFUSAL_KEYS = {
     "bucket_carries_no_demand":
-        "a demand bucket is zero, and the runner's own rule is `rate > 0` with "
-        "no lower bound beneath it, so it cannot express a quiet stage at all. "
+        "a demand bucket is zero or negative, and the runner's own rule is "
+        "`rate > 0` with no lower bound beneath it, so it cannot express a "
+        "quiet stage at all and a negative rate is not a rate. "
         "This is REPORTED, not worked around: inventing a floor rate would "
         "publish demand the scenario does not carry, and dropping the bucket "
         "would silently shorten the window and change what was measured. A "
@@ -381,17 +382,25 @@ def compile_document(doc, floors_module=None):
                 "a_demand_bucket_is_not_a_whole_number_at_the_declared_scale",
                 "`demand.values[%d]` is %r. The series is fixed-point integers "
                 "at the declared scale and nothing rounds" % (index, value))
-        if value == 0:
+        if value <= 0:
+            # Non-positive, not merely zero. A negative value would compile to
+            # a negative rate and clear every floor silently, because the
+            # request interval `1/rate` goes negative with it and no stage is
+            # ever shorter than a negative duration. The schema refuses such a
+            # series, but this function documents itself as reachable without
+            # re-validation and already re-checks integrality for that reason,
+            # so the two checks answer to the same standard.
             raise Refusal(
                 "bucket_carries_no_demand",
-                "`demand.values[%d]` is 0, so this bucket's rate is 0 req/s. "
-                "The runner's own rule is `rate > 0`, with no lower bound "
-                "beneath it, so it cannot express a quiet stage at all -- this "
-                "is a finding about the runner, reported upward for its own "
-                "spec, and not a defect in this compiler. Inventing a floor "
-                "rate would publish demand the scenario does not carry; "
-                "dropping the bucket would shorten the window and change what "
-                "was measured" % index)
+                "`demand.values[%d]` is %r, so this bucket's rate is %s 0 "
+                "req/s. The runner's own rule is `rate > 0`, with no lower "
+                "bound beneath it, so it cannot express a quiet stage at all, "
+                "and a negative rate is not a rate at all -- this is a finding "
+                "about the runner, reported upward for its own spec, and not a "
+                "defect in this compiler. Inventing a floor rate would publish "
+                "demand the scenario does not carry; dropping the bucket would "
+                "shorten the window and change what was measured"
+                % (index, value, "below" if value < 0 else "exactly"))
         rate = rate_of(value, anchor["scale"], anchor["numerator"],
                        anchor["denominator"], anchor["target_bucket_seconds"])
         report = floor_check(index, float(rate), interval, previous_rate,
@@ -491,18 +500,23 @@ def main(argv=None):
                         help="write the profile here instead of stdout")
     args = parser.parse_args(argv)
 
+    # The write is inside the handled region, not after it: an unwritable
+    # `-o` path is a failure of this run like any other and gets the same
+    # one-line form, never a traceback. ZeroDivisionError is caught for the
+    # same reason -- a scenario carrying `demand.scale: 0` reaches the
+    # arithmetic, and the schema that would have refused it is not on every
+    # caller's path.
     try:
         compiled = compile_file(args.scenario)
         text = render_profile(compiled)
-    except (Refusal, OSError, ValueError) as exc:
+        if args.output:
+            write_profile(text, args.output)
+            print("   wrote %s" % args.output, file=sys.stderr)
+        else:
+            sys.stdout.write(text)
+    except (Refusal, OSError, ValueError, ZeroDivisionError) as exc:
         print("REFUSED: %s" % exc, file=sys.stderr)
         return 1
-
-    if args.output:
-        write_profile(text, args.output)
-        print("   wrote %s" % args.output, file=sys.stderr)
-    else:
-        sys.stdout.write(text)
     return 0
 
 
