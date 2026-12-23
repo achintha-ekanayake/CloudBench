@@ -237,7 +237,8 @@ class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
         records.RUNS = self.dir
         self.addCleanup(setattr, records, "RUNS", self._real)
 
-    def _plant(self, run_id, conds, served=200.0, step=None, witness=None):
+    def _plant(self, run_id, conds, served=200.0, step=None, witness=None,
+               run_class="validation-run,"):
         d = os.path.join(self.dir, run_id)
         os.makedirs(d)
         with open(os.path.join(d, "run.json"), "w") as fh:
@@ -248,7 +249,8 @@ class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
                        "duration": "4m", "restarts_before_record": 0,
                        "restarts_after_record": 0,
                        "workload_status_after": {"achieved_rate": 200.0},
-                       "conditions": "runtime-go,cpu-limit-250m," + conds},
+                       "conditions": "runtime-go,cpu-limit-250m,"
+                                     + run_class + conds},
                       fh)
         with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
             for i in range(10):
@@ -314,6 +316,33 @@ class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
         v = classify_instability.verify("t-go-b")
         self.assertTrue(v["verified"], v["detail"])
         self.assertIn("competitor", v["witness"])
+
+    def test_an_inadmissible_run_is_never_given_a_2x2_verdict(self):
+        """The plan declares admissibility is decided before either gate, and
+        this tool did not honour it. A run whose pod served 7 req/s against an
+        offered 200 was reported CONFOUNDED, and seven runs inadmissible for
+        want of a declared run class were reported CORRECT NEGATIVE."""
+        # No run class declared: inadmissible, exactly as the real ladder runs
+        # were before the harness was fixed.
+        self._plant("t-go-c", "instability-case,intervention-control",
+                    run_class="")
+        c = classify_instability.classify("t-go-c")
+        self.assertEqual(c["verdict"], "INADMISSIBLE")
+        for forbidden in ("CORRECT NEGATIVE", "FALSE POSITIVE", "TRUE POSITIVE",
+                          "MISSED DETECTION", "CONFOUNDED",
+                          "INEFFECTIVE INTERVENTION"):
+            self.assertNotEqual(c["verdict"], forbidden)
+        self.assertIn("admissibility check", c["disposition"])
+
+    def test_the_ladder_declares_a_run_class(self):
+        """Without one, every run the ladder produces is inadmissible and the
+        whole arm measures nothing. Eleven real runs were lost to this."""
+        with open(os.path.join(os.path.dirname(os.path.abspath(
+                classify_instability.__file__)),
+                "run-instability-ladder.sh")) as fh:
+            src = fh.read()
+        self.assertIn("validation-run,instability-case", src,
+                      "the ladder must declare exactly one run class")
 
     def test_a_quiet_control_is_a_correct_negative_not_a_missed_detection(self):
         """Nothing was injected, so there is nothing to detect. The first

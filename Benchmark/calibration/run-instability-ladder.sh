@@ -190,7 +190,7 @@ for item in $SCHEDULE; do
     tag="$kind$mag-r$rep"
     run_id="$(date -u +%Y%m%dT%H%M%SZ)-${rt}-instability-${tag}"
     dir="runs/$run_id"
-    conds="instability-case,barred-from-baselines,plan-${PLAN_HASH:0:12},session-${SESSION},intervention-${kind},magnitude-${mag},injected-${INJECT_FROM}to${INJECT_TO}"
+    conds="validation-run,instability-case,barred-from-baselines,plan-${PLAN_HASH:0:12},session-${SESSION},intervention-${kind},magnitude-${mag},injected-${INJECT_FROM}to${INJECT_TO}"
 
     echo "=== START $run_id (intervention $kind magnitude $mag) ==="
     ./run-calibration.sh "$rt" bootstrap --rate 200 --duration 4m --from 1 \
@@ -205,6 +205,18 @@ for item in $SCHEDULE; do
     wait "$harness"; rc=$?
     [ -z "$step" ] || wait "$step" 2>/dev/null
     competitor_down
+
+    # The same environment capture the clean-arm driver writes. The ladder was
+    # missing it, so when three runs collapsed there was nothing recorded to
+    # tell a loaded node from a restarted control plane.
+    {
+        echo "loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
+        echo "nproc=$(nproc)"
+        echo "time_wait=$(ss -tan 2>/dev/null | grep -c TIME-WAIT)"
+        echo "conntrack=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo na)"
+        echo "control_plane_restarts=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=control-plane \
+              -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}' 2>/dev/null)"
+    } > "$dir/environment.txt" 2>&1
 
     if [ "$rc" != "0" ]; then
         echo "=== FAILED $run_id (harness error, retained) ==="

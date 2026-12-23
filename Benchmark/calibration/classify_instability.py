@@ -150,7 +150,20 @@ def classify(run_id):
     else:
         fired = not judged.get("joint_gate_pass")
 
-    if fired is None:
+    if not judged["admissible"]:
+        # ADMISSIBILITY FIRST, which the plan declares for accept_run and this
+        # tool did not honour. An inadmissible run says NOTHING about the
+        # gates: it was not a measurement of the declared condition at all.
+        # Classifying one anyway produced a CONFOUNDED verdict on a run whose
+        # pod served 7 req/s against an offered 200, and CORRECT NEGATIVE on
+        # seven runs that were inadmissible for want of a declared run class.
+        failed = [c["check"] for c in judged["checks"] if not c["ok"]]
+        verdict, disposition = "INADMISSIBLE", (
+            "the run failed %d admissibility check(s) (%s), so it is not a "
+            "measurement of the declared condition and neither the "
+            "intervention nor the gates can be judged from it. Re-run"
+            % (len(failed), "; ".join(failed)))
+    elif fired is None:
         verdict, disposition = "UNREADABLE", (
             "the series could not be read, so neither the intervention nor "
             "the gates can be judged. Re-run")
