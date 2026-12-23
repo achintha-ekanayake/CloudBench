@@ -205,6 +205,13 @@ THRESHOLDS="$HERE/thresholds/$RUNTIME.yaml"
 [ -n "$RUN_ID" ] || RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$RUNTIME-$MODE-r$REPEAT"
 OUT="$HERE/runs/$RUN_ID"
 mkdir -p "$OUT" || die "cannot create $OUT"
+# IN FLIGHT. Removed when run.json lands. A directory carrying this marker is
+# a run happening right now; a directory with neither the marker nor a record
+# is one whose harness died before writing a record, and belongs in
+# diagnostics/non-citable/. Without the marker the two are indistinguishable,
+# so `make verify` could not tell a campaign in progress from an abandoned
+# directory -- and a 172-run campaign would redden the gate for days.
+: > "$OUT/.in-progress"
 
 # The ladder is a list inside a comma-separated list, so its own commas
 # have to go: `warm-ladder-50,100,150` would split into three bogus
@@ -266,8 +273,8 @@ READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyR
 # this has to be the pod that actually served the load.
 PODS="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].imageID}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$2 == img')"
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].imageID}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$2 == img && $5 == ""')"
 [ -n "$PODS" ] || die "no Running pod carries $IMAGE -- refusing to record a run whose runtime cannot be identified"
 IMAGE_DIGEST="$(printf '%s\n' "$PODS" | awk -F'\t' 'NR==1 {print $3}')"
 DIGEST_COUNT="$(printf '%s\n' "$PODS" | awk -F'\t' '{print $3}' | sort -u | wc -l)"
@@ -275,6 +282,15 @@ DIGEST_COUNT="$(printf '%s\n' "$PODS" | awk -F'\t' '{print $3}' | sort -u | wc -
 # Restarts across every pod of the runtime under test. A restart mid-run
 # resets the counters the sampler reads, so a non-zero count is a reason to
 # discard the run rather than a detail.
+#
+# TERMINATING pods are excluded above ($5 == "", no deletionTimestamp).
+# `--field-selector=status.phase=Running` still matches a pod from the
+# PREVIOUS ReplicaSet while it drains, so the rollout restart this script
+# performs leaves the outgoing pod visible here for a few seconds and its
+# restart count was being summed into the fresh pod's. The first validation
+# run inherited `before=2` from a pod that had restarted 57 minutes earlier
+# and was judged INVALID for it. The same filter protects the image digest
+# and the digest-agreement check, which the outgoing pod could equally skew.
 RESTARTS="$(printf '%s\n' "$PODS" | awk -F'\t' '{t += $4} END {print t+0}')"
 CPU_LIMIT="$(kubectl -n "$NS" get deployment "$SERVICE" \
         -o jsonpath='{.spec.template.spec.containers[0].resources.limits.cpu}')"
@@ -325,8 +341,8 @@ awk -v a="$ACHIEVED" -v r="$RATE" 'BEGIN { exit (a >= 0.95 * r) ? 0 : 1 }' ||
 # its warm-up clock restarted under load. Refuse rather than record it.
 RESTARTS_AT_RECORD="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {t += $2} END {print t+0}')"
 [ "$RESTARTS_AT_RECORD" = "0" ] ||
         die "pod restarted $RESTARTS_AT_RECORD time(s) before the recording window -- it did not survive the climb to $RATE req/s, so this is not a measurement of a warm pod at $RATE"
 # run.json is assembled by the heredoc below, which interpolates these
@@ -368,8 +384,8 @@ STATUS_AFTER="$(api GET /api/workload/status)"
 # budget is the live case -- see the header on the liveness runway.
 RESTARTS_AFTER="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {t += $2} END {print t+0}')"
 stop_load
 
 # --- provenance -------------------------------------------------------
@@ -401,6 +417,7 @@ cat > "$OUT/run.json" <<JSON
   "recorder_exit": $RECORDER_EXIT
 }
 JSON
+rm -f "$OUT/.in-progress"
 
 echo "   artifacts: $OUT"
 [ "$RECORDER_EXIT" -eq 0 ] || die "recorder exited $RECORDER_EXIT"

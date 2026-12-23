@@ -359,17 +359,38 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	//                  exactly the shape a renderer must not crash on.
 	//
 	// 46 historical + 16 exploratory tuning + 1 corrected pilot
-	// + 8 corrected tuning runs (2026-12-22 campaign).
-	const wantRecordings = 71
-	if len(dirs) != wantRecordings {
-		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed. A recording is a directory with BOTH a run record and a series; an attempted run with neither belongs in diagnostics/non-citable/, and a recording that is not a valid single-pod measurement still renders", len(dirs), wantRecordings)
+	// + 8 corrected tuning runs (2026-12-22 campaign) = 71.
+	//
+	// A FLOOR rather than an exact count, since 2026-12-23. The purpose this
+	// check was written for is that the corpus "cannot drift to zero
+	// unnoticed", and a floor serves that exactly. An exact pin additionally
+	// catches unexpected ADDITIONS, which was worth having while the corpus
+	// was static -- but the validation campaign adds 172 runs across many
+	// sessions, so an exact pin would fail on every run of the gate for days
+	// and would be bumped reflexively, which is worse than no pin at all.
+	// Raise the floor when a campaign's evidence is committed.
+	const fewestRecordings = 71
+	if len(dirs) < fewestRecordings {
+		t.Fatalf("found %d recordings under calibration/runs/, want at least %d -- this floor exists so the corpus cannot drift to zero unnoticed. A recording is a directory with BOTH a run record and a series; an attempted run with neither belongs in diagnostics/non-citable/, and a recording that is not a valid single-pod measurement still renders", len(dirs), fewestRecordings)
 	}
 	// Every directory here is a recording, not merely attempted: the
 	// distinction is enforced, not just documented.
+	var inFlight int
 	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(dir, "run.json")); err != nil {
-			t.Errorf("%s is an attempted run, not a recording: it has no run record, so it cannot be attributed and does not belong under calibration/runs/", filepath.Base(dir))
+		// A run happening RIGHT NOW carries .in-progress and has no record
+		// yet. That is not an abandoned directory, and conflating the two
+		// would either redden the gate for the length of a campaign or stop
+		// it catching a harness that died before writing a record.
+		if _, err := os.Stat(filepath.Join(dir, ".in-progress")); err == nil {
+			inFlight++
+			continue
 		}
+		if _, err := os.Stat(filepath.Join(dir, "run.json")); err != nil {
+			t.Errorf("%s is an attempted run, not a recording: it has no run record and no .in-progress marker, so its harness died before writing one. It cannot be attributed and does not belong under calibration/runs/", filepath.Base(dir))
+		}
+	}
+	if inFlight > 0 {
+		t.Logf("%d run(s) in flight, skipped", inFlight)
 	}
 
 	var rendered atomic.Int64
@@ -397,8 +418,11 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	}
 	// Runs after every parallel subtest has finished.
 	t.Cleanup(func() {
-		if got := rendered.Load(); got != int64(wantRecordings) {
-			t.Errorf("rendered %d runs, want %d", got, wantRecordings)
+		// Against the number DISCOVERED, not against a constant: every
+		// recording found must render, which is the real invariant and the
+		// one that survives the corpus growing.
+		if got, want := rendered.Load(), int64(len(dirs)-inFlight); got != want {
+			t.Errorf("rendered %d of %d discovered recordings", got, want)
 		}
 	})
 }

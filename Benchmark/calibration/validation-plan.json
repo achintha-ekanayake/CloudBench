@@ -197,8 +197,9 @@
       {
         "disturbs_no_pod": false,
         "id": "B",
-        "verified_by": "the pod's CPU series through CB AD-17 get_resource_usage. INDEPENDENT of p95",
-        "what": "CPU competition against the measured pod, via CB AD-5's cpu-stress (stress-ng in an ephemeral debug container)"
+        "verified_by": "the COMPETITOR's own observed CPU, captured mid-window. INDEPENDENT of p95. Deliberately not the measured pod's own CPU: under node pressure that may FALL rather than rise, so a threshold on it would read throttling -- the disturbance working -- as an ineffective intervention",
+        "what": "CPU competition on the measured pod's node, from a co-scheduled competitor Deployment scaled up for the declared window and back to zero after",
+        "why_not_ad_5_cpu_stress": "CB AD-5's cpu-stress was the first choice and cannot drive a magnitude ladder: the Fault API carries `target` and `fault_type` only, and faultinject.go states outright that magnitudes are not that package's concern. kubectl exec into the measured container was the second choice and is not uniform across runtimes, because cloudbench/catalog:dev carries no shell. A co-scheduled competitor is removable precisely, needs nothing inside the measured pod, and works identically for all four"
       }
     ],
     "ladder": "3 magnitudes x 2 repeats x 2 intervention types, plus 2 negative controls. A LADDER rather than repeats at one magnitude: the quantity of interest is the detection floor, and the ladder's monotone structure corroborates across rungs in a way repeats at a single magnitude cannot",
@@ -244,13 +245,18 @@
       "observed": "nothing prevented one run from serving as tuning evidence and as a published baseline"
     },
     {
+      "amendment": "intervention B is a co-scheduled CPU competitor instead, witnessed by its own CPU rather than the measured pod's. Corrected BEFORE the instability arm ran. It moves this artifact's content hash and touches NO threshold: the four candidate bands and the 10% tolerance are byte-identical across the change, so clean-arm runs tagged with the superseded hash 34b54a82af81 were judged against exactly these values",
+      "id": "A9",
+      "observed": "CB AD-5's cpu-stress carries no magnitude parameter, so intervention B as first written could not deliver the three-rung ladder the plan declares"
+    },
+    {
       "amendment": "a DEFECT, fixed; recorded here because correcting it moved java's candidate band 1.43x (0.282869 -> 0.404643), so it is part of the provenance of the numbers frozen in this plan",
       "id": "A8",
       "observed": "fit_band measured the selected window alone -- 95 transitions where the gate reads 96 -- and java tuning r2's maximum IS its entry transition"
     }
   ],
   "registration": {
-    "content_sha256": "34b54a82af81275c469f15c0ef89f1bb23dafd8311fbd5a0b9159b3076b1365b",
+    "content_sha256": "b080e05fda9670f93e4c7c1e934ff0f74b4a7e08959d681e8b8cf631a9b7168b",
     "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"

@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# The controlled-instability arm: inject a KNOWN disturbance inside the
+# selected window and see whether the frozen gates fire.
+#
+# Two interventions, each with a magnitude ladder, each verified by a witness
+# that does NOT read p95 -- otherwise a gate firing would be its own evidence
+# that the disturbance happened.
+#
+#   A  offered-rate step, 200 -> 200+delta -> 200 req/s, through the Workload
+#      API. Witness: the served-rate series.
+#   B  a co-scheduled CPU competitor on the same node, scaled up for the
+#      window and back to zero after. Witness: the competitor's own observed
+#      CPU, captured mid-window. Chosen over CB AD-5's cpu-stress because the
+#      Fault API carries target and fault_type only -- "magnitudes are not
+#      this package's concern" -- so it cannot drive a magnitude ladder, and
+#      over kubectl exec because cloudbench/catalog:dev carries no shell.
+#
+# The injection window is DECLARED in each run's own conditions before the run
+# starts, and the stepper obeys the declaration by watching the series' own
+# seconds_since_start. The declaration is therefore authoritative and a run
+# cannot be reclassified afterwards.
+#
+# Usage: ./run-instability-ladder.sh [--session N] [--max N] [--plan-only]
+
+set -uo pipefail
+cd "$(dirname "$0")"
+die() { echo "run-instability-ladder: $*" >&2; exit 1; }
+
+SESSION=1 ; MAX=0 ; PLAN_ONLY=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --session) SESSION="$2"; shift 2 ;;
+        --max) MAX="$2"; shift 2 ;;
+        --plan-only) PLAN_ONLY=1; shift ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        *) die "unknown argument $1" ;;
+    esac
+done
+
+python3 validation_plan.py >/dev/null || die "validation-plan.json is not current"
+PLAN_HASH=$(python3 -c 'import validation_plan as v; print(v.committed()["registration"]["content_sha256"])')
+REPEATS=$(python3 -c 'import validation_plan as v; print(v.REPEATS_PER_RUNG)')
+CONTROLS=$(python3 -c 'import validation_plan as v; print(v.NEGATIVE_CONTROLS_PER_RUNTIME)')
+ORDER=$(python3 - "$SESSION" <<'PY'
+import random, sys, validation_plan
+rts = list(validation_plan.RUNTIMES)
+random.Random(int(sys.argv[1])).shuffle(rts)
+print(" ".join(rts))
+PY
+)
+
+# The ladder. Three rungs each, as the plan declares.
+A_MAGNITUDES="20 40 80"          # req/s added to the offered 200
+B_MAGNITUDES="8 16 32"           # competitor cores requested on the node
+
+# The window opens at 40% from the end of a 240-sample run: sample 144. The
+# injection sits well inside it and ends before the series does, so the gates
+# see a disturbance surrounded by steady samples rather than a truncated tail.
+INJECT_FROM=160
+INJECT_TO=185
+
+CP="http://127.0.0.1:18080"
+NS=cloudbench
+COMPETITOR=cloudbench-cpu-competitor
+
+competitor_up() {   # $1 = cores
+    kubectl -n "$NS" delete deploy "$COMPETITOR" --ignore-not-found >/dev/null 2>&1
+    kubectl -n "$NS" create deployment "$COMPETITOR" \
+        --image=cloudbench/catalog-python:dev --replicas="$1" \
+        -- python3 -c '
+while True:
+    pass' >/dev/null 2>&1 \
+        || return 1
+    kubectl -n "$NS" patch deploy "$COMPETITOR" --type=json \
+        -p '[{"op":"add","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Never"}]' \
+        >/dev/null 2>&1
+    return 0
+}
+competitor_down() {
+    kubectl -n "$NS" delete deploy "$COMPETITOR" --ignore-not-found >/dev/null 2>&1
+}
+trap competitor_down EXIT
+
+# Fire one intervention once the run's own series reaches the declared window.
+stepper() {   # $1 = run dir, $2 = kind, $3 = magnitude
+    local dir="$1" kind="$2" mag="$3" secs=0 tries=0
+    while [ "$tries" -lt 900 ]; do
+        secs=$(python3 - "$dir" <<'PY'
+import glob, json, os, sys
+paths = sorted(glob.glob(os.path.join(sys.argv[1], "scaleout-samples-*.jsonl")))
+if not paths:
+    print(-1); raise SystemExit
+last = -1
+with open(paths[0]) as fh:
+    for line in fh:
+        line = line.strip()
+        if line:
+            try:
+                last = json.loads(line).get("seconds_since_start", last)
+            except Exception:
+                pass
+print(last)
+PY
+)
+        awk -v s="$secs" -v f="$INJECT_FROM" 'BEGIN{exit !(s>=f)}' && break
+        tries=$(( tries + 1 )); sleep 1
+    done
+    [ "$tries" -lt 900 ] || { echo "   stepper: the window never arrived"; return 1; }
+
+    echo "   stepper: injecting $kind magnitude $mag at ${secs}s"
+    case "$kind" in
+        A) curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' \
+               -d "{\"rate\":$(( 200 + mag ))}" "$CP/api/workload/rate" >/dev/null ;;
+        B) competitor_up "$mag" || echo "   stepper: competitor failed to start" ;;
+    esac
+
+    # Mid-window witness, independent of p95.
+    sleep $(( (INJECT_TO - INJECT_FROM) / 2 ))
+    {
+        echo "intervention=$kind magnitude=$mag"
+        echo "at_seconds=$secs"
+        kubectl -n "$NS" top pod -l app="$COMPETITOR" --no-headers 2>/dev/null \
+            | awk '{c+=$2} END{printf "competitor_cpu=%s\n", (NR?c:"none")}'
+        echo "node_loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
+        curl -sS --max-time 10 "$CP/api/workload/status" 2>/dev/null
+        echo
+    } > "$dir/intervention-witness.txt" 2>&1
+
+    while :; do
+        secs=$(python3 - "$dir" <<'PY'
+import glob, json, os, sys
+paths = sorted(glob.glob(os.path.join(sys.argv[1], "scaleout-samples-*.jsonl")))
+last = -1
+if paths:
+    with open(paths[0]) as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                try:
+                    last = json.loads(line).get("seconds_since_start", last)
+                except Exception:
+                    pass
+print(last)
+PY
+)
+        awk -v s="$secs" -v t="$INJECT_TO" 'BEGIN{exit !(s>=t)}' && break
+        sleep 1
+    done
+
+    echo "   stepper: clearing $kind at ${secs}s"
+    case "$kind" in
+        A) curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' \
+               -d '{"rate":200}' "$CP/api/workload/rate" >/dev/null ;;
+        B) competitor_down ;;
+    esac
+}
+
+# Build the schedule: controls first, so a disturbed session is caught before
+# any injected run is read as evidence.
+SCHEDULE=""
+for rt in $ORDER; do
+    for i in $(seq 1 "$CONTROLS"); do SCHEDULE="$SCHEDULE $rt:control:0:$i"; done
+done
+for rep in $(seq 1 "$REPEATS"); do
+    for rt in $ORDER; do
+        for m in $A_MAGNITUDES; do SCHEDULE="$SCHEDULE $rt:A:$m:$rep"; done
+        for m in $B_MAGNITUDES; do SCHEDULE="$SCHEDULE $rt:B:$m:$rep"; done
+    done
+done
+
+count=$(echo $SCHEDULE | wc -w)
+echo "instability ladder, session $SESSION"
+echo "plan hash: ${PLAN_HASH:0:12}"
+echo "A magnitudes: $A_MAGNITUDES req/s   B magnitudes: $B_MAGNITUDES cores"
+echo "injection window: seconds_since_start $INJECT_FROM..$INJECT_TO (inside the selected window, which opens at 144)"
+echo "scheduled: $count run(s)"
+echo
+if [ "$PLAN_ONLY" = "1" ]; then
+    for item in $SCHEDULE; do echo "   would run: $item"; done
+    exit 0
+fi
+
+n=0
+for item in $SCHEDULE; do
+    IFS=: read -r rt kind mag rep <<< "$item"
+    if [ "$MAX" != "0" ] && [ "$n" -ge "$MAX" ]; then
+        echo "=== CAP REACHED: $n run(s) this invocation ==="; exit 0
+    fi
+    n=$(( n + 1 ))
+    tag="$kind$mag-r$rep"
+    run_id="$(date -u +%Y%m%dT%H%M%SZ)-${rt}-instability-${tag}"
+    dir="runs/$run_id"
+    conds="instability-case,barred-from-baselines,plan-${PLAN_HASH:0:12},session-${SESSION},intervention-${kind},magnitude-${mag},injected-${INJECT_FROM}to${INJECT_TO}"
+
+    echo "=== START $run_id (intervention $kind magnitude $mag) ==="
+    ./run-calibration.sh "$rt" bootstrap --rate 200 --duration 4m --from 1 \
+        --run-id "$run_id" --conditions "$conds" &
+    harness=$!
+    if [ "$kind" != "control" ]; then
+        ( stepper "$dir" "$kind" "$mag" ) &
+        step=$!
+    else
+        step=""
+    fi
+    wait "$harness"; rc=$?
+    [ -z "$step" ] || wait "$step" 2>/dev/null
+    competitor_down
+
+    if [ "$rc" != "0" ]; then
+        echo "=== FAILED $run_id (harness error, retained) ==="
+        echo; continue
+    fi
+    python3 classify_instability.py "$run_id" 2>&1
+    echo "=== DONE $run_id ==="
+    echo
+done
+echo "=== INSTABILITY LADDER SESSION $SESSION COMPLETE ==="

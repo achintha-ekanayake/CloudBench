@@ -216,12 +216,25 @@ def instability_arm():
             },
             {
                 "id": "B",
-                "what": "CPU competition against the measured pod, via "
-                        "CB AD-5's cpu-stress (stress-ng in an ephemeral "
-                        "debug container)",
+                "what": "CPU competition on the measured pod's node, from a "
+                        "co-scheduled competitor Deployment scaled up for the "
+                        "declared window and back to zero after",
+                "why_not_ad_5_cpu_stress":
+                    "CB AD-5's cpu-stress was the first choice and cannot "
+                    "drive a magnitude ladder: the Fault API carries `target` "
+                    "and `fault_type` only, and faultinject.go states outright "
+                    "that magnitudes are not that package's concern. "
+                    "kubectl exec into the measured container was the second "
+                    "choice and is not uniform across runtimes, because "
+                    "cloudbench/catalog:dev carries no shell. A co-scheduled "
+                    "competitor is removable precisely, needs nothing inside "
+                    "the measured pod, and works identically for all four",
                 "verified_by":
-                    "the pod's CPU series through CB AD-17 "
-                    "get_resource_usage. INDEPENDENT of p95",
+                    "the COMPETITOR's own observed CPU, captured mid-window. "
+                    "INDEPENDENT of p95. Deliberately not the measured pod's "
+                    "own CPU: under node pressure that may FALL rather than "
+                    "rise, so a threshold on it would read throttling -- the "
+                    "disturbance working -- as an ineffective intervention",
                 "disturbs_no_pod": False,
             },
         ],
@@ -326,6 +339,18 @@ def post_observation_amendments():
                      "evidence and as a published baseline",
          "amendment": "the three run classes are made mutually exclusive and "
                       "tool-enforced"},
+        {"id": "A9",
+         "observed": "CB AD-5's cpu-stress carries no magnitude parameter, so "
+                     "intervention B as first written could not deliver the "
+                     "three-rung ladder the plan declares",
+         "amendment": "intervention B is a co-scheduled CPU competitor "
+                      "instead, witnessed by its own CPU rather than the "
+                      "measured pod's. Corrected BEFORE the instability arm "
+                      "ran. It moves this artifact's content hash and touches "
+                      "NO threshold: the four candidate bands and the 10% "
+                      "tolerance are byte-identical across the change, so "
+                      "clean-arm runs tagged with the superseded hash "
+                      "34b54a82af81 were judged against exactly these values"},
         {"id": "A8",
          "observed": "fit_band measured the selected window alone -- 95 "
                      "transitions where the gate reads 96 -- and java tuning "

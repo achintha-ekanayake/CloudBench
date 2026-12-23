@@ -1,81 +1,63 @@
 #!/usr/bin/env bash
 # Drive the frozen steadiness validation campaign.
 #
-# Every number this script uses comes from validation-plan.json. It computes
-# nothing and decides nothing: it schedules runs and records conditions, and
-# accept_run.py judges them against the frozen plan afterwards. A driver that
-# carried its own copy of N, or its own idea of what passes, could drift from
-# the pre-registration silently.
+# Every number comes from validation-plan.json. This script computes nothing
+# and decides nothing: accept_run.py judges each run against the frozen plan
+# and this script acts on that verdict.
 #
 # Usage:
-#   ./run-validation-campaign.sh --arm clean [--session N] [--dry-run]
-#   ./run-validation-campaign.sh --arm instability [--session N] [--dry-run]
+#   ./run-validation-campaign.sh --arm clean [--session N] [--max N] [--plan-only]
 #
-#   --arm clean         the N-per-runtime admissible-run arm
-#   --arm instability   the controlled ladder (NOT YET IMPLEMENTED -- the two
-#                       interventions need the rate-step and cpu-stress paths
-#                       wired, and the plan's independent verification of each
-#                       must be in place before a single injected run counts)
-#   --session N         session number, recorded in the run id and used to seed
-#                       the runtime order so each session interleaves them
-#                       differently
-#   --dry-run           print the schedule and the resume state, run nothing
+#   --arm clean       the N-per-runtime admissible-run arm
+#   --session N       session number; recorded in the run id and used to seed
+#                     the runtime order so sessions interleave differently
+#   --max N           stop after N runs this invocation (for a single probe run)
+#   --plan-only       print the resume state and schedule, run nothing
 #
-# RESUMES. It counts the valid runs already on disk per runtime and schedules
-# only the shortfall, so an interrupted campaign continues rather than
-# restarting -- and so an attempt that failed is preserved and re-run in
-# position rather than silently skipped.
+# RESUME STATE IS DERIVED FROM THE RUNS THEMSELVES, never from a side file
+# that could desync: every validation run on disk is re-judged, so a
+# runtime's pass count, its invalid attempts and its REJECTION all survive an
+# interruption exactly as the evidence does.
+#
+#   admissible + both gates pass -> counts toward N
+#   admissible + either gate fails -> the runtime is REJECTED. Pre-declared
+#       early termination: that runtime's arm stops and is not re-fitted.
+#   inadmissible -> INVALID. Does not count, is preserved, and is retried in
+#       position by the shortfall this script schedules.
 
-set -euo pipefail
+set -uo pipefail
 cd "$(dirname "$0")"
 
 die() { echo "run-validation-campaign: $*" >&2; exit 1; }
 
-ARM="" ; SESSION=1 ; DRY=0
+ARM="" ; SESSION=1 ; PLAN_ONLY=0 ; MAX=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --arm) ARM="$2"; shift 2 ;;
         --session) SESSION="$2"; shift 2 ;;
-        --dry-run) DRY=1; shift ;;
-        -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+        --max) MAX="$2"; shift 2 ;;
+        --plan-only) PLAN_ONLY=1; shift ;;
+        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
         *) die "unknown argument $1" ;;
     esac
 done
 [ -n "$ARM" ] || die "--arm is required (clean or instability)"
-
 command -v python3 >/dev/null 2>&1 || die "python3 not found"
+
 python3 validation_plan.py >/dev/null \
     || die "validation-plan.json is not current: regenerate it before running a campaign against it"
 
-PLAN=$(python3 - <<'PY'
-import json, validation_plan
-reg = validation_plan.committed()
-print(json.dumps({
-    "clean": reg["acceptance"]["clean_runs_per_runtime"],
-    "runtimes": list(validation_plan.RUNTIMES),
-    "hash": reg["registration"]["content_sha256"],
-}))
-PY
-)
-CLEAN_N=$(echo "$PLAN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["clean"])')
-PLAN_HASH=$(echo "$PLAN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')
-
 if [ "$ARM" = "instability" ]; then
-    die "the instability arm is not implemented yet. Its two interventions
-need the offered-rate step and the AD-5 cpu-stress path wired, and the plan
-requires each intervention to be verified INDEPENDENTLY of p95 before any
-injected run counts as evidence. Running it half-wired would produce runs that
-cannot be classified as true positives or as ineffective interventions, which
-is exactly the distinction the plan exists to keep"
+    exec ./run-instability-ladder.sh --session "$SESSION" \
+        $( [ "$PLAN_ONLY" = "1" ] && echo --plan-only ) \
+        $( [ "$MAX" != "0" ] && echo --max "$MAX" )
 fi
 [ "$ARM" = "clean" ] || die "unknown arm $ARM"
 
-# Interleave the runtime order per session: a session-specific condition must
-# not land on one runtime only. Deterministic in SESSION so a schedule is
-# reproducible from the run ids.
+CLEAN_N=$(python3 -c 'import validation_plan as v; print(v.committed()["acceptance"]["clean_runs_per_runtime"])')
+PLAN_HASH=$(python3 -c 'import validation_plan as v; print(v.committed()["registration"]["content_sha256"])')
 ORDER=$(python3 - "$SESSION" <<'PY'
-import random, sys
-import validation_plan
+import random, sys, validation_plan
 rts = list(validation_plan.RUNTIMES)
 random.Random(int(sys.argv[1])).shuffle(rts)
 print(" ".join(rts))
@@ -84,93 +66,146 @@ PY
 
 echo "campaign: clean arm, session $SESSION"
 echo "plan hash: ${PLAN_HASH:0:12}"
-echo "target: $CLEAN_N admissible runs per runtime"
-echo "order this session: $ORDER"
+echo "target:    $CLEAN_N admissible, both-gates-passing runs per runtime"
+echo "order:     $ORDER"
 echo
 
-# Count the shortfall per runtime FIRST, then schedule ROUND-ROBIN across
-# runtimes rather than draining one runtime at a time. Draining one at a time
-# would put all 29 of a runtime's runs inside one stretch of wall-clock, so a
-# condition lasting an hour would land on that runtime alone -- which is the
-# confound the interleaving requirement exists to prevent.
-declare -A NEED
-declare -A HAVE
-for rt in $ORDER; do
-    have=$(python3 - "$rt" <<'PY'
-import os, sys
-import records, accept_run
-runtime = sys.argv[1]
-good = 0
+# One python pass reports every runtime's resume state, so a rejected runtime
+# stays rejected across invocations without any stored flag.
+STATE=$(python3 - <<'PY'
+import json, os
+import accept_run, records, validation_plan
+out = {}
+for rt in validation_plan.RUNTIMES:
+    out[rt] = {"passed": 0, "invalid": 0, "rejected_by": None}
 for run_id in sorted(os.listdir(records.RUNS)):
-    rec_path = os.path.join(records.RUNS, run_id, "run.json")
-    if not os.path.isfile(rec_path):
+    if not os.path.isfile(os.path.join(records.RUNS, run_id, "run.json")):
         continue
     try:
         rec = records._run_record(run_id)
     except Exception:
         continue
     conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
-    if "validation-run" not in conds or records.run_runtime(run_id) != runtime:
+    if "validation-run" not in conds:
         continue
     try:
-        if accept_run.judge(run_id)["admissible"]:
-            good += 1
+        rt = records.run_runtime(run_id)
     except Exception:
         continue
-print(good)
+    if rt not in out:
+        continue
+    try:
+        v = accept_run.judge(run_id)
+    except Exception:
+        out[rt]["invalid"] += 1
+        continue
+    if not v["admissible"]:
+        out[rt]["invalid"] += 1
+    elif v.get("joint_gate_pass"):
+        out[rt]["passed"] += 1
+    else:
+        out[rt]["rejected_by"] = run_id
+print(json.dumps(out))
 PY
 )
-    need=$(( CLEAN_N - have ))
-    [ "$need" -ge 0 ] || need=0
-    NEED[$rt]=$need
-    HAVE[$rt]=$have
-    echo "== $rt: $have admissible on disk, $need to go"
+[ -n "$STATE" ] || die "could not read the campaign's resume state"
+
+declare -A NEED PASSED
+TOTAL=0
+for rt in $ORDER; do
+    passed=$(echo "$STATE" | python3 -c "import json,sys;print(json.load(sys.stdin)['$rt']['passed'])")
+    invalid=$(echo "$STATE" | python3 -c "import json,sys;print(json.load(sys.stdin)['$rt']['invalid'])")
+    rejected=$(echo "$STATE" | python3 -c "import json,sys;print(json.load(sys.stdin)['$rt']['rejected_by'] or '')")
+    PASSED[$rt]=$passed
+    if [ -n "$rejected" ]; then
+        NEED[$rt]=0
+        echo "== $rt: REJECTED by $rejected -- arm stopped (pre-declared early termination). $passed passing, $invalid invalid"
+    else
+        need=$(( CLEAN_N - passed )); [ "$need" -ge 0 ] || need=0
+        NEED[$rt]=$need
+        TOTAL=$(( TOTAL + need ))
+        echo "== $rt: $passed passing, $invalid invalid, $need to go"
+    fi
 done
 
-TOTAL=0
-for rt in $ORDER; do TOTAL=$(( TOTAL + NEED[$rt] )); done
 echo
-echo "scheduling $TOTAL run(s) round-robin across runtimes"
-[ "$TOTAL" -gt 0 ] || { echo "nothing to do: the clean arm is already complete"; exit 0; }
+[ "$TOTAL" -gt 0 ] || { echo "nothing to schedule: every runtime is complete or rejected"; exit 0; }
+[ "$MAX" = "0" ] || { echo "capped at $MAX run(s) this invocation"; }
+echo "scheduling up to $TOTAL run(s), round-robin across runtimes"
 echo
+[ "$PLAN_ONLY" = "0" ] || { echo "(--plan-only: nothing run)"; exit 0; }
 
+DONE_THIS_RUN=0
 round=0
 while [ "$TOTAL" -gt 0 ]; do
     round=$(( round + 1 ))
+    progressed=0
     for rt in $ORDER; do
         [ "${NEED[$rt]}" -gt 0 ] || continue
-        n=$(( HAVE[$rt] + round ))
-        NEED[$rt]=$(( NEED[$rt] - 1 ))
-        TOTAL=$(( TOTAL - 1 ))
-        run_id="$(date -u +%Y%m%dT%H%M%SZ)-${rt}-validation-r${n}"
-        cmd=(./run-calibration.sh --mode bootstrap --runtime "$rt"
-             --rate 200 --duration 4m --from 1 --run-id "$run_id"
-             --conditions "validation-run,barred-from-baselines,plan-${PLAN_HASH:0:12},session-${SESSION}")
-        if [ "$DRY" = "1" ]; then
-            echo "   would run: ${cmd[*]}"
-            continue
+        if [ "$MAX" != "0" ] && [ "$DONE_THIS_RUN" -ge "$MAX" ]; then
+            echo "=== CAP REACHED: $DONE_THIS_RUN run(s) this invocation ==="
+            exit 0
         fi
+        progressed=1
+        n=$(( PASSED[$rt] + round ))
+        run_id="$(date -u +%Y%m%dT%H%M%SZ)-${rt}-validation-r${n}"
+
         echo "=== START $run_id ==="
         # Environmental conditions, recorded per run as the plan requires.
+        env_file=$(mktemp)
         {
             echo "run_id=$run_id"
+            echo "session=$SESSION"
+            echo "plan_hash=$PLAN_HASH"
             echo "loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
             echo "nproc=$(nproc)"
             echo "time_wait=$(ss -tan 2>/dev/null | grep -c TIME-WAIT || echo n/a)"
             echo "conntrack=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo n/a)/$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo n/a)"
             echo "port_range=$(cat /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null || echo n/a)"
-        } > "/tmp/env-${run_id}.txt"
-        if "${cmd[@]}"; then
-            mkdir -p "runs/$run_id"
-            cp "/tmp/env-${run_id}.txt" "runs/$run_id/environment.txt" 2>/dev/null || true
-            echo "=== DONE $run_id ==="
+        } > "$env_file"
+
+        # POSITIONAL runtime and mode: run-calibration.sh takes
+        # `<runtime> <mode> [options]`, and rejects --mode/--runtime as
+        # unknown options.
+        if ./run-calibration.sh "$rt" bootstrap \
+                --rate 200 --duration 4m --from 1 --run-id "$run_id" \
+                --conditions "validation-run,barred-from-baselines,plan-${PLAN_HASH:0:12},session-${SESSION}"
+        then
+            [ -d "runs/$run_id" ] && cp "$env_file" "runs/$run_id/environment.txt"
+            rm -f "$env_file"
+            DONE_THIS_RUN=$(( DONE_THIS_RUN + 1 ))
+
+            # Judge IMMEDIATELY: a rejected runtime must stop now, not at the
+            # end of a 13-hour campaign.
+            verdict=$(python3 accept_run.py "$run_id" 2>&1)
+            echo "$verdict"
+            if echo "$verdict" | grep -q "=> ACCEPTED"; then
+                PASSED[$rt]=$(( PASSED[$rt] + 1 ))
+                NEED[$rt]=$(( NEED[$rt] - 1 ))
+                TOTAL=$(( TOTAL - 1 ))
+                echo "=== PASS $run_id (${PASSED[$rt]}/$CLEAN_N for $rt) ==="
+            elif echo "$verdict" | grep -q "=> JOINT-GATE FAILURE"; then
+                TOTAL=$(( TOTAL - NEED[$rt] ))
+                NEED[$rt]=0
+                echo "=== REJECTED: $rt fails a gate on $run_id ==="
+                echo "    Pre-declared early termination. This runtime's arm stops."
+                echo "    The thresholds are NOT re-fitted and NOT widened."
+            else
+                # Inadmissible: preserved, not counted, retried in position by
+                # the next round.
+                echo "=== INVALID $run_id (retained, retried in position) ==="
+            fi
         else
-            # Preserved, never deleted: an attempt is evidence about the
-            # harness even when it is not evidence about the thresholds.
-            echo "=== FAILED $run_id (retained) ==="
+            rm -f "$env_file"
+            echo "=== FAILED $run_id (harness error, retained, retried in position) ==="
+            DONE_THIS_RUN=$(( DONE_THIS_RUN + 1 ))
         fi
-        rm -f "/tmp/env-${run_id}.txt"
+        echo
     done
+    [ "$progressed" = "1" ] || break
 done
-echo
+
 echo "=== CLEAN ARM SESSION $SESSION COMPLETE ==="
+for rt in $ORDER; do
+    echo "   $rt: ${PASSED[$rt]}/$CLEAN_N passing"
+done

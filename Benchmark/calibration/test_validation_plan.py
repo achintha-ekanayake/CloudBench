@@ -17,6 +17,7 @@ import tempfile
 import unittest
 
 import accept_run
+import classify_instability
 import records
 import validation_plan
 
@@ -220,6 +221,105 @@ class AdmissibilityIsDecidedBeforeEitherGate(unittest.TestCase):
         self.assertIn("joint_gate_pass", v)
         self.assertIn("maximum_relative_change", v["gates"])
         self.assertIn("window_range_ratio", v["gates"])
+
+
+class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
+    """The distinction the arm exists for: an intervention that did not take
+    says NOTHING about the gates, and must never be reported as a missed
+    detection. The verification must also not read p95, or a gate firing
+    would be its own evidence that the disturbance happened."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _plant(self, run_id, conds, served=200.0, step=None, witness=None):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap",
+                       "image_digest": "sha256:" + "a" * 64,
+                       "duration": "4m", "restarts_before_record": 0,
+                       "restarts_after_record": 0,
+                       "workload_status_after": {"achieved_rate": 200.0},
+                       "conditions": "runtime-go,cpu-limit-250m," + conds},
+                      fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for i in range(10):
+                inside = step is not None and 5 <= i <= 7
+                fh.write(json.dumps({
+                    "served_rate_per_cpu": 10,
+                    "served_rate": served + (step if inside else 0),
+                    "p95_latency_ms": 1.0, "pod": "solo",
+                    "cpu_cores": 0.05,
+                    "request_count": 200 * i,
+                    "seconds_since_start": float(i)}) + "\n")
+        if witness is not None:
+            with open(os.path.join(d, "intervention-witness.txt"), "w") as fh:
+                fh.write("intervention=B magnitude=8\ncompetitor_cpu=%s\n"
+                         % witness)
+
+    def test_a_control_needs_no_witness(self):
+        self._plant("t-go-c", "instability-case,intervention-control")
+        v = classify_instability.verify("t-go-c")
+        self.assertTrue(v["verified"])
+
+    def test_intervention_a_is_verified_from_served_rate_not_p95(self):
+        self._plant("t-go-a", "instability-case,intervention-A,magnitude-40,"
+                              "injected-5to7", step=40.0)
+        v = classify_instability.verify("t-go-a")
+        self.assertTrue(v["verified"], v["detail"])
+        self.assertEqual(v["witness"], "served_rate")
+
+    def test_an_intervention_that_did_not_take_is_not_verified(self):
+        # Declared magnitude 40, but the served rate never moved.
+        self._plant("t-go-a0", "instability-case,intervention-A,magnitude-40,"
+                               "injected-5to7", step=0.0)
+        v = classify_instability.verify("t-go-a0")
+        self.assertFalse(v["verified"], v["detail"])
+
+    def test_an_ineffective_intervention_is_not_a_missed_detection(self):
+        """The whole point. A steady run with a failed injection must be
+        INEFFECTIVE INTERVENTION, never MISSED DETECTION -- the latter would
+        publish a detection floor the gates were never actually tested at."""
+        self._plant("t-go-a0", "instability-case,intervention-A,magnitude-40,"
+                               "injected-5to7", step=0.0)
+        c = classify_instability.classify("t-go-a0")
+        self.assertEqual(c["verdict"], "INEFFECTIVE INTERVENTION")
+        self.assertNotEqual(c["verdict"], "MISSED DETECTION")
+
+    def test_intervention_b_without_a_witness_file_is_not_verified(self):
+        self._plant("t-go-b", "instability-case,intervention-B,magnitude-8,"
+                              "injected-5to7")
+        v = classify_instability.verify("t-go-b")
+        self.assertFalse(v["verified"])
+        self.assertIn("no witness file", v["detail"])
+
+    def test_intervention_b_reports_a_silent_competitor_as_ineffective(self):
+        self._plant("t-go-b", "instability-case,intervention-B,magnitude-8,"
+                              "injected-5to7", witness="none")
+        v = classify_instability.verify("t-go-b")
+        self.assertFalse(v["verified"])
+        self.assertIn("did not run", v["detail"])
+
+    def test_intervention_b_is_verified_from_the_competitors_own_cpu(self):
+        self._plant("t-go-b", "instability-case,intervention-B,magnitude-8,"
+                              "injected-5to7", witness="4000m")
+        v = classify_instability.verify("t-go-b")
+        self.assertTrue(v["verified"], v["detail"])
+        self.assertIn("competitor", v["witness"])
+
+    def test_a_run_declaring_no_intervention_refuses(self):
+        self._plant("t-go-none", "instability-case")
+        with self.assertRaises(records.Refusal) as caught:
+            classify_instability.verify("t-go-none")
+        self.assertEqual(caught.exception.key,
+                         "a_run_declares_no_intervention")
 
 
 class TheArithmeticIsExactNotApproximated(unittest.TestCase):
