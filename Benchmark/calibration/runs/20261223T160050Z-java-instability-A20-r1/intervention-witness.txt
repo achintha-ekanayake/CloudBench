@@ -1,0 +1,8 @@
+intervention=A magnitude=20
+at_seconds=160.002735623
+competitor_cpu=none
+competitor_pods=0
+witness_at_seconds=none
+node_loadavg=0.62 0.88 1.16
+{"state":"running","target_rate":220,"achieved_rate":219.90854232536074}
+
