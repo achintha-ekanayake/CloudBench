@@ -19,6 +19,7 @@ import unittest
 import accept_run
 import classify_instability
 import records
+import report_validation
 import validation_plan
 
 
@@ -346,6 +347,38 @@ class TheArithmeticIsExactNotApproximated(unittest.TestCase):
             * len(validation_plan.RUNTIMES))
         self.assertEqual(cs["total_runs"],
                          cs["clean_runs"] + cs["instability_runs"])
+
+
+class TheReporterSeesRunsInFlight(unittest.TestCase):
+    """A 13-hour campaign is reported WHILE it runs, so a run with no record
+    yet must count as in flight rather than vanish. Resolving its runtime the
+    usual way raises a_named_run_carries_no_record, which silently skipped it
+    until the reporter read the runtime off the id instead."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def test_an_in_flight_run_is_counted_not_dropped(self):
+        d = os.path.join(self.dir, "20261223T000000Z-go-validation-r1")
+        os.makedirs(d)
+        open(os.path.join(d, ".in-progress"), "w").close()
+        _, clean, _ = report_validation.collect()
+        self.assertEqual(clean["go"]["in_flight"], 1)
+        self.assertEqual(clean["go"]["passing"], 0)
+        self.assertEqual(clean["go"]["invalid"], 0,
+                         "a run in flight is not an invalid run")
+
+    def test_a_directory_with_neither_record_nor_marker_is_ignored(self):
+        """An abandoned directory is the scaleoutreport gate's business, not
+        a campaign statistic."""
+        os.makedirs(os.path.join(self.dir, "20261223T000000Z-go-validation-r9"))
+        _, clean, _ = report_validation.collect()
+        self.assertEqual(clean["go"]["in_flight"], 0)
+        self.assertEqual(clean["go"]["invalid"], 0)
 
 
 class ThePostObservationRegisterIsHonest(unittest.TestCase):
