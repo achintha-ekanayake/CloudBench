@@ -2,9 +2,9 @@
 
 # Window admission criteria and the diversity score
 
-Registered under content hash `ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0`.
+Registered under content hash `3b5abfce0ca57c5c254a315a3f442395310084d4d3c0c5ebbff3b7a5bbff0d4c`.
 
-Built against vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739`. The criteria are read against a specific family vocabulary; without that hash a consumer could pair these criteria with a later vocabulary whose families had moved, and nothing would object.
+Built against vocabulary `5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965`. The criteria are read against a specific family vocabulary; without that hash a consumer could pair these criteria with a later vocabulary whose families had moved, and nothing would object.
 
 The criteria a real-trace window must satisfy to be admitted, and how an admitted set is chosen. It cuts no window and judges no consumer.
 
@@ -75,7 +75,7 @@ A window refused by one family is offered to the others; one refused by every fa
 Two parts, resolving differently. Containment itself is structural and decidable today: the excursion must not touch either edge. The LENGTH of the lead-in is delay-relative and is not. The structural half is applied now; the length half stays undecidable, and the criterion as a whole is therefore undecidable until the record lands. Partial resolution does not admit.
 
 - `minimum_lead_in_and_lead_out` (`provisional`, application evidence): A lead-in shorter than one actuation delay gives a consumer no settled baseline to depart from, so the excursion's start cannot be attributed to the excursion.
-  - Awaits **the per-condition actuation-delay distribution (AD-29 step 7, the timebase)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
+  - Awaits **the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
 
 #### `ad27_2_excursion_outlasts_delay`
 
@@ -84,7 +84,7 @@ Two parts, resolving differently. Containment itself is structural and decidable
 **Refuses at the high end:** An excursion so long that the window holds one transition and then nothing, which measures the transition once at the cost of the whole run.
 
 - `minimum_excursion_duration` (`provisional`, application evidence): An excursion shorter than the time a replica takes to arrive asks a consumer to respond to something no consumer could reach. Physical, and true for any consumer.
-  - Awaits **the per-condition actuation-delay distribution (AD-29 step 7, the timebase)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
+  - Awaits **the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
 
 #### `ad27_3_peak_within_generator_capacity`
 
@@ -149,7 +149,7 @@ The physically meaningful floor, and provisional. A resolved source-relative res
 A GATE, applied before ranking, never a term inside the score -- a density term can be maximised by thrash. Deliberately not applied to `fluctuation`, which requires untrackable segments by construction: a window refused here is re-offered there rather than discarded. Predictability is recorded as a characteristic and is not folded in: no forecast makes a pod boot faster.
 
 - `minimum_trackable_bucket_fraction` (`provisional`, application evidence): A run shorter than the actuation delay cannot be tracked by anything, so a window with too few buckets inside a trackable run cannot separate a good consumer from a do-nothing one. The predecessor corpus selected a window with 0 of 240 buckets inside a trackable run, which is the failure this gate exists for.
-  - Awaits **the per-condition actuation-delay distribution (AD-29 step 7, the timebase)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
+  - Awaits **the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)**, field: the named percentile for the condition in question, scale-up and scale-down separately.
   - Diagnostic over 6.30 and 384.36 s: a diagnostic, not a measurement: these are two Ready-to-warmed point gaps under two warm-up presets. They do not establish an actuation-delay distribution and do not establish calibrated bounds. A gate shown here across both figures is still UNDECIDABLE.
   - Measured in Benchmark/probe/, as the Ready-to-warmed gap under two warm-up presets, 3 repeats each. Read probe/README.md before quoting either figure: each carries a stated limit there.
 
@@ -187,7 +187,7 @@ Every input the spec names is either a term above or an exclusion below with its
 | steadiness | **carried under another name** | the `longest_static_run` term | The longest stretch a window holds still for is what steadiness was measuring. Declaring both would weight the same property twice under equal weights, which is a silent non-equal weighting |
 | change density | **carried under another name** | the `relative_change_spread` term | The p90 of \|relative change\| is a density of movement, measured from the committed records rather than recomputed |
 | plateaus as segments of constant required replica count | **inapplicable until an external record exists** | nothing yet | A plateau is defined by REQUIRED REPLICA COUNT, which only the capacity ladder supplies -- application evidence, and it does not exist. A term reading demand plateaus instead would be a different measurement under the same name, which is the error `demand_band_occupancy` was renamed to avoid |
-| change points | **inapplicable until a later story produces its input** | nothing yet | Change points are per-bucket segment labels, which Story 9.6's extraction produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed |
+| change points | **inapplicable until a later story produces its input** | nothing yet | Change points are per-bucket segment labels, which Story 9.14's emission produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed |
 
 Required inputs with no term and no stated reason: **none**. Empty after an audit of every score input SPEC.md names against the terms declared here. A non-empty list means a required input has no term and no stated reason -- a gap, not a decision -- and the gate fails on one. The distinction matters because five terms plus five reasons is a complete account, while five terms alone is indistinguishable from an oversight.
 

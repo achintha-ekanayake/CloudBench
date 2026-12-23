@@ -112,7 +112,6 @@
   "observation_interval_seconds": 5,
   "provenance": {
     "characterization_record": "characterization/clarknet-http.json",
-    "characterization_record_sha256": "0470e520aca53478b4d24a34c05d7cca4413616787c0f9e24926aab0d54f973c",
     "coverage": {
       "declared_dense": true,
       "gap_buckets": 0,
@@ -130,7 +129,6 @@
       "unit_label": "day 9375"
     },
     "trace_key": "clarknet-http",
-    "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739",
     "window": {
       "first_bucket_epoch_utc": 810000000,
       "last_bucket_epoch_utc": 810000035,
@@ -145,9 +143,11 @@
     "target_bucket_seconds": 5
   },
   "registration": {
-    "content_sha256": "1e6f9f24ecd46d84eb954fce0a860a770d89fe407ff7ba3c780e4324f82d2f37",
+    "characterization_record_sha256": "ae16b6666cbb9031146bb9a9e172924b341bd0a361be319eda89f4da9d585add",
+    "content_sha256": "8f523292ecfc9b967ad9dc161e81a3314a8ddd015d39cbf3eb4f5a11a31f1742",
     "hashed_over": "this file with the `registration` block removed, serialized with sorted keys and no insignificant whitespace",
-    "scenario_schema_content_sha256": "fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d"
+    "scenario_schema_content_sha256": "cb041eb02da6ed4af874391cdb42218c83089c5ad58e93158b3814dde59cc789",
+    "vocabulary_content_sha256": "5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965"
   },
   "replica_bands": {
     "derived_from": {

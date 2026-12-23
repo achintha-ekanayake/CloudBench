@@ -6,7 +6,7 @@ The numeric boundary that assigns a measured window to each of the ten declared 
 
 ## How many of the ten resolve
 
-NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, 3 declare a clause no committed field can express, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted (`burst.magnitude` computes a cut at 1s, 60s and is held provisional on its own stability result; `periodic.strength` is declined by `break_at_an_extreme_index` at 1s, 60s). This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten.
+NONE. Not one of the ten families has a resolvable boundary today, and the reasons differ: 8 await a record that does not exist yet (the per-pod capacity ladder or the actuation-delay distribution), 2 are the vocabulary's own declared gaps, and 2 carry a sub-clause that reduces to neither record, fitted by the declared cut rule and not adopted (`burst.magnitude` computes a cut at 1s, 60s and is held provisional on its own stability result; `periodic.strength` is declined by `break_at_an_extreme_index` at 1s, 60s). No family any longer declares a clause no committed field can express: Story 9.15 measured the sign on 2026-12-23 and the three direction clauses that did now read it. This sentence is stated rather than left to be counted, because a reader counting `UNDECIDABLE` rows could mistake an incomplete artifact for a partly resolved one. Its counts are derived from the clause blocks below, not written here by hand: a family is counted once per reason it carries, so the figures overlap and do not sum to ten.
 
 A family resolves when EVERY clause of it resolves. A family with one provisional clause is UNDECIDABLE, not partly admitted: the clauses are conjunctive by construction, because each one excludes a different degenerate case and dropping any of them readmits it.
 
@@ -17,15 +17,14 @@ Two-sidedness: every family declares at least one clause of each role -- a floor
 | `8` × `awaits_record` | `static`, `step-up`, `step-down`, `ramp`, `burst`, `periodic`, `fluctuation`, `idle-to-active` | the boundary follows from a calibration record that does not exist. The clause names the record, the field and the statistic and carries NO value. It resolves by itself on the day the record lands |
 | `2` × `declared_gap` | `saturation`, `mixed-real` | `vocabulary.json` declares this family a gap and names no field, so there is no statistic to draw a boundary over. Nothing here narrows it |
 | `2` × `fitted` | `burst`, `periodic` | the boundary reduces to no record at all and is fitted to a measured distribution by the declared cut rule, over the declared tuning-only sub-range. A fit the guards decline, or one the stability result does not support, carries no value either |
-| `3` × `unexpressible_from_the_committed_fields` | `step-up`, `step-down`, `ramp` | the clause's own behaviour is not expressible from any field the vocabulary declares, and no calibration record supplies it either. It is a gap of the same kind `saturation` and `mixed-real` are, reached from the other direction: those two are declared gaps because the vocabulary names no field for the FAMILY, while these are families whose field exists and whose defining behaviour the field cannot carry. The clause names the statistic that would have to be measured and carries no value |
 
 A family is counted once per reason it carries, so the rows overlap.
 
 | Family | State | Clauses | Unresolved | Census group(s) |
 |---|---|---|---|---|
 | static | `UNDECIDABLE` | `3` | `hold_length`, `level_does_not_move`, `holds_a_real_level` | `resolves_when_the_two_missing_records_land` |
-| step-up | `UNDECIDABLE` | `4` | `transition_moves_the_count`, `transition_is_followable`, `levels_are_held`, `the_transition_is_upward` | `resolves_when_the_two_missing_records_land` |
-| step-down | `UNDECIDABLE` | `5` | `transition_moves_the_count`, `transition_is_followable`, `levels_are_held`, `landing_above_idle`, `the_transition_is_downward` | `resolves_when_the_two_missing_records_land` |
+| step-up | `UNDECIDABLE` | `4` | `transition_moves_the_count`, `transition_is_followable`, `levels_are_held` | `resolves_when_the_two_missing_records_land` |
+| step-down | `UNDECIDABLE` | `5` | `transition_moves_the_count`, `transition_is_followable`, `levels_are_held`, `landing_above_idle` | `resolves_when_the_two_missing_records_land` |
 | ramp | `UNDECIDABLE` | `3` | `movement_is_sustained_in_one_direction`, `slope_moves_the_count`, `slope_is_followable` | `resolves_when_the_two_missing_records_land` |
 | burst | `UNDECIDABLE` | `3` | `magnitude`, `duration_floor`, `duration_ceiling` | `resolves_when_the_two_missing_records_land`, `reducible_to_neither_record` |
 | periodic | `UNDECIDABLE` | `3` | `strength`, `period_is_followable` | `reducible_to_neither_record` |
@@ -112,7 +111,7 @@ State: **UNDECIDABLE**. The census records that this family's boundary awaits ho
 
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
-| `hold_length` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `hold_length` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `level_does_not_move` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p50` | <= | no | `the per-pod capacity ladder (AD-29 step 4)` |
 | `holds_a_real_level` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.zero_bucket_fraction` | <= | no | `the per-pod capacity ladder (AD-29 step 4)` |
 
@@ -134,15 +133,15 @@ Beyond the groups the census names for this family: `the_transition_is_upward`. 
 
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
-| `transition_moves_the_count` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.relative_change.p99` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
-| `transition_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
-| `levels_are_held` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
-| `the_transition_is_upward` | `floor_on_the_behaviour` | `unexpressible_from_the_committed_fields` | — | >= | no | `a SIGNED change statistic, or a trend/direction statistic, measured per window. The characterization measures `\|relative change\|` -- its own docstring says so in the first line -- so every field this family and `step-down` are scored on is a magnitude with the sign already discarded` |
+| `transition_moves_the_count` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.signed_change.rise_p99` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
+| `transition_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.signed_change.rise_p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
+| `levels_are_held` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
+| `the_transition_is_upward` | `floor_on_the_behaviour` | `resolved_by_measurement` | `series.{width}.signed_change.transitions_upward` | >= | yes | — |
 
 - **`transition_moves_the_count`** — a step that does not change the required replica count is a static window with a bump in it. How big a relative change has to be to cross a band edge is the ladder's to say.
 - **`transition_is_followable`** — the declared degenerate case: a transition faster than provisioning can follow measures the provisioning delay rather than responsiveness to a step.
 - **`levels_are_held`** — the second half of the declared degenerate case: a level not held long enough either side of the transition never lets the response settle, so the window measures the transient and not the step.
-- **`the_transition_is_upward`** — the family is a single UPWARD transition and nothing in the committed fields carries the sign of a transition. Without this clause `step-up`'s clause set is a strict SUBSET of `step-down`'s -- the same paths with the same relations, minus `step-down`'s `landing_above_idle`, for which `step-up` has no counterpart. So the day the ladder and the delay record land, every window satisfying `step-down` also satisfies `step-up` and `classify` refuses `a_window_matches_more_than_one_family` for it. (Not the reverse: a step window whose minimum sits below the first band edge satisfies `step-up` alone, so the overlap runs one way rather than both.) Declaring the gap is what keeps that from arriving as a surprise: the two families are not separable yet, and the artifact says so rather than implying a separation the fields cannot make.
+- **`the_transition_is_upward`** — RESOLVED 2026-12-23 by Story 9.15, which measured the sign. Until then nothing in the committed fields carried the direction of a transition, so this clause read `None` and `step-up`'s clause set was a strict SUBSET of `step-down`'s -- the same paths with the same relations, minus `step-down`'s `landing_above_idle`. Every window satisfying `step-down` would also have satisfied `step-up` and `classify` would have refused `a_window_matches_more_than_one_family` for it, which reads as a tool defect rather than as the missing measurement it was. The two families now read opposite halves of the same transition distribution -- `rise_*` against `fall_*` -- and are separable on measured evidence.
 
 ### `step-down`
 
@@ -158,17 +157,17 @@ Beyond the groups the census names for this family: `the_transition_is_downward`
 
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
-| `transition_moves_the_count` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.relative_change.p99` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
-| `transition_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
-| `levels_are_held` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `transition_moves_the_count` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.signed_change.fall_p99` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
+| `transition_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.signed_change.fall_p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
+| `levels_are_held` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `landing_above_idle` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.minimum` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
-| `the_transition_is_downward` | `floor_on_the_behaviour` | `unexpressible_from_the_committed_fields` | — | >= | no | `the same signed change statistic `step-up` awaits, read on the other side. One statistic settles both clauses and they are declared separately because the vocabulary reports the two families separately -- recovery is not the mirror of response` |
+| `the_transition_is_downward` | `floor_on_the_behaviour` | `resolved_by_measurement` | `series.{width}.signed_change.transitions_downward` | >= | yes | — |
 
 - **`transition_moves_the_count`** — read the same way as `step-up` and declared separately, because the vocabulary records that recovery is not the mirror of response and the two are reported apart.
 - **`transition_is_followable`** — the delay record is per condition and scale-down is its own condition. A clause that reused the scale-up percentile here would be asserting the two are equal.
 - **`levels_are_held`** — the same hold length as `step-up`, read on the scale-down side, which the delay record states separately.
 - **`landing_above_idle`** — the declared degenerate case: a step down that lands at zero is an idle-to-active window in reverse rather than a recovery to a lower LEVEL. Where 'lands at zero' stops and 'lands lower' starts is the ladder's first band edge.
-- **`the_transition_is_downward`** — the mirror of `step-up`'s direction clause, and the reason neither family can be separated from the other today. `landing_above_idle` does not separate them: an upward step also lands above idle, so it excludes this family's own degenerate case and says nothing about direction.
+- **`the_transition_is_downward`** — RESOLVED 2026-12-23 by Story 9.15. The stated reason for reporting the two step families separately was always that `recovery is not the mirror of response`; before the sign was measured the component could not honour it, because both families named the same unsigned field. They now read opposite halves of the transition distribution, and on `worldcup98` at 60 s those halves differ -- rise_p99 0.552182 against fall_p99 0.355217, where the unsigned p99 was a single 0.462217 lying between them. The separation is measured, not assumed.
 
 ### `ramp`
 
@@ -180,15 +179,13 @@ Two-sided because both ends collapse the family into a neighbouring one, and onl
 
 State: **UNDECIDABLE**. The census records that this family's boundary awaits how slowly demand must climb for the climb to be followable, which is a rate measured against a delay percentile; and the ladder, to express the climb in required replicas rather than in demand.
 
-Beyond the groups the census names for this family: `movement_is_sustained_in_one_direction`. See `census_taxonomy.checked_in_one_direction_only` for why that is reported rather than refused.
-
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
-| `movement_is_sustained_in_one_direction` | `floor_on_the_behaviour` | `unexpressible_from_the_committed_fields` | — | >= | no | `a monotonicity or trend statistic -- the fraction of transitions in the dominant direction, or the slope of a fit across the window. The committed fields carry distribution and run-length statistics of an UNSIGNED change series and nothing that says the movement goes anywhere` |
+| `movement_is_sustained_in_one_direction` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.signed_change.longest_directional_run_transitions` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `slope_moves_the_count` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p50` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
-| `slope_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p90` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `slope_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.relative_change.p90` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 
-- **`movement_is_sustained_in_one_direction`** — the family's own defining behaviour, and the one clause of it that cannot be written: `scored_on` reads 'sustained movement in ONE DIRECTION across many buckets' and no declared field expresses direction. Without this clause the family's whole set is its two degenerate ends, so a bounded oscillation with the same p50 and p90 satisfies every clause -- which is `fluctuation`, not a ramp. Declared so the gap is visible rather than hidden behind a role label.
+- **`movement_is_sustained_in_one_direction`** — EXPRESSIBLE as of 2026-12-23 (Story 9.15) and still awaiting a record, which are two different gaps and the artifact now distinguishes them. The behaviour is a RUN of same-signed transitions and the declaration does not say which direction, so the field is the direction-agnostic run: the longer of the two sides, never their sum, because a rise of three followed by a fall of three is two runs of three and summing them would assert sustained movement straight through a reversal. How long a run has to be to be a ramp rather than a step is the delay record's to say: a run no consumer could have followed is a step wearing a ramp's name, which is this family's own declared degenerate case.
 - **`slope_moves_the_count`** — the declared degenerate case at the low end: a ramp so gradual that the required replica count never changes is a static window with a slope, and only the ladder can tell the two apart.
 - **`slope_is_followable`** — the declared degenerate case at the high end: a ramp steep enough that provisioning cannot keep up is a step wearing a ramp's name.
 
@@ -205,8 +202,8 @@ State: **UNDECIDABLE**. The census records that this family's boundary awaits tw
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
 | `magnitude` | `floor_on_the_behaviour` | `fitted` | `series.{width}.peak_shape.peak_over_p99` | >= | no | the fit above, which is not adopted |
-| `duration_floor` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.peak_shape.buckets_above_p99` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
-| `duration_ceiling` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.peak_shape.buckets_above_p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `duration_floor` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.peak_shape.buckets_above_p99` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
+| `duration_ceiling` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.peak_shape.buckets_above_p99` | <= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 
 - **`magnitude`** — how far above the window's own p99 a peak must sit to be a burst rather than a busy period reduces to NEITHER record. `peak_over_p99` is measured for every window in the census and nothing says where on that distribution the line falls, so it is fitted by the derived cut above or it carries no value at all.
 - **`duration_floor`** — the declared degenerate case at the low end: an excursion of one bucket is a SAMPLE rather than a burst and cannot be followed at any provisioning speed. How many buckets make it reachable is a delay percentile.
@@ -227,7 +224,7 @@ Beyond the groups the census names for this family: `period_is_followable`, `eno
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
 | `strength` | `floor_on_the_behaviour` | `fitted` | `series.{width}.periodicity.lags` | >= | no | the fit above, which is not adopted |
-| `period_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.periodicity.strongest_named_period_seconds` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `period_is_followable` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.periodicity.strongest_named_period_seconds` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `enough_whole_periods` | `floor_on_the_behaviour` | `enforced_elsewhere` | `series.{width}.periodicity.periods_tested_seconds` | declared elsewhere | yes | nothing: already refused upstream |
 
 - **`strength`** — how strong an autocorrelation at a named calendar lag makes a window periodic reduces to NEITHER record. Autocorrelation is bounded by construction and measured at every lag the window can carry, and no calibration record implies a strength boundary, so it is fitted by the derived cut above or it carries no value at all.
@@ -248,7 +245,7 @@ State: **UNDECIDABLE**. The census records that this family's boundary awaits ho
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
 | `movement_moves_the_count` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.relative_change.p90` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
-| `crossings_are_not_thrash` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `crossings_are_not_thrash` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.runs_above.above_p50.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `range_stays_narrow` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.peak_to_mean` | <= | no | `the per-pod capacity ladder (AD-29 step 4)` |
 
 - **`movement_moves_the_count`** — a floor on the behaviour, read off the declared degenerate case from the other side: movement small enough that the required replica count never moves makes the family indistinguishable from `static`, so this family needs movement that actually moves the count. The role and the sentence are deliberately aligned -- `check_two_sided` is structural, and a clause tagged as a floor whose reason calls it an exclusion would let the check pass on a label.
@@ -269,7 +266,7 @@ Beyond the groups the census names for this family: `quiet_is_measured_not_unobs
 
 | Clause | Role | Resolution | Reads | Admits when | Resolves | Awaits |
 |---|---|---|---|---|---|---|
-| `quiet_length` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.idle_runs.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 7, the timebase)` |
+| `quiet_length` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.idle_runs.longest_run_buckets` | >= | no | `the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)` |
 | `active_requires_more` | `floor_on_the_behaviour` | `awaits_record` | `series.{width}.peak_to_mean` | >= | no | `the per-pod capacity ladder (AD-29 step 4)` |
 | `the_quiet_is_not_the_whole_window` | `excludes_the_degenerate_case` | `awaits_record` | `series.{width}.zero_bucket_fraction` | <= | no | `the per-pod capacity ladder (AD-29 step 4)` |
 | `quiet_is_measured_not_unobserved` | `excludes_the_degenerate_case` | `enforced_elsewhere` | `series.{width}.zero_bucket_fraction` | declared elsewhere | yes | nothing: already refused upstream |
@@ -339,7 +336,6 @@ Every family declares both roles. These do not rest on a clause that can ever be
 
 | Family | Role | Why it cannot bite |
 |---|---|---|
-| `ramp` | `floor_on_the_behaviour` | this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance, while the other role does rest on a clause that can bite. The clause naming what would have to be measured is in the set above |
 | `saturation` | `floor_on_the_behaviour` | this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all |
 | `saturation` | `excludes_the_degenerate_case` | this family declares the excludes_the_degenerate_case role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all |
 | `mixed-real` | `floor_on_the_behaviour` | this family declares the floor_on_the_behaviour role and no clause of it can ever be compared against a window: every one is a declared gap, a behaviour the committed fields cannot express, or a case already refused upstream. The role is therefore satisfied in the declaration and NOT in substance -- and so is the other role, so the family is two-sided by label alone. This is a true statement about the records rather than a gap in the tooling: `vocabulary.json` names no field for this family at all |
@@ -351,20 +347,13 @@ Declaring that a clause awaits something is not the same as saying who owes it. 
 
 | Awaited record | Owner | AD-29 | What its arrival looks like from here |
 |---|---|---|---|
-| the per-condition actuation-delay distribution (AD-29 step 7, the timebase) | Story 10.9 of spec-calibration-records | step 6 | every clause reading a delay, settle-time or hold-length percentile resolves, including `periodic`'s degenerate case, which is a period shorter than provisioning can follow |
+| the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records) | Story 10.9 of spec-calibration-records | step 6 | every clause reading a delay, settle-time or hold-length percentile resolves, including `periodic`'s degenerate case, which is a period shorter than provisioning can follow |
 | the per-pod capacity ladder (AD-29 step 4) | Story 10.8 of spec-calibration-records | step 4 | every clause reading a replica-band or first-replica quantity resolves, and the families whose remaining clauses are all resolved change state from UNDECIDABLE to RESOLVED without an edit to this tool |
-
-**Attribution defect** (`the per-condition actuation-delay distribution (AD-29 step 7, the timebase)`): The record STRING above is imported verbatim from `criteria.DELAY_RECORD` and names `AD-29 step 7, the timebase`. That is step 7's record, not this one: SPEC.md fixes CAL-9, the per-condition delay distribution, at step 6 (Story 10.9) and CAL-10, the timebase, at step 7 (Story 10.10). A reader chasing the string is sent to the wrong story. It is imported rather than restated on purpose, so this tool does not fork the wording, and correcting it moves `criteria.json`'s content hash -- a migration this story does not perform. The step number here is the correct one and the defect is published beside it.
 
 **Also moves** (`the per-pod capacity ladder (AD-29 step 4)`): A ladder shifts band edges, hence required replica counts, occupancy, run lengths and trackability -- Story 9.14's pool is expected to MOVE rather than merely materialise, so the census re-run decision C deferred is reopened by its arrival, not by a later reading of this artifact.
 
 | Statistic nobody measures | Clauses | Owner | Blocks |
 |---|---|---|---|
-| a SIGNED change statistic | `step-up.the_transition_is_upward`, `step-down.the_transition_is_downward`, `ramp.movement_is_sustained_in_one_direction` | Story 9.15 of spec-load-profiles, scheduled 2026-12-23. Its number is not its order: it runs BEFORE Story 9.14 and before Story 9.11, the two stories this gap blocks. It was UNASSIGNED when this registry first shipped, on the ground that the field is `characterize.py`'s to measure and the vocabulary's to declare -- both registered under content hashes, so closing it is a two-artifact migration and not an edit. That reasoning is unchanged and is why the story is its own story rather than a task inside 9.14; what changed is that an unassigned gap in front of two scheduled stories is a dependency hole rather than a declaration | any downstream work that needs a NAMED family rather than `undecidable`: 9.14's emission writes `behaviour_label` into a scenario, and 9.11's discriminability argument rests on windows being distinguishable by family. Neither can treat `step-up` and `step-down` as separable while this is open |
-
-**What would have to exist** (a SIGNED change statistic): A signed per-bucket change statistic, or a direction/trend statistic, measured per window. `characterize.py` measures `|relative change|` -- its own docstring says so in its first line -- so the sign is discarded before any record is written and no reader downstream can recover it.
-
-**Why it is not worked around here**: Deriving a sign from the committed fields is not possible and guessing one is worse than declaring the gap: `step-up` and `step-down` would otherwise declare the SAME clause set and `classify` would report a multi-match refusal for any window satisfying either, which reads as a tool defect rather than as the missing measurement it is.
 
 `check_every_gap_has_an_owner` runs inside the build in both directions: a clause awaiting an unplaced record refuses, and an owner claiming a clause that is no longer unexpressible refuses too, so this block cannot come to describe work nobody owes.
 
@@ -401,7 +390,7 @@ This tool declares and classifies. It does not re-run the census, rewrite a cand
 
 ## Registration
 
-`06bca3753d3614180af370dbd3a03b7afac0c91f912602c52646b05c3744fd03`
+`58ff6749bce5b6433ac905702c2be1ae0d64c6454df4bd2a883dc81a03fb6b91`
 
 This artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace. Strip the block, hash what is left, compare.
 

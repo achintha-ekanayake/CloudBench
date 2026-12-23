@@ -17,11 +17,11 @@
         "thresholds": [
           {
             "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
-            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
             "awaits_statistic": "a named percentile",
             "evidence_class": "application",
             "name": "minimum_lead_in_and_lead_out",
-            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
             "state": "provisional",
             "why": "a lead-in shorter than one actuation delay gives a consumer no settled baseline to depart from, so the excursion's start cannot be attributed to the excursion"
           }
@@ -43,11 +43,11 @@
         "thresholds": [
           {
             "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
-            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
             "awaits_statistic": "a named percentile, scale-up and scale-down separately",
             "evidence_class": "application",
             "name": "minimum_excursion_duration",
-            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
             "state": "provisional",
             "why": "an excursion shorter than the time a replica takes to arrive asks a consumer to respond to something no consumer could reach. Physical, and true for any consumer"
           }
@@ -238,7 +238,7 @@
         "thresholds": [
           {
             "awaits_field": "the named percentile for the condition in question, scale-up and scale-down separately",
-            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+            "awaits_record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
             "awaits_statistic": "a named percentile defining the minimum run length that counts as trackable",
             "diagnostic": {
               "gaps_rendered": [
@@ -256,7 +256,7 @@
             },
             "evidence_class": "application",
             "name": "minimum_trackable_bucket_fraction",
-            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 7, the timebase), which does not exist. The declaration is complete apart from the number, and the number is not invented",
+            "no_value_because": "this threshold's value is read from the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records), which does not exist. The declaration is complete apart from the number, and the number is not invented",
             "state": "provisional",
             "why": "a run shorter than the actuation delay cannot be tracked by anything, so a window with too few buckets inside a trackable run cannot separate a good consumer from a do-nothing one. The predecessor corpus selected a window with 0 of 240 buckets inside a trackable run, which is the failure this gate exists for"
           }
@@ -357,7 +357,7 @@
         "status": "inapplicable until an external record exists"
       },
       {
-        "because": "change points are per-bucket segment labels, which Story 9.6's extraction produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed",
+        "because": "change points are per-bucket segment labels, which Story 9.14's emission produces as output. This artifact is fixed before extraction runs, so it cannot score something extraction has not yet computed",
         "handled_at": "nothing yet",
         "input": "change points",
         "status": "inapplicable until a later story produces its input"
@@ -499,7 +499,7 @@
   },
   "reads_the_vocabulary_from": "vocabulary.json",
   "registration": {
-    "content_sha256": "ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0",
+    "content_sha256": "3b5abfce0ca57c5c254a315a3f442395310084d4d3c0c5ebbff3b7a5bbff0d4c",
     "fixed_before": "any window is cut from any trace, per CAP-2 -- the criteria predate the cutting, so no window can be admitted by criteria written to fit it",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the criteria and the score register together. A change to a threshold moves the hash the score is read under and vice versa, so no consumer can pair one version of the gates with another version of the ranking"
@@ -509,7 +509,7 @@
     "evidence_class": "application",
     "exists": false,
     "field": "the named percentile for the condition in question, scale-up and scale-down separately",
-    "record": "the per-condition actuation-delay distribution (AD-29 step 7, the timebase)",
+    "record": "the per-condition actuation-delay distribution (AD-29 step 6, CAL-9, Story 10.9 of spec-calibration-records)",
     "why_not": "G3 exists as two point gaps measured under two warm-up presets, 3 repeats each. Two points under two presets are not a per-condition distribution and carry no percentiles"
   },
   "validity": {
@@ -542,5 +542,5 @@
       }
     ]
   },
-  "vocabulary_content_sha256": "2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739"
+  "vocabulary_content_sha256": "5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965"
 }

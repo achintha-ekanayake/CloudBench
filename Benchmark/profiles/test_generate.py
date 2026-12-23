@@ -1601,7 +1601,13 @@ class TheCascadeStillGuards(unittest.TestCase):
     def test_the_vector_count_did_not_move(self):
         vectors = [n for n in os.listdir(scenario_schema.GOLDEN_DIR)
                    if n.endswith(".json") and n != "expected.json"]
-        self.assertEqual(49, len(vectors),
+        # 50 as of 2026-12-23: Story 9.15's relocation added exactly one,
+        # `refuse-upstream-hash-in-the-old-location.json`, because the schema
+        # suite refuses a declared refusal that no vector exercises. The
+        # guard still pins a number -- a re-stamping migration must not
+        # change the SET, and this one changed it by a counted, justified
+        # one rather than silently.
+        self.assertEqual(50, len(vectors),
                          "the migration re-stamped the vector set; it must "
                          "not have added or removed one")
 

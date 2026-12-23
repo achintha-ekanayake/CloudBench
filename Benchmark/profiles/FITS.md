@@ -198,9 +198,9 @@ The gate reads these rather than the archive, which is why they are committed an
 | Shape | Extends | Fit target field | Generatable | Content property | Record hash |
 |---|---|---|---|---|---|
 | `static` | `plateau` | `series.60s.runs_above.above_p50.longest_run_buckets` | yes | holds | `ba5f3e0793db9577` |
-| `step-up` | `step` | `series.60s.relative_change.p99` | yes | tracks | `180ef5cb53c51dfa` |
-| `step-down` | `step` | `series.60s.relative_change.p99` | yes | tracks | `cee6a91391cb56b1` |
-| `ramp` | `ramp` | `series.60s.relative_change.p50` | yes | tracks | `1131342a3c697048` |
+| `step-up` | `step` | `series.60s.signed_change.rise_p99` | yes | tracks | `27783d96e1820466` |
+| `step-down` | `step` | `series.60s.signed_change.fall_p99` | yes | tracks | `d068c33540224960` |
+| `ramp` | `ramp` | `series.60s.signed_change.longest_directional_run_transitions` | yes | tracks | `a780f578d3713250` |
 | `burst` | `step` | `series.60s.peak_shape.peak_over_p99` | yes | sub_delay | `4c8f15bfc5d7fbd6` |
 | `periodic` | `periodic cycle` | `series.60s.periodicity.lags` | yes | tracks | `5c28c8dcdda98e41` |
 | `fluctuation` | `bounded random walk` | `series.60s.relative_change.p90` | yes | holds | `7ac71d48396686b3` |

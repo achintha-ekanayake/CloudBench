@@ -52,11 +52,11 @@ Read against the records, the ten boundaries fall into three groups. Publishing 
 | `idle-to-active` | `series.{width}.idle_runs.longest_run_buckets` | `resolves_when_the_two_missing_records_land` | how long the quiet stretch must be, which is a delay percentile; and the ladder, to say that the active half requires more than the idle half |
 | `mixed-real` | *the vocabulary declares none* | `already_a_declared_gap_in_the_vocabulary` | the per-bucket segment labels a scenario carries, which this story would emit if it could emit a scenario and cannot, because the band table those labels are read against has no record behind it |
 | `periodic` | `series.{width}.periodicity.lags` | `reducible_to_neither_record` | how strong an autocorrelation at a named calendar lag makes a window periodic. Autocorrelation is bounded by construction and measured here at every lag the window can carry, but no calibration record implies a strength boundary: it has to be fitted to the measured distribution |
-| `ramp` | `series.{width}.relative_change.p50` | `resolves_when_the_two_missing_records_land` | how slowly demand must climb for the climb to be followable, which is a rate measured against a delay percentile; and the ladder, to express the climb in required replicas rather than in demand |
+| `ramp` | `series.{width}.signed_change.longest_directional_run_transitions` | `resolves_when_the_two_missing_records_land` | how slowly demand must climb for the climb to be followable, which is a rate measured against a delay percentile; and the ladder, to express the climb in required replicas rather than in demand |
 | `saturation` | *the vocabulary declares none* | `already_a_declared_gap_in_the_vocabulary` | the ladder's CEILING -- the maximum replica count and the demand it serves. The vocabulary declares this family a gap for exactly this reason and names no field |
 | `static` | `series.{width}.runs_above.above_p50.longest_run_buckets` | `resolves_when_the_two_missing_records_land` | how long a run of one level must be to count as held, which is a delay percentile; and whether the required replica count moves across it at all, which is the ladder |
-| `step-down` | `series.{width}.relative_change.p99` | `resolves_when_the_two_missing_records_land` | the same hold length as `step-up`, read on the scale-down side, which the delay record states separately; and the ladder, for the same reason |
-| `step-up` | `series.{width}.relative_change.p99` | `resolves_when_the_two_missing_records_land` | how long each level either side of the transition must be held for the response to settle, which is a delay percentile; and whether the step moves the required replica count, which is the ladder |
+| `step-down` | `series.{width}.signed_change.fall_p99` | `resolves_when_the_two_missing_records_land` | the same hold length as `step-up`, read on the scale-down side, which the delay record states separately; and the ladder, for the same reason |
+| `step-up` | `series.{width}.signed_change.rise_p99` | `resolves_when_the_two_missing_records_land` | how long each level either side of the transition must be held for the response to settle, which is a delay percentile; and whether the step moves the required replica count, which is the ladder |
 
 **Without this table:** every one of the ten families reports `undecidable`, and a reader with that list alone cannot tell a boundary that arrives WITH the capacity ladder from one that NO calibration record implies. The difference is the difference between waiting and doing work: seven boundaries follow from two records this epic already consumes, two are the vocabulary's own declared gaps, and at least two sub-clauses -- `burst`'s peak-over-p99 magnitude and `periodic`'s autocorrelation strength -- have to be fitted to a measured distribution by somebody. Without this table the classification story would be scoped as `wait for the ladder` and those two would still have no owner after it shipped.
 
@@ -169,9 +169,9 @@ No corpus scenario file is writable by anyone until the capacity ladder lands. T
 
 | Record | Candidates | Content hash (first 16) |
 |---|---|---|
-| `extraction/alibaba-microservices-v2021.json` | 1303 | `dbd027a9eb765239` |
-| `extraction/azure-functions-2019.json` | 14 | `a945839eb1a0f777` |
-| `extraction/wikipedia-pageviews.json` | 92 | `175063d1a062f241` |
-| `extraction/worldcup98.json` | 184 | `5f96a92ab36c103d` |
+| `extraction/alibaba-microservices-v2021.json` | 1303 | `e3cb10be4dcfdec5` |
+| `extraction/azure-functions-2019.json` | 14 | `555c1ec9748d649c` |
+| `extraction/wikipedia-pageviews.json` | 92 | `1419e1649559d3da` |
+| `extraction/worldcup98.json` | 184 | `900706e909029099` |
 
 Each record is hashed over itself with its `registration` block removed. This document is generated from those records alone and from no archive — regenerate it, never edit it, or `check-profiles` fails.

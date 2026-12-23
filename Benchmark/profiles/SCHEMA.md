@@ -2,7 +2,7 @@
 
 # The scenario file schema
 
-Registered under content hash `fdca96682fdcd01792a1f8b260e3f5f4aac046a24b5241bbaf108f46b469ea4d`.
+Registered under content hash `cb041eb02da6ed4af874391cdb42218c83089c5ad58e93158b3814dde59cc789`.
 
 The shape of a scenario file: the committed, self-contained, versioned description of one demand series over time, its annotations, the replica bounds a consumer is given, and the provenance needed to re-cut it. It cuts no window and compiles no profile.
 
@@ -276,6 +276,7 @@ Every refusal carries a key. A golden vector's hand-written expected outcome nam
 | `trace_key_resolves_in_no_committed_characterization_record` | the named trace key is not a committed record |
 | `unknown_scenario_schema_version` | the file declares a version this tool does not know |
 | `unknown_window_kind` | `provenance.window.kind` is not one of the declared kinds. A kind this validator does not know selects no self-containment branch, so the file is refused rather than validated down the default one |
+| `upstream_hash_in_the_old_location` | an upstream-artifact hash sits in `provenance`, its pre-2026-12-23 home, instead of in `registration`. Both are read from `registration` now, so a file leaving one in `provenance` would carry a value nobody checks |
 | `vocabulary_content_hash_mismatch` | the recorded vocabulary hash is not the registered vocabulary's |
 | `window_spans_a_coverage_gap` | the window spans buckets the source does not observe. A missing observation is never an observed zero |
 | `window_straddles_two_units_of_the_declared_split_axis` | the window's first and last buckets fall in different units of its source's axis |
@@ -303,5 +304,5 @@ Checked by: the suite parses the runner's own json tags and asserts the two name
 - Any threshold. This story adds none: every parameter in a scenario names the record it came from, and one with no source is refused rather than warned about.
 - Whether a window is admissible. That is the declared admission criteria's question and a later story applies them.
 
-Read under the registered vocabulary `2c185c406b94462f9c576c7a4aed73ae053bec4c7f7a5843c6aa60b14183a739` and the registered criteria `ce22633efca2a01c55a21ef478cc264fa12384857d98603c69bde63f33ec81c0`.
+Read under the registered vocabulary `5c300598dcc011ba9cbc15be440472135e39cd0fa9aa9d89701e27dc58162965` and the registered criteria `3b5abfce0ca57c5c254a315a3f442395310084d4d3c0c5ebbff3b7a5bbff0d4c`.
 

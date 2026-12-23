@@ -1984,11 +1984,24 @@ class TwoSidedInSubstance(Case):
         return next(f for f in Committed.state()["artifact"]["families"]
                     if f["name"] == name)
 
-    def test_ramps_floor_rests_on_no_clause_that_can_bite(self):
+    def test_ramps_floor_now_rests_on_a_clause_that_can_bite(self):
+        """Inverted 2026-12-23 by Story 9.15, and the inversion is the point.
+
+        Until the sign was measured, `ramp`'s floor rested on
+        `movement_is_sustained_in_one_direction`, which read `None` -- so the
+        floor was two-sided by LABEL and could never bite, and this case
+        asserted exactly that. The clause now reads the direction-agnostic
+        run and awaits only the delay record, which is an `awaits_record`
+        gap like any other. A clause that can bite once its record lands is
+        categorically different from one no field can express, and `ramp`
+        moved from the second to the first.
+        """
         row = self.family("ramp")["two_sidedness"]
-        self.assertFalse(
-            row[classification.FLOOR]["rests_on_a_clause_that_can_bite"])
-        self.assertIn("limitation", row[classification.FLOOR])
+        self.assertTrue(
+            row[classification.FLOOR]["rests_on_a_clause_that_can_bite"],
+            "ramp's floor reads signed_change's directional run as of Story "
+            "9.15; if this is false the clause has lost its field again")
+        self.assertNotIn("limitation", row[classification.FLOOR])
         self.assertTrue(
             row[classification.EXCLUDES]["rests_on_a_clause_that_can_bite"],
             "ramp's other role must still bite, or this is the both-weak case")
@@ -2045,9 +2058,14 @@ class TwoSidedInSubstance(Case):
                     found += 1
                     self.assertIn(row["limitation"], document,
                                   "%s.%s" % (family["name"], role))
-        self.assertEqual(5, found,
-                         "ramp's floor plus both roles of the two declared "
-                         "gaps is five; the document table must carry each")
+        self.assertEqual(4, found,
+                         "both roles of the two declared gaps is four. It "
+                         "was FIVE until Story 9.15 measured the sign: "
+                         "ramp's floor carried a limitation because its "
+                         "sustained-direction clause read no field at all, "
+                         "and it now reads the directional run and awaits "
+                         "only a record. The two declared gaps are what "
+                         "remain, and the document table must carry each")
 
 
 class DeclaredBounds(Case):
@@ -2202,15 +2220,26 @@ class Ownership(Case):
         placed = {row["record"] for row in self.owners()["awaited_records"]}
         self.assertEqual(awaited, placed)
 
-    def test_every_unexpressible_clause_is_owned(self):
+    def test_no_clause_is_unexpressible_and_nothing_claims_to_own_one(self):
+        """Closed 2026-12-23 by Story 9.15; the two sides agree at zero.
+
+        This asserted a NON-EMPTY set of unexpressible clauses, each placed
+        with an owner. The signed change statistic now exists, all three
+        direction clauses read it, and the registry is empty. The property
+        worth keeping is the agreement between the two sides, which holds at
+        zero exactly as it held at three -- and the build enforces it in
+        both directions, graded by the two cases below.
+        """
         declared = {"%s.%s" % (c["family"], c["clause"])
                     for c in classification.CLAUSES
                     if c["resolution"] == classification.UNEXPRESSIBLE}
-        self.assertTrue(declared)
         owned = set()
         for row in self.owners()["unexpressible_statistics"]:
             owned.update(row["clauses"])
         self.assertEqual(declared, owned)
+        self.assertEqual(set(), declared,
+                         "a clause is unexpressible again; it needs an owner "
+                         "entry and this case needs rewriting back")
 
     def test_a_clause_awaiting_an_unplaced_record_fails_the_build(self):
         clauses = [dict(c) for c in classification.CLAUSES]
@@ -2232,10 +2261,25 @@ class Ownership(Case):
         """The reverse direction, which is how a ledger comes to describe
         work nobody owes: the clause stops being unexpressible and the owner
         entry still claims it."""
-        clauses = [c for c in classification.CLAUSES
-                   if c["resolution"] != classification.UNEXPRESSIBLE]
+        # The real registry is EMPTY as of Story 9.15, so this direction can
+        # no longer be exercised by removing a clause -- there is no owner
+        # entry left to strand. A stand-in entry is injected instead, which
+        # keeps the guard graded rather than retiring it the moment it
+        # stopped having live work to do. Retiring it is how the check would
+        # be absent the next time a gap opens.
         state = Committed.state()
-        with mock.patch.object(classification, "CLAUSES", clauses):
+        stranded = {"a statistic nobody measures": {
+            "clauses": ["ramp.movement_is_sustained_in_one_direction"],
+            "owner_story_id": "15",
+            "owner_spec": "spec-load-profiles",
+            "owner_story": "Story 9.15, a two-artifact migration",
+            "what_would_have_to_exist": "something",
+            "why_it_cannot_be_worked_around_here": "something",
+            "becomes_observable_here_as": "something",
+            "blocks": "9.14 and 9.11",
+        }}
+        with mock.patch.object(classification, "UNEXPRESSIBLE_OWNERS",
+                               stranded):
             refusal = refuses(
                 self,
                 lambda: classification.build(state["vocabulary"],
@@ -2291,13 +2335,20 @@ class Ownership(Case):
         delay = next(row for row in self.owners()["awaited_records"]
                      if row["record"] == classification.DELAY_RECORD)
         self.assertEqual("step 6", delay["ad_29_step"])
-        self.assertIn("step 7", delay["record"],
-                      "the imported string no longer carries the wrong step, "
-                      "so this artifact's correction is stale -- drop the "
-                      "defect note with it")
+        # Inverted 2026-12-23. This asserted the imported string STILL said
+        # "step 7", with the message "drop the defect note with it" for
+        # whoever fixed it upstream. Story 9.15 fixed it, in the same pass as
+        # the other hash-moving corrections, and the note was dropped. The
+        # assertion now holds the upstream string to the spec's own step, so
+        # a regression there fails here rather than being re-published as a
+        # defect note.
+        self.assertIn("step 6", delay["record"],
+                      "criteria.DELAY_RECORD has regressed to the wrong "
+                      "AD-29 step")
+        self.assertNotIn("step 7", delay["record"])
         self.assertIn(
             "step 6",
-            delay["inherited_attribution_is_wrong_and_is_not_corrected_here"])
+            delay["inherited_attribution_was_corrected_upstream_2026_12_23"])
         self.assertIn("Story 10.9", delay["owner_story"])
 
     def test_each_unexpressible_owner_exists_in_this_spec(self):
@@ -2354,12 +2405,18 @@ class Ownership(Case):
         the stories it blocks must FAIL, which is precisely what the first
         version of this suite passed.
         """
-        rows = [dict(row) for row in self.owners()["unexpressible_statistics"]]
-        self.assertTrue(rows, "no unexpressible statistic to grade")
-        for row in rows:
-            row.pop("owner_story_id", None)
-            row["owner_story"] = ("UNASSIGNED, deliberately. It runs before "
-                                  "Story 9.14 and before Story 9.11.")
+        # The real registry is empty as of Story 9.15, so the row is a
+        # STAND-IN. The case grades the checker, not the corpus: it must keep
+        # failing a vacancy whether or not one is currently declared, because
+        # a check that quietly stops running the moment it has no live work
+        # is absent the next time a gap opens.
+        rows = [{
+            "statistic_needed": "a stand-in statistic",
+            "clauses": ["ramp.movement_is_sustained_in_one_direction"],
+            "owner_story": ("UNASSIGNED, deliberately, a two-artifact "
+                            "migration. It runs before Story 9.14 and "
+                            "before Story 9.11."),
+        }]
         with mock.patch.object(type(self), "owners",
                                lambda _self: {"unexpressible_statistics": rows,
                                               "why_this_block_exists": ""}):
@@ -2472,25 +2529,49 @@ class Ownership(Case):
             self.assertIn(row["statistic_needed"], document)
             self.assertIn(row["blocks"], document)
 
-    def test_the_signed_statistic_entry_names_the_unsigned_source(self):
-        """The reason the sign is unrecoverable, read out of the real tool."""
-        row = next(r for r in self.owners()["unexpressible_statistics"]
-                   if "SIGNED" in r["statistic_needed"])
-        self.assertIn("relative change", row["what_would_have_to_exist"])
-        # Read out of the measuring tool itself: the statistic's own
-        # docstring is where the sign is discarded, and if that line ever
-        # stops saying so this gap may have closed and the owner entry is
-        # stale.
-        source = read(os.path.join(HERE, "characterize.py"))
-        self.assertIn('"""|relative change| between consecutive buckets', source,
-                      "characterize.py no longer describes its change "
-                      "statistic as unsigned, so this gap may have closed")
+    def test_the_signed_statistic_gap_is_closed_at_its_source(self):
+        """Inverted 2026-12-23: read the CLOSURE out of the measuring tool.
 
-    def test_the_signed_statistic_entry_names_what_it_blocks(self):
-        row = next(r for r in self.owners()["unexpressible_statistics"]
-                   if "SIGNED" in r["statistic_needed"])
-        for downstream in ("9.14", "9.11"):
-            self.assertIn(downstream, row["blocks"], downstream)
+        This case used to assert the opposite -- that `characterize.py` still
+        described its change statistic as unsigned -- and said in as many
+        words that the day that line changed, the gap may have closed and the
+        owner entry would be stale. That day is this one, so the assertion
+        turns over rather than being deleted: the tool now measures the sign,
+        and the registry no longer claims anyone owes it.
+        """
+        source = read(os.path.join(HERE, "characterize.py"))
+        self.assertIn("def signed_change(self, reference_floor=0):", source,
+                      "characterize.py no longer measures the sign, so the "
+                      "three direction clauses have lost their field")
+        self.assertIn("the sign of `value - previous`", source)
+        self.assertEqual([], self.owners()["unexpressible_statistics"],
+                         "the signed-statistic gap is closed; an entry here "
+                         "claims work nobody owes")
+
+    def test_the_two_formerly_blocked_stories_are_no_longer_blocked_by_it(self):
+        """9.14 and 9.11 were blocked on this and must now read as free of it.
+
+        The clauses that blocked them are `step-up`'s and `step-down`'s
+        direction clauses, which made the two families one clause set. Both
+        now resolve, so the families are separable and neither downstream
+        story inherits this gap. Graded on the clause states in the committed
+        artifact, not on prose.
+        """
+        states = {}
+        for family in Committed.state()["artifact"]["families"]:
+            for clause in family["clauses"]:
+                if clause["clause"] in ("the_transition_is_upward",
+                                        "the_transition_is_downward"):
+                    states[family["name"]] = clause
+        self.assertEqual({"step-up", "step-down"}, set(states),
+                         "both direction clauses must still exist")
+        for name, clause in states.items():
+            self.assertTrue(clause["resolves"], name)
+            self.assertIn("boundary_source", clause, name)
+        # And the two families no longer read the same field, which is the
+        # whole of what made them indistinguishable.
+        reads = {name: clause["reads"] for name, clause in states.items()}
+        self.assertNotEqual(reads["step-up"], reads["step-down"])
 
 
 class Inputs(Case):

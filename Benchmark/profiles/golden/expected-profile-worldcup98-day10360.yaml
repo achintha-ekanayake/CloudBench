@@ -3,7 +3,7 @@
 # byte for byte, so a change belongs in the scenario and not here.
 #
 # scenario_id:     accept-worldcup98-day10360-lookup-gap
-# content_sha256:  a87f59876ea9aefd81cc8784e291980b33ae3c03b9db0693f678c211dc1a28e8
+# content_sha256:  4139f49892a2c4ba972c8f601b54df6bff90facfde33e3798073089a0a2098a6
 # stages:          12 x 10s, one per demand bucket, in series order
 # rate of bucket i: demand.values[i] * 200 / (1000 * 1 * 10) req/s,
 #                  computed as an exact rational and emitted as the shortest

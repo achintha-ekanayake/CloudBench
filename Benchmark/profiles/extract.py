@@ -1631,8 +1631,12 @@ def assemble_scenario(trace_key, record, vocabulary, unit, width, raw_values,
             "trace_key": trace_key,
             "characterization_record": "profiles/characterization/%s.json"
                                        % trace_key,
-            "characterization_record_sha256":
-                scenario_schema.sha256_of(record),
+            # The two upstream-artifact hashes are NOT here. Relocated
+            # 2026-12-23 (Story 9.15) into `registration`, outside the
+            # hashed body, so re-measuring a characterization statistic or
+            # declaring one vocabulary field no longer rewrites every
+            # scenario's own content hash. The schema REFUSES either of them
+            # under `provenance`, so this is not a style choice.
             "source_read": (record.get("source") or {}).get("read"),
             "source_regenerated_by":
                 (record.get("source") or {}).get("regenerated_by"),
@@ -1655,8 +1659,6 @@ def assemble_scenario(trace_key, record, vocabulary, unit, width, raw_values,
                                         "axis uses, which the registered "
                                         "vocabulary's row names",
                 "unit_label": unit["label"]},
-            "vocabulary_content_sha256":
-                (vocabulary.get("registration") or {}).get("content_sha256"),
             "window": {"first_bucket_epoch_utc": first,
                        "last_bucket_epoch_utc": first + span - interval,
                        "span_seconds": span},
@@ -1691,6 +1693,12 @@ def assemble_scenario(trace_key, record, vocabulary, unit, width, raw_values,
     doc["registration"] = {
         "scenario_schema_content_sha256":
             scenario_schema.committed_schema_hash(),
+        # Every upstream-artifact hash lives here as of 2026-12-23, beside
+        # the schema's, and `provenance` carries facts about the window.
+        "characterization_record_sha256":
+            scenario_schema.sha256_of(record),
+        "vocabulary_content_sha256":
+            (vocabulary.get("registration") or {}).get("content_sha256"),
         "hashed_over": "this file with the `registration` block removed",
     }
     doc["registration"]["content_sha256"] = \

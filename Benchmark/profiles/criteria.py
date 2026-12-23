@@ -111,8 +111,8 @@ EVIDENCE_CLASSES = {
 # The actuation-delay record every delay-relative rule awaits. Named here once
 # so no rule restates it, and no rule states a literal delay.
 DELAY_RECORD = {
-    "record": "the per-condition actuation-delay distribution (AD-29 step 7, "
-              "the timebase)",
+    "record": "the per-condition actuation-delay distribution (AD-29 step 6, "
+              "CAL-9, Story 10.9 of spec-calibration-records)",
     "field": "the named percentile for the condition in question, scale-up "
              "and scale-down separately",
     "exists": False,
@@ -837,7 +837,7 @@ TERMS_NOT_DECLARED = [
         "status": "inapplicable until a later story produces its input",
         "handled_at": "nothing yet",
         "because": "change points are per-bucket segment labels, which "
-                   "Story 9.6's extraction produces as output. This artifact "
+                   "Story 9.14's emission produces as output. This artifact "
                    "is fixed before extraction runs, so it cannot score "
                    "something extraction has not yet computed",
     },

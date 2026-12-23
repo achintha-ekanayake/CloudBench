@@ -1613,9 +1613,17 @@ class Assembly(unittest.TestCase):
     def test_no_golden_vector_was_added(self):
         names = sorted(n for n in os.listdir(scenario_schema.GOLDEN_DIR)
                        if n.endswith(".json"))
-        self.assertEqual(50, len(names),
-                         "the golden set is 49 vectors plus the hand-written "
-                         "manifest; this story adds none")
+        # 9.6 added none and asserted 50. Story 9.15 added exactly one --
+        # `refuse-upstream-hash-in-the-old-location.json` -- because it
+        # relocated the two upstream-artifact hashes into `registration` and
+        # the schema suite refuses a declared refusal that no vector
+        # exercises. The guard is kept as a guard: it still pins a number, so
+        # a later story cannot grow the set quietly, and the number is
+        # justified here rather than bumped silently.
+        self.assertEqual(51, len(names),
+                         "the golden set is 50 vectors plus the hand-written "
+                         "manifest: 49 from Story 9.6 and before, plus one "
+                         "added by Story 9.15 for the relocation refusal")
 
 
 # ---------------------------------------------------------------------------

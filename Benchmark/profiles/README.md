@@ -81,6 +81,8 @@ stating them, and `CLASSIFICATION.md` renders the breakdown. Read the section
 below before quoting any figure from it; `classify` returns `undecidable` for
 every measured window the census committed.
 
+**Where a scenario's upstream hashes live, and why it changed.** As of 2026-12-23 (Story 9.15) `registration` holds **every** upstream-artifact hash a scenario records — the schema's, the characterization record's and the vocabulary's — and `provenance` holds facts about the window itself. The two record hashes used to sit in `provenance`, *inside* the hashed body, so re-measuring one characterization statistic or declaring one vocabulary field invalidated all 49 vectors' own content hashes and forced a **hand** rebuild, because `--stamp` refuses to bless a file whose stated hash no longer matches its body. Story 9.5 had already designed that away for the schema hash and the asymmetry for these two was undeclared anywhere. A scenario's content hash is now a function of the scenario's own content, and no upstream revision rewrites it. A file still carrying either hash under `provenance` is refused `upstream_hash_in_the_old_location` — an error and not a fallback, since a value sitting where nothing reads it looks checked and is not, which is the exact failure the relocation exists to prevent for the next revision. The golden set is **50** vectors plus the hand-written manifest: the relocation added one, for that refusal.
+
 **Every open boundary is placed with an owner.**
 `classification.json`'s `who_owes_what_is_missing` block places each gap, and
 the build refuses one it does not place — a clause awaiting a record no
@@ -968,6 +970,23 @@ record carries its own definition.
 - **Run lengths are reported above the series' own percentiles**, all three of
   them, so no threshold enters from outside the series. They are descriptive:
   they are not an excursion criterion and carry no admission meaning.
+- **The sign of a transition is a separate statistic from its magnitude, and
+  both are divided by the reference bucket.** `relative_change` reports
+  `|value − previous| / previous` and discards the sign; `signed_change`
+  (added 2026-12-23) reports the direction under *identical* exclusion rules,
+  so the two are comparable. The sign is that of `value − previous`, the later
+  bucket minus the earlier, and the magnitude divides by the **reference**
+  bucket — the earlier one — exactly as the unsigned statistic does. The floor
+  likewise applies to the reference bucket, the side the ratio divides by:
+  flooring the later bucket would admit a transition out of a bucket too small
+  to divide by, which is what the floor is for. `rise` and `fall` are a
+  **partition** of the unsigned histogram, which the suite grades against the
+  unsigned statistic rather than assuming. A transition of exactly zero is
+  counted **flat** and folded into neither side, and a **directional run** — a
+  maximal run of consecutive transitions sharing one sign — is broken both by
+  a flat transition and by an excluded one, because a run claimed across a
+  transition nothing measured would be a claim about buckets the statistic
+  cannot see.
 - **Periodicity is tested at named calendar lags only** — hourly, daily,
   weekly — and only where the lag is a whole multiple of the bucket width and
   fits in half the series. No spectral analysis is performed, so the strongest

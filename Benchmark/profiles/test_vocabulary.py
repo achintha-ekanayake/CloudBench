@@ -446,7 +446,14 @@ class NoThresholds(unittest.TestCase):
                 "families": [{"scored_on": leaked}]}})
             self.assertEqual(1, len(errors),
                              "%r was not caught: %s" % (leaked, errors))
-            self.assertIn("window-admission story", errors[0])
+            # Corrected 2026-12-23: the refusal names `classification.py`
+            # (Story 9.13), which actually owns the boundary. It named "the
+            # window-admission story" until then, and that story's frozen
+            # Never-list excluded classifying a window -- so the message sent
+            # a reader to a story that did not own what it was refusing on
+            # behalf of.
+            self.assertIn("classification.py", errors[0])
+            self.assertNotIn("window-admission story", errors[0])
 
     def test_describing_a_behaviour_without_a_number_is_allowed(self):
         clean = ("a long run at one level, with bucket-to-bucket movement "

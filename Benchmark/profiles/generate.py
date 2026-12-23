@@ -1821,8 +1821,12 @@ def assemble_synthetic(shape, seed, record, vocabulary, capacity_table,
             "trace_key": record["trace_key"],
             "characterization_record": "profiles/characterization/%s.json"
                                        % record["trace_key"],
-            "characterization_record_sha256":
-                scenario_schema.sha256_of(record),
+            # The upstream-artifact hashes live in `registration` as of
+            # 2026-12-23 (Story 9.15), outside the hashed body. The schema
+            # REFUSES either of them here, so this is not a style choice --
+            # leaving one behind made every route below trip that refusal
+            # before it reached the band table, which is what the gate
+            # section exists to demonstrate.
             "source_read": (record.get("source") or {}).get("read"),
             "source_regenerated_by":
                 (record.get("source") or {}).get("regenerated_by"),
@@ -1831,8 +1835,6 @@ def assemble_synthetic(shape, seed, record, vocabulary, capacity_table,
                            "unit_index": first // 86400,
                            "unit_label": "not an axis unit: a generated shape "
                                          "is drawn on no axis"},
-            "vocabulary_content_sha256":
-                (vocabulary.get("registration") or {}).get("content_sha256"),
             "window": {"first_bucket_epoch_utc": first,
                        "last_bucket_epoch_utc": first + span - width_seconds,
                        "span_seconds": span},
@@ -1859,6 +1861,10 @@ def assemble_synthetic(shape, seed, record, vocabulary, capacity_table,
     doc["registration"] = {
         "scenario_schema_content_sha256":
             scenario_schema.committed_schema_hash(),
+        "characterization_record_sha256":
+            scenario_schema.sha256_of(record),
+        "vocabulary_content_sha256":
+            (vocabulary.get("registration") or {}).get("content_sha256"),
         "hashed_over": "this file with the `registration` block removed",
     }
     doc["registration"]["content_sha256"] = \
