@@ -93,32 +93,93 @@ def judge(run_id):
           "overlap: %s" % (", ".join(overlap) if overlap else "none"))
 
     offered = float(rec.get("offered_rate", 0))
+
+    # THE DECLARED INJECTION WINDOW, and why the served checks step around it.
+    #
+    # These two checks exist to prove the pod actually RECEIVED the declared
+    # load. For a clean run the declared load is a constant, so the whole
+    # series is used and these checks behave exactly as they always have --
+    # the clean-arm criteria are untouched, which is why the window is read
+    # from the run's own conditions rather than applied by default.
+    #
+    # For an instability run the declared condition INCLUDES an injection,
+    # and inside that window the served rate is the measurement rather than a
+    # validity criterion. Judged against a flat offered rate the arm is
+    # incoherent: A40 and A80 are structurally inadmissible (+4.17 and +8.33
+    # req/s against a 4.00 band) because the extra load they are supposed to
+    # deliver is counted as a shortfall, and intervention B is inadmissible
+    # WHENEVER IT WORKS -- suppressing just 50 req/s for 25 s lands at 194.79.
+    # The check would have admitted only the interventions that did nothing.
+    #
+    # Outside the window an instability run must still serve the offered rate
+    # exactly as a clean run does, so nothing is relaxed: the run must be a
+    # valid measurement of the declared condition before and after the
+    # injection, and what happens during it is what the arm is measuring.
+    run_conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+    intervention = next((c.split("intervention-", 1)[1] for c in run_conds
+                         if c.startswith("intervention-")), None)
+    declared_window = next((c.split("injected-", 1)[1] for c in run_conds
+                            if c.startswith("injected-")), None)
+    excluded = None
+    if intervention and intervention != "control" and declared_window:
+        try:
+            lo, hi = (float(x) for x in declared_window.split("to"))
+            excluded = (lo, hi)
+        except (TypeError, ValueError):
+            excluded = None
+    note = ("" if excluded is None else
+            " [outside the declared injection window %.0f-%.0fs]" % excluded)
+
+    def outside(row):
+        if excluded is None:
+            return True
+        t = row.get("seconds_since_start")
+        if not isinstance(t, (int, float)):
+            return False
+        return not (excluded[0] <= t <= excluded[1])
+
     served = [r["served_rate"] for r in rows
               if isinstance(r.get("served_rate"), (int, float))
-              and r["served_rate"] >= 0]
+              and r["served_rate"] >= 0 and outside(r)]
     median_served = statistics.median(served) if served else 0.0
     check("median served rate is the offered rate",
           served and abs(median_served - offered)
           <= TOLERATED_RATE_SHORTFALL * offered,
-          "%.2f req/s against an offered %.2f" % (median_served, offered))
+          "%.2f req/s against an offered %.2f%s"
+          % (median_served, offered, note))
 
     # The cumulative share, which the median cannot see: a series that dips
     # and recovers can hold its median while serving fewer requests overall.
     counted = [r for r in rows
                if isinstance(r.get("request_count"), (int, float))
                and isinstance(r.get("seconds_since_start"), (int, float))]
-    if len(counted) >= 2:
-        dn = counted[-1]["request_count"] - counted[0]["request_count"]
-        dt = (counted[-1]["seconds_since_start"]
-              - counted[0]["seconds_since_start"])
-        cumulative = dn / dt if dt > 0 else 0.0
+    # Summed over the CONTIGUOUS SEGMENTS outside the window, never across the
+    # gap: a first-to-last delta spanning the excluded span would silently put
+    # the injection's own requests back into the count it was removed from.
+    segments, current = [], []
+    for row in counted:
+        if outside(row):
+            current.append(row)
+        elif current:
+            segments.append(current)
+            current = []
+    if current:
+        segments.append(current)
+    dn = dt = 0.0
+    for seg in segments:
+        if len(seg) >= 2:
+            dn += seg[-1]["request_count"] - seg[0]["request_count"]
+            dt += (seg[-1]["seconds_since_start"]
+                   - seg[0]["seconds_since_start"])
+    if dt > 0:
+        cumulative = dn / dt
         check("cumulative served share over elapsed time",
               abs(cumulative - offered) <= TOLERATED_RATE_SHORTFALL * offered,
-              "%d requests over %.1fs = %.2f req/s (median %.2f)"
-              % (dn, dt, cumulative, median_served))
+              "%d requests over %.1fs = %.2f req/s (median %.2f)%s"
+              % (dn, dt, cumulative, median_served, note))
     else:
         check("cumulative served share over elapsed time", False,
-              "fewer than two counted rows")
+              "fewer than two counted rows outside the measured span")
 
     after = rec.get("workload_status_after") or {}
     achieved = after.get("achieved_rate")

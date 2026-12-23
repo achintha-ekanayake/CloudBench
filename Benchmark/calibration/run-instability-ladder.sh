@@ -26,12 +26,14 @@ set -uo pipefail
 cd "$(dirname "$0")"
 die() { echo "run-instability-ladder: $*" >&2; exit 1; }
 
-SESSION=1 ; MAX=0 ; PLAN_ONLY=0
+SESSION=1 ; MAX=0 ; PLAN_ONLY=0 ; RESUME_ONLY=0 ; ONLY=
 while [ $# -gt 0 ]; do
     case "$1" in
         --session) SESSION="$2"; shift 2 ;;
         --max) MAX="$2"; shift 2 ;;
         --plan-only) PLAN_ONLY=1; shift ;;
+        --resume-only) RESUME_ONLY=1; shift ;;
+        --only) ONLY="$2"; shift 2 ;;
         -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) die "unknown argument $1" ;;
     esac
@@ -168,6 +170,11 @@ for rep in $(seq 1 "$REPEATS"); do
     done
 done
 
+# One targeted slot, for a diagnostic shakedown through exactly the code path
+# the campaign uses. A repeat label that is not `r<n>` cannot satisfy a ladder
+# slot, so a diagnostic can never be mistaken for published evidence.
+[ -z "$ONLY" ] || SCHEDULE=" $ONLY"
+
 count=$(echo $SCHEDULE | wc -w)
 echo "instability ladder, session $SESSION"
 echo "plan hash: ${PLAN_HASH:0:12}"
@@ -180,9 +187,61 @@ if [ "$PLAN_ONLY" = "1" ]; then
     exit 0
 fi
 
-n=0
+# RESUME, derived from the runs on disk and never from a side file, so it
+# survives a terminal or agent restart and cannot desync from the evidence.
+# A schedule slot counts as done when a run exists for that exact
+# runtime/intervention/magnitude/repeat AND accept_run judges it admissible.
+# An inadmissible attempt is retained and its slot is retried.
+slot_done() {   # $1 = runtime, $2 = kind, $3 = magnitude, $4 = repeat
+    local want="$1-instability-$2$3-r$4"
+    for d in runs/*"$want"; do
+        [ -d "$d" ] || continue
+        [ -f "$d/run.json" ] || continue
+        if python3 - "$(basename "$d")" <<'PYEOF'
+import sys
+import accept_run
+try:
+    sys.exit(0 if accept_run.judge(sys.argv[1])["admissible"] else 1)
+except Exception:
+    sys.exit(1)
+PYEOF
+        then return 0; fi
+    done
+    return 1
+}
+
+# FAIL-FAST on a broken pipeline, never on a scientific result. INADMISSIBLE
+# means the run was not a measurement of the declared condition at all, and a
+# run of them means the harness or the cluster is broken -- that is worth
+# stopping for. A gate staying quiet on a verified disturbance is a MISSED
+# DETECTION: a legitimate negative result, and exactly what the arm exists to
+# establish, so it never stops anything.
+CONSECUTIVE_INADMISSIBLE=0
+FAIL_FAST_AFTER=3
+
+if [ "$RESUME_ONLY" = "1" ]; then
+    satisfied=0 ; outstanding=0
+    for item in $SCHEDULE; do
+        IFS=: read -r rt kind mag rep <<< "$item"
+        if slot_done "$rt" "$kind" "$mag" "$rep"; then
+            satisfied=$(( satisfied + 1 ))
+            echo "   satisfied : $item"
+        else
+            outstanding=$(( outstanding + 1 ))
+        fi
+    done
+    echo
+    echo "resume: $satisfied of $count slot(s) satisfied on disk, $outstanding outstanding"
+    exit 0
+fi
+
+n=0 ; done_already=0
 for item in $SCHEDULE; do
     IFS=: read -r rt kind mag rep <<< "$item"
+    if slot_done "$rt" "$kind" "$mag" "$rep"; then
+        done_already=$(( done_already + 1 ))
+        continue
+    fi
     if [ "$MAX" != "0" ] && [ "$n" -ge "$MAX" ]; then
         echo "=== CAP REACHED: $n run(s) this invocation ==="; exit 0
     fi
@@ -222,8 +281,25 @@ for item in $SCHEDULE; do
         echo "=== FAILED $run_id (harness error, retained) ==="
         echo; continue
     fi
-    python3 classify_instability.py "$run_id" 2>&1
-    echo "=== DONE $run_id ==="
+    verdict_out="$(python3 classify_instability.py "$run_id" 2>&1)"
+    printf '%s\n' "$verdict_out"
+    if printf '%s' "$verdict_out" | grep -q "=> INADMISSIBLE"; then
+        CONSECUTIVE_INADMISSIBLE=$(( CONSECUTIVE_INADMISSIBLE + 1 ))
+        echo "=== INVALID $run_id (retained, slot retried; $CONSECUTIVE_INADMISSIBLE in a row) ==="
+        if [ "$CONSECUTIVE_INADMISSIBLE" -ge "$FAIL_FAST_AFTER" ]; then
+            echo
+            echo "=== FAIL-FAST: $CONSECUTIVE_INADMISSIBLE consecutive inadmissible runs ==="
+            echo "The pipeline is not producing measurements of the declared"
+            echo "condition. Stopping rather than burning the rest of the"
+            echo "schedule. Every attempt is retained; re-running this script"
+            echo "resumes from the runs on disk."
+            exit 3
+        fi
+    else
+        CONSECUTIVE_INADMISSIBLE=0
+        echo "=== DONE $run_id ==="
+    fi
     echo
 done
 echo "=== INSTABILITY LADDER SESSION $SESSION COMPLETE ==="
+echo "    $n run(s) executed this invocation, $done_already slot(s) already satisfied on disk"

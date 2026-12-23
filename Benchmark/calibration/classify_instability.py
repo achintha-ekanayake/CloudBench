@@ -97,12 +97,18 @@ def verify(run_id):
                               "declared injection window"}
         md, mb = statistics.median(d), statistics.median(b)
         want = VERIFICATION_FRACTION * float(mag)
+        # SIGNED, not absolute. Intervention A adds offered load, so only an
+        # INCREASE is the declared disturbance. An absolute difference
+        # verified a collapse as a successful step: a pod whose served rate
+        # fell by 80 req/s -- the opposite disturbance, and usually a sign the
+        # run is broken -- reported the +80 injection as confirmed.
+        moved = md - mb
         return {"intervention": kind, "magnitude": mag,
-                "verified": abs(md - mb) >= want,
+                "verified": moved >= want,
                 "witness": "served_rate",
-                "detail": "served %.2f -> %.2f req/s (moved %.2f, needed "
-                          "%.2f of a declared %s)"
-                          % (mb, md, abs(md - mb), want, mag)}
+                "detail": "served %.2f -> %.2f req/s (moved %+.2f, needed an "
+                          "INCREASE of at least %.2f of a declared +%s)"
+                          % (mb, md, moved, want, mag)}
 
     if kind == "B":
         # The witness is the COMPETITOR's own observed CPU, captured

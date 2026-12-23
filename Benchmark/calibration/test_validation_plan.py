@@ -11,6 +11,7 @@ threshold rejection.
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -224,6 +225,176 @@ class AdmissibilityIsDecidedBeforeEitherGate(unittest.TestCase):
         self.assertIn("window_range_ratio", v["gates"])
 
 
+class FailFastStopsOnABrokenPipelineNotOnAResult(unittest.TestCase):
+    """A run of inadmissible runs means the harness or the cluster is broken
+    and is worth stopping for. A gate staying quiet on a verified disturbance
+    is a MISSED DETECTION: a legitimate negative result, and precisely what
+    the arm exists to establish, so it must never stop anything."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(records.__file__))
+        with open(os.path.join(here, "run-instability-ladder.sh")) as fh:
+            self.src = fh.read()
+
+    def _verdicts(self):
+        """Every verdict the classifier can emit, read from its own source."""
+        here = os.path.dirname(os.path.abspath(records.__file__))
+        with open(os.path.join(here, "classify_instability.py")) as fh:
+            text = fh.read()
+        found = set(re.findall(r'verdict, disposition = "([A-Z ]+)"', text))
+        self.assertTrue(found, "no verdicts found in the classifier")
+        return found
+
+    def test_only_inadmissible_trips_the_fail_fast_counter(self):
+        pattern = re.search(r'grep -q "=> ([A-Z ]+)"', self.src)
+        self.assertIsNotNone(pattern, "no fail-fast condition in the ladder")
+        tripped = pattern.group(1)
+        self.assertEqual(tripped, "INADMISSIBLE")
+        for verdict in self._verdicts():
+            matches = ("=> %s" % verdict).startswith("=> " + tripped)
+            if verdict == "INADMISSIBLE":
+                self.assertTrue(matches)
+            else:
+                self.assertFalse(
+                    matches,
+                    "%s is a result, not a broken pipeline: it must not "
+                    "stop the campaign" % verdict)
+
+    def test_a_missed_detection_is_reachable_and_is_not_a_failure(self):
+        """The verdict the arm exists to produce must exist, and must not be
+        the one fail-fast keys on."""
+        self.assertIn("MISSED DETECTION", self._verdicts())
+
+    def test_the_fail_fast_threshold_is_more_than_one(self):
+        """One inadmissible run is noise -- a pod that would not schedule, a
+        transient scrape gap. Stopping on the first would make the campaign
+        unrunnable."""
+        m = re.search(r"FAIL_FAST_AFTER=(\d+)", self.src)
+        self.assertIsNotNone(m)
+        self.assertGreater(int(m.group(1)), 1)
+
+    def test_resume_is_derived_from_the_runs_and_not_a_side_file(self):
+        """A side file can desync from the evidence; the runs cannot."""
+        self.assertIn("slot_done", self.src)
+        self.assertIn("accept_run.judge", self.src)
+        self.assertNotIn("resume-state", self.src)
+
+    def test_an_inadmissible_attempt_does_not_satisfy_its_slot(self):
+        """Eleven retained runs are inadmissible; their slots must be retried
+        rather than counted as done."""
+        self.assertIn('["admissible"]', self.src)
+
+    def test_a_diagnostic_label_cannot_satisfy_a_ladder_slot(self):
+        """Diagnostics stay out of published evidence by construction: the
+        slot pattern is r<n>, which a diag label cannot match."""
+        self.assertIn('-r$4', self.src)
+
+
+class TheInjectionWindowDoesNotWeakenCleanArmAdmissibility(unittest.TestCase):
+    """The served checks prove the pod RECEIVED the declared load. An
+    instability run's declared condition includes an injection, inside which
+    served rate is the measurement; outside it the run must serve the offered
+    rate exactly as a clean run does. Judged against a flat offered rate the
+    whole arm was incoherent: A40 and A80 were structurally inadmissible and
+    intervention B was inadmissible whenever it worked."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _plant(self, run_id, conds, inside, outside_rate=200.0, n=40,
+               lo=10, hi=20):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap",
+                       "image_digest": "sha256:" + "a" * 64,
+                       "duration": "4m", "restarts_before_record": 0,
+                       "restarts_after_record": 0,
+                       "workload_status_after": {"achieved_rate": 200.0},
+                       "conditions": "runtime-go,cpu-limit-250m,"
+                                     "validation-run," + conds}, fh)
+        total = 0.0
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for i in range(n):
+                rate = inside if lo <= i <= hi else outside_rate
+                total += rate
+                fh.write(json.dumps({
+                    "served_rate_per_cpu": 10, "served_rate": rate,
+                    "p95_latency_ms": 1.0, "pod": "solo", "cpu_cores": 0.05,
+                    "request_count": int(total),
+                    "seconds_since_start": float(i)}) + "\n")
+        return d
+
+    def _rate_checks(self, run_id):
+        v = accept_run.judge(run_id)
+        return {c["check"]: c for c in v["checks"]
+                if "served" in c["check"]}
+
+    def test_a_working_b_disturbance_stays_admissible(self):
+        """Suppression inside the window is the phenomenon, not invalidity."""
+        self._plant("t-go-b", "instability-case,intervention-B,magnitude-8,"
+                              "injected-10to20", inside=50.0)
+        for name, c in self._rate_checks("t-go-b").items():
+            self.assertTrue(c["ok"], "%s failed: %s" % (name, c["detail"]))
+            self.assertIn("injection window", c["detail"])
+
+    def test_an_a_step_stays_admissible_at_the_top_rung(self):
+        """A80's extra load was being counted as a shortfall."""
+        self._plant("t-go-a", "instability-case,intervention-A,magnitude-80,"
+                              "injected-10to20", inside=280.0)
+        for name, c in self._rate_checks("t-go-a").items():
+            self.assertTrue(c["ok"], "%s failed: %s" % (name, c["detail"]))
+
+    def test_a_clean_run_is_judged_over_its_whole_series(self):
+        """The property that matters: no declared window, no exclusion, and
+        no mention of one in the report."""
+        self._plant("t-go-clean", "", inside=200.0)
+        checks = self._rate_checks("t-go-clean")
+        for name, c in checks.items():
+            self.assertTrue(c["ok"], "%s failed: %s" % (name, c["detail"]))
+            self.assertNotIn("injection window", c["detail"],
+                             "a clean run must carry no window note")
+
+    def test_a_clean_run_that_dips_is_still_refused(self):
+        """The anti-weakening direction. Same dip as the B case above, but
+        with no declared intervention: it must still fail."""
+        self._plant("t-go-dip", "", inside=50.0)
+        checks = self._rate_checks("t-go-dip")
+        self.assertFalse(all(c["ok"] for c in checks.values()),
+                         "a dip with no declared intervention must refuse")
+
+    def test_a_control_is_judged_over_its_whole_series(self):
+        """A control declares a window but injects nothing, so it must be
+        held to the clean standard across the whole run."""
+        self._plant("t-go-c", "instability-case,intervention-control,"
+                              "injected-10to20", inside=50.0)
+        checks = self._rate_checks("t-go-c")
+        self.assertFalse(all(c["ok"] for c in checks.values()),
+                         "a control gets no exemption: nothing was injected")
+
+    def test_the_cumulative_count_never_spans_the_excluded_gap(self):
+        """A first-to-last delta would put the injection's own requests back
+        into the count they were removed from."""
+        self._plant("t-go-a2", "instability-case,intervention-A,magnitude-80,"
+                               "injected-10to20", inside=280.0)
+        c = self._rate_checks("t-go-a2")["cumulative served share over "
+                                        "elapsed time"]
+        # 40 samples with 11 excluded leaves segments of 10 and 19 samples,
+        # spanning 9.0s and 18.0s. Summed that is 27.0s, and crucially NOT the
+        # 39.0s a first-to-last delta would have used.
+        self.assertIn("over 27.0s", c["detail"], c["detail"])
+        self.assertNotIn("over 39.0s", c["detail"])
+        # And the count excludes the injection's own requests: 27 spans at
+        # 200 req/s, not 27 spans plus the 280 req/s span.
+        self.assertIn("5400 requests", c["detail"], c["detail"])
+
+
 class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
     """The distinction the arm exists for: an intervention that did not take
     says NOTHING about the gates, and must never be reported as a missed
@@ -278,6 +449,22 @@ class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
         v = classify_instability.verify("t-go-a")
         self.assertTrue(v["verified"], v["detail"])
         self.assertEqual(v["witness"], "served_rate")
+
+    def test_intervention_a_requires_an_increase_not_just_a_change(self):
+        """A adds offered load, so only an INCREASE is the declared
+        disturbance. An absolute difference verified a COLLAPSE of the same
+        size as a successful step -- the opposite disturbance, and usually a
+        sign the run is broken."""
+        self._plant("t-go-drop", "instability-case,intervention-A,"
+                                 "magnitude-40,injected-5to7", step=-40.0)
+        v = classify_instability.verify("t-go-drop")
+        self.assertFalse(v["verified"],
+                         "a 40 req/s DROP must not verify a +40 injection")
+        self.assertIn("INCREASE", v["detail"])
+        # And the matching rise still does verify, so the test is not vacuous.
+        self._plant("t-go-rise", "instability-case,intervention-A,"
+                                 "magnitude-40,injected-5to7", step=40.0)
+        self.assertTrue(classify_instability.verify("t-go-rise")["verified"])
 
     def test_an_intervention_that_did_not_take_is_not_verified(self):
         # Declared magnitude 40, but the served rate never moved.
