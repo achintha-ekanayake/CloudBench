@@ -315,6 +315,47 @@ class TheInstabilityClassificationTellsTheFourCasesApart(unittest.TestCase):
         self.assertTrue(v["verified"], v["detail"])
         self.assertIn("competitor", v["witness"])
 
+    def test_a_quiet_control_is_a_correct_negative_not_a_missed_detection(self):
+        """Nothing was injected, so there is nothing to detect. The first
+        draft called this MISSED DETECTION, which reads as a gate failing to
+        catch a disturbance that never existed."""
+        self._plant("t-go-c", "instability-case,intervention-control")
+        c = classify_instability.classify("t-go-c")
+        self.assertEqual(c["verdict"], "CORRECT NEGATIVE")
+        self.assertNotEqual(c["verdict"], "MISSED DETECTION")
+        self.assertIn("NOT itself one", c["disposition"],
+                      "a correct negative must not read as a detection claim")
+
+    def test_a_firing_control_is_a_false_positive_not_a_true_positive(self):
+        """The inverse, and the more dangerous direction: a gate that fires
+        with nothing injected would have been published as evidence OF
+        detection. Four real control runs did exactly that."""
+        self._plant("t-go-cf", "instability-case,intervention-control",
+                    served=200.0)
+        # Force the gate to fire by making the window wildly unsteady.
+        d = os.path.join(self.dir, "t-go-cf")
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for i in range(10):
+                fh.write(json.dumps({
+                    "served_rate_per_cpu": 10, "served_rate": 200.0,
+                    "p95_latency_ms": 1.0 if i % 2 else 40.0,
+                    "pod": "solo", "cpu_cores": 0.05,
+                    "request_count": 200 * i,
+                    "seconds_since_start": float(i)}) + "\n")
+        c = classify_instability.classify("t-go-cf")
+        if c["a_gate_fired"]:
+            self.assertEqual(c["verdict"], "FALSE POSITIVE")
+            self.assertNotEqual(c["verdict"], "TRUE POSITIVE")
+            self.assertIn("not evidence of", c["disposition"])
+
+    def test_only_a_control_takes_the_control_axis(self):
+        """A real intervention must still go through the 2x2, or a verified
+        disturbance the gates caught would be reported as a correct negative."""
+        self._plant("t-go-a", "instability-case,intervention-A,magnitude-40,"
+                              "injected-5to7", step=40.0)
+        c = classify_instability.classify("t-go-a")
+        self.assertNotIn(c["verdict"], ("CORRECT NEGATIVE", "FALSE POSITIVE"))
+
     def test_a_run_declaring_no_intervention_refuses(self):
         self._plant("t-go-none", "instability-case")
         with self.assertRaises(records.Refusal) as caught:

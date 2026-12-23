@@ -154,6 +154,26 @@ def classify(run_id):
         verdict, disposition = "UNREADABLE", (
             "the series could not be read, so neither the intervention nor "
             "the gates can be judged. Re-run")
+    elif v["intervention"] == "control":
+        # A CONTROL IS A DIFFERENT QUESTION and needs its own axis. Nothing
+        # was injected, so there is nothing to detect: calling a quiet control
+        # a MISSED DETECTION reads as a gate failing to catch a disturbance
+        # that never existed, and calling a firing control a TRUE POSITIVE
+        # reads as evidence of detection when the evidence is the opposite.
+        # The first draft did both, because verify() reports a control as
+        # verified -- meaning CORRECTLY SET UP, not DISTURBED -- and the 2x2
+        # then treated it as a verified disturbance.
+        if fired:
+            verdict, disposition = "FALSE POSITIVE", (
+                "a gate fired with NOTHING injected. This is not evidence of "
+                "detection: it is evidence against the gate's specificity on "
+                "this runtime, and it is the clean arm's rejection showing up "
+                "again rather than an independent finding")
+        else:
+            verdict, disposition = "CORRECT NEGATIVE", (
+                "the gates stayed quiet on an undisturbed run, which is the "
+                "specificity half of discrimination. It is a necessary "
+                "condition for any detection claim and NOT itself one")
     elif v["verified"] and fired:
         verdict, disposition = "TRUE POSITIVE", "evidence of detection"
     elif v["verified"] and not fired:
