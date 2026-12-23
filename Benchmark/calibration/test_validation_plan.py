@@ -811,5 +811,101 @@ class ThePostObservationRegisterIsHonest(unittest.TestCase):
         self.assertIn("1.43x", ids["A8"]["amendment"])
 
 
+class AMissingToolStopsBeforeTheClusterIsTouched(unittest.TestCase):
+    """The first supervised launch of the A arm drove 13 attempts over 1.5
+    hours and recorded nothing. `systemd-run --user` gives the unit a minimal
+    PATH with no /usr/local/go/bin; the recorder is invoked as `go run` at the
+    very END of the script, so each attempt warmed up for 2m45s, exited 127,
+    and retained a run directory whose run.json held no series at all.
+
+    Two independent defects had to combine for that, and both are fixed here:
+    the harness discovered the missing tool far too late, and the ladder's
+    fail-fast could not see a harness error however often it repeated."""
+
+    def setUp(self):
+        self.here = os.path.dirname(os.path.abspath(records.__file__))
+
+    def _src(self, name):
+        with open(os.path.join(self.here, name)) as fh:
+            return fh.read()
+
+    def test_the_harness_refuses_a_missing_toolchain_without_a_cluster(self):
+        """Behavioural, not structural: run the real script with a PATH that
+        holds nothing, and require it to die naming the tool. It must not
+        reach the cluster, so this is safe to run in the gate."""
+        # Drop exactly one variable: the directories that carry a `go`.
+        # Everything else keeps working, so a failure here is about the
+        # toolchain check and not about a crippled environment.
+        kept = [d for d in os.environ.get("PATH", "").split(os.pathsep)
+                if d and not os.path.exists(os.path.join(d, "go"))]
+        self.assertTrue(kept, "no usable PATH left to test with")
+        env = dict(os.environ)
+        env["PATH"] = os.pathsep.join(kept)
+        self.assertIsNone(shutil.which("go", path=env["PATH"]),
+                          "go is still reachable; the test proves nothing")
+        proc = subprocess.run(
+            [shutil.which("bash") or "/bin/bash",
+             os.path.join(self.here, "run-calibration.sh"),
+             "go", "bootstrap"],
+            capture_output=True, text=True, timeout=60, env=env,
+            cwd=self.here)
+        self.assertNotEqual(proc.returncode, 0)
+        out = proc.stdout + proc.stderr
+        self.assertIn("is not on PATH", out,
+                      "a missing tool must be named, not discovered as a "
+                      "bare 127 after the warm-up ladder has been driven")
+        self.assertNotIn("ladder:", out,
+                         "load was driven before the tool check; the whole "
+                         "point is to refuse BEFORE touching the cluster")
+
+    def test_the_tool_check_covers_the_recorder_s_own_toolchain(self):
+        """`go` is the one that actually broke. Checking kubectl and curl
+        while leaving it out would have caught nothing."""
+        src = self._src("run-calibration.sh")
+        m = re.search(r"for tool in ([a-z0-9 ]+); do", src)
+        self.assertIsNotNone(m, "no tool preflight in the harness")
+        tools = set(m.group(1).split())
+        self.assertIn("go", tools)
+        # And it must run before the recorder is actually invoked -- the
+        # INVOCATION, not the comment above the check that quotes it.
+        invocation = src.index('&& go run ./cmd/scaleout-recorder')
+        self.assertLess(src.index("for tool in"), invocation)
+
+    def test_a_harness_error_can_trip_fail_fast(self):
+        """The branch used to `continue` straight past the counter, so no
+        number of consecutive harness errors could ever stop the campaign.
+        The counter must be incremented inside that branch, before it
+        continues, and the fail-fast test must be reachable from it."""
+        src = self._src("run-instability-ladder.sh")
+        start = src.index("harness error, retained")
+        end = src.index("verdict_out=", start)
+        branch = src[start:end]
+        self.assertIn("CONSECUTIVE_INADMISSIBLE=$(( CONSECUTIVE_INADMISSIBLE + 1 ))",
+                      branch,
+                      "a harness error produced NO measurement at all: it is "
+                      "the strongest evidence of a broken pipeline and must "
+                      "count toward fail-fast")
+        self.assertIn("FAIL_FAST_AFTER", branch)
+        self.assertIn("exit 3", branch)
+        self.assertLess(branch.index("CONSECUTIVE_INADMISSIBLE=$(("),
+                        branch.index("continue"),
+                        "the counter must be incremented before the branch "
+                        "gives up on the attempt")
+
+    def test_the_supervisor_refuses_rather_than_retrying_a_missing_tool(self):
+        """Retrying cannot put a toolchain on PATH. Forty attempts against a
+        missing `go` is the failure this whole class exists for, so the
+        supervisor must check once and refuse."""
+        src = self._src("supervise-ladder.sh")
+        self.assertIn("REFUSING TO START", src)
+        self.assertIn("/usr/local/go/bin", src,
+                      "the supervisor must repair the minimal PATH that "
+                      "systemd-run hands it")
+        # The check has to precede the attempt loop, or it is just a slower
+        # way of failing once per attempt.
+        self.assertLess(src.index("REFUSING TO START"),
+                        src.index("while [ \"$attempt\""))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

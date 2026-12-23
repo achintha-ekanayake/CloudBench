@@ -129,6 +129,21 @@ done
 
 die() { echo "run-calibration: $*" >&2; exit 1; }
 
+# Every external tool this script needs, checked BEFORE the cluster is
+# touched. The recorder is invoked as `go run ./cmd/scaleout-recorder` at
+# the very end, so a missing Go toolchain used to surface only after the
+# 2m45s warm-up ladder had already been driven: `go: command not found`,
+# exit 127, no series, and a retained run directory holding a run.json
+# with nothing measured in it. Under `systemd-run --user` that is not
+# hypothetical -- the unit gets a minimal PATH with no /usr/local/go/bin,
+# which is how 13 consecutive attempts burned 1.5 hours and recorded
+# nothing. Fail here instead, naming the tool and the PATH it was sought
+# on, so the fault is legible from the first line of the log.
+for tool in go kubectl curl; do
+        command -v "$tool" >/dev/null 2>&1 \
+            || die "\"$tool\" is not on PATH, and this script cannot record without it. PATH=$PATH"
+done
+
 case "$RUNTIME" in
 go) IMAGE="cloudbench/catalog:dev" ;;
 java | node | python) IMAGE="cloudbench/catalog-$RUNTIME:dev" ;;

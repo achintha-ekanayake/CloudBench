@@ -37,6 +37,29 @@ mkdir -p "$(dirname "$LOG")"
 
 say() { echo "[supervisor $(date -u +%H:%M:%S)] $*" | tee -a "$LOG"; }
 
+# `systemd-run --user` starts the unit with a minimal PATH -- no
+# /usr/local/go/bin -- and the recorder is invoked as `go run`. The first
+# supervised launch therefore drove 13 attempts, each one warming up for
+# 2m45s and then exiting 127, recording nothing for 1.5 hours. Do not
+# inherit that: put the usual toolchain directories on PATH, then refuse
+# to start at all if anything is still missing, rather than discovering it
+# once per attempt.
+for d in /usr/local/go/bin "$HOME/go/bin" /usr/local/bin /usr/bin /bin; do
+    case ":$PATH:" in *":$d:"*) ;; *) PATH="$PATH:$d" ;; esac
+done
+export PATH
+missing=""
+for tool in go kubectl curl python3; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+if [ -n "$missing" ]; then
+    say "REFUSING TO START: not on PATH:$missing"
+    say "PATH=$PATH"
+    say "Nothing can be recorded without these, and retrying cannot find"
+    say "them. Fix the environment and re-launch."
+    exit 2
+fi
+
 ensure_port_forward() {
     if curl -sS --max-time 5 -o /dev/null "http://127.0.0.1:$PF_PORT/healthz"; then
         return 0

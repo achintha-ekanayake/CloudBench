@@ -341,8 +341,27 @@ for item in $SCHEDULE; do
               -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}' 2>/dev/null)"
     } > "$dir/environment.txt" 2>&1
 
+    # A harness error is a failed attempt too, and it is the WORST kind: it
+    # produced no measurement at all. This branch used to `continue` straight
+    # past the fail-fast counter below, so a harness fault could not trip it
+    # however often it repeated -- which is exactly what happened: 13
+    # consecutive `go: command not found` exits ran for 1.5 hours under the
+    # supervisor without stopping, because the counter only ever saw verdicts
+    # and a run that cannot be recorded has no verdict to show. Count it here,
+    # and let the shared fail-fast test below decide.
     if [ "$rc" != "0" ]; then
         echo "=== FAILED $run_id (harness error, retained) ==="
+        CONSECUTIVE_INADMISSIBLE=$(( CONSECUTIVE_INADMISSIBLE + 1 ))
+        echo "=== RETRY $run_id (retained, slot retried; $CONSECUTIVE_INADMISSIBLE failed attempt(s) in a row) ==="
+        if [ "$CONSECUTIVE_INADMISSIBLE" -ge "$FAIL_FAST_AFTER" ]; then
+            echo
+            echo "=== FAIL-FAST: $CONSECUTIVE_INADMISSIBLE consecutive failed attempts ==="
+            echo "The harness is exiting non-zero, so nothing is being"
+            echo "recorded at all. Stopping rather than burning the rest of"
+            echo "the schedule. Every attempt is retained; re-running this"
+            echo "script resumes from the runs on disk."
+            exit 3
+        fi
         echo; continue
     fi
     verdict_out="$(python3 classify_instability.py "$run_id" 2>&1)"
