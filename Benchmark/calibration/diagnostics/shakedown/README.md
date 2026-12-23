@@ -29,7 +29,8 @@ rejects a reading until the pod count matches the replicas asked for, because
 metrics-server also lists a deleted deployment's pods for a while and a sum
 over them double-counts.
 
-That fix alone does not make the B arm runnable: see the magnitude finding
+That fix alone does not make the B arm runnable. The deferral decision and
+its reasoning are in DECISION-defer-intervention-B.md; the magnitude finding
 recorded with it, measured at steady state over a 55 s settle.
 
     declared  8 cores -> delivered 7.90 cores, loadavg 18.83

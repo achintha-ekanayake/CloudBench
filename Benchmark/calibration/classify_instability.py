@@ -26,6 +26,31 @@ import validation_plan
 VERIFICATION_FRACTION = 0.5
 CPU_RISE_FRACTION = 0.20
 
+# WHICH CLASSIFICATIONS ARE SCIENTIFIC RESULTS, and which are failed attempts.
+#
+# The distinction decides what a resumed campaign re-runs, so it has to live
+# in one place that both the runner and the supervisor read rather than being
+# restated in shell. A result is kept and never repeated; a failed attempt is
+# retained for audit and its schedule slot is retried.
+#
+# MISSED DETECTION and FALSE POSITIVE are RESULTS, not failures. A gate that
+# stays quiet on a verified disturbance is exactly what a detection floor is
+# made of, and a gate that fires on an undisturbed control is a finding about
+# specificity. Re-running either until it came out the other way would be
+# fishing.
+USABLE_VERDICTS = (
+    "TRUE POSITIVE",          # verified disturbance, a gate fired
+    "MISSED DETECTION",       # verified disturbance, gates quiet -- the floor
+    "CORRECT NEGATIVE",       # control, gates quiet -- specificity
+    "FALSE POSITIVE",         # control, a gate fired -- against specificity
+)
+RETRY_VERDICTS = (
+    "INADMISSIBLE",           # not a measurement of the declared condition
+    "CONFOUNDED",             # a gate fired on something else
+    "INEFFECTIVE INTERVENTION",   # the disturbance did not take
+    "UNREADABLE",             # the series could not be read
+)
+
 
 def _rows(run_id):
     paths = sorted(glob.glob(os.path.join(
@@ -218,12 +243,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("run_id")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--usable", action="store_true",
+                    help="exit 0 if this run carries a scientifically usable "
+                         "classification, 1 otherwise. Used by the ladder's "
+                         "resume, so a failed attempt is retried and a "
+                         "legitimate negative result is not")
     args = ap.parse_args(argv)
     try:
         c = classify(args.run_id)
     except records.Refusal as exc:
+        if args.usable:
+            return 1
         print("REFUSED %s\n        %s" % (exc.key, exc.detail), file=sys.stderr)
         return 1
+    if args.usable:
+        return 0 if c["verdict"] in USABLE_VERDICTS else 1
     if args.json:
         print(json.dumps(c, indent=2, sort_keys=True))
         return 0

@@ -13,7 +13,8 @@
 #
 # Run it as a transient systemd user unit so it lives in its own cgroup:
 #
-#   systemd-run --user --unit=cloudbench-ladder --same-dir ./supervise-ladder.sh
+#   systemd-run --user --unit=cloudbench-ladder --same-dir \
+#       --setenv=ARM=a-only ./supervise-ladder.sh
 #   journalctl --user -u cloudbench-ladder -f
 #
 # It stops for exactly three reasons, and says which: the schedule is
@@ -27,6 +28,10 @@ NS=cloudbench
 PF_PORT=18080
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-40}"
 SESSION="${SESSION:-1}"
+# Which arm. a-only holds intervention B, whose three declared magnitudes
+# measured 7.90, 6.88 and 6.87 cores -- saturated and non-monotone -- so its
+# ladder has one effective rung in the quantity its own witness measures.
+ARM="${ARM:-a-only}"
 LOG="${LOG:-/tmp/cb-logs/ladder-supervised.log}"
 mkdir -p "$(dirname "$LOG")"
 
@@ -54,9 +59,9 @@ attempt=0
 while [ "$attempt" -lt "$MAX_ATTEMPTS" ]; do
     attempt=$(( attempt + 1 ))
 
-    remaining="$(./run-instability-ladder.sh --resume-only 2>/dev/null \
+    remaining="$(./run-instability-ladder.sh --arm "$ARM" --resume-only 2>/dev/null \
                  | sed -n 's/.*, \([0-9]*\) outstanding/\1/p')"
-    say "attempt $attempt/$MAX_ATTEMPTS, ${remaining:-?} slot(s) outstanding"
+    say "attempt $attempt/$MAX_ATTEMPTS, arm=$ARM, ${remaining:-?} slot(s) outstanding"
     if [ "${remaining:-1}" = "0" ]; then
         say "SCHEDULE SATISFIED -- every slot has an admissible run"
         exit 0
@@ -64,7 +69,7 @@ while [ "$attempt" -lt "$MAX_ATTEMPTS" ]; do
 
     ensure_port_forward || { say "retrying after a pause"; sleep 60; continue; }
 
-    ./run-instability-ladder.sh --session "$SESSION" >> "$LOG" 2>&1
+    ./run-instability-ladder.sh --arm "$ARM" --session "$SESSION" >> "$LOG" 2>&1
     rc=$?
     case "$rc" in
         0) say "ladder returned 0" ;;

@@ -26,7 +26,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 die() { echo "run-instability-ladder: $*" >&2; exit 1; }
 
-SESSION=1 ; MAX=0 ; PLAN_ONLY=0 ; RESUME_ONLY=0 ; ONLY=
+SESSION=1 ; MAX=0 ; PLAN_ONLY=0 ; RESUME_ONLY=0 ; ONLY= ; ARM=full
 while [ $# -gt 0 ]; do
     case "$1" in
         --session) SESSION="$2"; shift 2 ;;
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
         --plan-only) PLAN_ONLY=1; shift ;;
         --resume-only) RESUME_ONLY=1; shift ;;
         --only) ONLY="$2"; shift 2 ;;
+        --arm) ARM="$2"; shift 2 ;;
         -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) die "unknown argument $1" ;;
     esac
@@ -211,10 +212,23 @@ SCHEDULE=""
 for rt in $ORDER; do
     for i in $(seq 1 "$CONTROLS"); do SCHEDULE="$SCHEDULE $rt:control:0:$i"; done
 done
+case "$ARM" in
+    full|a-only) ;;
+    *) die "unknown --arm $ARM (expected full or a-only)" ;;
+esac
+# a-only: the controls and intervention A, holding B. Intervention B's three
+# declared magnitudes were measured to deliver 7.90, 6.88 and 6.87 cores --
+# saturated and NON-MONOTONE -- so its ladder has one effective rung in the
+# quantity its own witness measures, and 24 B runs would spend three hours
+# producing rungs that differ by less than their own noise. Deferred by
+# decision, recorded in diagnostics/shakedown/README.md, pending a re-specified
+# magnitude axis. The A arm is unaffected and is proven end to end.
 for rep in $(seq 1 "$REPEATS"); do
     for rt in $ORDER; do
         for m in $A_MAGNITUDES; do SCHEDULE="$SCHEDULE $rt:A:$m:$rep"; done
-        for m in $B_MAGNITUDES; do SCHEDULE="$SCHEDULE $rt:B:$m:$rep"; done
+        if [ "$ARM" = "full" ]; then
+            for m in $B_MAGNITUDES; do SCHEDULE="$SCHEDULE $rt:B:$m:$rep"; done
+        fi
     done
 done
 
@@ -240,20 +254,22 @@ fi
 # A schedule slot counts as done when a run exists for that exact
 # runtime/intervention/magnitude/repeat AND accept_run judges it admissible.
 # An inadmissible attempt is retained and its slot is retried.
+# A slot is satisfied only by a run carrying a SCIENTIFICALLY USABLE
+# classification, which is a stronger test than admissibility: an admissible
+# run can still be CONFOUNDED or INEFFECTIVE, and neither measured the thing.
+# The usable set lives in classify_instability.USABLE_VERDICTS so the runner
+# and the supervisor cannot drift apart, and MISSED DETECTION and FALSE
+# POSITIVE are in it -- re-running a legitimate negative result until it came
+# out the other way would be fishing.
 slot_done() {   # $1 = runtime, $2 = kind, $3 = magnitude, $4 = repeat
     local want="$1-instability-$2$3-r$4"
     for d in runs/*"$want"; do
         [ -d "$d" ] || continue
         [ -f "$d/run.json" ] || continue
-        if python3 - "$(basename "$d")" <<'PYEOF'
-import sys
-import accept_run
-try:
-    sys.exit(0 if accept_run.judge(sys.argv[1])["admissible"] else 1)
-except Exception:
-    sys.exit(1)
-PYEOF
-        then return 0; fi
+        if python3 classify_instability.py "$(basename "$d")" --usable \
+               >/dev/null 2>&1; then
+            return 0
+        fi
     done
     return 1
 }
@@ -331,12 +347,16 @@ for item in $SCHEDULE; do
     fi
     verdict_out="$(python3 classify_instability.py "$run_id" 2>&1)"
     printf '%s\n' "$verdict_out"
-    if printf '%s' "$verdict_out" | grep -q "=> INADMISSIBLE"; then
+    # Fail-fast counts every FAILED ATTEMPT, not only an inadmissible one: a
+    # run of CONFOUNDED or UNREADABLE runs is just as much a broken pipeline,
+    # and the B32 diagnostic came back CONFOUNDED from a witness fault rather
+    # than anything scientific. A RESULT never increments it.
+    if printf '%s' "$verdict_out" | grep -qE "=> (INADMISSIBLE|CONFOUNDED|INEFFECTIVE INTERVENTION|UNREADABLE)"; then
         CONSECUTIVE_INADMISSIBLE=$(( CONSECUTIVE_INADMISSIBLE + 1 ))
-        echo "=== INVALID $run_id (retained, slot retried; $CONSECUTIVE_INADMISSIBLE in a row) ==="
+        echo "=== RETRY $run_id (retained, slot retried; $CONSECUTIVE_INADMISSIBLE failed attempt(s) in a row) ==="
         if [ "$CONSECUTIVE_INADMISSIBLE" -ge "$FAIL_FAST_AFTER" ]; then
             echo
-            echo "=== FAIL-FAST: $CONSECUTIVE_INADMISSIBLE consecutive inadmissible runs ==="
+            echo "=== FAIL-FAST: $CONSECUTIVE_INADMISSIBLE consecutive failed attempts ==="
             echo "The pipeline is not producing measurements of the declared"
             echo "condition. Stopping rather than burning the rest of the"
             echo "schedule. Every attempt is retained; re-running this script"

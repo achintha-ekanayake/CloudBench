@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -225,6 +226,115 @@ class AdmissibilityIsDecidedBeforeEitherGate(unittest.TestCase):
         self.assertIn("window_range_ratio", v["gates"])
 
 
+class AResultIsKeptAndAFailedAttemptIsRetried(unittest.TestCase):
+    """Resume must not re-run a legitimate negative result. A gate staying
+    quiet on a verified disturbance is what a detection floor is MADE of, and
+    a gate firing on an undisturbed control is a finding about specificity:
+    re-running either until it came out the other way would be fishing."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(records.__file__))
+        with open(os.path.join(here, "classify_instability.py")) as fh:
+            self.src = fh.read()
+        with open(os.path.join(here, "run-instability-ladder.sh")) as fh:
+            self.ladder = fh.read()
+
+    def _emitted(self):
+        found = set(re.findall(r'verdict, disposition = "([A-Z ]+)"',
+                               self.src))
+        self.assertTrue(found)
+        return found
+
+    def test_every_verdict_is_classified_exactly_once(self):
+        """A verdict in neither set would silently decide resume by falling
+        through, and one in both would make the sets meaningless."""
+        usable = set(classify_instability.USABLE_VERDICTS)
+        retry = set(classify_instability.RETRY_VERDICTS)
+        self.assertEqual(usable & retry, set(), "the sets must be disjoint")
+        self.assertEqual(self._emitted(), usable | retry,
+                         "every verdict the classifier can emit must be in "
+                         "exactly one set")
+
+    def test_the_two_negative_results_are_kept_not_retried(self):
+        for verdict in ("MISSED DETECTION", "FALSE POSITIVE"):
+            self.assertIn(verdict, classify_instability.USABLE_VERDICTS,
+                          "%s is a scientific result, not a failed attempt"
+                          % verdict)
+
+    def test_the_four_failed_attempts_are_retried(self):
+        for verdict in ("INADMISSIBLE", "CONFOUNDED",
+                        "INEFFECTIVE INTERVENTION", "UNREADABLE"):
+            self.assertIn(verdict, classify_instability.RETRY_VERDICTS)
+
+    def test_resume_asks_the_classifier_not_merely_admissibility(self):
+        """An admissible run can still be CONFOUNDED or INEFFECTIVE, and
+        neither measured the thing."""
+        self.assertIn("--usable", self.ladder)
+        self.assertNotIn('accept_run.judge(sys.argv[1])["admissible"]',
+                         self.ladder)
+
+    def test_fail_fast_counts_every_failed_attempt_not_only_inadmissible(self):
+        """The B32 diagnostic came back CONFOUNDED from a witness fault. A run
+        of those is as much a broken pipeline as a run of inadmissible ones."""
+        m = re.search(r'grep -qE "=> \(([^)]*)\)"', self.ladder)
+        self.assertIsNotNone(m, "no fail-fast condition found")
+        counted = set(m.group(1).split("|"))
+        self.assertEqual(counted, set(classify_instability.RETRY_VERDICTS))
+        for verdict in classify_instability.USABLE_VERDICTS:
+            self.assertNotIn(verdict, counted,
+                             "%s is a result and must not stop the campaign"
+                             % verdict)
+
+
+class TheAOnlyArmHoldsBWithoutDroppingIt(unittest.TestCase):
+    """B is deferred, not abandoned: its slots stay in the full schedule and
+    its deferral is recorded with the measurement behind it."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(records.__file__))
+        self.here = here
+        with open(os.path.join(here, "run-instability-ladder.sh")) as fh:
+            self.ladder = fh.read()
+
+    def _schedule(self, arm):
+        out = subprocess.run(
+            ["bash", os.path.join(self.here, "run-instability-ladder.sh"),
+             "--arm", arm, "--plan-only"],
+            capture_output=True, text=True, cwd=self.here)
+        return [l.split("would run:")[1].strip()
+                for l in out.stdout.splitlines() if "would run:" in l]
+
+    def test_the_a_only_arm_is_controls_plus_a_and_no_b(self):
+        slots = self._schedule("a-only")
+        self.assertEqual(len(slots), 32, slots)
+        self.assertEqual(sum(1 for s in slots if ":control:" in s), 8)
+        self.assertEqual(sum(1 for s in slots if ":A:" in s), 24)
+        self.assertEqual(sum(1 for s in slots if ":B:" in s), 0)
+
+    def test_the_full_arm_still_carries_b(self):
+        """Holding B must not quietly delete it."""
+        slots = self._schedule("full")
+        self.assertEqual(len(slots), 56, slots)
+        self.assertEqual(sum(1 for s in slots if ":B:" in s), 24)
+
+    def test_an_unknown_arm_is_refused(self):
+        out = subprocess.run(
+            ["bash", os.path.join(self.here, "run-instability-ladder.sh"),
+             "--arm", "nonsense", "--plan-only"],
+            capture_output=True, text=True, cwd=self.here)
+        self.assertNotEqual(out.returncode, 0)
+
+    def test_the_deferral_records_the_measurement_behind_it(self):
+        """A deferral with no figures is an opinion."""
+        with open(os.path.join(self.here, "diagnostics", "shakedown",
+                               "README.md")) as fh:
+            doc = fh.read()
+        for figure in ("7.90", "6.88", "6.87", "non-monotone"):
+            self.assertIn(figure, doc,
+                          "the measured saturation must be on the record "
+                          "before A evidence is collected")
+
+
 class TheCompetitorWitnessWaitsUntilItCanSeeTheCompetitor(unittest.TestCase):
     """A competitor is not visible to `kubectl top` until roughly 25 s after
     creation -- measured: nothing at t+5/10/15/20 s, first reading at t+25 s.
@@ -279,20 +389,22 @@ class FailFastStopsOnABrokenPipelineNotOnAResult(unittest.TestCase):
         self.assertTrue(found, "no verdicts found in the classifier")
         return found
 
-    def test_only_inadmissible_trips_the_fail_fast_counter(self):
-        pattern = re.search(r'grep -q "=> ([A-Z ]+)"', self.src)
-        self.assertIsNotNone(pattern, "no fail-fast condition in the ladder")
-        tripped = pattern.group(1)
-        self.assertEqual(tripped, "INADMISSIBLE")
+    def test_only_failed_attempts_trip_the_fail_fast_counter(self):
+        """Widened from INADMISSIBLE alone once the B32 diagnostic came back
+        CONFOUNDED from a witness fault: a run of those is as much a broken
+        pipeline. The boundary that matters is unchanged -- a RESULT must
+        never stop the campaign."""
+        m = re.search(r'grep -qE "=> \(([^)]*)\)"', self.src)
+        self.assertIsNotNone(m, "no fail-fast condition in the ladder")
+        counted = set(m.group(1).split("|"))
         for verdict in self._verdicts():
-            matches = ("=> %s" % verdict).startswith("=> " + tripped)
-            if verdict == "INADMISSIBLE":
-                self.assertTrue(matches)
-            else:
-                self.assertFalse(
-                    matches,
+            if verdict in classify_instability.USABLE_VERDICTS:
+                self.assertNotIn(
+                    verdict, counted,
                     "%s is a result, not a broken pipeline: it must not "
                     "stop the campaign" % verdict)
+            else:
+                self.assertIn(verdict, counted)
 
     def test_a_missed_detection_is_reachable_and_is_not_a_failure(self):
         """The verdict the arm exists to produce must exist, and must not be
@@ -310,13 +422,17 @@ class FailFastStopsOnABrokenPipelineNotOnAResult(unittest.TestCase):
     def test_resume_is_derived_from_the_runs_and_not_a_side_file(self):
         """A side file can desync from the evidence; the runs cannot."""
         self.assertIn("slot_done", self.src)
-        self.assertIn("accept_run.judge", self.src)
+        # Judged by re-running the classifier over the run on disk. It was
+        # accept_run.judge here until a slot could be satisfied by an
+        # admissible but CONFOUNDED run; either way the evidence is the runs.
+        self.assertIn("classify_instability.py", self.src)
         self.assertNotIn("resume-state", self.src)
 
-    def test_an_inadmissible_attempt_does_not_satisfy_its_slot(self):
+    def test_a_failed_attempt_does_not_satisfy_its_slot(self):
         """Eleven retained runs are inadmissible; their slots must be retried
-        rather than counted as done."""
-        self.assertIn('["admissible"]', self.src)
+        rather than counted as done. Now judged on the CLASSIFICATION, which
+        also catches an admissible run that measured nothing."""
+        self.assertIn("--usable", self.src)
 
     def test_a_diagnostic_label_cannot_satisfy_a_ladder_slot(self):
         """Diagnostics stay out of published evidence by construction: the
