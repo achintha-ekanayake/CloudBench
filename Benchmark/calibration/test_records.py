@@ -449,19 +449,34 @@ class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
         excluded = [r for r, _ in found.get("_excluded", [])]
         self.assertEqual(excluded, ["legacy-bad"])
 
-    def test_every_committed_tuning_run_is_refused(self):
-        """The sixteen exploratory runs are retained on disk and must be
-        unreachable to the fitting path, by the tool rather than by a note."""
+    def test_the_two_populations_of_tuning_run_are_told_apart(self):
+        """Two sets of declared tuning runs are committed: the sixteen
+        exploratory ones taken on two replicas, which must be unreachable to
+        the fitting path, and the eight corrected single-pod ones, which must
+        read cleanly. Enforced by the tool rather than by a note -- and
+        asserted in BOTH directions, because a reader that refused everything
+        would pass a one-sided check while barring the valid corpus too."""
         records.RUNS = os.path.join(
             os.path.dirname(os.path.abspath(records.__file__)), "runs")
         found = sorted(
             d for d in os.listdir(records.RUNS) if "-tuning-r" in d)
-        self.assertEqual(len(found), 16, "the exploratory runs must be kept")
+        exploratory, corrected = [], []
         for run_id in found:
+            kind, _ = records.classify_run(run_id)
+            (corrected if kind == "measurement" else exploratory).append(run_id)
+        self.assertEqual(len(exploratory), 16,
+                         "the exploratory runs must be kept on disk")
+        self.assertEqual(len(corrected), 8,
+                         "the corrected campaign's eight runs must be present "
+                         "and classified as measurements")
+        for run_id in exploratory:
             with self.assertRaises(records.Refusal, msg=run_id) as cm:
                 records._comparable_series(run_id)
             self.assertEqual(cm.exception.key,
                              "a_run_interleaves_more_than_one_pod", run_id)
+        for run_id in corrected:
+            series = records._comparable_series(run_id)
+            self.assertEqual(len(series), 240, run_id)
 
 class DerivingABaseline(unittest.TestCase):
     """The derivation refuses before it computes, and a run that fails the

@@ -358,8 +358,9 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	//                  valid or not, because a defective recording is
 	//                  exactly the shape a renderer must not crash on.
 	//
-	// 46 historical + 16 exploratory tuning + 1 corrected pilot.
-	const wantRecordings = 63
+	// 46 historical + 16 exploratory tuning + 1 corrected pilot
+	// + 8 corrected tuning runs (2026-12-22 campaign).
+	const wantRecordings = 71
 	if len(dirs) != wantRecordings {
 		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed. A recording is a directory with BOTH a run record and a series; an attempted run with neither belongs in diagnostics/non-citable/, and a recording that is not a valid single-pod measurement still renders", len(dirs), wantRecordings)
 	}
