@@ -668,10 +668,11 @@ def fit_band(samples, margin):
     procedure. Returns the fit with every intermediate figure, so a reader can
     see what the band was derived from rather than only the result.
 
-    The statistic is the MAXIMUM over the tuning run's SELECTED WINDOW,
-    because that is the statistic the gate enforces. Fitting on a percentile
-    and enforcing a maximum would admit a band that the very run it was
-    fitted from violates.
+    The statistic is the MAXIMUM over the tuning run's SELECTED WINDOW AND
+    THE TRANSITION INTO IT, because that is exactly what the gate enforces.
+    Fitting on a percentile and enforcing a maximum would admit a band that
+    the very run it was fitted from violates; so would fitting on the window
+    alone, which is one transition short of the gate's own reading.
     """
     if margin is None:
         raise Refusal(
@@ -692,7 +693,18 @@ def fit_band(samples, margin):
             "the_tuning_window_admits_no_transition",
             "the tuning run's selected window holds %d sample(s), so there is "
             "no transition to fit a band from" % len(window))
-    changes, zeros = relative_changes(window)
+    # The transition INTO the window is part of the statistic, because the
+    # gate enforces it: steadiness() requires the steady region to have begun
+    # BEFORE the window opened (steady_start <= sel_start - 1). Fitting on the
+    # window ALONE measures one transition fewer -- 95 where the gate reads 96
+    # -- and yields a band strictly smaller than the figure it is checked
+    # against, so a run whose largest step is its entry step can be handed a
+    # band it then violates. That is the circularity the maximum was chosen to
+    # avoid, and it is not hypothetical: java tuning r2's maximum IS its entry
+    # transition, and fitting on the window alone put its band 1.43x too tight.
+    measured = samples[start - 1:] if start >= 1 else samples[start:]
+    entry_counted = start >= 1
+    changes, zeros = relative_changes(measured)
     if not changes:
         raise Refusal(
             "the_tuning_window_has_no_defined_transition",
@@ -704,6 +716,10 @@ def fit_band(samples, margin):
         "selected_window_start_index": start,
         "selected_window_samples": len(window),
         "transitions_measured": len(changes),
+        # Recorded rather than implied, so a reader can tell which statistic
+        # the band was fitted from. False only where the window is the whole
+        # series and there is no transition into it.
+        "entry_transition_counted": entry_counted,
         "zero_reference_transitions": zeros,
         "observed_max_relative_change": observed,
         "margin": margin,
@@ -1210,11 +1226,23 @@ def run_census():
 
 def discover_tuning_runs():
     """Every run whose OWN record declares it a tuning run, grouped by
-    runtime. Read from the records rather than passed on a command line, so a
-    run cannot be quietly included or excluded by whoever types the command."""
-    found = {}
+    runtime, AND the declared tuning runs that are not valid measurements,
+    with the reason each was skipped. Read from the records rather than passed
+    on a command line, so a run cannot be quietly included or excluded by
+    whoever types the command.
+
+    Returns TWO values rather than one dict carrying both. A single dict put
+    the exclusions under a `_excluded` key in the same namespace as the
+    runtimes, and register_band iterated it as though `_excluded` were a
+    runtime whose run ids were (run_id, why) tuples: with exactly two
+    exclusions it would have fitted a band for a phantom runtime, let it win
+    the published `value` through min(), and written tuples into
+    barred_run_ids. Two return values make that unrepresentable instead of
+    merely fixed at the one call site that had it wrong.
+    """
+    found, excluded = {}, []
     if not os.path.isdir(RUNS):
-        return found
+        return found, excluded
     for run_id in sorted(os.listdir(RUNS)):
         path = os.path.join(RUNS, run_id, "run.json")
         if not os.path.isfile(path):
@@ -1233,10 +1261,10 @@ def discover_tuning_runs():
         # hardcoded exclusion list would eventually get wrong.
         kind, why = classify_run(run_id)
         if kind != "measurement":
-            found.setdefault("_excluded", []).append((run_id, why))
+            excluded.append((run_id, why))
             continue
         found.setdefault(run_runtime(run_id), []).append(run_id)
-    return found
+    return found, excluded
 
 
 def register_band(registered):
@@ -1257,8 +1285,21 @@ def register_band(registered):
     proc = (registered["steady_state_selection"]["gate"]
             ["band_fitting_procedure"])
     margin = proc["margin"]["value"]
-    discovered = discover_tuning_runs()
+    discovered, excluded = discover_tuning_runs()
     if not discovered:
+        # Naming the exclusions here matters: a corpus of declared tuning runs
+        # that are ALL invalid is indistinguishable from an empty corpus
+        # otherwise, and the researcher would be told there is nothing to fit
+        # from when in fact there is something that was rejected and why.
+        if excluded:
+            raise Refusal(
+                "every_declared_tuning_run_is_an_invalid_measurement",
+                "%d run(s) under calibration/runs declare `tuning-run` among "
+                "their conditions and NONE is a valid measurement of the "
+                "registered single-pod condition, so there is nothing to fit "
+                "a band from: %s"
+                % (len(excluded),
+                   "; ".join("%s (%s)" % (r, w) for r, w in excluded)))
         raise Refusal(
             "no_tuning_run_declares_itself",
             "no run under calibration/runs declares `tuning-run` among its "
@@ -1290,6 +1331,12 @@ def register_band(registered):
         # baseline, in the same write that registers the band -- not in a
         # later step somebody could forget.
         "barred_run_ids": sorted(fitted_from),
+        # What declared itself a tuning run and was NOT fitted from, with the
+        # reason. Published rather than dropped: a reader of the band record
+        # can see the corpus it was fitted from was a selection, and on what
+        # ground, without re-running the classifier.
+        "excluded_from_fitting": [
+            {"run_id": r, "why": w} for r, w in sorted(excluded)],
     }
 
 

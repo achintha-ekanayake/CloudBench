@@ -443,11 +443,13 @@ class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
 
         plant("future-good", 1, ["solo"])
         plant("legacy-bad", 2, ["a", "b"])
-        found = records.discover_tuning_runs()
+        found, skipped = records.discover_tuning_runs()
         self.assertEqual(found.get("go"), ["future-good"],
                          "a future valid tuning run must still be discovered")
-        excluded = [r for r, _ in found.get("_excluded", [])]
-        self.assertEqual(excluded, ["legacy-bad"])
+        self.assertEqual([r for r, _ in skipped], ["legacy-bad"])
+        # The exclusions must NOT share a namespace with the runtimes: that is
+        # how register_band came to iterate them as a phantom runtime.
+        self.assertNotIn("_excluded", found)
 
     def test_the_two_populations_of_tuning_run_are_told_apart(self):
         """Two sets of declared tuning runs are committed: the sixteen
@@ -1116,10 +1118,23 @@ class TheBandFittingProcedure(unittest.TestCase):
         self.assertEqual(len(changes), 2)
 
     def test_a_window_with_no_defined_transition_is_refused(self):
+        """Every transition the fit measures -- the window's AND the one into
+        it -- must be out of a zero reference for this to fire. `[1.0]*6 +
+        [0.0]*4` no longer qualifies: since the fit counts the entry
+        transition, 1.0 -> 0.0 is a defined 100% change."""
         with self.assertRaises(records.Refusal) as cm:
-            records.fit_band([1.0] * 6 + [0.0] * 4, margin=2.0)
+            records.fit_band([1.0, 1.0] + [0.0] * 7 + [5.0], margin=2.0)
         self.assertEqual(cm.exception.key,
                          "the_tuning_window_has_no_defined_transition")
+
+    def test_the_entry_transition_alone_can_define_the_fit(self):
+        """The counterpart: a window of pure zeros entered from a nonzero
+        sample HAS one defined transition, and is fitted rather than
+        refused."""
+        fit = records.fit_band([1.0] * 6 + [0.0] * 4, margin=2.0)
+        self.assertEqual(fit["transitions_measured"], 1)
+        self.assertEqual(fit["zero_reference_transitions"], 3)
+        self.assertAlmostEqual(fit["observed_max_relative_change"], 1.0)
 
     def test_a_tuning_window_admitting_no_transition_is_refused(self):
         """Two samples select one, and one sample admits no transition -- so
@@ -1450,8 +1465,9 @@ class RegisteringTheBand(unittest.TestCase):
         self._run("t-go-1", "go", 1.1)
         self._run("t-go-2", "go", 1.2)
         self._run("baseline-go", "go", 1.9, tuning=False)
-        found = records.discover_tuning_runs()
+        found, skipped = records.discover_tuning_runs()
         self.assertEqual(found, {"go": ["t-go-1", "t-go-2"]})
+        self.assertEqual(skipped, [])
 
     def test_the_fit_is_computed_and_the_runs_are_barred_in_one_write(self):
         self._run("t-go-1", "go", 1.1)
@@ -1534,6 +1550,150 @@ def tearDownModule():
         raise AssertionError(
             "these declared refusal keys are raised by no case in this "
             "suite, so nobody has seen them fire: " + ", ".join(missing))
+
+
+class TheFitMeasuresTheStatisticTheGateEnforces(unittest.TestCase):
+    """Regression. fit_band measured the selected window ALONE -- 95
+    transitions where the gate reads 96 -- so the band was fitted on a
+    strictly smaller statistic than the one it is checked against. A run whose
+    largest step is its ENTRY step was therefore handed a band it then
+    violated. Not hypothetical: java tuning r2's maximum is its entry
+    transition, and the window-only fit put its band 1.43x too tight
+    (0.282869 against 0.404643).
+    """
+
+    def test_the_entry_transition_is_counted_in_the_fit(self):
+        # The window is the last 4 of 10. Every in-window transition is zero;
+        # the whole signal is the 100% step INTO the window.
+        samples = [1.0] * 6 + [2.0, 2.0, 2.0, 2.0]
+        fit = records.fit_band(samples, 1.5)
+        self.assertEqual(fit["selected_window_samples"], 4)
+        self.assertEqual(fit["transitions_measured"], 4,
+                         "a 4-sample window has 4 transitions once the one "
+                         "into it is counted, not 3")
+        self.assertTrue(fit["entry_transition_counted"])
+        self.assertAlmostEqual(fit["observed_max_relative_change"], 1.0,
+                               msg="the entry step IS the maximum here; "
+                                   "measuring the window alone reports 0.0")
+        self.assertAlmostEqual(fit["band"], 1.5)
+
+    def test_the_fitted_band_is_never_one_its_own_tuning_run_violates(self):
+        """The non-vacuity check: under the window-only fit this series got
+        band 0.0 and the gate FAILED it, so the band was refused by the very
+        run it was fitted from."""
+        samples = [1.0] * 6 + [2.0, 2.0, 2.0, 2.0]
+        fit = records.fit_band(samples, 1.5)
+        verdict = records.steadiness(samples, band=fit["band"])
+        self.assertEqual(verdict["state"], "PASS",
+                         "a band fitted from a run must admit that run")
+
+    def test_the_fit_equals_the_gates_own_reading_at_margin_one(self):
+        """At a margin of exactly 1 the band IS the observed maximum, so the
+        gate must sit exactly on its boundary and pass. If the fit measured
+        fewer transitions than the gate, some series would fail here."""
+        for samples in ([1.0] * 6 + [2.0, 2.0, 2.0, 2.0],
+                        [1.0] * 6 + [1.0, 1.1, 1.0, 1.2],
+                        [5.0, 5.0, 5.0, 4.0, 4.4, 4.0, 4.0, 4.0, 4.0, 4.0],
+                        [0.24, 0.24, 0.25, 0.24, 0.24, 0.26, 0.24, 0.24,
+                         0.24, 0.25]):
+            fit = records.fit_band(samples, 1.0)
+            verdict = records.steadiness(samples, band=fit["band"])
+            self.assertEqual(
+                verdict["state"], "PASS",
+                "series %r fits band %r and the gate reads it as %s"
+                % (samples, fit["band"], verdict["state"]))
+
+    def test_every_selected_window_has_a_transition_into_it(self):
+        """Why fit_band's `start >= 1` guard is defensive rather than dead:
+        under the DECLARED fraction the window never starts at index 0, so the
+        entry transition always exists. The guard exists for a future
+        fraction, and this pins the present one."""
+        for n in range(records.MIN_WINDOW_SAMPLES, 500):
+            start, window = records.select_window([1.0] * n)
+            self.assertGreaterEqual(
+                start, 1,
+                "a %d-sample run selected a window starting at index %d, so "
+                "there is no transition into it" % (n, start))
+
+
+class TheExclusionsAreNotFittedAsARuntime(unittest.TestCase):
+    """Regression. discover_tuning_runs put its exclusions under a
+    `_excluded` key in the SAME dict as the runtimes, and register_band
+    iterated it as though it were a runtime whose run ids were (run_id, why)
+    tuples. Live result was `TypeError: join() argument must be str, bytes or
+    os.PathLike object, not 'tuple'` -- and with exactly two exclusions it
+    would instead have fitted a band for a phantom runtime, let it win the
+    published single `value` through min(), and written tuples into
+    barred_run_ids.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, runtime, spike, replicas=1):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": replicas, "replicas_to": replicas,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-%s,rate-200,tuning-run,"
+                                     "band-fitting-only" % runtime}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in [1.0] * 6 + [1.0, spike, spike, spike]:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v}) + "\n")
+
+    def test_two_exclusions_do_not_become_a_phantom_runtime(self):
+        """TWO is the dangerous count: it satisfies the per-runtime run-count
+        check, so the phantom runtime would have reached a real fit."""
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        self._run("t-bad-2", "java", 9.0, replicas=2)
+        fit = records.register_band(self.reg)
+        self.assertEqual(sorted(fit["fitted_values_per_runtime"]), ["go"])
+        self.assertNotIn("_excluded", fit["fitted_values_per_runtime"])
+        self.assertEqual(fit["fitted_from"], ["t-go-1", "t-go-2"])
+        self.assertEqual(fit["barred_run_ids"], ["t-go-1", "t-go-2"])
+        for run_id in fit["barred_run_ids"]:
+            self.assertIsInstance(run_id, str,
+                                  "a (run_id, why) tuple reached the barred "
+                                  "list")
+        # The published single value must come from a real runtime.
+        self.assertAlmostEqual(fit["value"],
+                               fit["fitted_values_per_runtime"]["go"])
+
+    def test_the_exclusions_are_published_with_their_reason(self):
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        fit = records.register_band(self.reg)
+        got = fit["excluded_from_fitting"]
+        self.assertEqual([e["run_id"] for e in got], ["t-bad-1"])
+        self.assertIn("2 replicas", got[0]["why"])
+
+    def test_a_corpus_of_only_invalid_tuning_runs_refuses_rather_than_crashes(
+            self):
+        """All invalid is NOT the same as none declared, and the researcher
+        must be told which it is. This raised TypeError before."""
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        self._run("t-bad-2", "java", 9.0, replicas=2)
+        with self.assertRaises(records.Refusal) as caught:
+            records.register_band(self.reg)
+        self.assertEqual(caught.exception.key,
+                         "every_declared_tuning_run_is_an_invalid_measurement")
+        self.assertIn("t-bad-1", str(caught.exception))
+
+    def test_no_tuning_run_at_all_still_refuses_distinguishably(self):
+        with self.assertRaises(records.Refusal) as caught:
+            records.register_band(self.reg)
+        self.assertEqual(caught.exception.key, "no_tuning_run_declares_itself")
 
 
 class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
