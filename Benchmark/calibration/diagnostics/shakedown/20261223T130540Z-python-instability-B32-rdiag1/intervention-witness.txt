@@ -1,0 +1,6 @@
+intervention=B magnitude=32
+at_seconds=160.00293567
+competitor_cpu=none
+node_loadavg=12.88 3.62 1.73
+{"state":"running","target_rate":200,"achieved_rate":199.95452109878175}
+

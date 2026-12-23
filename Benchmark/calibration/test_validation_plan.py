@@ -225,6 +225,40 @@ class AdmissibilityIsDecidedBeforeEitherGate(unittest.TestCase):
         self.assertIn("window_range_ratio", v["gates"])
 
 
+class TheCompetitorWitnessWaitsUntilItCanSeeTheCompetitor(unittest.TestCase):
+    """A competitor is not visible to `kubectl top` until roughly 25 s after
+    creation -- measured: nothing at t+5/10/15/20 s, first reading at t+25 s.
+    A fixed mid-window capture landed at 12.5 s and reported "none" every
+    time, so the B32 diagnostic came back CONFOUNDED with both gates firing
+    hard and the witness claiming the competitor never ran."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(records.__file__))
+        with open(os.path.join(here, "run-instability-ladder.sh")) as fh:
+            self.src = fh.read()
+
+    def test_the_witness_polls_rather_than_sleeping_a_fixed_offset(self):
+        self.assertIn("WITNESS_POLL_TRIES", self.src)
+        self.assertRegex(self.src, r'for _ in \$\(seq 1 "\$WITNESS_POLL_TRIES"\)')
+
+    def test_a_reading_is_rejected_until_the_pod_count_matches(self):
+        """metrics-server lists a deleted deployment's pods for a while, and
+        a sum over them double-counts: 64 pods and 15769m were reported for a
+        32-replica deployment, settling to 32 pods and 7115m only later."""
+        self.assertIn('[ "${wn:-0}" = "$mag" ]', self.src)
+
+    def test_the_poll_budget_covers_the_measured_visibility_delay(self):
+        """20 tries at 2 s is 40 s, against a measured ~25 s delay."""
+        tries = int(re.search(r"WITNESS_POLL_TRIES=(\d+)", self.src).group(1))
+        self.assertGreaterEqual(tries * 2, 25)
+
+    def test_the_witness_records_what_it_actually_saw(self):
+        """A reader must be able to tell a real reading from a default."""
+        for field in ("competitor_cpu=", "competitor_pods=",
+                      "witness_at_seconds="):
+            self.assertIn(field, self.src)
+
+
 class FailFastStopsOnABrokenPipelineNotOnAResult(unittest.TestCase):
     """A run of inadmissible runs means the harness or the cluster is broken
     and is worth stopping for. A gate staying quiet on a verified disturbance

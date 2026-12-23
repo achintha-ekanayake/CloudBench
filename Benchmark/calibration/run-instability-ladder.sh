@@ -60,6 +60,8 @@ B_MAGNITUDES="8 16 32"           # competitor cores requested on the node
 # see a disturbance surrounded by steady samples rather than a truncated tail.
 INJECT_FROM=160
 INJECT_TO=185
+# Enough tries at 2 s to cover the ~25 s before a competitor is observable.
+WITNESS_POLL_TRIES=20
 
 CP="http://127.0.0.1:18080"
 NS=cloudbench
@@ -116,13 +118,59 @@ PY
         B) competitor_up "$mag" || echo "   stepper: competitor failed to start" ;;
     esac
 
-    # Mid-window witness, independent of p95.
-    sleep $(( (INJECT_TO - INJECT_FROM) / 2 ))
+    # In-window witness, independent of p95.
+    #
+    # POLLED, not captured at a fixed offset. A competitor is NOT visible to
+    # `kubectl top` until roughly 25 s after creation -- measured: none at
+    # t+5/10/15/20 s, first reading at t+25 s -- while a fixed mid-window
+    # capture landed at 12.5 s and reported "none" every time. The B32
+    # diagnostic came back CONFOUNDED for exactly that reason, with both gates
+    # firing hard and the witness claiming the competitor never ran.
+    #
+    # The poll also guards STALE entries: for a while after a delete,
+    # metrics-server still lists the previous deployment's pods, and a sum
+    # over them double-counts -- 64 pods and 15769m were reported for a
+    # 32-replica deployment at t+25 s, settling to 32 pods and 7115m by
+    # t+50 s. So a reading is only accepted once the pod count it is summed
+    # over matches the replica count actually asked for.
+    witness_cpu=none ; witness_pods=0 ; witness_at=
+    if [ "$kind" = "B" ]; then
+        for _ in $(seq 1 "$WITNESS_POLL_TRIES"); do
+            read -r wc wn <<<"$(kubectl -n "$NS" top pod -l app="$COMPETITOR" \
+                --no-headers 2>/dev/null \
+                | awk '{c+=$2} END{printf "%s %d", (NR?c:"none"), NR}')"
+            if [ "${wn:-0}" = "$mag" ] && [ "$wc" != "none" ]; then
+                witness_cpu="$wc" ; witness_pods="$wn"
+                witness_at="$(python3 - "$dir" <<'PYEOF'
+import glob, json, os, sys
+paths = sorted(glob.glob(os.path.join(sys.argv[1], "scaleout-samples-*.jsonl")))
+last = -1
+if paths:
+    with open(paths[0]) as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                try:
+                    last = json.loads(line).get("seconds_since_start", last)
+                except Exception:
+                    pass
+print(last)
+PYEOF
+)"
+                break
+            fi
+            witness_pods="${wn:-0}"
+            sleep 2
+        done
+    else
+        sleep $(( (INJECT_TO - INJECT_FROM) / 2 ))
+    fi
     {
         echo "intervention=$kind magnitude=$mag"
         echo "at_seconds=$secs"
-        kubectl -n "$NS" top pod -l app="$COMPETITOR" --no-headers 2>/dev/null \
-            | awk '{c+=$2} END{printf "competitor_cpu=%s\n", (NR?c:"none")}'
+        echo "competitor_cpu=$witness_cpu"
+        echo "competitor_pods=$witness_pods"
+        echo "witness_at_seconds=${witness_at:-none}"
         echo "node_loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
         curl -sS --max-time 10 "$CP/api/workload/status" 2>/dev/null
         echo
