@@ -421,8 +421,17 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 		// Against the number DISCOVERED, not against a constant: every
 		// recording found must render, which is the real invariant and the
 		// one that survives the corpus growing.
-		if got, want := rendered.Load(), int64(len(dirs)-inFlight); got != want {
-			t.Errorf("rendered %d of %d discovered recordings", got, want)
+		//
+		// A RANGE, because a run can finish DURING the test: its record lands
+		// after the discovery loop skipped it as in-flight but before its
+		// subtest runs, so it renders and the count comes out one high. An
+		// equality here failed exactly that way against a live campaign. The
+		// floor still catches a recording that silently failed to render and
+		// the ceiling still catches one rendered twice.
+		lo := int64(len(dirs) - inFlight)
+		hi := int64(len(dirs))
+		if got := rendered.Load(); got < lo || got > hi {
+			t.Errorf("rendered %d recordings, want between %d and %d (%d discovered, %d in flight)", got, lo, hi, len(dirs), inFlight)
 		}
 	})
 }
