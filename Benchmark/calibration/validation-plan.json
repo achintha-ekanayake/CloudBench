@@ -1,0 +1,269 @@
+{
+  "acceptance": {
+    "accept": "zero JOINT-gate failures across all 29 valid runs for that runtime. A joint failure is a run failing either gate",
+    "admissibility_comes_first": "every run must pass all of the pilot's acceptance checks before it is an observation at all. A run failing those is INVALID and re-run in position -- it is not a rejection of the thresholds",
+    "clean_runs_per_runtime": 29,
+    "early_termination": "pre-declared: on the first joint-gate failure for a runtime, that runtime's arm stops. Continuing would only add runs to a result already decided",
+    "environment_recorded_per_run": "node load, conntrack and TIME_WAIT counts, pod CPU against its limit, and the image digest -- the saturation evidence the ratification's third binding condition requires",
+    "every_attempt_preserved": "no run is excluded after the fact because of its result. Invalid runs are re-run in position and kept",
+    "per_runtime_never_pooled": "each runtime is accepted or rejected on its own evidence. One runtime's rejection does not block the others",
+    "reject": "one or more joint-gate failures. The thresholds then return to design. They are NOT re-fitted: re-fitting on a failure is the retrofit verify_band_provenance exists to refuse",
+    "retrospective_widening": "PROHIBITED, and refused by the guard",
+    "run_order": "runtime order is randomised or interleaved across sessions, so a session-specific condition cannot land on one runtime only",
+    "what_a_clean_result_licenses": "with zero exceedances in 29 runs, the exact one-sided 95% Clopper-Pearson upper bound on the exceedance rate is 9.81%. That is the whole claim. It is NOT a validated margin and NOT a 5% bound"
+  },
+  "campaign": "Story 10.4 steadiness threshold validation",
+  "campaign_size": {
+    "clean_runs": 116,
+    "estimated_hours": 20.1,
+    "instability_runs": 56,
+    "minutes_per_run_measured": 7,
+    "sessions": "necessarily spread across sessions, which is what the randomised or interleaved runtime order requires anyway",
+    "total_runs": 172
+  },
+  "candidate_thresholds": {
+    "both_gates_are_mandatory": "a window must pass BOTH independently. Neither may move the selected window: selection is the rule's job, validity is the gates'. A failure is a refusal, not a re-selection",
+    "excluded_from_freezing": [
+      {
+        "run_id": "20261222T145802Z-go-tuning-r1",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T150508Z-go-tuning-r2",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T151214Z-java-tuning-r1",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T152024Z-java-tuning-r2",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T152730Z-node-tuning-r1",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T153450Z-node-tuning-r2",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T154159Z-python-tuning-r1",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T154918Z-python-tuning-r2",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T185521Z-go-tuning-r3",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T190236Z-go-tuning-r4",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T190942Z-java-tuning-r3",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T191758Z-java-tuning-r4",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T192504Z-node-tuning-r3",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T193224Z-node-tuning-r4",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T193930Z-python-tuning-r3",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      },
+      {
+        "run_id": "20261222T194650Z-python-tuning-r4",
+        "why": "was taken on 2 replicas, so each pod carried about 100 req/s rather than the whole offered rate"
+      }
+    ],
+    "maximum_relative_change": {
+      "margin_applied": 1.5,
+      "per_runtime": {
+        "go": {
+          "candidate_band": 0.011158919295382742,
+          "combined_max": 0.007439279530255162,
+          "fitted_from": [
+            "20261222T203207Z-go-tuning-r1",
+            "20261222T203900Z-go-tuning-r2"
+          ],
+          "observed_maxima": {
+            "20261222T203207Z-go-tuning-r1": 0.006414463350896415,
+            "20261222T203900Z-go-tuning-r2": 0.007439279530255162
+          },
+          "spread_relative": 0.1597664720019844
+        },
+        "java": {
+          "candidate_band": 0.4046434992909237,
+          "combined_max": 0.2697623328606158,
+          "fitted_from": [
+            "20261222T204548Z-java-tuning-r1",
+            "20261222T205311Z-java-tuning-r2"
+          ],
+          "observed_maxima": {
+            "20261222T204548Z-java-tuning-r1": 0.14898423698872135,
+            "20261222T205311Z-java-tuning-r2": 0.2697623328606158
+          },
+          "spread_relative": 0.8106770106225251
+        },
+        "node": {
+          "candidate_band": 0.10060096153846156,
+          "combined_max": 0.0670673076923077,
+          "fitted_from": [
+            "20261222T210026Z-node-tuning-r1",
+            "20261222T210719Z-node-tuning-r2"
+          ],
+          "observed_maxima": {
+            "20261222T210026Z-node-tuning-r1": 0.0670673076923077,
+            "20261222T210719Z-node-tuning-r2": 0.06487462006079019
+          },
+          "spread_relative": 0.033798851221986025
+        },
+        "python": {
+          "candidate_band": 0.03665496049165939,
+          "combined_max": 0.024436640327772926,
+          "fitted_from": [
+            "20261222T211412Z-python-tuning-r1",
+            "20261222T212105Z-python-tuning-r2"
+          ],
+          "observed_maxima": {
+            "20261222T211412Z-python-tuning-r1": 0.024436640327772926,
+            "20261222T212105Z-python-tuning-r2": 0.018794911162225314
+          },
+          "spread_relative": 0.3001732286389606
+        }
+      },
+      "statistic": "the maximum |relative change| over the selected window AND the transition into it -- 96 transitions for a 96-sample window, which is exactly what the gate enforces"
+    },
+    "status": "CANDIDATE, frozen for validation. NOT registered: records.json carries no value for either threshold, so the gate is UNDECIDABLE, no baseline is valid and CAP-4's episode reset stays refused for every runtime",
+    "window_range_ratio": {
+      "candidate_tolerance": 0.1,
+      "how_a_gate_run_must_treat_it": "VERIFIED against this frozen plan, never fitted from tuning data. It is a fixed number, so there is nothing to recompute from runs; the protection against editing it is that this artifact's content hash is committed",
+      "how_it_was_set": "SELECTED BY THE RESEARCHER as an engineering tolerance. No derivation is claimed and none is available: DRAKE AD-25's normal-range method is a deferred decision whose own input is the measured baseline, so deriving this from it would be circular",
+      "statistic": "(max(window) - min(window)) / mean(window) over the selected window",
+      "zero_mean_windows": "UNDECIDABLE and refused. p95 is non-negative, so a zero mean means an all-zero window -- a dead request path, not a steady state. Never 0 and never a pass"
+    }
+  },
+  "fixed_before": "committed before the first validation run. Every threshold, acceptance rule, ladder magnitude and repeat count in here is fixed in advance, so no criterion can be chosen after seeing a result",
+  "instability_arm": {
+    "a_failed_negative_control": "invalidates that session's injected runs -- the session itself was disturbed -- and they are re-run",
+    "classification": [
+      {
+        "a_gate_fired": true,
+        "disposition": "evidence of detection",
+        "intervention_verified": true,
+        "verdict": "TRUE POSITIVE"
+      },
+      {
+        "a_gate_fired": false,
+        "disposition": "defines and publishes the detection floor at that magnitude",
+        "intervention_verified": true,
+        "verdict": "MISSED DETECTION"
+      },
+      {
+        "a_gate_fired": true,
+        "disposition": "invalid -- a gate fired on something other than the intervention. Re-run",
+        "intervention_verified": false,
+        "verdict": "CONFOUNDED"
+      },
+      {
+        "a_gate_fired": false,
+        "disposition": "invalid -- says nothing about the gates. Re-run",
+        "intervention_verified": false,
+        "verdict": "INEFFECTIVE INTERVENTION"
+      }
+    ],
+    "discriminates_when": "every VERIFIED intervention at the largest magnitude fires at least one gate in all repeats, AND every negative control passes both gates",
+    "fails_to_discriminate_when": "the largest verified magnitude does not fire. Reported as a finding CONDITIONAL on this protocol, this 4m duration, this 40% window rule and this single-node kind cluster. The thresholds are not adjusted in response, in either direction, and no claim is made that a runtime has no steady state",
+    "interventions": [
+      {
+        "disturbs_no_pod": true,
+        "id": "A",
+        "verified_by": "the generator's own achieved_rate series and the served request counter. INDEPENDENT of p95, so the verification does not read the statistic under test",
+        "what": "an offered-rate step inside the selected window, 200 -> 200+delta -> 200 req/s, through the existing ladder mechanism"
+      },
+      {
+        "disturbs_no_pod": false,
+        "id": "B",
+        "verified_by": "the pod's CPU series through CB AD-17 get_resource_usage. INDEPENDENT of p95",
+        "what": "CPU competition against the measured pod, via CB AD-5's cpu-stress (stress-ng in an ephemeral debug container)"
+      }
+    ],
+    "ladder": "3 magnitudes x 2 repeats x 2 intervention types, plus 2 negative controls. A LADDER rather than repeats at one magnitude: the quantity of interest is the detection floor, and the ladder's monotone structure corroborates across rungs in a way repeats at a single magnitude cannot",
+    "only_two_are_evidence": "TRUE POSITIVE and MISSED DETECTION. The other two are re-run in position and preserved, never excluded by result -- which is what distinguishes an intervention that did not take from a gate that did not detect",
+    "runs_per_runtime": 14,
+    "what_the_repeats_support": "all-detected at 2 repeats bounds the miss rate at 78% only, so two repeats per rung prove CAPABILITY, not reliability. A reliability claim would need ten per rung",
+    "why": "clean runs can only show the gates do not fire spuriously. Nothing in them shows the gates fire when they should, so a clean campaign alone cannot say whether the thresholds discriminate anything"
+  },
+  "post_observation_amendments": [
+    {
+      "amendment": "window_range_ratio added as a mandatory second gate",
+      "id": "A1",
+      "observed": "java's selected windows range 39.52% and 48.56% of their own mean while passing the maximum-transition gate"
+    },
+    {
+      "amendment": "the claim that a monotone fraction near 0.5 rules out drift is WITHDRAWN -- it was the analyst's error, and that very row refutes it. Drift is reported as a diagnostic and carries no claim",
+      "id": "A2",
+      "observed": "java r1 drifts -12.78% net across its window at a monotone fraction of 0.42"
+    },
+    {
+      "amendment": "the amplitude fitting procedure is NOT ratified and x1.5 is NOT extended to this statistic",
+      "id": "A3",
+      "observed": "fitting the amplitude bound from the tuning runs and applying the ratified x1.5 margin would admit a 72.84% window range for java"
+    },
+    {
+      "amendment": "the amplitude tolerance is a RESEARCHER-SELECTED engineering tolerance of 0.1. No derivation is claimed for it",
+      "id": "A4",
+      "observed": "DRAKE AD-25 requires a baseline-derived threshold but leaves the normal-range method an explicitly deferred decision whose own input is the measured baseline"
+    },
+    {
+      "amendment": "the clean arm is sized at 29 runs per runtime and reported with exact one-sided Clopper-Pearson bounds",
+      "id": "A5",
+      "observed": "under exchangeability the probability that the next valid run exceeds the UNSCALED maximum of n=2 runs is 1/(n+1) = 33%. The exceedance rate of the x1.5 BAND is not quantifiable without distributional assumptions, which is precisely why the margin is a design decision"
+    },
+    {
+      "amendment": "a controlled instability arm added, with independent verification of each intervention",
+      "id": "A6",
+      "observed": "the eight tuning runs contain no instance of the instability the gates exist to catch, so they cannot evidence a true positive"
+    },
+    {
+      "amendment": "the three run classes are made mutually exclusive and tool-enforced",
+      "id": "A7",
+      "observed": "nothing prevented one run from serving as tuning evidence and as a published baseline"
+    },
+    {
+      "amendment": "a DEFECT, fixed; recorded here because correcting it moved java's candidate band 1.43x (0.282869 -> 0.404643), so it is part of the provenance of the numbers frozen in this plan",
+      "id": "A8",
+      "observed": "fit_band measured the selected window alone -- 95 transitions where the gate reads 96 -- and java tuning r2's maximum IS its entry transition"
+    }
+  ],
+  "registration": {
+    "content_sha256": "34b54a82af81275c469f15c0ef89f1bb23dafd8311fbd5a0b9159b3076b1365b",
+    "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
+    "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+    "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
+  },
+  "run_class_separation": {
+    "classes": [
+      "tuning-run",
+      "validation-run",
+      "baseline-run"
+    ],
+    "instability_cases": "carry `instability-case` and are barred from band fitting, from the validation statistics and from every published baseline alike",
+    "rule": "MUTUALLY EXCLUSIVE. A run carrying more than one is refused by both verifiers",
+    "why_tool_enforced": "a run that fed both the fit and a baseline makes the band circular, and naming discipline is not a control"
+  },
+  "what_stays_blocked": "band registration, baseline measurement and CAP-4's episode reset, for every runtime, until this campaign accepts"
+}

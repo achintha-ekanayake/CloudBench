@@ -58,6 +58,27 @@ type RunRecord struct {
 	// dispersion. 3,063 of 3,063 selected-window transitions in those
 	// sixteen runs were cross-pod.
 	DistinctPods int
+	// RunClasses are the mutually exclusive class markers the run declares
+	// (`tuning-run`, `validation-run`, `baseline-run`), read out of its own
+	// conditions. A run that declares more than one has fed two purposes at
+	// once: a run that both fits the band and carries a baseline makes the
+	// band circular, and naming discipline is not a control.
+	RunClasses []string
+}
+
+// runClassesFromConditions reads the mutually exclusive run-class markers out
+// of a run record's own declared conditions.
+func runClassesFromConditions(conditions string) []string {
+	var got []string
+	for _, class := range []string{"tuning-run", "validation-run", "baseline-run"} {
+		for _, c := range strings.Split(conditions, ",") {
+			if strings.TrimSpace(c) == class {
+				got = append(got, class)
+				break
+			}
+		}
+	}
+	return got
 }
 
 // RunResolver turns a run id into the record it names, or reports that it
@@ -210,6 +231,12 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		if rec.DistinctPods > 1 {
 			return fmt.Errorf("run %q carries samples from %d pods, so its series is between-pod dispersion rather than one pod across time and cannot support a baseline", id, rec.DistinctPods)
 		}
+		// The three run classes are mutually exclusive. A run that both fits
+		// the band and carries a baseline makes the band circular, which is
+		// the one failure the whole tuning-run bar exists to prevent.
+		if len(rec.RunClasses) > 1 {
+			return fmt.Errorf("run %q declares %d mutually exclusive run classes (%s), so it has served more than one purpose: a run that both fits the band and feeds a baseline makes the band circular", id, len(rec.RunClasses), strings.Join(rec.RunClasses, ", "))
+		}
 		if rec.Mode != "bootstrap" {
 			return fmt.Errorf("run %q is a %q run, and a baseline comes from bootstrap runs", id, rec.Mode)
 		}
@@ -312,6 +339,7 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		ReplicasFrom:      rec.ReplicasFrom,
 		ReplicasTo:        rec.ReplicasTo,
 		DistinctPods:      pods,
+		RunClasses:        runClassesFromConditions(rec.Conditions),
 	}, nil
 }
 

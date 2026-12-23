@@ -97,12 +97,29 @@
     "what_it_is": "the absolute offered rate per pod that the latency baseline is measured at. AD-29 makes this configuration, chosen and recorded by the researcher, and explicitly NOT a fraction of capacity -- which this value satisfies by construction, having been chosen for CAP-8 before any capacity figure existed"
   },
   "registration": {
-    "content_sha256": "72a83cd29336b9acfef0c94a92690487a8409c969377bd394dba5cdada042fcf",
+    "content_sha256": "5aaa0e1dbf0fa41de191522d57dc373e83646e64dfb4addc7f28ab4cdc92def3",
     "fixed_before": "any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the reference load and the selection rule register together. A reference load means nothing without the rule that says which samples are measured at it, and the rule means nothing without the load it selects under, so no consumer can pair one version of the load with another version of the rule"
   },
   "steady_state_selection": {
+    "amplitude_gate": {
+      "both_gates_are_mandatory": "a window must pass BOTH, independently. Neither may move the selected window",
+      "drift_is_diagnostic_only": "net drift and monotone fraction are REPORTED and carry no claim. An earlier draft argued that a monotone fraction near 0.5 rules out drift; it does not, and java tuning r1 refutes it directly -- it drifts -12.78% net at a monotone fraction of 0.42. Step-sign balance says nothing about net displacement",
+      "gates": "baseline validity, independently of the first gate",
+      "id": "selected_window_amplitude_is_bounded",
+      "never_selects": "THE GATE CANNOT MOVE THE WINDOW, exactly as the first cannot",
+      "tolerance": {
+        "awaiting": "researcher ratification after the independent validation campaign accepts. A candidate value is FROZEN in validation-plan.json for that campaign and is deliberately NOT registered here: writing it here would resolve the gate and unblock the baselines and CAP-4 that the researcher blocked pending validation",
+        "not_fitted_from_runs": "it is a fixed researcher selection, so there is nothing to recompute from runs. A gate run VERIFIES it against the frozen plan rather than fitting it from tuning data",
+        "resolved": false,
+        "state_while_unresolved": "UNDECIDABLE",
+        "value": null
+      },
+      "what_it_checks": "(max - min) / mean over the SELECTED WINDOW, against the tolerance below",
+      "why_a_second_gate": "the maximum-transition gate is blind to amplitude by construction. Every step can sit inside the band while the window oscillates across a wide range, and a monotone walk of exactly the band per step passes all 96 transitions. Measured, not hypothetical: java's tuning windows range 39.52% and 48.56% of their own mean and pass the band",
+      "zero_mean_windows": "UNDECIDABLE and refused, never 0 and never a pass"
+    },
     "gate": {
       "a_window_admitting_no_transition_is_undecidable": "fewer than two samples in the selected window means no transition was measured, and a gate that returns PASS having measured nothing is the bare assertion this record exists to remove. Such a window is UNDECIDABLE, not steady",
       "band": {
@@ -125,7 +142,7 @@
           "why_a_margin_is_needed": "a single tuning run's maximum UNDERESTIMATES the population maximum it stands for. With no margin, roughly half of otherwise sound baseline runs would exceed the band by chance alone -- and a gate that fails good runs at that rate is precisely the pressure that produces a retrofitted band later. The margin exists to absorb run-to-run variation, not to make any particular run pass",
           "why_it_is_a_researcher_decision": "like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class: a number that cannot be derived from the data it will govern without becoming circular. It was ratified, not defaulted, and the tool refuses to fit a band from a margin that carries no value"
         },
-        "measured_over": "the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from",
+        "measured_over": "the tuning run's own SELECTED WINDOW by the registered rule above, AND THE TRANSITION INTO IT -- not the whole series. The band must describe the part of a run a baseline is computed from, measured as the gate measures it: the gate requires the steady region to have begun before the window opened, so a fit over the window alone reads one transition fewer than the gate and can yield a band the tuning run itself violates",
         "per_runtime_not_shared": {
           "a_shared_band_requires_justification": "it is not forbidden, but it must be EARNED by measurement and the measurement must be reported. The comparison is made after the four tuning runs exist and never before: whether one band is defensible is a property of the four measured distributions, not something decidable now",
           "default": "per runtime -- four bands, one each",

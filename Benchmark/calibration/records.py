@@ -48,6 +48,7 @@ REFUSAL_KEYS = (
     "a_boundary_is_not_a_whole_number_of_microseconds",
     "a_carried_band_names_no_tuning_run",
     "a_declared_binding_condition_is_missing",
+    "a_run_declares_more_than_one_class",
     "a_fitted_runtime_carries_no_band",
     "a_named_run_carries_no_record",
     "a_named_run_carries_no_sample_series",
@@ -433,9 +434,14 @@ def _steady_state_selection():
                     "mismatch: it would admit a band that the very run it was "
                     "fitted from violates",
                 "measured_over":
-                    "the tuning run's own SELECTED WINDOW, by the registered "
-                    "rule above -- not the whole series. The band must "
-                    "describe the part of a run a baseline is computed from",
+                    "the tuning run's own SELECTED WINDOW by the registered "
+                    "rule above, AND THE TRANSITION INTO IT -- not the whole "
+                    "series. The band must describe the part of a run a "
+                    "baseline is computed from, measured as the gate measures "
+                    "it: the gate requires the steady region to have begun "
+                    "before the window opened, so a fit over the window alone "
+                    "reads one transition fewer than the gate and can yield a "
+                    "band the tuning run itself violates",
                 "tuning_runs_per_runtime": TUNING_RUNS_PER_RUNTIME,
                 "why_two_runs":
                     "one run's maximum is a weak estimator of the population "
@@ -576,6 +582,50 @@ def _steady_state_selection():
                 "researcher's ordering is that the reset returns only after "
                 "valid baselines exist, and this is that ordering reaching "
                 "one step further back than expected",
+        },
+        "amplitude_gate": {
+            "id": "selected_window_amplitude_is_bounded",
+            "what_it_checks":
+                "(max - min) / mean over the SELECTED WINDOW, against the "
+                "tolerance below",
+            "gates": "baseline validity, independently of the first gate",
+            "why_a_second_gate":
+                "the maximum-transition gate is blind to amplitude by "
+                "construction. Every step can sit inside the band while the "
+                "window oscillates across a wide range, and a monotone walk "
+                "of exactly the band per step passes all 96 transitions. "
+                "Measured, not hypothetical: java's tuning windows range "
+                "39.52% and 48.56% of their own mean and pass the band",
+            "both_gates_are_mandatory":
+                "a window must pass BOTH, independently. Neither may move the "
+                "selected window",
+            "never_selects":
+                "THE GATE CANNOT MOVE THE WINDOW, exactly as the first cannot",
+            "drift_is_diagnostic_only":
+                "net drift and monotone fraction are REPORTED and carry no "
+                "claim. An earlier draft argued that a monotone fraction near "
+                "0.5 rules out drift; it does not, and java tuning r1 "
+                "refutes it directly -- it drifts -12.78% net at a monotone "
+                "fraction of 0.42. Step-sign balance says nothing about net "
+                "displacement",
+            "zero_mean_windows":
+                "UNDECIDABLE and refused, never 0 and never a pass",
+            "tolerance": {
+                "resolved": False,
+                "value": None,
+                "awaiting":
+                    "researcher ratification after the independent validation "
+                    "campaign accepts. A candidate value is FROZEN in "
+                    "validation-plan.json for that campaign and is "
+                    "deliberately NOT registered here: writing it here would "
+                    "resolve the gate and unblock the baselines and CAP-4 "
+                    "that the researcher blocked pending validation",
+                "not_fitted_from_runs":
+                    "it is a fixed researcher selection, so there is nothing "
+                    "to recompute from runs. A gate run VERIFIES it against "
+                    "the frozen plan rather than fitting it from tuning data",
+                "state_while_unresolved": "UNDECIDABLE",
+            },
         },
         "tuning_run_bar": {
             "declared_before_any_measurement": True,
@@ -725,6 +775,71 @@ def fit_band(samples, margin):
         "margin": margin,
         "band": observed * margin,
     }
+
+
+def window_range_ratio(window):
+    """The amplitude statistic: (max - min) / mean over the selected window.
+
+    Returns None where the mean is zero. p95 is non-negative, so a zero mean
+    means an ALL-ZERO window -- a dead request path, not a steady state -- and
+    0/0 must not be read as 0, which would be the tightest possible amplitude
+    and a pass. The caller turns None into UNDECIDABLE.
+    """
+    if not window:
+        return None
+    mean = sum(window) / len(window)
+    if mean == 0:
+        return None
+    return (max(window) - min(window)) / mean
+
+
+def amplitude(samples, tolerance):
+    """The SECOND gate, independent of the first, on the same window.
+
+    The maximum-transition gate is blind to amplitude by construction: a
+    window can oscillate across a wide range while every single step stays
+    inside the band. Java's tuning windows range 39.5% and 48.6% of their own
+    mean and pass the band comfortably.
+
+    Like the first gate this one NEVER moves the window, and like the first it
+    is UNDECIDABLE rather than passing while its threshold carries no value.
+    The tolerance is a fixed researcher selection, NOT fitted from runs, so a
+    caller passes the frozen value in rather than deriving one here.
+    """
+    sel_start, window = select_window(samples)
+    base = {
+        "selected_window_start_index": sel_start,
+        "selected_window_samples": len(window),
+        "tolerance": tolerance,
+    }
+    if tolerance is None:
+        base.update({
+            "state": "UNDECIDABLE", "passes": False, "measured": None,
+            "why": "the amplitude tolerance carries no value",
+        })
+        return base
+    measured = window_range_ratio(window)
+    if measured is None:
+        base.update({
+            "state": "UNDECIDABLE", "passes": False, "measured": None,
+            "why": ("the selected window's mean is zero, so its range ratio "
+                    "is undefined. p95 is non-negative, so this is an "
+                    "all-zero window -- a dead request path rather than a "
+                    "steady state -- and it does not pass"),
+        })
+        return base
+    passes = measured <= tolerance
+    base.update({
+        "state": "PASS" if passes else "FAIL",
+        "passes": passes,
+        "measured": measured,
+        "why": ("the selected window's range is within the tolerance"
+                if passes else
+                "the selected window's range is %.6g of its mean, outside "
+                "the tolerance of %.6g. The window is NOT re-selected: this "
+                "run needs re-running" % (measured, tolerance)),
+    })
+    return base
 
 
 def steadiness(samples, band):
@@ -1581,6 +1696,15 @@ def _run_record(run_id):
         return json.load(fh)
 
 
+RUN_CLASSES = ("tuning-run", "validation-run", "baseline-run")
+
+
+def run_classes(rec):
+    """The mutually exclusive class markers a run's OWN record declares."""
+    conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+    return [c for c in RUN_CLASSES if c in conds]
+
+
 def _run_record_check(run_id, ratified, rec=None):
     """Refuse a run that cannot have carried the registered reference load on
     ONE pod.
@@ -1591,6 +1715,18 @@ def _run_record_check(run_id, ratified, rec=None):
     registered load without anything refusing them."""
     if rec is None:
         rec = _run_record(run_id)
+    # The three run classes are mutually exclusive. A run that both fits the
+    # band and carries a baseline makes the band circular, which is the one
+    # failure the tuning-run bar exists to prevent -- and naming discipline is
+    # not a control, so it is refused here rather than trusted.
+    declared = run_classes(rec)
+    if len(declared) > 1:
+        raise Refusal(
+            "a_run_declares_more_than_one_class",
+            "run %r declares %d mutually exclusive run classes (%s), so it "
+            "has served more than one purpose: a run that both fits the band "
+            "and feeds a baseline makes the band circular"
+            % (run_id, len(declared), ", ".join(declared)))
     # The offered rate equals the PER-POD rate only at one replica. With
     # two, an offered 200 is 100 a pod, and every field a reader checks
     # still says 200 -- which is how sixteen runs were taken at half the
@@ -2094,6 +2230,35 @@ def render(registered):
     w("")
     w("**Consequence, published rather than engineered around.** %s"
       % gate["undecidable_never_passes"])
+    w("")
+
+    # The second gate. Computing a statistic is not publishing it, so the
+    # amplitude criterion is read out of the artifact into the document the
+    # same way the first gate is.
+    amp = ss["amplitude_gate"]
+    w("### The second gate: window amplitude")
+    w("")
+    w("`%s` gates **%s**." % (amp["id"], amp["gates"]))
+    w("")
+    w("%s." % sentence(amp["what_it_checks"]))
+    w("")
+    w("*Why a second gate:* %s." % amp["why_a_second_gate"])
+    w("")
+    w("**Both gates are mandatory.** %s" % sentence(amp["both_gates_are_mandatory"])
+      + ".")
+    w("")
+    w("*Drift is diagnostic only:* %s." % amp["drift_is_diagnostic_only"])
+    w("")
+    w("*Zero-mean windows:* %s." % amp["zero_mean_windows"])
+    w("")
+    tol = amp["tolerance"]
+    w("| | |")
+    w("| --- | --- |")
+    w("| tolerance | %s |" % ("**provisional -- no value**"
+                              if tol["value"] is None else tol["value"]))
+    w("| state while unresolved | **%s** |" % tol["state_while_unresolved"])
+    w("| awaiting | %s |" % tol["awaiting"])
+    w("| not fitted from runs | %s |" % tol["not_fitted_from_runs"])
     w("")
 
     # The fitting procedure, published because a procedure nobody can read is

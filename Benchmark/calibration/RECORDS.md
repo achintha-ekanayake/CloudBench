@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: 72a83cd29336b9acfef0c94a92690487a8409c969377bd394dba5cdada042fcf
+    content_sha256: 5aaa0e1dbf0fa41de191522d57dc373e83646e64dfb4addc7f28ab4cdc92def3
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -82,6 +82,27 @@ The longest suffix of comparable samples over which the per-sample |relative cha
 
 **Consequence, published rather than engineered around.** a gate whose threshold carries no value cannot be satisfied. A baseline whose steadiness is UNDECIDABLE may NOT declare itself valid, so today no baseline can -- and therefore CAP-4's episode reset stays refused for every runtime. That consequence is published rather than engineered around: the researcher's ordering is that the reset returns only after valid baselines exist, and this is that ordering reaching one step further back than expected
 
+### The second gate: window amplitude
+
+`selected_window_amplitude_is_bounded` gates **baseline validity, independently of the first gate**.
+
+(max - min) / mean over the SELECTED WINDOW, against the tolerance below.
+
+*Why a second gate:* the maximum-transition gate is blind to amplitude by construction. Every step can sit inside the band while the window oscillates across a wide range, and a monotone walk of exactly the band per step passes all 96 transitions. Measured, not hypothetical: java's tuning windows range 39.52% and 48.56% of their own mean and pass the band.
+
+**Both gates are mandatory.** A window must pass BOTH, independently. Neither may move the selected window.
+
+*Drift is diagnostic only:* net drift and monotone fraction are REPORTED and carry no claim. An earlier draft argued that a monotone fraction near 0.5 rules out drift; it does not, and java tuning r1 refutes it directly -- it drifts -12.78% net at a monotone fraction of 0.42. Step-sign balance says nothing about net displacement.
+
+*Zero-mean windows:* UNDECIDABLE and refused, never 0 and never a pass.
+
+| | |
+| --- | --- |
+| tolerance | **provisional -- no value** |
+| state while unresolved | **UNDECIDABLE** |
+| awaiting | researcher ratification after the independent validation campaign accepts. A candidate value is FROZEN in validation-plan.json for that campaign and is deliberately NOT registered here: writing it here would resolve the gate and unblock the baselines and CAP-4 that the researcher blocked pending validation |
+| not fitted from runs | it is a fixed researcher selection, so there is nothing to recompute from runs. A gate run VERIFIES it against the frozen plan rather than fitting it from tuning data |
+
 ### How the band is fitted
 
 Declared before any tuning run exists, which is the property that makes the band IDENTIFIED rather than chosen. A procedure written after the series arrive can be picked to suit them, and a band picked to suit the baseline runs it will later judge is circular twice over.
@@ -89,7 +110,7 @@ Declared before any tuning run exists, which is the property that makes the band
 | | |
 | --- | --- |
 | statistic | `max_absolute_relative_change` |
-| measured over | the tuning run's own SELECTED WINDOW, by the registered rule above -- not the whole series. The band must describe the part of a run a baseline is computed from |
+| measured over | the tuning run's own SELECTED WINDOW by the registered rule above, AND THE TRANSITION INTO IT -- not the whole series. The band must describe the part of a run a baseline is computed from, measured as the gate measures it: the gate requires the steady region to have begun before the window opened, so a fit over the window alone reads one transition fewer than the gate and can yield a band the tuning run itself violates |
 | margin | 1.5 |
 | tuning runs per runtime | 2 |
 | scope | per runtime -- four bands, one each |

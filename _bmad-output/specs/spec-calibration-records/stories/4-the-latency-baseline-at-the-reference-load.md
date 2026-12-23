@@ -49,55 +49,36 @@ Order matters and the first step is forced by Story 10.2's enforcement: every
 shipped threshold file declares itself invalid, so `warmjudge` answers
 `AuthorityRefused` and *waiting for pods to go warm does not work*.
 
-1. **The tuning runs come FIRST and are separate** (researcher instruction,
-   2026-12-22, which reverses the order this section first carried). **Two** tuning
-   runs per runtime — eight in all — taken before any baseline run exists, from
-   which each runtime's steadiness band is fitted and then written into
-   `records.json`'s `barred_run_ids`, permanently barring them from contributing to
-   any published baseline. A band fitted on a run that also feeds a baseline is
-   circular and is refused.
-
-   The **fitting procedure was declared and the margin ratified before any tuning
-   run existed**, which is what makes the band *identified* rather than chosen:
-   band = (maximum |relative change| across the runtime's two tuning windows) ×
-   **1.5**. The maximum because that is the statistic the gate enforces — fitting
-   on a percentile under a maximum gate would admit a band the very run it came
-   from violates. Two runs because one run's maximum is a weak estimator of the
-   population maximum, and the **spread between each runtime's pair is the measured
-   justification** for a margin of 1.5 rather than the ~2 a single realisation
-   would need. Combined by maximum, not by the mean of the two maxima.
-
-   **The band is NOT to be retrofitted.** If a baseline run later fails the gate,
-   the run is re-run; the band is not widened. That is enforced, not promised: a
-   registered band is **recomputed** from the runs named in `fitted_from` on every
-   `make verify`, and a band edited in either direction — or a margin bumped without
-   every band following — is refused by `a_registered_band_does_not_recompute`.
-   Widening therefore requires changing the named tuning runs, which is visible in
-   both the record and the diff.
-
-2. **Bootstrap per runtime** under the new boundaries with `thresholds/bootstrap.yaml`,
+1. **Bootstrap per runtime** under the new boundaries with `thresholds/bootstrap.yaml`,
    whose baseline is an unmatchable sentinel that also declares itself invalid — so
    every verdict is refused and the output is the raw series, which is what a
    bootstrap is for. Two independent runs per runtime, pooled, per the existing
-   convention. Eight runs, taken only once the band is registered.
+   convention.
+2. **A declared tuning run per runtime**, fixed before the measurements, from which
+   the steadiness band is fitted — and then written into
+   `records.json`'s `barred_run_ids`, which permanently bars it from contributing to
+   any published baseline. A band fitted on a run that also feeds a baseline is
+   circular and is refused.
+
+   **Amended 2026-12-23 (sprint change proposal).** Fitting is no longer enough to
+   register. Two gates now decide validity, not one: the maximum-transition band and
+   a `window_range_ratio` amplitude bound, both mandatory and independent, neither
+   able to move the window. **Neither threshold is registered**, and both are instead
+   *frozen as candidates* in `calibration/validation-plan.json` pending an
+   independent validation campaign — 29 clean runs per runtime with exact one-sided
+   Clopper–Pearson bounds, plus a controlled instability ladder. `records.json`
+   therefore still carries no value for either gate, the gate stays `UNDECIDABLE`,
+   and CAP-4 stays refused for every runtime. The eight corrected tuning runs are
+   retained as the fitting corpus; the sixteen exploratory runs and the pilot stay
+   permanently excluded. Post-observation amendments are registered in the plan's own
+   amendment table rather than folded in silently.
 3. **Derive each baseline** from the selected window, and write it with the full
    `validity` block. The verification will refuse anything that does not resolve.
 4. **Scale runs 2 → 3** thereafter, which reach `AuthorityMedian` and do not depend
    on the baseline at all.
 
 **Per runtime, independently.** Four runtimes, no figure copied from or inferred
-from another — including the band: it is fitted **per runtime**, because the four
-are four different programs with four different sources of latency variation (JIT
-warm-up, garbage collection, interpreter overhead, goroutine scheduling), and a
-single shared band would let the most variable runtime set a bound the steadiest is
-then judged by, or the reverse. A shared band is **not forbidden but must be earned
-by measurement and the measurement reported**: whether the four fitted maxima agree
-closely enough for one band is a property of the four measured distributions, and
-the comparison is made after the tuning runs exist and never before. Mechanically,
-`no_band_is_registered_for_this_runtime` refuses a baseline whose runtime has no
-band of its own rather than falling back to another's, and
-`the_named_runs_are_not_all_one_runtime` refuses a baseline that pools two
-runtimes. The three calibration runtime images are not built on this machine —
+from another. The three calibration runtime images are not built on this machine —
 only `cloudbench/{catalog,checkout,frontend,control-plane}:dev` exist — so
 `make build-calibration-images` and `make load-images-kind` precede any run.
 

@@ -475,6 +475,40 @@ func TestRuntimeFromConditions(t *testing.T) {
 // Sixteen runs were taken at two replicas sharing the offered rate, so per-pod
 // load was ~100 req/s against a registered 200 while every field a reader
 // checks still said 200.
+func TestVerifyEvidence_RefusesARunDeclaringTwoClasses(t *testing.T) {
+	// A run that both fits the band and carries a baseline makes the band
+	// circular, which is the one failure the tuning-run bar exists to
+	// prevent. Naming discipline is not a control, so it is refused here.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.RunClasses = []string{"tuning-run", "baseline-run"}
+		stub.recs[id] = rec
+	}
+	err := th.VerifyEvidence(ctx, stub)
+	if err == nil {
+		t.Fatalf("a run serving two purposes must not support a baseline")
+	}
+	if !strings.Contains(err.Error(), "circular") {
+		t.Errorf("the refusal must say why two classes matter, got: %v", err)
+	}
+}
+
+func TestRunClassesFromConditions(t *testing.T) {
+	// Read out of the run's own conditions, and tolerant of the spacing a
+	// hand-written condition set carries.
+	got := runClassesFromConditions("runtime-go, tuning-run ,rate-200")
+	if len(got) != 1 || got[0] != "tuning-run" {
+		t.Errorf("want [tuning-run], got %v", got)
+	}
+	if n := len(runClassesFromConditions("tuning-run,baseline-run")); n != 2 {
+		t.Errorf("want 2 classes, got %d", n)
+	}
+	if n := len(runClassesFromConditions("runtime-go,image-cached")); n != 0 {
+		t.Errorf("want no classes, got %d", n)
+	}
+}
+
 func TestVerifyEvidence_RefusesARunTakenOnMoreThanOnePod(t *testing.T) {
 	th, ctx, res := agreeing(t)
 	two := 2

@@ -1552,6 +1552,61 @@ def tearDownModule():
             "suite, so nobody has seen them fire: " + ", ".join(missing))
 
 
+class TheThreeRunClassesAreMutuallyExclusive(unittest.TestCase):
+    """A run that both fits the band and carries a baseline makes the band
+    circular -- the one failure the tuning-run bar exists to prevent. Refused
+    by the tool, because naming discipline is not a control."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _plant(self, run_id, conds):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-go,rate-200," + conds}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for _ in range(10):
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": 1.0,
+                                     "pod": "solo"}) + "\n")
+
+    def test_one_class_is_read_and_two_are_refused(self):
+        self.assertEqual(
+            records.run_classes({"conditions": "runtime-go,tuning-run"}),
+            ["tuning-run"])
+        self.assertEqual(
+            records.run_classes(
+                {"conditions": "tuning-run,baseline-run"}),
+            ["tuning-run", "baseline-run"])
+
+    def test_a_run_serving_two_purposes_cannot_support_a_baseline(self):
+        self._plant("t-go-two", "tuning-run,baseline-run")
+        with self.assertRaises(records.Refusal) as caught:
+            records._run_record_check("t-go-two", 200)
+        self.assertEqual(caught.exception.key,
+                         "a_run_declares_more_than_one_class")
+        self.assertIn("circular", str(caught.exception))
+
+    def test_a_run_declaring_one_class_passes_the_check(self):
+        self._plant("t-go-one", "baseline-run")
+        records._run_record_check("t-go-one", 200)
+
+    def test_no_class_at_all_is_not_refused_by_this_rule(self):
+        """The rule is about serving two purposes, not about declaring one.
+        A run with no class marker is refused elsewhere if it is cited, and
+        refusing it here would conflate two different faults."""
+        self._plant("t-go-none", "image-cached")
+        records._run_record_check("t-go-none", 200)
+
+
 class TheFitMeasuresTheStatisticTheGateEnforces(unittest.TestCase):
     """Regression. fit_band measured the selected window ALONE -- 95
     transitions where the gate reads 96 -- so the band was fitted on a
