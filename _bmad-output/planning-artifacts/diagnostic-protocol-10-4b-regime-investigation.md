@@ -1,8 +1,9 @@
 # Diagnostic Protocol — Story 10.4b, the between-run regime investigation
 
 **Date:** 2026-12-25
-**Status:** Phase 1 **APPROVED and IMPLEMENTED** (commit `8fd6e01`, §8).
-Phase 2 **revised r2** and presented for review. **Not approved, not run.**
+**Status:** Phase 1 **IMPLEMENTED and corrected** (`8fd6e01`, `a9e0611`).
+Phase 2a **APPROVED and EXECUTING** from 2026-12-25 16:12 UTC (`9ebb338`).
+Phase 2b, registration, baseline measurement and CAP-4 remain gated.
 **Parent:** `sprint-change-proposal-2026-12-24.md` §2.8 (finding), §3 I2, §9 O4
 **Blocks:** 10.4c onward, and therefore the detection ladder and registration
 
@@ -93,6 +94,54 @@ as a written rule and **validated on a disjoint set of later runs** before it is
 used. A candidate that is not prospectively validated is published as a
 candidate and the regime is treated as unidentifiable. This splits Phase 2 into
 2a (discovery) and 2b (prospective validation) — see §3.
+
+---
+
+## 1.2 What the first recorded counts already settle
+
+Phase 1's instrumentation was exercised on a live go run
+(`20261225T160146Z-go-validation-r100`, admissible, both gates passed,
+window-mean p95 **0.242378 ms**, classified **regime A** at 0.000116 from the
+declared level). Its persisted counts answer the question the historical
+corpus could not.
+
+**The measurement is trustworthy for go.** In regime A:
+
+| quantity | measured |
+|---|---|
+| requests completing ≤ 0.25 ms | **99.75%** |
+| mass inside the crossing bucket (0.1, 0.25] ms | **93.7%** |
+| interpolation fraction across it | **0.9492** (historical regime A: 0.9475–0.9495) |
+| **requests that must cross 0.25 ms to move the reported p95 one bucket** | **4.33%–5.39%** (p5–p95 over 217 windows) |
+
+The reported p95 leaves regime A only when the cumulative count at 0.25 ms
+falls below the 95% target — that is, when at least **4.75 percentage points**
+of the distribution move from ≤ 0.25 ms to above it. **go's 1.94× step is
+therefore a real distributional change, not an interpolation artifact.**
+
+**This supersedes the earlier reading, and the earlier reading was not wrong —
+it was answering a different question.** From the recorded p95 *alone*, as the
+historical corpus holds it, inverting the interpolation is underdetermined and
+the step places **no** lower bound on the real change: the infimum is zero,
+reachable by a degenerate count distribution with nearly all mass just below
+the boundary. The measured distribution is not degenerate, so with the counts
+persisted the bound is real and is ~4.75%. **That gap between "no bound" and
+"4.75%" is exactly what Phase 1 bought.**
+
+Two limits on this inference, stated rather than buried:
+
+- It rests on **one** live run. Its interpolation fraction falls inside the
+  historical regime-A range, so the shape is closely comparable — but a
+  matching fraction constrains the *relationship* between the counts at 0.1
+  and 0.25 ms, not their absolute values, and the historical counts were never
+  persisted. Phase 2a's runs test this across 24 attempts.
+- It bounds the change **leaving regime A**. Regime B's shape is still
+  unmeasured, so nothing here bounds the return transition.
+
+**python remains unresolved and cannot be resolved by this instrument.** Its
+two levels sit *inside* (0.5, 1.0] ms, the interpolation moving 0.718 → 0.957
+across one bucket. §2.1's assessment stands: an out-of-band latency sample is
+required, and more runs at this resolution will not substitute for it.
 
 ---
 
@@ -227,6 +276,56 @@ fixed rule **before** 2b and tested on a **disjoint** set of later runs. Only a
 candidate that predicts regime membership on runs it was not derived from is
 reported as a **regime identifier**. Sample size for 2b is set by the
 transitions 2a captures and is proposed to the researcher then, not guessed now.
+
+## 3.5 A measured violation of the ratified conditions
+
+The ratification requires **a single node with nothing else scheduled**. It is
+not met, and was not met when the historical corpus was taken.
+
+A second kind cluster, `drake-teastore-control-plane`, created 2026-10-19 and
+restarted by Docker on every host boot, runs a TeaStore deployment on the same
+16-core host. Measured 2026-12-25:
+
+| | value |
+|---|---|
+| average CPU since boot | **0.216 cores** (CloudBench's own node: 0.191) |
+| instantaneous draw | 15–22% of one core |
+| **CPU limit** | **8 cores** |
+| memory | 4.17 GiB of a 12 GiB cap |
+
+At idle this is ~1.4% of the machine and a minor confound against a pod capped
+at 250m. The exposure is the **limit**, not the average: a co-tenant that may
+take half the machine sits beside a measured pod entitled to a quarter of one
+core.
+
+**It cannot itself explain the regime shift.** A continuously present
+co-tenant does not produce a sharp step between two runs 14 minutes apart that
+then reverts. A *change in its activity* could, which is why the Phase 1
+series samples PSI, throttling and frequency throughout every run, and why the
+campaign records the co-tenant's draw at its start.
+
+**It was not stopped.** It belongs to separate work, stopping it would change
+the host conditions away from those the historical corpus was taken under, and
+destroying another project's running state is not this story's call. The
+condition violation is recorded as a **known limitation of every figure in
+Epic 10 measured on this host**, and is a researcher decision, not a defect to
+engineer around.
+
+## 3.6 Three defects in the Phase 1 instrumentation, found and fixed
+
+Each was confirmed against the code and each has a regression test that fails
+without its fix (`a9e0611`).
+
+| defect | failure | why it mattered here |
+|---|---|---|
+| **Infinite bucket bound** | `UpperBoundS` carried `+Inf`; `encoding/json` refuses it and `WriteSample` propagates the error | **the whole recording aborted** for any window whose p95 reached the top bucket — precisely the latency excursions this campaign exists to capture. This is the `+Inf` edge case the epic-8 retrospective already flagged for `sampler.go` |
+| **Displaced cleanup trap** | a second `trap … EXIT` replaces the first in bash, so the sampler's trap removed the workload stop | an abnormal exit left **200 req/s running into the next run**, contaminating it |
+| **PSI serialisation** | `${x:+…}` expands to the empty string, not `null` | on a host without `/proc/pressure`, every line read `"psi_cpu_some_avg10":,` — **the entire series lost**, silently |
+
+A fourth, in the analysis rather than the instrument: `collect()` read only the
+clean corpus and the selector cache was keyed on the runs path alone, so the
+stopping rule could neither see the campaign's own runs nor notice new ones.
+Both were found by exercising the campaign before launching it.
 
 ## 4. Outcomes — all are publishable, and two block the ladder
 
