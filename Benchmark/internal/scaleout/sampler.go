@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/prometheus/common/expfmt"
@@ -348,13 +349,79 @@ func parseScrape(raw []byte) (Scrape, error) {
 	return s, nil
 }
 
+// Which branch produced a quantile. A value alone cannot say whether it was
+// interpolated, clamped at the last finite bound, or taken at a bucket edge.
+const (
+	QuantileInterpolated    = "interpolated"
+	QuantileLastFiniteBound = "last-finite-bound"
+	QuantileBucketUpper     = "bucket-upper"
+	QuantileUnderivable     = "none"
+)
+
+// QuantileTrace is a quantile plus what it was computed from, so a figure
+// can be recomputed offline (Story 10.4b). The recorder previously discarded
+// the bucket counts, which left go's 1.94x mid-campaign p95 step untestable.
+//
+// LIMITATION: these are CUMULATIVE counts. They show mass crossing a
+// boundary, but cannot recover the within-bucket distribution, so they
+// cannot establish that latency is unchanged when all movement is inside one
+// bucket. A finer instrument is needed for that.
+type QuantileTrace struct {
+	// Value is the quantile in milliseconds, or -1 when the window holds
+	// no observations at all.
+	Value float64 `json:"value_ms"`
+	// Buckets is the window's own distribution: the two scrapes' cumulative
+	// counts differenced, keyed by upper bound in whole microseconds. Go's
+	// 'f' verb and Python's repr disagree on 5e-05, the first boundary, so
+	// a float key would depend on which language wrote it. Same canonical
+	// form metricsmw.BucketBoundariesSHA256 hashes.
+	Buckets map[string]float64 `json:"buckets"`
+	// The interpolation's own inputs, so Value can be recomputed offline
+	// and compared. Zero on an underivable window.
+	Total       float64 `json:"total"`
+	Target      float64 `json:"target"`
+	LowerBoundS float64 `json:"lower_bound_s"`
+	UpperBoundS float64 `json:"upper_bound_s"`
+	LowerCount  float64 `json:"lower_count"`
+	UpperCount  float64 `json:"upper_count"`
+	// Fraction is how far across [LowerBoundS, UpperBoundS] the quantile
+	// fell. The number that moves when interpolation amplifies a small
+	// real change.
+	Fraction float64 `json:"fraction"`
+	Method   string  `json:"method"`
+}
+
+// bucketKey renders an upper bound as whole microseconds, or "+Inf". A
+// non-whole bound is rendered at full precision rather than rounded, so a
+// future boundary change cannot collapse two configurations onto one key.
+func bucketKey(upper float64) string {
+	if math.IsInf(upper, 1) {
+		return "+Inf"
+	}
+	micros := upper * 1e6
+	if r := math.Round(micros); math.Abs(micros-r) < 1e-9 {
+		return strconv.FormatInt(int64(r), 10)
+	}
+	return strconv.FormatFloat(upper, 'g', -1, 64)
+}
+
 // quantileFromBucketDeltas computes a quantile from two scrapes' cumulative
 // histogram counts, the same way histogram_quantile does over a rate(): the
 // difference between the two is the window's own distribution, so a pod's
 // warm history cannot drag its cold present toward "warm". Returns
 // milliseconds, matching AD-15's unit and Metadata's latency_p99_ms, and
 // -1 when the window holds no observations at all.
+//
+// Thin wrapper over quantileTraceFromBucketDeltas.
 func quantileFromBucketDeltas(earlier, later map[float64]float64, q float64) float64 {
+	return quantileTraceFromBucketDeltas(earlier, later, q).Value
+}
+
+// quantileTraceFromBucketDeltas is the same computation, reporting its
+// inputs. The arithmetic must stay identical: every committed p95 came from
+// it, and a change here re-interprets the whole corpus.
+func quantileTraceFromBucketDeltas(earlier, later map[float64]float64, q float64) QuantileTrace {
+	none := QuantileTrace{Value: -1, Method: QuantileUnderivable}
 	type bucket struct {
 		upper float64
 		count float64
@@ -367,39 +434,58 @@ func quantileFromBucketDeltas(earlier, later map[float64]float64, q float64) flo
 		// and reappeared would otherwise contribute a negative count and
 		// corrupt the cumulative walk below.
 		if delta < 0 {
-			return -1
+			return none
 		}
 		buckets = append(buckets, bucket{upper: upper, count: delta})
 	}
 	if len(buckets) == 0 {
-		return -1
+		return none
 	}
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].upper < buckets[j].upper })
 
+	// Recorded even when underivable: an all-zero window is still evidence.
+	counts := make(map[string]float64, len(buckets))
+	for _, b := range buckets {
+		counts[bucketKey(b.upper)] = b.count
+	}
+
 	total := buckets[len(buckets)-1].count
 	if total <= 0 {
-		return -1
+		none.Buckets = counts
+		return none
 	}
 
 	target := q * total
+	out := QuantileTrace{Buckets: counts, Total: total, Target: target}
 	prevUpper, prevCount := 0.0, 0.0
 	for _, b := range buckets {
 		if b.count < target {
 			prevUpper, prevCount = b.upper, b.count
 			continue
 		}
+		out.LowerBoundS, out.UpperBoundS = prevUpper, b.upper
+		out.LowerCount, out.UpperCount = prevCount, b.count
 		// +Inf cannot be interpolated into, so the last finite bound is
 		// the best available answer rather than an infinite latency.
 		if math.IsInf(b.upper, 1) {
-			return prevUpper * 1000
+			out.Value, out.Method = prevUpper*1000, QuantileLastFiniteBound
+			return out
 		}
-		// Linear interpolation inside the bucket, as histogram_quantile
-		// does: the bucket is assumed uniformly filled.
+		// Linear interpolation, as histogram_quantile does: the bucket is
+		// assumed uniformly filled. That assumption is the amplification
+		// mechanism 10.4b investigates; recorded, not relied upon.
 		if span := b.count - prevCount; span > 0 {
 			frac := (target - prevCount) / span
-			return (prevUpper + (b.upper-prevUpper)*frac) * 1000
+			out.Fraction = frac
+			out.Value = (prevUpper + (b.upper-prevUpper)*frac) * 1000
+			out.Method = QuantileInterpolated
+			return out
 		}
-		return b.upper * 1000
+		out.Value, out.Method = b.upper*1000, QuantileBucketUpper
+		return out
 	}
-	return buckets[len(buckets)-1].upper * 1000
+	last := buckets[len(buckets)-1].upper
+	out.LowerBoundS, out.UpperBoundS = last, last
+	out.Value, out.Method = last*1000, QuantileBucketUpper
+	return out
 }

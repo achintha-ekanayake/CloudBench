@@ -1069,5 +1069,76 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
                          "classifier: %s" % offenders)
 
 
+class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
+    """Story 10.4b Phase 1. One snapshot per run cannot place a transient
+    host event against a 10s window, and loadavg could not separate the
+    regimes at all (regime B lies inside regime A for both runtimes)."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def harness(self):
+        return open(os.path.join(self.HERE, "run-calibration.sh")).read()
+
+    def test_the_sampler_runs_for_the_whole_recording(self):
+        src = self.harness()
+        self.assertIn("env_sampler >/dev/null 2>&1 &", src)
+        start = src.index("env_sampler >/dev/null 2>&1 &")
+        rec = src.index("&& go run ./cmd/scaleout-recorder")
+        self.assertLess(start, rec, "the sampler must start before the "
+                                    "recording, not after it")
+        self.assertLess(rec, src.index('kill "$ENV_SAMPLER_PID"', rec),
+                        "and must be stopped after it")
+
+    def test_the_interval_resolves_a_ten_second_window(self):
+        src = self.harness()
+        body = src[src.index("env_sampler() {"):src.index("env_sampler >/dev/null")]
+        m = re.search(r"sleep (\d+)", body)
+        self.assertIsNotNone(m, "the sampler must sleep between ticks")
+        self.assertLessEqual(int(m.group(1)), 10,
+                             "a sampling interval above 10s cannot resolve "
+                             "PSI's own 10s window")
+
+    def test_it_records_counters_not_only_averages(self):
+        body = self.harness()
+        for field in ("psi_cpu_some_total", "pod_throttled_usec",
+                      "pod_nr_throttled", "pod_usage_usec"):
+            self.assertIn(field, body, "%s is a monotonic counter, so a "
+                                       "per-tick delta is exact" % field)
+
+    def test_an_absent_source_is_null_not_zero(self):
+        body = self.harness()
+        self.assertIn(":-null}", body,
+                      "an unreadable figure must not be indistinguishable "
+                      "from a measured zero")
+
+    def test_the_sampler_emits_parseable_json(self):
+        """Run the real sampler function and parse what it writes. The first
+        version emitted `"psi_cpu_some_avg10":avg10=0.14`, which is not
+        JSON, and only running it showed that."""
+        src = self.harness()
+        body = src[src.index('ENV_SERIES="$OUT/environment-series.jsonl"'):
+                   src.index("env_sampler >/dev/null")]
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        script = (
+            "set -u\nNS=cloudbench\nSERVICE=catalog\nOUT=%s\n" % tmp
+            + body
+            + '\nenv_sampler >/dev/null 2>&1 &\nP=$!\nsleep 6\nkill $P 2>/dev/null\nwait $P 2>/dev/null\n')
+        proc = subprocess.run([shutil.which("bash") or "/bin/bash", "-c", script],
+                              capture_output=True, text=True, timeout=60)
+        path = os.path.join(tmp, "environment-series.jsonl")
+        if not os.path.isfile(path):
+            self.skipTest("sampler wrote nothing (no /proc or no cluster): %s"
+                          % (proc.stderr[:200],))
+        rows = [json.loads(l) for l in open(path) if l.strip()]
+        self.assertTrue(rows, "no rows written")
+        for row in rows:
+            for field in ("t", "ts", "psi_cpu_some_total", "loadavg1"):
+                self.assertIn(field, row)
+            self.assertIsNotNone(row["psi_cpu_some_total"],
+                                 "PSI is present on this host, so a null "
+                                 "here means the parsing is wrong")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

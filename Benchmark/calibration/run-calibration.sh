@@ -387,8 +387,63 @@ RECORDER_ARGS=(
 # deliberately-inert stage column with false `warm`.
 [ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO" --seed-prewindow-warm true)
 
+# --- Story 10.4b Phase 1: timestamped environment series -------------------
+#
+# environment.txt is one snapshot, which cannot establish that a transient
+# host event coincided with anything: regime B's one-minute load lies inside
+# regime A's range in both runtimes, so no snapshot could have identified it.
+# Sampled every 5s instead. The monotonic counters (psi `total`,
+# `throttled_usec`) matter more than `avg10`, which is already smoothed over
+# twice the interval. Reads /proc and /sys plus one kubectl call, so the
+# measured condition is unperturbed.
+ENV_SERIES="$OUT/environment-series.jsonl"
+env_sampler() {
+    local uid cg="" started
+    uid="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE"            -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null | tr -- '-' '_')"
+    if [ -n "$uid" ]; then
+        # The pod's cgroup, under the kind node container's scope. Resolved
+        # once; a restarted pod gets a new UID, which the restart counts
+        # already refuse.
+        cg="$(find /sys/fs/cgroup -maxdepth 6 -type d -name "*pod${uid}*" 2>/dev/null | head -1)"
+    fi
+    started="$(date +%s)"
+    # `null` where a source is absent, never 0 -- SampleRow's convention.
+    while :; do
+        local now psi_cpu psi_io la khz temp per thr thrus use
+        now="$(date +%s)"
+        # Split on '=': the fields are `avg10=0.14`, `total=142763923`, and
+        # printing them whole is not JSON.
+        psi_cpu="$(awk '/^some/{split($2,a,"=");split($5,b,"=");print a[2]" "b[2]}' /proc/pressure/cpu 2>/dev/null | head -1)"
+        psi_io="$(awk '/^some/{split($5,b,"=");print b[2]}' /proc/pressure/io 2>/dev/null | head -1)"
+        la="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)"
+        khz="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)"
+        temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
+        per=""; thr=""; thrus=""; use=""
+        if [ -n "$cg" ] && [ -f "$cg/cpu.stat" ]; then
+            per="$(awk '/^nr_periods/{print $2}' "$cg/cpu.stat")"
+            thr="$(awk '/^nr_throttled/{print $2}' "$cg/cpu.stat")"
+            thrus="$(awk '/^throttled_usec/{print $2}' "$cg/cpu.stat")"
+            use="$(awk '/^usage_usec/{print $2}' "$cg/cpu.stat")"
+        fi
+        printf '{"t":%s,"ts":"%s","loadavg1":%s,"psi_cpu_some_avg10":%s,"psi_cpu_some_total":%s,"psi_io_some_total":%s,"cpu_khz":%s,"thermal_mc":%s,"pod_nr_periods":%s,"pod_nr_throttled":%s,"pod_throttled_usec":%s,"pod_usage_usec":%s,"pod_cgroup":%s}\n' \
+            "$(( now - started ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "${la:-null}" \
+            "${psi_cpu:+${psi_cpu%% *}}" "${psi_cpu:+${psi_cpu##* }}" \
+            "${psi_io:-null}" "${khz:-null}" "${temp:-null}" \
+            "${per:-null}" "${thr:-null}" "${thrus:-null}" "${use:-null}" \
+            "$([ -n "$cg" ] && printf '"%s"' "$cg" || printf 'null')" \
+            >> "$ENV_SERIES"
+        sleep 5
+    done
+}
+env_sampler >/dev/null 2>&1 &
+ENV_SAMPLER_PID=$!
+# Stop it however this script leaves.
+trap '[ -n "${ENV_SAMPLER_PID:-}" ] && kill "$ENV_SAMPLER_PID" 2>/dev/null' EXIT
+
 ( cd "$BENCHMARK" && go run ./cmd/scaleout-recorder "${RECORDER_ARGS[@]}" ) 2>&1 | tee "$OUT/recorder.log"
 RECORDER_EXIT="${PIPESTATUS[0]}"
+kill "$ENV_SAMPLER_PID" 2>/dev/null; ENV_SAMPLER_PID=""
 ENDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 STATUS_AFTER="$(api GET /api/workload/status)"
