@@ -184,14 +184,44 @@ figures stand as measurements; the stated error rate does not. `F(R)` orders a
 run's shift against what undisturbed runs of that runtime exhibited, and nothing
 more. Restoring a test claim is O1's work and needs more than two controls.
 
-| run | HL (ms) | /F (descriptive) | /MME (is it meaningful?) | gate |
-|---|---|---|---|---|
-| python A40-r1 | −0.041786 | 6.69 | 2.384 | **silent** |
-| python A20-r2 | −0.051917 | 8.31 | 2.962 | FIRED |
-| python A40-r2 | −0.097793 | 15.66 | 5.580 | FIRED |
-| python A80-r1 | −0.186183 | 29.81 | 10.624 | FIRED |
-| python A80-r2 | −0.205089 | 32.84 | 11.703 | FIRED |
-| python A20-r1 | −0.004692 | **0.75** | 0.268 | **FIRED** |
+**Regime membership is published with every row (added 2026-12-26), as §2.8
+requires.** It was missing, and what it shows is a fourth objection to `F`
+larger than the dependence one above.
+
+| run | window-mean p95 | regime verdict | σ̂ from level A | HL (ms) | /F (descriptive) | /MME (is it meaningful?) | gate |
+|---|---|---|---|---|---|---|---|
+| python control0-r1 | 0.900071 | INTERMEDIATE | +6.8 | — | — | — | — |
+| python control0-r2 | 0.901536 | INTERMEDIATE | +7.1 | — | — | — | — |
+| python A40-r1 | 0.914082 | INTERMEDIATE | +9.8 | −0.041786 | 6.69 | 2.384 | **silent** |
+| python A20-r2 | 0.854225 | UNSEEN | −3.2 | −0.051917 | 8.31 | 2.962 | FIRED |
+| python A40-r2 | 0.848322 | UNSEEN | −4.5 | −0.097793 | 15.66 | 5.580 | FIRED |
+| python A80-r1 | 0.847509 | UNSEEN | −4.7 | −0.186183 | 29.81 | 10.624 | FIRED |
+| python A80-r2 | 0.831272 | UNSEEN | −8.2 | −0.205089 | 32.84 | 11.703 | FIRED |
+| python A20-r1 | 0.908232 | INTERMEDIATE | +8.6 | −0.004692 | **0.75** | 0.268 | **FIRED** |
+
+> **Not one python run in this arm is regime A** — and the two groups sit on
+> **opposite sides of it**. The controls that define `F(python)` are 6.8σ and
+> 7.1σ **above** level A; four of the six injected runs are 3.2σ–8.2σ **below**
+> it. The null and the runs it judges differ in baseline level by ~0.05 ms,
+> which is **half the entire A-to-B separation**.
+>
+> Since python's fluctuation scale is strongly level-dependent (regime A
+> spread 0.0175 against regime B's 0.0026 — 6.8×), a null estimated at one
+> level is not the null of another. **`F(python)` is therefore not a
+> like-for-like reference for these runs**, independently of the dependence,
+> the two-run base and the missing coverage check already recorded. This is
+> measured, not inferred.
+>
+> go's arm is less affected but not clean: `154702Z` is INTERMEDIATE at 5.8σ
+> while `155356Z` is regime A at 2.6σ, so one of the two controls behind
+> `F(go)` is itself off-regime. Both exceed regime A's observed *maximum*
+> (0.242422) in raw value; only one exceeds the 3σ̂ tolerance.
+>
+> **Consequence:** the descriptive ordering that survives §7.1 — *"go
+> delivered nothing comparable to python's shifts"* — rests on the MME column,
+> which is independent of `F`, and that conclusion stands. Every ratio in the
+> `/F` column should be treated as **not interpretable** until a like-for-level
+> control set exists. That is 10.4c's work and is added to its brief.
 | go A40-r1 | −0.000187 | 0.50 | 0.097 | silent |
 | go A20-r2 | −0.000341 | 0.91 | 0.177 | silent |
 | go A20-r1 | −0.000458 | 1.22 | 0.237 | silent |

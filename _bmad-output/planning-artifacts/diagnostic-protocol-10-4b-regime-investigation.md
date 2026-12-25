@@ -713,9 +713,17 @@ admissible python controls behind `F(python) = 0.006245` are
 `20261223T153324Z` (0.900071) and `20261223T154013Z` (0.901536) — the pair
 from §3.1's amendment. They sit at a level found in **no clean run**, 1.35
 regime-A widths above regime A's observed maximum, and under the amended rule
-they classify **INTERMEDIATE, not regime A**. go's two admissible controls
-(`154702Z` 0.242721, `155356Z` 0.242465) likewise both sit above regime A's
-observed maximum of 0.242422.
+they classify **INTERMEDIATE, not regime A**. Both go controls exceed regime
+A's observed *maximum* (0.242422) in raw value, but only `154702Z` (0.242721)
+exceeds the 3σ̂ tolerance — `155356Z` (0.242465) classifies as regime A at
+2.6σ. Stated precisely because the two claims are not the same.
+
+**Measured and stronger than first written:** not one python run in the
+instability arm is regime A, and the two groups sit on **opposite sides** of
+it — the controls 6.8σ and 7.1σ above level A, four of the six injected runs
+3.2σ–8.2σ below. The null and the runs it judges differ in baseline level by
+~0.05 ms, **half the entire A-to-B separation**. The full table with regime
+membership is now in the proposal's §2.4.
 
 So the sham null is estimated on runs at a level that does not occur in the
 population it is used to judge. Since python's fluctuation scale is strongly
