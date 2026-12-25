@@ -704,10 +704,27 @@ the `calibration-run` class and will have to move that hash anyway.
 | **IDENTIFIER VALIDATED** | ≥3 counted transitions, a candidate separates them numerically, **and** 2b confirms it prospectively on disjoint runs | the rule is pre-registered; the ladder may proceed with every run carrying its regime; MME is re-derived per regime |
 | **CANDIDATE ONLY** | a field separates the historical transitions but 2b does not confirm it, or 2b cannot be sized | published as a candidate; the regime is treated as **unidentifiable**; returns to the researcher under O4's terms |
 | **MEASUREMENT UNTRUSTWORTHY** | the counts show p95 moved while the mass did not | **the ladder does not run.** The published p95 is not measuring what a floor would be about; returns as a Story 10.1 question |
+| **MAGNITUDE UNINTERPRETABLE** *(added 2026-12-26)* | the counts show the mass **did** move, so the figure is not an artifact — but the true quantile is bounded only by its bucket, so the figure's **magnitude** cannot be read | the ladder may run on the figure as an **indicator**, but no floor, MME or effect size may be quoted in latency units without stating the bucket bound. The witness must be defined on the tail mass, not on the reported p95 |
 | **NOT ESTABLISHED** | fewer than 3 counted transitions in 24 runs | report what was captured, publish the limitation, return to the researcher: extend the budget, or proceed with a declared limitation that regime membership cannot be determined prospectively. **No silent extension, no proceeding as though the mechanism were known.** |
 
-An UNSEEN regime (§3.1) is reported under whichever outcome obtains and
-additionally flags the two-level model as inadequate.
+**Why the fifth row was needed.** The original four had no slot for the case
+§1.2 actually measured. MEASUREMENT UNTRUSTWORTHY is defined as *"p95 moved
+while the mass did not"* — the artifact case. What the counts show is the
+reverse: the mass **did** move, by at least 4.75 pp, so the figure is not an
+artifact; yet go's true p95 ratio remains bounded only to **(1.0, 5.0)**
+against a reported 1.942×, because cumulative counts cannot locate a value
+inside its bucket. The figure is a sound *indicator* of a real change whose
+*size* it cannot report. Neither "trustworthy" nor "untrustworthy" states
+that, and on the current evidence **MAGNITUDE UNINTERPRETABLE is the row go
+falls in.**
+
+An INTERMEDIATE or UNSEEN regime (§3.1) is reported under whichever outcome
+obtains and additionally flags the two-level model as inadequate.
+
+**IDENTIFIER VALIDATED is unreachable from Phase 2a alone**, by construction:
+it requires 2b's prospective confirmation, which is separately gated. The most
+Phase 2a can return is CANDIDATE ONLY. `regime.declared_outcome()` derives
+which row obtains from the data rather than leaving it to prose.
 
 ## 5. Acceptance criteria for Story 10.4b
 

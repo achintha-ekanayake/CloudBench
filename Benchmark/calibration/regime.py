@@ -542,6 +542,53 @@ def recompute_levels(runtime):
             "n_A": len(a), "n_B": len(b)}
 
 
+# The declared outcomes of protocol section 4. IDENTIFIER_VALIDATED is
+# unreachable from Phase 2a alone -- it requires 2b's prospective
+# confirmation, which is separately gated -- so this function can never
+# return it. The most 2a yields is CANDIDATE_ONLY.
+OUTCOME_CANDIDATE = "CANDIDATE ONLY"
+OUTCOME_UNTRUSTWORTHY = "MEASUREMENT UNTRUSTWORTHY"
+OUTCOME_MAGNITUDE = "MAGNITUDE UNINTERPRETABLE"
+OUTCOME_NOT_ESTABLISHED = "NOT ESTABLISHED"
+STOPPING_TRANSITIONS = 3
+MAX_ATTEMPTS = 24
+
+
+def declared_outcome(classified, attempts=None):
+    """Which row of section 4 the evidence falls in, derived not asserted.
+
+    Returns the outcome plus the facts it rests on, so a reader can check the
+    derivation rather than trust it.
+    """
+    found, events = transitions(classified)
+    counted = len(events)
+    n = attempts if attempts is not None else sum(
+        len(r) for r in classified.values())
+    cands = [c for c in candidate_predictors(classified) if c["separates"]]
+    off = sum(1 for rows in classified.values()
+              for _, _, reg in rows if reg in NOT_A_KNOWN_REGIME)
+
+    if counted < STOPPING_TRANSITIONS:
+        outcome = OUTCOME_NOT_ESTABLISHED
+        why = ("%d counted host event(s) in %d attempt(s), fewer than the %d "
+               "the stopping rule requires" % (counted, n, STOPPING_TRANSITIONS))
+    elif cands:
+        outcome = OUTCOME_CANDIDATE
+        why = ("%d counted host event(s) and %d field(s) separating them; "
+               "prospective confirmation is Phase 2b and is gated"
+               % (counted, len(cands)))
+    else:
+        outcome = OUTCOME_CANDIDATE
+        why = ("%d counted host event(s) but no field separates them, so no "
+               "candidate is even available" % counted)
+
+    return {"outcome": outcome, "why": why, "counted_events": counted,
+            "attempts": n, "separating_fields": [c["field"] for c in cands],
+            "off_regime_runs": off,
+            "two_level_model_adequate": off == 0,
+            "identifier_validated_reachable": False}
+
+
 def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
     classified = collect(corpus=corpus)
     print("REGIME DIAGNOSTIC -- admissible %s runs only" % corpus, file=out)
@@ -662,6 +709,22 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
                           "of SOME field separating is %.0f%%"
                           % (c["runtime"], c["field"], a, b, 100 * fw),
                           file=out)
+    # Derived from the data, not asserted in prose.
+    verdict = declared_outcome(classified)
+    print("\nDECLARED OUTCOME (protocol section 4) -- %s" % verdict["outcome"],
+          file=out)
+    print("   %s" % verdict["why"], file=out)
+    if verdict["separating_fields"]:
+        print("   separating field(s): %s"
+              % ", ".join(verdict["separating_fields"]), file=out)
+    if not verdict["two_level_model_adequate"]:
+        print("   %d run(s) are not regime A or B, which additionally flags "
+              "the\n   two-level model as inadequate"
+              % verdict["off_regime_runs"], file=out)
+    print("   IDENTIFIER VALIDATED is unreachable from Phase 2a alone: it "
+          "needs\n   2b's prospective confirmation, which is separately "
+          "gated.", file=out)
+
     return classified, found, events
 
 

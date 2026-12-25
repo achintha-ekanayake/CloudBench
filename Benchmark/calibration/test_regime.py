@@ -646,6 +646,64 @@ class TheCoTenantBoundaryIsReportedAsPostHoc(unittest.TestCase):
                       "isolation condition")
 
 
+class TheOutcomeIsDerivedNotAsserted(unittest.TestCase):
+    """Protocol section 4's row must follow from the data, not from prose."""
+
+    def _rows(self, verdicts):
+        base = 1700000000
+        return {"go": [("%s-go-r%d" % (
+            __import__("datetime").datetime.utcfromtimestamp(base + i * 1800)
+            .strftime("%Y%m%dT%H%M%SZ"), i), 0.242262, v)
+            for i, v in enumerate(verdicts)]}
+
+    def test_too_few_transitions_is_not_established(self):
+        got = regime.declared_outcome(self._rows(["A", "A", "A"]))
+        self.assertEqual(got["outcome"], regime.OUTCOME_NOT_ESTABLISHED)
+        self.assertEqual(got["counted_events"], 0)
+        self.assertIn("fewer than", got["why"])
+
+    def test_identifier_validated_is_never_returned(self):
+        """It requires Phase 2b, which is gated. A function that could return
+        it would let 2a close a gate it cannot reach."""
+        for verdicts in (["A", "B", "A", "B", "A", "B", "A"],
+                         ["A", "A"], ["A", "B", "A"]):
+            got = regime.declared_outcome(self._rows(verdicts))
+            self.assertNotEqual(got["outcome"], "IDENTIFIER VALIDATED")
+            self.assertFalse(got["identifier_validated_reachable"])
+
+    def test_enough_transitions_without_a_separator_is_still_candidate_only(self):
+        got = regime.declared_outcome(
+            self._rows(["A", "B", "A", "B", "A", "B", "A"]))
+        self.assertGreaterEqual(got["counted_events"], 3)
+        self.assertEqual(got["outcome"], regime.OUTCOME_CANDIDATE)
+        self.assertEqual(got["separating_fields"], [],
+                         "no environment series in the fixture, so no field "
+                         "can separate")
+        self.assertIn("no field separates", got["why"])
+
+    def test_an_off_regime_run_flags_the_two_level_model(self):
+        clean = regime.declared_outcome(self._rows(["A", "A"]))
+        self.assertTrue(clean["two_level_model_adequate"])
+        dirty = regime.declared_outcome(self._rows(["A", "INTERMEDIATE"]))
+        self.assertFalse(dirty["two_level_model_adequate"])
+        self.assertEqual(dirty["off_regime_runs"], 1)
+
+    def test_the_attempt_count_can_be_overridden(self):
+        """Classified runs are the ADMISSIBLE ones; the budget counts every
+        attempt, including those excluded from analysis."""
+        got = regime.declared_outcome(self._rows(["A", "A"]), attempts=24)
+        self.assertEqual(got["attempts"], 24)
+        self.assertIn("24 attempt", got["why"])
+
+    def test_the_report_publishes_the_outcome(self):
+        import io
+        buf = io.StringIO()
+        regime.report(out=buf, corpus=records.CORPUS_DIAGNOSTIC)
+        txt = buf.getvalue()
+        self.assertIn("DECLARED OUTCOME", txt)
+        self.assertIn("unreachable from Phase 2a", txt)
+
+
 class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
     """O1. The twelve moving-block bootstrap intervals were withdrawn: with
     L=20 on a 15-sample segment the resampler returned the segment unchanged
