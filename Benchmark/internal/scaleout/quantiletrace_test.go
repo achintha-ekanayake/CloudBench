@@ -1,11 +1,13 @@
 package scaleout
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"cloudbench/internal/metricsmw"
 )
@@ -466,6 +468,106 @@ func TestAnUncomputedFractionIsNullNotZero(t *testing.T) {
 		}
 		if !strings.Contains(string(b), `"fraction":null`) {
 			t.Errorf("%s: expected a null fraction in %s", name, b)
+		}
+	}
+}
+
+// The trace must reach DISK, not merely exist in the derived struct. No test
+// drove Recorder.Tick for this until review finding I4; a live run was the
+// only evidence, which is not a regression test.
+func TestTheTraceReachesTheSampleFileThroughTick(t *testing.T) {
+	base := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": {
+			{At: base, ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+			{At: base.Add(10 * time.Second), ServedTotal: 200, CPUSeconds: 2,
+				Buckets: buckets(200)},
+		}}, nil)
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	rows := h.sampleRows(t)
+	var withTrace int
+	for _, r := range rows {
+		if r.P95Trace == nil {
+			continue
+		}
+		withTrace++
+		if r.P95Trace.Total <= 0 {
+			t.Errorf("a written trace carries total %v, want the window's own count",
+				r.P95Trace.Total)
+		}
+		if r.P95Trace.Value != r.P95LatencyMs {
+			t.Errorf("the written trace reports %v but the row reports %v -- "+
+				"the figure and its provenance must agree",
+				r.P95Trace.Value, r.P95LatencyMs)
+		}
+	}
+	if withTrace == 0 {
+		t.Fatalf("%d rows written, none carrying a trace -- the trace never "+
+			"reached the sample file", len(rows))
+	}
+}
+
+// I4: `derive` returns ok=false for a window with no derivable p95 while
+// still carrying that window's counts, and the caller read the trace only
+// inside `if ok`. So the windows whose counts EXPLAIN the absence were the
+// ones written without them.
+func TestAnUnderivableWindowStillRecordsItsCounts(t *testing.T) {
+	base := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	// Identical counts across the window: no observations in it, so the
+	// p95 is underivable and derive returns ok=false.
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": {
+			{At: base, ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+			{At: base.Add(10 * time.Second), ServedTotal: 100, CPUSeconds: 1,
+				Buckets: buckets(100)},
+		}}, nil)
+
+	for i := 0; i < 2; i++ {
+		if err := h.rec.Tick(context.Background()); err != nil {
+			t.Fatalf("Tick() = %v", err)
+		}
+	}
+
+	rows := h.sampleRows(t)
+	if len(rows) < 2 {
+		t.Fatalf("%d rows written, want at least 2", len(rows))
+	}
+	last := rows[len(rows)-1]
+	if last.P95LatencyMs >= 0 {
+		t.Fatalf("p95 = %v, want the underivable sentinel -- the fixture no "+
+			"longer exercises the branch", last.P95LatencyMs)
+	}
+	if last.P95Trace == nil {
+		t.Fatal("an underivable window was written with NO trace; its counts " +
+			"are exactly what explain why no figure could be derived")
+	}
+	if last.P95Trace.Method != QuantileUnderivable {
+		t.Errorf("method = %q, want %q", last.P95Trace.Method, QuantileUnderivable)
+	}
+}
+
+// The complement: a tick that never reached the trace computation at all
+// (no history to difference against) must not invent an empty one.
+func TestATickWithNoWindowCarriesNoTrace(t *testing.T) {
+	base := time.Date(2026, 12, 25, 16, 0, 0, 0, time.UTC)
+	h := newHarness(t, []PodState{warmPod("catalog-1", base.Add(-time.Minute))},
+		map[string][]Scrape{"catalog-1": {
+			{At: base, ServedTotal: 100, CPUSeconds: 1, Buckets: buckets(100)},
+		}}, nil)
+
+	if err := h.rec.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick() = %v", err)
+	}
+	for _, r := range h.sampleRows(t) {
+		if r.P95Trace != nil {
+			t.Errorf("the first tick has no window to difference against, so "+
+				"no trace was computed; got %+v", r.P95Trace)
 		}
 	}
 }

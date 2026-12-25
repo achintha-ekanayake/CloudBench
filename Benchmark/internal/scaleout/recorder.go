@@ -350,15 +350,23 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		}
 
 		derived, ok := r.derive(pod.Name, scrape)
+		// The trace rides on the recorded row, not the judged sample:
+		// warmjudge decides from the figure, not its provenance.
+		//
+		// Attached whenever one was COMPUTED, including on a window with no
+		// derivable p95 -- an underivable window is exactly the one whose
+		// counts explain why, and `derive` returns ok=false for it while
+		// still carrying them. Method is empty only when derive returned
+		// before computing a trace at all (no history, gap, restart).
+		if derived.P95Trace.Method != "" {
+			trace := derived.P95Trace
+			row.P95Trace = &trace
+		}
 		if ok {
 			row.ServedRate = derived.ServedRate
 			row.CPUCores = derived.CPUCores
 			row.ServedRatePerCPU = derived.ServedRatePerCPU
 			row.P95LatencyMs = derived.P95LatencyMs
-			// The trace rides on the recorded row, not the judged sample:
-			// warmjudge decides from the figure, not its provenance.
-			trace := derived.P95Trace
-			row.P95Trace = &trace
 			samples[pod.Name] = warmjudge.Sample{
 				P95LatencyMs:     derived.P95LatencyMs,
 				ServedRatePerCPU: derived.ServedRatePerCPU,
