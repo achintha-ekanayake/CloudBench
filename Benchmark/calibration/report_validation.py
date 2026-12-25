@@ -52,9 +52,15 @@ def collect():
         if rt not in clean:
             continue
         rec = records._run_record(run_id)
-        conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+        # ONE classifier, shared with run-validation-campaign.sh's resume
+        # counter, which read the conditions itself and read them the same
+        # wrong way round. records.run_corpus tests the MARKER before the
+        # CLASS: an instability run declares `validation-run` so that A7's
+        # exclusivity check has a class to accept, so testing the class first
+        # counts every injected run as a clean one.
+        corpus = records.run_corpus(rec)
 
-        if "validation-run" in conds:
+        if corpus == records.CORPUS_CLEAN:
             try:
                 v = accept_run.judge(run_id)
             except Exception:
@@ -64,14 +70,20 @@ def collect():
                 clean[rt]["invalid"] += 1
             elif v.get("joint_gate_pass"):
                 clean[rt]["passing"] += 1
-            else:
+            # The plan declares early termination on the FIRST rejection, so
+            # the first is what the report must name. Assigning
+            # unconditionally let the LAST rejection in sort order win, which
+            # attributed java's and node's clean-arm rejections to instability
+            # runs recorded hours later.
+            elif clean[rt]["rejected_by"] is None:
                 clean[rt]["rejected_by"] = run_id
-        elif "instability-case" in conds:
+        elif corpus == records.CORPUS_INSTABILITY:
             try:
-                ladder[rt].append(classify_instability.classify(run_id))
+                c = classify_instability.classify(run_id)
             except Exception as exc:
-                ladder[rt].append({"run_id": run_id, "verdict": "UNREADABLE",
-                                   "disposition": str(exc)})
+                c = {"run_id": run_id, "verdict": "UNREADABLE",
+                     "disposition": str(exc)}
+            ladder[rt].append(c)
     return target, clean, ladder
 
 
@@ -82,8 +94,15 @@ def main(argv=None):
     target, clean, ladder = collect()
 
     if args.json:
+        retained = {rt: len(v) for rt, v in ladder.items()}
+        counted = {rt: sum(1 for c in v
+                           if c["verdict"] in classify_instability.USABLE_VERDICTS)
+                   for rt, v in ladder.items()}
         print(json.dumps({"target": target, "clean": clean,
-                          "instability": ladder}, indent=2, sort_keys=True))
+                          "instability": ladder,
+                          "instability_retained": retained,
+                          "instability_counted": counted},
+                         indent=2, sort_keys=True))
         return 0
 
     print("CLEAN ARM -- target %d admissible both-gates-passing runs per "
@@ -107,10 +126,32 @@ def main(argv=None):
         print("%-8s %8d %8d %9d  %s"
               % (rt, c["passing"], c["invalid"], c["in_flight"], state))
 
-    total = sum(len(v) for v in ladder.values())
+    # Three different numbers, and conflating any two of them misreports the
+    # arm: every attempt is RETAINED on disk (nothing is deleted), only some
+    # attempts produced a scientifically usable verdict, and only those COUNT
+    # toward the schedule. 56 instability attempts are retained; 32 count.
+    attempts = sum(len(v) for v in ladder.values())
+    counted = {rt: [c for c in ladder[rt]
+                    if c["verdict"] in classify_instability.USABLE_VERDICTS]
+               for rt in validation_plan.RUNTIMES}
+    n_counted = sum(len(v) for v in counted.values())
     print()
-    print("INSTABILITY LADDER -- %d classified run(s)" % total)
-    if total:
+    print("INSTABILITY LADDER -- %d attempt(s) retained, %d counted"
+          % (attempts, n_counted))
+    print("  retained = every attempt on disk, nothing deleted")
+    print("  counted  = attempts whose verdict is scientifically usable (%s)"
+          % ", ".join(classify_instability.USABLE_VERDICTS))
+    if attempts:
+        print("%-8s %6s %7s  %s" % ("runtime", "retain", "counted",
+                                    "verdicts"))
+        for rt in validation_plan.RUNTIMES:
+            tally = {}
+            for c in ladder[rt]:
+                tally[c["verdict"]] = tally.get(c["verdict"], 0) + 1
+            print("%-8s %6d %7d  %s"
+                  % (rt, len(ladder[rt]), len(counted[rt]),
+                     ", ".join("%s=%d" % kv for kv in sorted(tally.items()))))
+        print()
         print("%-8s %-28s %-24s %s" % ("runtime", "run", "verdict", "detail"))
         for rt in validation_plan.RUNTIMES:
             for c in ladder[rt]:

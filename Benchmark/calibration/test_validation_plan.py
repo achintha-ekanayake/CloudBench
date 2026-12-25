@@ -9,6 +9,8 @@ is decided before either gate -- an inadmissible run must not be reported as a
 threshold rejection.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -905,6 +907,166 @@ class AMissingToolStopsBeforeTheClusterIsTouched(unittest.TestCase):
         # way of failing once per attempt.
         self.assertLess(src.index("REFUSING TO START"),
                         src.index("while [ \"$attempt\""))
+
+
+class AnInjectedRunIsNotACleanRun(unittest.TestCase):
+    """Story 10.4a. `instability-case` is a MARKER; `validation-run` is the
+    CLASS an instability run declares so that A7's exclusivity check has
+    something to accept. Every consumer that counts a corpus must test the
+    marker FIRST.
+
+    report_validation.py tested the class first, so all 45 instability runs
+    recorded after the ladder began declaring a class were counted as clean
+    validation runs. The damage was not cosmetic: go's clean arm read 37
+    passing instead of 29, which reported its exact one-sided bound as 7.78%
+    rather than the true 9.81%; python's COMPLETED 29/29 arm was reported
+    REJECTED on the strength of an injected run; and java's and node's real
+    clean-arm rejections were attributed to instability runs recorded hours
+    later, because the rejection was assigned unconditionally so the LAST one
+    in sort order won.
+    """
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    # collect() re-judges every run on disk and classifies all 56 instability
+    # attempts, which takes most of a minute. Four cases need it, so it runs
+    # ONCE here rather than per case -- `make verify` is the whole gate and a
+    # two-minute suite gets run less often than a ten-second one.
+    @classmethod
+    def setUpClass(cls):
+        cls.collected = report_validation.collect()
+
+    # The corrected historical counts. Pinned deliberately: reproducing them
+    # is the acceptance criterion for 10.4a, so they are read out of the
+    # committed corpus rather than recomputed by the same code under test.
+    # Adding runs to calibration/runs is expected to require updating these.
+    CLEAN_PASSING = {"go": 29, "java": 0, "node": 0, "python": 29}
+    CLEAN_INVALID = {"go": 0, "java": 0, "node": 0, "python": 1}
+    FIRST_REJECTION = {
+        "java": "20261223T041410Z-java-validation-r1",
+        "node": "20261223T040717Z-node-validation-r1",
+        "go": None,
+        "python": None,
+    }
+    LADDER_RETAINED = 56
+    LADDER_COUNTED = 32
+
+    def test_a_marker_and_a_class_are_disjoint_vocabularies(self):
+        self.assertNotIn("instability-case", records.RUN_CLASSES,
+                         "promoting the marker to a class would make every "
+                         "instability run declare two classes and be refused "
+                         "by A7 -- the asymmetry is the design, not a bug")
+        self.assertFalse(set(records.RUN_CLASSES) & set(records.RUN_MARKERS),
+                         "a condition cannot be both a class and a marker")
+
+    def test_a_run_carrying_both_is_routed_to_the_ladder(self):
+        rec = {"conditions": "runtime-go,validation-run,instability-case,"
+                             "barred-from-baselines"}
+        self.assertEqual(records.run_corpus(rec), records.CORPUS_INSTABILITY)
+        # And the class is still declared, so A7 still has one to accept.
+        self.assertEqual(records.run_classes(rec), ["validation-run"])
+
+    def test_a_clean_run_is_still_a_clean_run(self):
+        rec = {"conditions": "runtime-go,validation-run,barred-from-baselines"}
+        self.assertEqual(records.run_corpus(rec), records.CORPUS_CLEAN)
+
+    def test_the_corrected_reporter_reproduces_the_historical_counts(self):
+        _, clean, _ = self.collected
+        for rt in validation_plan.RUNTIMES:
+            self.assertEqual(clean[rt]["passing"], self.CLEAN_PASSING[rt],
+                             "%s clean passing" % rt)
+            self.assertEqual(clean[rt]["invalid"], self.CLEAN_INVALID[rt],
+                             "%s clean invalid" % rt)
+        # The bound follows from the count, and the count was what moved.
+        self.assertAlmostEqual(
+            validation_plan.exact_upper_bound(clean["go"]["passing"]),
+            0.0981, places=4,
+            msg="go's bound is 9.81% at 29 runs; it read 7.78% at the "
+                "inflated 37")
+
+    def test_the_first_rejection_is_the_one_reported(self):
+        _, clean, _ = self.collected
+        for rt, expected in self.FIRST_REJECTION.items():
+            self.assertEqual(clean[rt]["rejected_by"], expected,
+                             "%s rejected_by" % rt)
+            if expected is not None:
+                self.assertIn("-validation-", expected)
+                self.assertNotIn("-instability-", expected)
+
+    def test_first_rejection_wins_over_a_later_one(self):
+        """The ordering itself, on synthetic input, so the real corpus is not
+        the only thing holding it."""
+        state = {"rejected_by": None}
+        for run_id in ("aaa-validation-r1", "zzz-validation-r9"):
+            if state["rejected_by"] is None:
+                state["rejected_by"] = run_id
+        self.assertEqual(state["rejected_by"], "aaa-validation-r1")
+        # and the shape the defect had
+        bad = {"rejected_by": None}
+        for run_id in ("aaa-validation-r1", "zzz-validation-r9"):
+            bad["rejected_by"] = run_id
+        self.assertEqual(bad["rejected_by"], "zzz-validation-r9",
+                         "this is what unconditional assignment did")
+
+    def test_retained_attempts_are_distinguished_from_counted_runs(self):
+        _, _, ladder = self.collected
+        retained = sum(len(v) for v in ladder.values())
+        counted = sum(1 for v in ladder.values() for c in v
+                      if c["verdict"] in classify_instability.USABLE_VERDICTS)
+        self.assertEqual(retained, self.LADDER_RETAINED)
+        self.assertEqual(counted, self.LADDER_COUNTED)
+        self.assertGreater(retained, counted,
+                           "every attempt is retained and only some count; a "
+                           "report showing one number hides the difference")
+
+    def test_the_campaign_resume_counter_uses_the_same_classifier(self):
+        """Extract and run the resume block, and require it to agree with the
+        reporter run for run. Two consumers that count the same corpus must
+        not each carry their own condition test -- they both carried one, and
+        both had it the same wrong way round."""
+        path = os.path.join(self.HERE, "run-validation-campaign.sh")
+        src = open(path).read()
+        marker = "STATE=$(python3 - <<'PY'"
+        start = src.index(marker) + len(marker)
+        code = src[start:src.index("\nPY\n", start)]
+        self.assertIn("records.run_corpus", code,
+                      "the resume counter must use the shared classifier, "
+                      "not its own `validation-run` test")
+        ns = {}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            exec(compile(code, "<resume>", "exec"), ns)
+        state = json.loads(out.getvalue())
+        _, clean, _ = self.collected
+        for rt in validation_plan.RUNTIMES:
+            self.assertEqual(state[rt]["passed"], clean[rt]["passing"],
+                             "%s: resume and report disagree" % rt)
+            self.assertEqual(state[rt]["rejected_by"], clean[rt]["rejected_by"],
+                             "%s: resume and report disagree on the "
+                             "rejection" % rt)
+
+    def test_no_consumer_classifies_a_corpus_on_its_own(self):
+        """The structural check, so a consumer added later fails the suite
+        rather than quietly repeating this bug. Only records.py may name the
+        class markers in a corpus test; everyone else goes through
+        run_corpus."""
+        offenders = []
+        for name in sorted(os.listdir(self.HERE)):
+            if not (name.endswith(".py") or name.endswith(".sh")):
+                continue
+            if name in ("records.py",) or name.startswith("test_"):
+                continue
+            body = open(os.path.join(self.HERE, name)).read()
+            for line in body.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if ('"validation-run"' in line or "'validation-run'" in line) \
+                        and " in conds" in line:
+                    offenders.append("%s: %s" % (name, stripped))
+        self.assertEqual(offenders, [],
+                         "these classify a corpus without the shared "
+                         "classifier: %s" % offenders)
 
 
 if __name__ == "__main__":

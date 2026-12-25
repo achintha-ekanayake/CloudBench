@@ -121,6 +121,14 @@ development_status:
   10-2-reassess-the-committed-records-against-the-new-resolution: done
   10-3-ratify-and-record-the-reference-load: done
   10-4-the-latency-baseline-at-the-reference-load: in-progress
+  # Split by sprint-change-proposal-2026-12-24.md, approved 2026-12-25. The
+  # staged prerequisites the instability ladder needs before any band may be
+  # registered; 10-4 itself stays in-progress until 10-4e reports.
+  10-4a-correct-run-class-classification-and-audit-consumers: done
+  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: backlog
+  10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
+  10-4d-calibration-sweep-and-rung-separation-evidence: backlog
+  10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: backlog
   10-7-the-replica-ceiling-on-one-machine: backlog

@@ -85,8 +85,12 @@ for run_id in sorted(os.listdir(records.RUNS)):
         rec = records._run_record(run_id)
     except Exception:
         continue
-    conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
-    if "validation-run" not in conds:
+    # ONE classifier, the same records.run_corpus the reporter uses. This
+    # read the conditions itself and tested `validation-run` without
+    # excluding `instability-case`, so a resumed clean campaign would have
+    # counted injected runs toward its 29 and could have been stopped by one.
+    # Latent only because the clean arm finished before the ladder ran.
+    if records.run_corpus(rec) != records.CORPUS_CLEAN:
         continue
     try:
         rt = records.run_runtime(run_id)
@@ -103,7 +107,10 @@ for run_id in sorted(os.listdir(records.RUNS)):
         out[rt]["invalid"] += 1
     elif v.get("joint_gate_pass"):
         out[rt]["passed"] += 1
-    else:
+    # Early termination is declared on the FIRST rejection, so the first is
+    # the one that must survive a resume. Assigning unconditionally let the
+    # last rejection in sort order win.
+    elif out[rt]["rejected_by"] is None:
         out[rt]["rejected_by"] = run_id
 print(json.dumps(out))
 PY

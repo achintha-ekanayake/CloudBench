@@ -1698,11 +1698,75 @@ def _run_record(run_id):
 
 RUN_CLASSES = ("tuning-run", "validation-run", "baseline-run")
 
+# Markers that are NOT run classes. A marker says what was done TO a run; a
+# class says what the run is FOR, and A7 makes the classes mutually
+# exclusive. `instability-case` is deliberately a marker: an instability run
+# declares `validation-run` as its class precisely so that A7's exclusivity
+# check has something to accept -- the eleven runs recorded before that was
+# added declare no class at all and are refused as
+# "exactly one run class declared: none".
+#
+# Keeping the two apart is load-bearing, and getting it wrong is not
+# hypothetical. report_validation.py tested the CLASS before the MARKER, so
+# all 45 instability runs recorded after the fix were counted as clean
+# validation runs: go's clean arm read 37 passing instead of 29 and its exact
+# one-sided bound was reported as 7.78% rather than 9.81%, while python's
+# completed 29/29 arm was reported REJECTED on the strength of an injected
+# run. validation_plan.py already declared instability cases "barred from
+# band fitting, from the validation statistics and from every published
+# baseline alike" -- the implementation simply did not honour it.
+RUN_MARKERS = ("instability-case",)
+
 
 def run_classes(rec):
     """The mutually exclusive class markers a run's OWN record declares."""
     conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
     return [c for c in RUN_CLASSES if c in conds]
+
+
+def run_markers(rec):
+    """The non-class markers a run's OWN record declares.
+
+    Disjoint from run_classes by construction: see RUN_MARKERS.
+    """
+    conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
+    return [c for c in RUN_MARKERS if c in conds]
+
+
+# The corpus a run belongs to, as every consumer that counts runs must agree
+# on it. Returned as a string rather than left to each caller's own `in
+# conds` test, because two callers wrote that test independently and both
+# wrote it the same wrong way round (report_validation.py and
+# run-validation-campaign.sh's resume counter).
+CORPUS_CLEAN = "clean"               # feeds the clean-arm statistics
+CORPUS_INSTABILITY = "instability"   # feeds the ladder, barred from the above
+CORPUS_TUNING = "tuning"             # fits the band, barred from baselines
+CORPUS_BASELINE = "baseline"         # a published baseline
+CORPUS_UNCLASSED = "unclassed"       # declares no class: inadmissible anyway
+CORPUS_OTHER = "other"
+
+
+def run_corpus(rec):
+    """Which corpus a run belongs to, from its own declared conditions.
+
+    THE MARKER IS TESTED BEFORE THE CLASS. An instability run declares both
+    `instability-case` and `validation-run`; it belongs to the ladder and is
+    barred from the validation statistics, so the marker decides. A consumer
+    that tests `validation-run` first silently counts injected runs as clean
+    ones -- see RUN_MARKERS for what that cost.
+    """
+    markers = run_markers(rec)
+    if "instability-case" in markers:
+        return CORPUS_INSTABILITY
+    declared = run_classes(rec)
+    if not declared:
+        return CORPUS_UNCLASSED
+    if len(declared) > 1:
+        # _run_record_check refuses this; classify it rather than guess.
+        return CORPUS_OTHER
+    return {"validation-run": CORPUS_CLEAN,
+            "tuning-run": CORPUS_TUNING,
+            "baseline-run": CORPUS_BASELINE}[declared[0]]
 
 
 def _run_record_check(run_id, ratified, rec=None):
