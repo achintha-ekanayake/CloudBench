@@ -237,7 +237,12 @@ LADDER_TAG="$(printf '%s' "${WARM_LADDER:-none}" | tr ',' '+')"
 # (its own --conditions doc says so). image-cached is true by construction:
 # every image is loaded into the node before the first run and never
 # pulled during one.
-CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE,liveness-initial-${LIVENESS_DELAY}s,liveness-failures-$LIVENESS_FAILURES,warm-ladder-${LADDER_TAG}@${LADDER_STEP}s"
+# `env-sampler-5s` is a CONDITION, not a note. The sampler runs on the
+# measured host for the whole recording, so a run that carries it was not
+# taken under the same conditions as the 32 runs recorded before Story 10.4b
+# -- and records.py's validity path compares condition sets. Without the tag
+# the two populations compare as identical when they are not.
+CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE,liveness-initial-${LIVENESS_DELAY}s,liveness-failures-$LIVENESS_FAILURES,warm-ladder-${LADDER_TAG}@${LADDER_STEP}s,env-sampler-5s"
 [ -n "$EXTRA_CONDITIONS" ] && CONDITIONS="$CONDITIONS,$EXTRA_CONDITIONS"
 
 api() { # api <method> <path> [body]
@@ -402,7 +407,10 @@ RECORDER_ARGS=(
 ENV_SERIES="$OUT/environment-series.jsonl"
 env_sampler() {
     local uid cg="" started
-    uid="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE"            -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null | tr -- '-' '_')"
+    uid="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
+        --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.metadata.uid}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {print $2; exit}' | tr -- '-' '_')"
     if [ -n "$uid" ]; then
         # The pod's cgroup, under the kind node container's scope. Resolved
         # once; a restarted pod gets a new UID, which the restart counts
@@ -416,8 +424,8 @@ env_sampler() {
         now="$(date +%s)"
         # Split on '=': the fields are `avg10=0.14`, `total=142763923`, and
         # printing them whole is not JSON.
-        psi_cpu="$(awk '/^some/{split($2,a,"=");split($5,b,"=");print a[2]" "b[2]}' /proc/pressure/cpu 2>/dev/null | head -1)"
-        psi_io="$(awk '/^some/{split($5,b,"=");print b[2]}' /proc/pressure/io 2>/dev/null | head -1)"
+        psi_cpu="$(awk '/^some/{split($2,a,"=");split($5,b,"=");print a[2]" "b[2];exit}' /proc/pressure/cpu 2>/dev/null)"
+        psi_io="$(awk '/^some/{split($5,b,"=");print b[2];exit}' /proc/pressure/io 2>/dev/null)"
         # Split here, not in the printf: `${x:+...}` expands to the EMPTY
         # STRING when x is unset, which emits `"psi_cpu_some_avg10":,` -- not
         # JSON. Every line of the series is lost on a host with no PSI.
@@ -430,10 +438,12 @@ env_sampler() {
         temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
         per=""; thr=""; thrus=""; use=""
         if [ -n "$cg" ] && [ -f "$cg/cpu.stat" ]; then
-            per="$(awk '/^nr_periods/{print $2}' "$cg/cpu.stat")"
-            thr="$(awk '/^nr_throttled/{print $2}' "$cg/cpu.stat")"
-            thrus="$(awk '/^throttled_usec/{print $2}' "$cg/cpu.stat")"
-            use="$(awk '/^usage_usec/{print $2}' "$cg/cpu.stat")"
+            # One awk, not four: the sampler's own footprint is part of the
+            # measured condition.
+            read -r per thr thrus use <<<"$(awk '
+                /^nr_periods/{a=$2} /^nr_throttled/{b=$2}
+                /^throttled_usec/{c=$2} /^usage_usec/{d=$2}
+                END{print a" "b" "c" "d}' "$cg/cpu.stat")"
         fi
         printf '{"t":%s,"ts":"%s","loadavg1":%s,"psi_cpu_some_avg10":%s,"psi_cpu_some_total":%s,"psi_io_some_total":%s,"cpu_khz":%s,"thermal_mc":%s,"pod_nr_periods":%s,"pod_nr_throttled":%s,"pod_throttled_usec":%s,"pod_usage_usec":%s,"pod_cgroup":%s}\n' \
             "$(( now - started ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

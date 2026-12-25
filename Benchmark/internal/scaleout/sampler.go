@@ -391,8 +391,11 @@ type QuantileTrace struct {
 	// Fraction is how far across [LowerBoundS, UpperBoundS] the quantile
 	// fell. The number that moves when interpolation amplifies a small
 	// real change.
-	Fraction float64 `json:"fraction"`
-	Method   string  `json:"method"`
+	// A pointer for the same reason the bounds are: only the interpolated
+	// branch computes a fraction, and `0` would be indistinguishable from a
+	// measured fraction of zero.
+	Fraction *float64 `json:"fraction"`
+	Method   string   `json:"method"`
 }
 
 // bucketKey renders an upper bound as whole microseconds, or "+Inf". A
@@ -427,6 +430,21 @@ func bucketKey(upper float64) string {
 // Thin wrapper over quantileTraceFromBucketDeltas.
 func quantileFromBucketDeltas(earlier, later map[float64]float64, q float64) float64 {
 	return quantileTraceFromBucketDeltas(earlier, later, q).Value
+}
+
+// finiteTrace refuses to publish a non-finite figure. The bound fields are
+// pointers, but Value is computed FROM a bound, so a NaN or -Inf boundary
+// still produced a NaN p95 that aborted the encode. A boundary list this
+// broken is not a measurement: report the window underivable and keep the
+// counts, which are still evidence.
+func finiteTrace(out QuantileTrace, counts map[string]float64) QuantileTrace {
+	badFrac := out.Fraction != nil &&
+		(math.IsInf(*out.Fraction, 0) || math.IsNaN(*out.Fraction))
+	if math.IsInf(out.Value, 0) || math.IsNaN(out.Value) || badFrac {
+		return QuantileTrace{Value: -1, Method: QuantileUnderivable,
+			Buckets: counts, Total: out.Total, Target: out.Target}
+	}
+	return out
 }
 
 // quantileTraceFromBucketDeltas is the same computation, reporting its
@@ -481,20 +499,20 @@ func quantileTraceFromBucketDeltas(earlier, later map[float64]float64, q float64
 		// the best available answer rather than an infinite latency.
 		if math.IsInf(b.upper, 1) {
 			out.Value, out.Method = prevUpper*1000, QuantileLastFiniteBound
-			return out
+			return finiteTrace(out, counts)
 		}
 		// Linear interpolation, as histogram_quantile does: the bucket is
 		// assumed uniformly filled. That assumption is the amplification
 		// mechanism 10.4b investigates; recorded, not relied upon.
 		if span := b.count - prevCount; span > 0 {
 			frac := (target - prevCount) / span
-			out.Fraction = frac
+			out.Fraction = &frac
 			out.Value = (prevUpper + (b.upper-prevUpper)*frac) * 1000
 			out.Method = QuantileInterpolated
-			return out
+			return finiteTrace(out, counts)
 		}
 		out.Value, out.Method = b.upper*1000, QuantileBucketUpper
-		return out
+		return finiteTrace(out, counts)
 	}
 	// Unreachable while the last bucket's count is the total, kept as
 	// defence. An infinite bound here is NOT an infinite latency: report
@@ -504,9 +522,9 @@ func quantileTraceFromBucketDeltas(earlier, later map[float64]float64, q float64
 		none.Buckets = counts
 		none.Total = total
 		none.Target = target
-		return none
+		return finiteTrace(none, counts)
 	}
 	out.LowerBoundS, out.UpperBoundS = finiteBound(last), finiteBound(last)
 	out.Value, out.Method = last*1000, QuantileBucketUpper
-	return out
+	return finiteTrace(out, counts)
 }

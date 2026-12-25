@@ -167,15 +167,63 @@ def separates(groups, field):
         if not vals:
             return {"field": field, "separates": False, "why": "no values"}
         ranges[regime] = (min(vals), max(vals), len(vals))
-    if len(ranges) < 2:
-        return {"field": field, "separates": False, "why": "one regime only"}
-    (ra, rb) = [ranges[k] for k in sorted(ranges)][:2]
+    # Only A against B. Taking the first two sorted keys silently compared A
+    # against AMBIGUOUS once a third group existed -- 'A' < 'B' < 'U' -- and
+    # reported two fully overlapping regimes as separated. That is the very
+    # false positive this function exists to prevent.
+    if REGIME_A not in ranges or REGIME_B not in ranges:
+        return {"field": field, "separates": False, "ranges": ranges,
+                "why": "needs both A and B; have %s" % sorted(ranges)}
+    extra = sorted(set(ranges) - {REGIME_A, REGIME_B})
+    ra, rb = ranges[REGIME_A], ranges[REGIME_B]
     overlap = not (ra[1] < rb[0] or rb[1] < ra[0])
     contained = (ra[0] >= rb[0] and ra[1] <= rb[1]) or \
                 (rb[0] >= ra[0] and rb[1] <= ra[1])
     return {"field": field, "separates": not overlap, "ranges": ranges,
+            "ignored_groups": extra,
             "why": ("contained" if contained else
                     "overlapping" if overlap else "disjoint")}
+
+
+# The Phase 1 series fields a candidate predictor could come from. Counters
+# are read as a per-run RATE: a monotonic total is meaningless as a level.
+ENV_LEVEL_FIELDS = ("loadavg1", "psi_cpu_some_avg10", "cpu_khz", "thermal_mc")
+ENV_RATE_FIELDS = ("psi_cpu_some_total", "psi_io_some_total",
+                   "pod_throttled_usec", "pod_nr_throttled", "pod_usage_usec")
+
+
+def env_summary(run_id):
+    """One number per field for a run: a mean for a level, a per-second rate
+    for a counter. Returns {} for a run recorded before Phase 1."""
+    rows = environment_series(run_id)
+    if len(rows) < 2:
+        return {}
+    out = {}
+    for f in ENV_LEVEL_FIELDS:
+        vals = [r[f] for r in rows if isinstance(r.get(f), (int, float))]
+        if vals:
+            out[f] = statistics.fmean(vals)
+    span = rows[-1].get("t", 0) - rows[0].get("t", 0)
+    for f in ENV_RATE_FIELDS:
+        a, b = rows[0].get(f), rows[-1].get(f)
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and span > 0:
+            out[f] = (b - a) / span
+    return out
+
+
+def candidate_predictors(classified):
+    """Every Phase 1 field tested for numeric separation of A from B.
+
+    A field that separates is a CANDIDATE PREDICTOR and nothing more:
+    promotion to a regime identifier needs prospective validation on runs it
+    was not derived from, which is Phase 2b.
+    """
+    groups = {}
+    for rows in classified.values():
+        for rid, _, reg in rows:
+            for f, v in env_summary(rid).items():
+                groups.setdefault(f, {}).setdefault(reg, []).append(v)
+    return [separates(g, f) for f, g in sorted(groups.items())]
 
 
 def collect(runtimes=("go", "python"), corpus=records.CORPUS_CLEAN):
@@ -209,10 +257,10 @@ def recompute_levels(runtime):
             "n_A": len(a), "n_B": len(b)}
 
 
-def report(out=sys.stdout):
-    classified = collect()
-    print("REGIME DIAGNOSTIC -- admissible clean runs only", file=out)
-    dropped = [r for r in records.admissible_runs_report(records.CORPUS_CLEAN)
+def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
+    classified = collect(corpus=corpus)
+    print("REGIME DIAGNOSTIC -- admissible %s runs only" % corpus, file=out)
+    dropped = [r for r in records.admissible_runs_report(corpus)
                if not r["kept"]]
     print("  %d run(s) excluded as inadmissible: %s"
           % (len(dropped), ", ".join(d["run_id"] for d in dropped) or "none"),
@@ -242,6 +290,30 @@ def report(out=sys.stdout):
               % (t["runtime"], t["from"], t["to"], t["host_event"],
                  "counted" if t["counted"] else "not counted",
                  t["bracket"][0], t["bracket"][1]), file=out)
+
+    # Published, not merely computed. A field found here is a CANDIDATE and
+    # the report must not let it read as an identifier.
+    cands = candidate_predictors(classified)
+    if not cands:
+        print("\nCANDIDATE PREDICTORS -- no run carries an environment series",
+              file=out)
+        print("   (the series starts with Story 10.4b Phase 1)", file=out)
+    else:
+        sep = [c for c in cands if c["separates"]]
+        print("\nCANDIDATE PREDICTORS -- %d field(s), %d separating A from B"
+              % (len(cands), len(sep)), file=out)
+        for c in cands:
+            print("   %-22s %-12s %s"
+                  % (c["field"], "SEPARATES" if c["separates"] else "no",
+                     c.get("why", "")), file=out)
+            for reg, (lo, hi, n) in sorted(c.get("ranges", {}).items()):
+                print("        %-9s n=%-3d [%g, %g]" % (reg, n, lo, hi), file=out)
+        if sep:
+            print("   NOTE: a separating field is a CANDIDATE PREDICTOR.",
+                  file=out)
+            print("   Promotion needs prospective validation on runs it was",
+                  file=out)
+            print("   not derived from (Phase 2b, separately gated).", file=out)
     return classified, found, events
 
 
@@ -251,7 +323,9 @@ def main(argv=None):
         for rt in ("go", "python"):
             print(rt, recompute_levels(rt))
         return 0
-    report()
+    corpus = (records.CORPUS_DIAGNOSTIC if "--diagnostic" in argv
+              else records.CORPUS_CLEAN)
+    report(corpus=corpus)
     return 0
 
 

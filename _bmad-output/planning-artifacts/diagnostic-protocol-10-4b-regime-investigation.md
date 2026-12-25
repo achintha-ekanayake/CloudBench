@@ -327,6 +327,62 @@ clean corpus and the selector cache was keyed on the runs path alone, so the
 stopping rule could neither see the campaign's own runs nor notice new ones.
 Both were found by exercising the campaign before launching it.
 
+## 3.7 An independent review, and what it changed
+
+An adversarial review of the Phase 1 work was run before the campaign and
+found defects in both the code and, more importantly, **in the tests that were
+said to cover it**. Confirmed and fixed:
+
+| finding | what was wrong |
+|---|---|
+| `separates()` false positive | it compared the first two groups in sort order, so once an AMBIGUOUS run existed it compared **A against AMBIGUOUS** and reported two *fully overlapping* regimes as separated — the exact false positive the function exists to prevent, and it would have fired as soon as the classifier did its job |
+| candidates computed, never published | `separates()` and `environment_series()` had no caller in `report()`. The 5-second series Phase 1 was built to collect **had no analysis path into the report at all** — the repository's own "computing a value is not publishing it" pitfall |
+| `report()` read only the clean corpus | the campaign's final report would have printed the 58 historical runs and **not one of its own 24** |
+| non-finite values beyond the bounds | `finiteBound` covered the bound fields, but `Value` is computed *from* a bound, so a NaN boundary still produced a NaN p95 that aborted the encode. Now a single exit guard covers every return path |
+| `Fraction` published as `0` | only the interpolated branch computes one; the others published a zero indistinguishable from a measured zero. Now a pointer, like the bounds |
+| the sampler was an undeclared condition | it runs on the measured host for the whole recording, yet a sampled run declared the **same condition set** as the 32 runs recorded before it — and `records.py` compares condition sets, so the two populations compared as identical when they are not. Runs now declare `env-sampler-5s`, and a test asserts no committed run already carries it |
+| the sampler's pod query was unfiltered | `items[0]` rather than the image-and-phase filter every other `kubectl` read here uses. Right after a rollout it could resolve a Terminating pod and silently null the whole `pod_*` series |
+| runs in flight read as unreadable | so running the diagnostic mid-campaign understated its own attempt count |
+
+**Three of my own tests asserted nothing**, which matters more than the code
+defects because each was cited as evidence:
+
+- `TestCumulativeCountsCannotRecoverTheWithinBucketShape` compared one
+  expression **with itself**. The Phase 1 commit message claimed the
+  limitation was "asserted rather than only documented". It was not. It now
+  is: two raw populations differing only *within* (0.1, 0.25] ms produce an
+  identical trace (0.246907 ms) over true p95s of **0.102 ms and 0.249 ms** —
+  a 2.4× real difference the counts cannot see.
+- `TestTheTraceDoesNotChangeTheFigure` asserted `f(x) == f(x)`, since the
+  wrapper *is* the trace's value. Replaced by a golden window with an
+  independently computed expected figure.
+- `test_brackets_that_do_not_overlap_are_separate_events` used a
+  single-runtime fixture, so it short-circuited on the runtime check and
+  **never reached the bracket comparison it was named for**. The cross-runtime
+  overlapping and non-overlapping cases are now both covered.
+
+Also recorded rather than fixed: two of the four `Method` constants
+(`bucket-upper`, and the loop fall-through) are **unreachable** from any
+exposition — the loop runs only when the span is positive, so interpolation
+always wins. They are kept as defence and the suite now says so instead of
+pretending to cover them.
+
+### 3.8 A registration gap this story cannot close
+
+`regime-diagnostic` is **not** in any registered declaration.
+`validation_plan.py`'s `separation_of_run_classes` (hash `b080e05fda96`) still
+names only `instability-case` as barred from the clean statistics, the band fit
+and every published baseline. The bar that keeps 24 Phase 2a runs out of those
+places lives only in `records.py`'s marker tuple.
+
+This is inconsistent with the epic's declare → register → generate pattern, and
+it is deliberate: adding the marker to the registered plan **moves the plan
+hash**, which is frozen for the duration of this story. A reader of the
+registered plan today concludes only instability cases are barred. Closing it
+means re-registering the plan, which is a researcher decision, not a defect to
+fix quietly — **carried as an open item for 10.4d**, which already has to add
+the `calibration-run` class and will have to move that hash anyway.
+
 ## 4. Outcomes — all are publishable, and two block the ladder
 
 | outcome | condition | consequence |

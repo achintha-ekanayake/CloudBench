@@ -984,6 +984,25 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
             msg="go's bound is 9.81% at 29 runs; it read 7.78% at the "
                 "inflated 37")
 
+    def test_the_reporter_and_the_shared_selector_agree(self):
+        """report_validation judges separately on purpose -- it needs the
+        GATE verdict, not admissibility alone -- so the two are not
+        redundant. But nothing held them to AGREEING, and they already
+        differed on how a judge exception is treated. Passing must be a
+        subset of admissible."""
+        import records
+        _, clean, _ = self.collected
+        admissible = records.admissible_runs(records.CORPUS_CLEAN)
+        for rt in ("go", "java", "node", "python"):
+            n_pass = clean[rt]["passing"]
+            if isinstance(n_pass, list):
+                n_pass = len(n_pass)
+            n_adm = len(admissible.get(rt, []))
+            self.assertLessEqual(
+                n_pass, n_adm,
+                "%s: %d reported passing but only %d admissible -- passing "
+                "is a strict subset of admissible" % (rt, n_pass, n_adm))
+
     def test_the_first_rejection_is_the_one_reported(self):
         _, clean, _ = self.collected
         for rt, expected in self.FIRST_REJECTION.items():
@@ -1154,6 +1173,55 @@ class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
         self.assertIn("ENV_SAMPLER_PID", body,
                       "and must also stop the sampler, since it cannot have "
                       "a trap of its own")
+
+    def test_a_sampled_run_declares_that_it_was_sampled(self):
+        """The sampler runs on the measured host for the whole recording, so
+        a sampled run is NOT under the same conditions as the 32 recorded
+        before it -- and records.py compares condition sets. Without a tag
+        the two populations compare as identical when they are not."""
+        src = self.harness()
+        line = [l for l in src.split("\n") if l.startswith("CONDITIONS=")]
+        self.assertEqual(len(line), 1, "one CONDITIONS assignment expected")
+        self.assertIn("env-sampler-5s", line[0],
+                      "a run carrying the sampler must declare it")
+        # And it must PARTITION the corpus: every run recorded before Story
+        # 10.4b (2026-12-25) predates the sampler and must not carry it, or
+        # the tag distinguishes nothing. Runs from 10.4b onward may.
+        import records
+        SAMPLER_FROM = "20261225"
+        early = []
+        for rid in records.all_run_ids():
+            try:
+                rec = records._run_record(rid)
+            except Exception:
+                continue
+            if "env-sampler-5s" not in str(rec.get("conditions", "")):
+                continue
+            if rid[:8] < SAMPLER_FROM:
+                early.append(rid)
+        self.assertEqual(
+            early, [],
+            "these predate the sampler yet declare it, so the condition "
+            "set no longer says which runs were sampled: %s" % early)
+
+    def test_the_sampler_reads_each_source_once_per_tick(self):
+        """Its own footprint is part of the measured condition, and this
+        campaign's subject is whether a host transient moves a
+        sub-millisecond p95."""
+        src = self.harness()
+        body = src[src.index("env_sampler() {"):src.index("env_sampler >/dev/null")]
+        # The PER-TICK loop only: resolving the pod uid happens once, before
+        # it, and costs nothing per sample.
+        loop = body[body.index("while :; do"):]
+        code = "\n".join(l for l in loop.split("\n")
+                         if not l.lstrip().startswith("#"))
+        self.assertLessEqual(
+            code.count("awk"), 3,
+            "one awk per source per tick; %d found in the loop"
+            % code.count("awk"))
+        self.assertNotIn("head -1", code,
+                         "`awk ... | head -1` is two processes where "
+                         "`awk ...{...;exit}` is one")
 
     def test_an_unreadable_psi_source_still_emits_json(self):
         """The defect: `${x:+...}` expands to the EMPTY STRING when x is

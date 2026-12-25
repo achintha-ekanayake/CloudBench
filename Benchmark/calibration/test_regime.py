@@ -140,12 +140,34 @@ class ARunIsClassifiedByTheDeclaredRule(unittest.TestCase):
         self.assertEqual(regime.classify(0.5, "java"), regime.UNSEEN)
 
     def test_every_admissible_run_classifies_into_a_known_regime(self):
+        """Weak by construction -- |v - median| <= max-min holds for any
+        corpus and any split -- so it is kept only as a smoke check and the
+        discriminating cases are the two below."""
         for rt, rows in regime.collect().items():
             for rid, value, reg in rows:
                 self.assertIn(reg, (regime.REGIME_A, regime.REGIME_B),
-                              "%s classified %s at %r -- the declaration was "
-                              "derived from this corpus, so every member of "
-                              "it must classify" % (rid, reg, value))
+                              "%s classified %s at %r" % (rid, reg, value))
+
+    def test_a_run_just_outside_the_corpus_does_not_classify(self):
+        """The discriminating half: a value displaced a little beyond the
+        declared tolerance must NOT be absorbed into the regime."""
+        for rt, lv in regime.LEVELS.items():
+            just_out = lv["A"] + regime.TOLERANCE * lv["spread_A"] * 1.01
+            self.assertNotEqual(
+                regime.classify(just_out, rt), regime.REGIME_A,
+                "%s: a value past 3x spread must not classify as A" % rt)
+
+    def test_the_tolerance_actually_binds(self):
+        """If the tolerance were wide enough to swallow the gap, every run
+        would classify as A and the tool would be measuring nothing."""
+        for rt, lv in regime.LEVELS.items():
+            gap = abs(lv["B"] - lv["A"])
+            for half in (regime.TOLERANCE * lv["spread_A"],
+                         regime.TOLERANCE * lv["spread_B"]):
+                self.assertLess(half, gap / 2,
+                                "%s: the A and B intervals overlap, so the "
+                                "two regimes are not separable by this "
+                                "declaration" % rt)
 
 
 class TransitionsAreCountedOncePerHostEvent(unittest.TestCase):
@@ -160,15 +182,52 @@ class TransitionsAreCountedOncePerHostEvent(unittest.TestCase):
                          "and it is ONE host event, not two")
         self.assertEqual({t["host_event"] for t in found}, {1})
 
-    def test_brackets_that_do_not_overlap_are_separate_events(self):
+    def test_successive_transitions_of_one_runtime_are_separate_events(self):
+        """Into a regime, then back out. They share their boundary run, so an
+        overlap test that ignored the runtime merged them into one."""
         classified = {"go": [
             ("20261223T010000Z-go-validation-r1", 0.242262, regime.REGIME_A),
             ("20261223T020000Z-go-validation-r2", 0.470469, regime.REGIME_B),
             ("20261224T010000Z-go-validation-r3", 0.242262, regime.REGIME_A),
         ]}
         found, events = regime.transitions(classified)
+        self.assertEqual(len(events), 2)
+
+    def test_cross_runtime_brackets_that_do_not_overlap_are_separate(self):
+        """THE case the dedup rule actually decides. The earlier fixture was
+        single-runtime, so the merge loop short-circuited on the runtime
+        check and never reached the bracket comparison at all."""
+        classified = {
+            "go": [
+                ("20261223T010000Z-go-validation-r1", 0.242262, regime.REGIME_A),
+                ("20261223T020000Z-go-validation-r2", 0.470469, regime.REGIME_B),
+            ],
+            "python": [
+                ("20261223T100000Z-python-validation-r1", 0.868962, regime.REGIME_A),
+                ("20261223T110000Z-python-validation-r2", 0.979196, regime.REGIME_B),
+            ],
+        }
+        found, events = regime.transitions(classified)
+        self.assertEqual(len(found), 2)
         self.assertEqual(len(events), 2,
-                         "a day apart is not one host event")
+                         "eight hours apart is not one host event")
+
+    def test_cross_runtime_brackets_that_overlap_are_one_event(self):
+        classified = {
+            "go": [
+                ("20261223T010000Z-go-validation-r1", 0.242262, regime.REGIME_A),
+                ("20261223T030000Z-go-validation-r2", 0.470469, regime.REGIME_B),
+            ],
+            "python": [
+                ("20261223T020000Z-python-validation-r1", 0.868962, regime.REGIME_A),
+                ("20261223T040000Z-python-validation-r2", 0.979196, regime.REGIME_B),
+            ],
+        }
+        found, events = regime.transitions(classified)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(len(events), 1,
+                         "overlapping brackets in two runtimes are ONE "
+                         "underlying host transition")
 
     def test_an_ambiguous_transition_is_recorded_but_not_counted(self):
         classified = {"go": [
@@ -250,6 +309,26 @@ class SeparationIsNumericNotSetDisjointness(unittest.TestCase):
     def test_touching_ranges_do_not_separate(self):
         got = regime.separates({"A": [1.0, 2.0], "B": [2.0, 3.0]}, "x")
         self.assertFalse(got["separates"])
+
+    def test_a_third_group_cannot_be_compared_in_place_of_b(self):
+        """The defect: taking the first two sorted keys compared A against
+        AMBIGUOUS once a third group existed ('A' < 'B' < 'U'), reporting two
+        FULLY OVERLAPPING regimes as separated -- the exact false positive
+        this function exists to prevent, and it bites as soon as Phase 2a
+        produces an ambiguous run, which the classifier is built to do."""
+        got = regime.separates(
+            {"A": [1.0, 2.0], "B": [1.5, 2.5], "AMBIGUOUS": [10.0, 11.0]},
+            "loadavg1")
+        self.assertFalse(got["separates"],
+                         "A and B overlap completely")
+        self.assertEqual(got["why"], "overlapping")
+        self.assertEqual(got["ignored_groups"], ["AMBIGUOUS"],
+                         "and the ignored group must be named, not dropped")
+
+    def test_separation_needs_both_regimes_present(self):
+        got = regime.separates({"A": [1.0, 2.0], "UNSEEN": [9.0]}, "x")
+        self.assertFalse(got["separates"])
+        self.assertIn("needs both", got["why"])
 
     def test_a_field_with_no_values_does_not_separate(self):
         got = regime.separates({"A": [None, None], "B": [1.0]}, "x")

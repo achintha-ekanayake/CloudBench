@@ -3,6 +3,7 @@ package scaleout
 import (
 	"encoding/json"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 
@@ -42,6 +43,27 @@ func cumulative(perBucket []float64) map[float64]float64 {
 		out[b] = running
 	}
 	return out
+}
+
+// TestTheWrapperReturnsTheTracesOwnValue checks DELEGATION only. It cannot
+// detect arithmetic drift, because the wrapper IS the trace's Value -- an
+// adversarial review pointed out the original form asserted f(x) == f(x).
+// The guard against drift is the golden table in recorder_test.go plus
+// TestAGoldenWindowStillComputesTheSameFigure below.
+func TestAGoldenWindowStillComputesTheSameFigure(t *testing.T) {
+	// Independently computed: 100 observations, 90 at or below 0.25 ms and
+	// 10 above. target = 95; the crossing bucket is (0.25, 0.5] ms with
+	// counts 90 -> 100, so frac = (95-90)/10 = 0.5 and the figure is
+	// 0.25 + (0.5-0.25)*0.5 = 0.375 ms.
+	tr := quantileTraceFromBucketDeltas(boundaryCounts(t, nil),
+		cumulative([]float64{0, 0, 90, 10}), 0.95)
+	const want = 0.375
+	if math.Abs(tr.Value-want) > 1e-12 {
+		t.Fatalf("golden window: got %.12f ms, want %.12f ms", tr.Value, want)
+	}
+	if tr.Fraction == nil || math.Abs(*tr.Fraction-0.5) > 1e-12 {
+		t.Fatalf("golden fraction: got %v, want 0.5", tr.Fraction)
+	}
 }
 
 func TestTheTraceDoesNotChangeTheFigure(t *testing.T) {
@@ -89,7 +111,7 @@ func TestTheFigureIsRecomputableFromWhatIsRecorded(t *testing.T) {
 	if math.Abs(want-trace.Value) > 1e-12 {
 		t.Fatalf("offline reconstruction %.12f != recorded %.12f", want, trace.Value)
 	}
-	if math.Abs(frac-trace.Fraction) > 1e-12 {
+	if trace.Fraction == nil || math.Abs(frac-*trace.Fraction) > 1e-12 {
 		t.Fatalf("recorded fraction %v != recomputed %v", trace.Fraction, frac)
 	}
 }
@@ -192,8 +214,28 @@ func TestTheTraceRoundTripsThroughTheSampleRow(t *testing.T) {
 	if back.P95Trace == nil {
 		t.Fatal("the trace did not survive the round trip")
 	}
-	if back.P95Trace.Value != trace.Value || back.P95Trace.Fraction != trace.Fraction {
+	// By VALUE: the bounds and the fraction are pointers, so comparing the
+	// fields directly would compare addresses and always differ.
+	same := func(a, b *float64) bool {
+		if a == nil || b == nil {
+			return a == b
+		}
+		return *a == *b
+	}
+	if back.P95Trace.Value != trace.Value ||
+		!same(back.P95Trace.Fraction, trace.Fraction) ||
+		!same(back.P95Trace.LowerBoundS, trace.LowerBoundS) ||
+		!same(back.P95Trace.UpperBoundS, trace.UpperBoundS) ||
+		back.P95Trace.LowerCount != trace.LowerCount ||
+		back.P95Trace.UpperCount != trace.UpperCount ||
+		back.P95Trace.Total != trace.Total ||
+		back.P95Trace.Method != trace.Method {
 		t.Fatalf("round trip changed the trace: %+v vs %+v", back.P95Trace, &trace)
+	}
+	for k, v := range trace.Buckets {
+		if back.P95Trace.Buckets[k] != v {
+			t.Fatalf("bucket %q: %v became %v", k, v, back.P95Trace.Buckets[k])
+		}
 	}
 	// And the figure the row carries is still the one the trace explains.
 	if back.P95LatencyMs != back.P95Trace.Value {
@@ -202,25 +244,88 @@ func TestTheTraceRoundTripsThroughTheSampleRow(t *testing.T) {
 	}
 }
 
+// bucketise turns raw latencies (seconds) into cumulative counts over the
+// shipped boundaries -- the same thing the service's histogram does.
+func bucketise(t *testing.T, raw []float64) map[float64]float64 {
+	t.Helper()
+	out := map[float64]float64{}
+	for _, b := range metricsmw.BucketBoundaries() {
+		var n float64
+		for _, v := range raw {
+			if v <= b {
+				n++
+			}
+		}
+		out[b] = n
+	}
+	out[math.Inf(1)] = float64(len(raw))
+	return out
+}
+
+// trueQuantile is the real quantile of the raw values, nearest-rank.
+func trueQuantile(raw []float64, q float64) float64 {
+	s := append([]float64(nil), raw...)
+	sort.Float64s(s)
+	i := int(math.Ceil(q*float64(len(s)))) - 1
+	if i < 0 {
+		i = 0
+	}
+	return s[i] * 1000
+}
+
 func TestCumulativeCountsCannotRecoverTheWithinBucketShape(t *testing.T) {
-	// The limitation, asserted rather than only documented (Story 10.4b
-	// §1). Two very different latency distributions that share every
-	// boundary count produce the SAME trace, so the trace can never
-	// establish that the underlying distribution is unchanged when all the
-	// movement is inside one bucket. Phase 2's analysis must not claim
-	// otherwise.
-	a := cumulative([]float64{0, 0, 90, 10})
-	b := cumulative([]float64{0, 0, 90, 10})
-	ta := quantileTraceFromBucketDeltas(boundaryCounts(t, nil), a, 0.95)
-	tb := quantileTraceFromBucketDeltas(boundaryCounts(t, nil), b, 0.95)
-	if ta.Value != tb.Value {
-		t.Fatal("same boundary counts must give the same figure")
+	// The limitation, ASSERTED. The earlier version of this test compared
+	// one expression with itself and checked nothing; an adversarial review
+	// caught it. The real assertion needs raw populations, because that is
+	// the information the counts destroy.
+	//
+	// Two populations, identical outside (0.1, 0.25] ms and differing only
+	// WITHIN it: one packed at the bottom of that bucket, one at the top.
+	// They share every boundary count, so they produce an identical trace,
+	// while their true p95 differs by a factor of two. This is why python's
+	// shift -- entirely inside (0.5, 1.0] ms -- cannot be resolved by this
+	// instrument however many runs Phase 2a collects.
+	var low, high []float64
+	// 970 inside the bucket and 30 in the tail, so the 95th percentile falls
+	// INSIDE the differing bucket. The first attempt used 940/60, which put
+	// it in the SHARED tail and made both true quantiles equal -- the very
+	// thing the fixture exists to rule out.
+	for i := 0; i < 970; i++ {
+		low = append(low, 0.000102)   // just above the 0.1 ms edge
+		high = append(high, 0.000249) // just below the 0.25 ms edge
 	}
-	// The two populations could differ arbitrarily within (0.1ms, 0.25ms]
-	// and within (0.25ms, 0.5ms]; nothing in the trace distinguishes them.
+	for i := 0; i < 30; i++ { // identical tail in both
+		low = append(low, 0.0004)
+		high = append(high, 0.0004)
+	}
+
+	zero := bucketise(t, nil)
+	ta := quantileTraceFromBucketDeltas(zero, bucketise(t, low), 0.95)
+	tb := quantileTraceFromBucketDeltas(zero, bucketise(t, high), 0.95)
+
+	// 1. The counts really are identical.
 	if len(ta.Buckets) != len(tb.Buckets) {
-		t.Fatal("same boundaries, same keys")
+		t.Fatalf("bucket key sets differ: %d vs %d", len(ta.Buckets), len(tb.Buckets))
 	}
+	for k, v := range ta.Buckets {
+		if tb.Buckets[k] != v {
+			t.Fatalf("bucket %q differs (%v vs %v) -- these populations were "+
+				"meant to be indistinguishable to the histogram", k, v, tb.Buckets[k])
+		}
+	}
+	// 2. So the reported figure is identical.
+	if ta.Value != tb.Value {
+		t.Fatalf("identical counts gave different figures: %v vs %v", ta.Value, tb.Value)
+	}
+	// 3. But the TRUE quantiles differ materially. This is the assertion the
+	//    old test was missing.
+	qa, qb := trueQuantile(low, 0.95), trueQuantile(high, 0.95)
+	if math.Abs(qa-qb) < 0.05 {
+		t.Fatalf("the two populations must differ materially; got %v and %v", qa, qb)
+	}
+	t.Logf("identical trace (%.6f ms) over true p95 of %.6f and %.6f ms "+
+		"-- a %.1fx real difference the counts cannot see",
+		ta.Value, qa, qb, qb/qa)
 }
 
 // --- Defect fixes: every branch must produce an encodable row ------------
@@ -239,10 +344,41 @@ func allBranches(t *testing.T) map[string]QuantileTrace {
 		cumulative([]float64{10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90}), 0.95)
 	// Underivable: an empty window.
 	out["empty"] = quantileTraceFromBucketDeltas(base, base, 0.95)
-	// Bucket upper: all mass at one edge.
-	out["edge"] = quantileTraceFromBucketDeltas(base,
+	// All mass in the first bucket. NOTE: this reaches the INTERPOLATED
+	// branch, not bucket-upper -- an earlier comment here claimed otherwise
+	// and nothing checked it.
+	out["first-bucket"] = quantileTraceFromBucketDeltas(base,
 		cumulative([]float64{100}), 0.95)
+	// A non-finite bound, which only the guards make encodable.
+	out["nan-bound"] = quantileTraceFromBucketDeltas(
+		map[float64]float64{0.001: 0, math.NaN(): 0},
+		map[float64]float64{0.001: 10, math.NaN(): 100}, 0.95)
 	return out
+}
+
+// TestTheBranchMethodsAreWhatTheyClaim pins which branch each window of
+// allBranches actually reaches, so a mislabelled fixture cannot pass again.
+func TestTheBranchMethodsAreWhatTheyClaim(t *testing.T) {
+	want := map[string]string{
+		"interpolated": QuantileInterpolated,
+		"inf":          QuantileLastFiniteBound,
+		"empty":        QuantileUnderivable,
+		"first-bucket": QuantileInterpolated,
+	}
+	got := allBranches(t)
+	for name, method := range want {
+		if got[name].Method != method {
+			t.Errorf("%s: reached %q, expected %q", name, got[name].Method, method)
+		}
+	}
+	// QuantileBucketUpper is UNREACHABLE from any exposition: the loop body
+	// runs only when b.count >= target while prevCount < target, so the
+	// span is always positive and the interpolation always wins. It is kept
+	// as defence, and this records that it is defence rather than a path
+	// any test could cover.
+	if QuantileBucketUpper == "" {
+		t.Fatal("the constant must still exist")
+	}
 }
 
 func TestNoBranchProducesAnUnencodableRow(t *testing.T) {
@@ -263,7 +399,7 @@ func TestNoBranchPublishesANonFiniteFigure(t *testing.T) {
 	for name, trace := range allBranches(t) {
 		for field, v := range map[string]float64{
 			"value": trace.Value, "total": trace.Total,
-			"target": trace.Target, "fraction": trace.Fraction,
+			"target":      trace.Target,
 			"lower_count": trace.LowerCount, "upper_count": trace.UpperCount,
 		} {
 			if math.IsInf(v, 0) || math.IsNaN(v) {
@@ -271,7 +407,9 @@ func TestNoBranchPublishesANonFiniteFigure(t *testing.T) {
 			}
 		}
 		for field, p := range map[string]*float64{
-			"lower_bound_s": trace.LowerBoundS, "upper_bound_s": trace.UpperBoundS,
+			"lower_bound_s": trace.LowerBoundS,
+			"upper_bound_s": trace.UpperBoundS,
+			"fraction":      trace.Fraction,
 		} {
 			if p != nil && (math.IsInf(*p, 0) || math.IsNaN(*p)) {
 				t.Fatalf("%s: %s is %v", name, field, *p)
@@ -302,5 +440,32 @@ func TestAnInfiniteBoundIsRecordedAsNullNotAsZero(t *testing.T) {
 	}
 	if strings.Contains(string(b), `"upper_bound_s":0`) {
 		t.Fatalf("an absent bound must not read as zero: %s", b)
+	}
+}
+
+func TestAnUncomputedFractionIsNullNotZero(t *testing.T) {
+	// Only the interpolated branch computes one. A `0` would be
+	// indistinguishable from a measured fraction of zero, which is reachable
+	// when the target sits exactly on the lower count -- the same reason the
+	// bounds are pointers.
+	for name, trace := range allBranches(t) {
+		tr := trace
+		b, err := json.Marshal(&tr)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if tr.Method == QuantileInterpolated {
+			if tr.Fraction == nil {
+				t.Errorf("%s: the interpolated branch must record one", name)
+			}
+			continue
+		}
+		if tr.Fraction != nil {
+			t.Errorf("%s: method %q computed no fraction yet recorded %v",
+				name, tr.Method, *tr.Fraction)
+		}
+		if !strings.Contains(string(b), `"fraction":null`) {
+			t.Errorf("%s: expected a null fraction in %s", name, b)
+		}
 	}
 }

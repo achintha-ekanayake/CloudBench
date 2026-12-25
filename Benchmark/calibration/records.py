@@ -1792,12 +1792,32 @@ def run_corpus(rec):
 _CORPUS_CACHE = {}
 
 
-def all_run_ids():
-    """Every run directory, in campaign (lexical timestamp) order."""
+def all_run_ids(include_in_flight=False):
+    """Every finished run directory, in campaign (lexical timestamp) order.
+
+    A run still recording carries `.in-progress` and has no run.json yet, so
+    it would otherwise be reported as unreadable -- which understated the
+    attempt count whenever the diagnostic was run mid-campaign.
+    """
+    if not os.path.isdir(RUNS):
+        return []
+    out = []
+    for d in sorted(os.listdir(RUNS)):
+        p = os.path.join(RUNS, d)
+        if not os.path.isdir(p):
+            continue
+        if not include_in_flight and os.path.exists(os.path.join(p, ".in-progress")):
+            continue
+        out.append(d)
+    return out
+
+
+def in_flight_run_ids():
+    """Runs still recording. Neither evidence nor an error."""
     if not os.path.isdir(RUNS):
         return []
     return sorted(d for d in os.listdir(RUNS)
-                  if os.path.isdir(os.path.join(RUNS, d)))
+                  if os.path.exists(os.path.join(RUNS, d, ".in-progress")))
 
 
 def admissible_runs(corpus=CORPUS_CLEAN, runtime=None):
