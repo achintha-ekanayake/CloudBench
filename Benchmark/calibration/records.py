@@ -1715,7 +1715,12 @@ RUN_CLASSES = ("tuning-run", "validation-run", "baseline-run")
 # run. validation_plan.py already declared instability cases "barred from
 # band fitting, from the validation statistics and from every published
 # baseline alike" -- the implementation simply did not honour it.
-RUN_MARKERS = ("instability-case",)
+# `regime-diagnostic` is Story 10.4b Phase 2a. A marker, not a class, for the
+# same reason: A7 makes class declaration exclusive, so a diagnostic run must
+# still declare `validation-run` to satisfy admissibility -- and a consumer
+# filtering on that class alone would pull it into the clean corpus. Markers
+# are tested first, so it cannot.
+RUN_MARKERS = ("instability-case", "regime-diagnostic")
 
 
 def run_classes(rec):
@@ -1740,6 +1745,7 @@ def run_markers(rec):
 # run-validation-campaign.sh's resume counter).
 CORPUS_CLEAN = "clean"               # feeds the clean-arm statistics
 CORPUS_INSTABILITY = "instability"   # feeds the ladder, barred from the above
+CORPUS_DIAGNOSTIC = "diagnostic"     # Phase 2a, barred from all of the above
 CORPUS_TUNING = "tuning"             # fits the band, barred from baselines
 CORPUS_BASELINE = "baseline"         # a published baseline
 CORPUS_UNCLASSED = "unclassed"       # declares no class: inadmissible anyway
@@ -1756,8 +1762,12 @@ def run_corpus(rec):
     ones -- see RUN_MARKERS for what that cost.
     """
     markers = run_markers(rec)
+    # Explicit precedence: a run carrying both is a mistake, and routing it
+    # to the ladder is the conservative answer.
     if "instability-case" in markers:
         return CORPUS_INSTABILITY
+    if "regime-diagnostic" in markers:
+        return CORPUS_DIAGNOSTIC
     declared = run_classes(rec)
     if not declared:
         return CORPUS_UNCLASSED
@@ -1815,16 +1825,20 @@ def admissible_runs_report(corpus=CORPUS_CLEAN):
 def _corpus_index():
     """Classify and judge every run once. Cached: judging reads each run's
     whole series."""
-    key = os.path.realpath(RUNS)
+    # Keyed on the run SET, not just the path: a campaign adds runs while it
+    # is running, and a stopping rule reading a stale index cannot advance.
+    ids = all_run_ids()
+    key = (os.path.realpath(RUNS), len(ids), ids[-1] if ids else "")
     if key in _CORPUS_CACHE:
         return _CORPUS_CACHE[key]
     # Imported here, not at module scope: accept_run imports this module.
     import accept_run
 
     index = {c: {} for c in (CORPUS_CLEAN, CORPUS_INSTABILITY, CORPUS_TUNING,
-                             CORPUS_BASELINE, CORPUS_UNCLASSED, CORPUS_OTHER)}
+                             CORPUS_BASELINE, CORPUS_UNCLASSED, CORPUS_OTHER,
+                             CORPUS_DIAGNOSTIC)}
     report = {c: [] for c in index}
-    for run_id in all_run_ids():
+    for run_id in ids:
         try:
             rec = _run_record(run_id)
             corpus = run_corpus(rec)

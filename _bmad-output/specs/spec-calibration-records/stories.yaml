@@ -192,6 +192,107 @@
     normal range is the one error that propagates silently into AD-25's threshold
     and from there into every violation verdict the benchmark ever reports.
 
+# --- Story 4 was SPLIT on 2026-12-25 -------------------------------------
+#
+# sprint-change-proposal-2026-12-24.md, approved by the researcher. Story 4's
+# measurement phase could not proceed: the registration requirement needs a
+# verified instability ladder, the ladder established no detection floor, and
+# the investigation found a reporting defect, a contaminated corpus and an
+# unexplained between-run regime shift underneath it. 4a-4e are that work.
+# Story 4 stays open and is closed by 4e, not by any one of them.
+
+- id: "4a"
+  title: Correct run-class classification and audit every consumer
+  description: >-
+    `report_validation.py` tested the `validation-run` class before the
+    `instability-case` marker, although injected runs carry both, so 8
+    injected runs were counted as clean passes and python was REJECTED on an
+    injected run. Share one classifier, preserve the first rejection, and
+    distinguish retained ladder attempts from counted campaign runs.
+    DONE 2026-12-25 (7c4fc70).
+
+- id: "4b"
+  title: Persist the histogram buckets and run the regime diagnostic
+  description: >-
+    The recorder computed p95 from each window's differenced bucket counts
+    and discarded the counts, so go's 1.94x mid-campaign p95 step is
+    untestable against every run on disk. Persist what the figure was
+    computed from, sample the environment throughout a run, and determine
+    whether the measurement is trustworthy and whether a regime can be
+    identified prospectively. Phase 1 (instrumentation) and Phase 2a
+    (discovery) are in scope; Phase 2b (prospective validation) is
+    separately gated.
+  invoke_dev_with: >-
+    Do NOT treat a field that separates the historical regimes as a regime
+    identifier. With eight recorded fields and two regimes, a chance
+    separation is unsurprising, and the first Phase 0 pass produced exactly
+    that false positive by testing set-disjointness on continuous values --
+    both runtimes' regime B range sits strictly INSIDE regime A's. A
+    candidate becomes an identifier only by predicting membership on runs it
+    was not derived from, which is Phase 2b.
+    Cumulative bucket counts CANNOT recover the within-bucket distribution.
+    go's two levels sit in ADJACENT buckets, so its step is a boundary
+    crossing the counts address directly; python's sit INSIDE (0.5, 1.0] ms,
+    so no instrument built on these boundaries can resolve its shift. Say
+    which case each runtime is rather than reporting one answer for both.
+    The reported p95 is a deterministic function of the counts, and
+    inverting the interpolation is UNDERDETERMINED: the same 1.94x step is
+    reachable from an arbitrarily small movement of mass across one
+    boundary. So the step places no lower bound on the real change, which is
+    why the counts had to be persisted and why nothing about the mechanism
+    is recoverable from the historical corpus.
+    Classification boundaries, ambiguous and unseen handling, and the
+    transition-counting rules are PRE-DECLARED before any run. An unseen
+    third level falsifies the two-level model and must be reported as such,
+    not absorbed into the nearer regime. One host transition counts ONCE
+    even though both runtimes exhibit it.
+
+- id: "4c"
+  title: Implement the effect witness and the floor definition
+  description: >-
+    A verified disturbance must be established INDEPENDENTLY of the gate
+    under test. Define the effect witness -- its formula, segments, minimum
+    meaningful effect and uncertainty -- and the detection floor, including
+    the NOT ESTABLISHED outcome when no intervention produces a verified
+    disturbance. Depends on 4b's trustworthiness verdict.
+  invoke_dev_with: >-
+    The twelve historical moving-block bootstrap intervals are WITHDRAWN and
+    may not be cited: with L=20 on a 15-sample segment the resampler
+    returned the segment unchanged on every replicate, so the during-segment
+    never varied and every equivalence claim rested on it. The sham
+    comparison's "calibrated ~5% test" claim is withdrawn too -- 172
+    overlapping placements across TWO control runs, with no coverage check.
+    It survives as a descriptive ordering only.
+    If no intervention produces a verified disturbance, the floor is NOT
+    ESTABLISHED with NO verified lower bound. Report the maximum observed
+    effect separately and never present an exploratory bracket as a floor.
+
+- id: "4d"
+  title: Calibration sweep and rung separation evidence
+  description: >-
+    Establish the magnitude axis on calibration runs kept strictly separate
+    from validation, so the ladder's rungs are separated on independently
+    justified magnitudes rather than on the gate's own statistic. Adds the
+    `calibration-run` class. Depends on 4c.
+  invoke_dev_with: >-
+    Ordering runs by the amplitude gate's own window-range statistic shows
+    the gate implements its threshold correctly and establishes NOTHING
+    about sensitivity. That circularity is why the r1 monotonicity claim was
+    withdrawn. A calibration run may never feed a published baseline, the
+    band fit, or the validation statistics.
+
+- id: "4e"
+  title: Detection ladder execution and reporting
+  description: >-
+    Execute the redesigned ladder and report each runtime's detection floor
+    or its NOT ESTABLISHED finding. CLOSES Story 4. Depends on 4b, 4c, 4d.
+  invoke_dev_with: >-
+    NOT ESTABLISHED is a legitimate publishable finding and it does NOT
+    satisfy the registration requirement: registration stays blocked for
+    that runtime. If the achievable disturbance range is exhausted, bring
+    the evidence back for a separate researcher decision on the requirement
+    itself. Do not silently relax it.
+
 - id: "5"
   title: The SLO threshold, bounds and sensitivity curve
   description: >-

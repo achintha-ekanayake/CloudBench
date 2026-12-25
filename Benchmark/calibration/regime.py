@@ -178,12 +178,17 @@ def separates(groups, field):
                     "overlapping" if overlap else "disjoint")}
 
 
-def collect(runtimes=("go", "python")):
-    """Every admissible clean run, classified."""
+def collect(runtimes=("go", "python"), corpus=records.CORPUS_CLEAN):
+    """Every admissible run of `corpus`, classified.
+
+    Phase 2a's own runs are CORPUS_DIAGNOSTIC, not clean: they declare a
+    class to be admissible at all, and reading them as clean would be the
+    contamination this story closed.
+    """
     out = {}
     for rt in runtimes:
         rows = []
-        for rid in records.admissible_runs(records.CORPUS_CLEAN, rt):
+        for rid in records.admissible_runs(corpus, rt):
             v = window_mean(rid)
             rows.append((rid, v, classify(v, rt)))
         out[rt] = rows

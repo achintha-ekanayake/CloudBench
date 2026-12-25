@@ -126,6 +126,8 @@ development_status:
   # registered; 10-4 itself stays in-progress until 10-4e reports.
   10-4a-correct-run-class-classification-and-audit-consumers: done
   10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: in-progress
+  # Phase 1 instrumentation done (8fd6e01, a9e0611); Phase 2a executing.
+  # Phase 2b, registration, baseline and CAP-4 remain separately gated.
   10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
   10-4d-calibration-sweep-and-rung-separation-evidence: backlog
   10-4e-detection-ladder-execution-and-reporting: backlog
