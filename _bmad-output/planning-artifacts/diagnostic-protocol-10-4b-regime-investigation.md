@@ -425,8 +425,8 @@ additionally flags the two-level model as inadequate.
 | id | direction | effect here |
 |---|---|---|
 | **O1** | open, pending a validated uncertainty procedure | the historical sham comparison is retained as **descriptive** evidence only; the calibrated 5% test claim is **withdrawn** (§7.1) |
-| **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | Phase 2 runs at **4 m** (§3). The precision question is 10.4c's, not this protocol's |
-| **O3** | prefer independent reliability confirmation for **both** intervention types if the claim covers both; recalculate costs before approval | budget recalculation owed before the ladder is approved; not in scope here |
+| **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | **RESOLVED — 4 minutes is kept, §7.2.** No revalidation is triggered |
+| **O3** | prefer independent reliability confirmation for **both** intervention types if the claim covers both; recalculate costs before approval | **COSTED — §7.3.** 120 runs, 15.2 h back to back. Approval still withheld |
 | **O4** | 24-run maximum and 12-hour schedule acceptable in principle; execution withheld pending this review | adopted verbatim in §3.3 |
 
 ### 7.1 The sham comparison is descriptive, not a calibrated test
@@ -455,6 +455,72 @@ nothing comparable to python's", and it does **not** support a stated error
 rate. Every figure in the r3 cross-tab stands as a measurement; only the word
 "test" and the "~5%" are withdrawn. Restoring either needs (1)-(3) addressed,
 which is O1's work and needs more than two control runs.
+### 7.2 O2 — four minutes is enough, measured
+
+The question was whether adequate precision is reachable without extending the
+recording. It is, by a wide margin, for the quantity this protocol decides.
+
+Measured on `20261225T160146Z-go-validation-r100`, a 4-minute run:
+
+| | value |
+|---|---|
+| selected window | 96 samples |
+| within-run SD of the window p95 | **0.000240 ms** |
+| classification tolerance (3 × regime A spread) | 0.000906 ms |
+| regime separation (go) | **0.228207 ms** |
+| **separation ÷ within-run SD** | **≈ 950×** |
+| observed distance from the declared level | 0.000116 ms |
+
+**Two caveats, both material.** The 96 samples come from a 10-second trailing
+window sampled every second, so they overlap roughly tenfold and the SD above
+is *not* an independent-sample SD — it understates the true sampling error.
+That does not threaten the conclusion: the separation would have to be
+overstated by **two orders of magnitude** for 4 minutes to be inadequate here,
+and the independent between-run spread (0.000302 ms over 22 runs) is itself
+only 1.3× the within-run figure.
+
+**Scope.** This resolves precision for **regime classification**, which is a
+750-fold separation. It says nothing about precision for the **effect witness**,
+whose effects are far smaller; that is 10.4c's question and remains open.
+Because 4 minutes is kept, the clean-arm revalidation the researcher attached
+to a 6-minute protocol is **not** triggered.
+
+### 7.3 O3 — both intervention types, costed
+
+Per-run wall clock is **455 s (7.6 min)**, measured from this campaign rather
+than estimated: 4 m recording, a 50/100/150 req/s ladder at 45 s a rung, 30 s
+settle, and setup.
+
+| component | runs | hours | basis |
+|---|---|---|---|
+| 10.4d calibration sweep | 30 | 3.8 | 5 magnitudes × 3 repeats × 2 runtimes |
+| 10.4e ladder, intervention A | 24 | 3.0 | 4 rungs × 3 repeats × 2 runtimes |
+| 10.4e ladder, intervention B | 24 | 3.0 | 4 rungs × 3 repeats × 2 runtimes |
+| negative controls, type A | 6 | 0.8 | 3 shams × 2 runtimes |
+| negative controls, type B | 6 | 0.8 | 3 shams × 2 runtimes |
+| reliability confirmation, A | 10 | 1.3 | 5 repeats at the floor × 2 runtimes |
+| reliability confirmation, B | 10 | 1.3 | 5 repeats at the floor × 2 runtimes |
+| **clean-arm re-baseline** | 10 | 1.3 | 5 × 2 runtimes under post-sampler conditions |
+| **total** | **120** | **15.2** | back to back; **35.2 h** at 10 min between runs |
+
+**The notable result: covering both intervention types *with* independent
+reliability confirmation costs about what the r3 plan costed for one type
+without it** (35.7 h). Preserving the 4-minute protocol under O2 is what pays
+for the extra arms — a 6-minute recording would have added roughly 50% to every
+row.
+
+The **clean-arm re-baseline is a new line item** and follows from §3.7: the
+environment sampler is now a declared condition, so post-sampler runs are not
+condition-identical to the 32 recorded before it, and a ladder judged against
+the old clean arm would be comparing across a condition change. Ten runs is the
+minimum that gives each runtime a 5-run comparison.
+
+Java and node are excluded throughout (I5). Including them would roughly double
+every row and is not costed here.
+
+**Approval is still withheld.** This is the recalculation O3 asked for, not a
+request to proceed.
+
 
 ---
 
