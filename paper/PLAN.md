@@ -1,9 +1,9 @@
 # CloudBench Paper Plan
 
-**Status:** superseded in part, 2026-11-18. Schedule A lapsed unused (the 16 Nov ICPE
-research-track deadline passed with the sprint stopped at day one). The venue and the
-scope split are now as recorded in §8's revision; the structure design lives in
-`OUTLINE.md`. §§1–6 of this document remain current as analysis.
+**Status:** superseded in part, 2026-12-25. Two conference deadlines lapsed unused
+(ICPE research track 16 Nov, CCGrid 1 Dec) with no submission either time. The venue is
+now a **Q1 journal** as recorded in §8b; `OUTLINE.md`'s 10-page inclusive budget is
+superseded with it. §§1–6 of this document remain current as analysis.
 
 ---
 
@@ -392,6 +392,159 @@ measured.
 
 **Decision C is unchanged** — the delay-aware-autoscaler motivation stays out of both papers
 unless paper 2 makes the scaler itself the contribution.
+
+---
+
+## 8b. Revision — 2026-12-25 — venue decided: journal first
+
+CCGrid was not submitted either. The 1 Dec deadline passed in the same way 16 Nov did:
+the evidence kept being measured (E1 conformance and the §6 probe both landed 14 Dec) while
+no draft was written. **Two deadline-driven plans have now failed in the same manner**, and
+that is the fact the venue choice is made against, not the venues' own merits.
+
+### The decision
+
+**Paper 1 → a Q1 journal. Primary: Future Generation Computer Systems** (Elsevier, Q1,
+SJR 1.484, 4–8 week first decision). Named alternative: **Journal of Systems and Software**
+(SJR 0.95, 8–11 weeks). Target submission **31 January 2027**, held after an inflated
+estimate was corrected — see the scope revision at the end of this section and
+`OUTLINE-JOURNAL.md`'s work plan.
+
+**JSS was the original pick and was changed 2026-12-25** when the scope grew to include the
+autoscaler comparison. JSS is a software-engineering journal and roughly three-fifths of the
+paper is now cloud-systems measurement; FGCS is where that subject lives, rates higher,
+decides faster, and is the most frequent venue in this project's own screening set (48
+included studies), so its reviewers already know the area and the competing work. It also
+lowers the paper's lead review risk, because single-cluster evaluation is ordinary in a
+cloud venue and scrutinised harder in an SE one. Both are Q1, so either clears the stated
+bar.
+
+**Paper 2 → IC2E 2027**, 15th IEEE Int. Conf. on Cloud Engineering, Hannover, 28 Sep –
+1 Oct 2027. Abstract **16 Apr 2027**, paper **23 Apr 2027**, notification 19 Jun (with a
+shepherding phase), camera-ready 31 Jul. Verified against the conference's own CFP on
+2026-12-25, not an aggregator.
+
+### Why a journal, and why not January's conferences
+
+Every January deadline fails at least one of the four stated criteria (fit, acceptance
+rate, recognition, review time) once the requirement of a *full-paper, high-fit, CORE ≥ B*
+venue is applied:
+
+| Deadline | Venue | CORE | Fit | Disqualifier |
+|---|---|---|---|---|
+| 11 Jan | SIGMETRICS Winter | A* | Medium | Measurement/modelling depth; 17 days |
+| 13 Jan | ICDCS | A | Medium | Fit; Melbourne |
+| 18 Jan | HPDC | A | Medium | HPC audience, not cloud-benchmark |
+| 19 Jan | ATC | A | **High** | A-rank, ~16–20%, no extensions, 25 days from zero draft |
+| 31 Jan | ICPE Data Challenge | B | — | Must use ICPE's dataset, not ours |
+| 31 Jan | COMPSAC | B | Medium | Broad scope → non-expert reviewers; Tokyo |
+| 1 Feb | ICPE Emerging Research | B | Topic only | See below |
+
+ICPE's Emerging Research track was the sheet's nominated fallback and does not survive
+reading its own CFP: scope is "work-in-progress and new-ideas contributions … possibly with
+limited or no evaluation", **benchmark and tool contributions are not named in scope** (ICPE
+routes those to Posters & Demonstrations), the limit is **6 pages**, papers appear in the
+*companion* proceedings, review is **double-anonymized**, and ICPE 2027 is 100% Open Access
+with a **USD 500 / 750 APC** on every track.
+
+Taking ATC on 19 Jan would repeat November exactly, against a harder venue.
+
+The journal's decisive property is not prestige but **a target date that can slip without
+losing the venue**. Secondary reasons: no page limit, so the Standard, the reference
+implementation, the four-runtime portability result, E1 and the §6 probe fit in one paper
+instead of being cut to ten inclusive pages; first-decision times (JSS ~8–11 weeks per
+SciRev, FGCS 4–8 weeks per LetPub) that beat most of the table above; a revision round
+rather than a binary reject, which matters for a first paper; and no APC on a hybrid
+journal — **unverified**, see below.
+
+### The duplicate-publication constraint this order creates
+
+Conference → journal is the normal order. **Journal → conference is not**, and IC2E will
+treat a shortened paper 1 as duplicate publication. Decision B3 already resolves this:
+IC2E 2027 gets **paper 2** — the autoscaler comparison proper, HPA on CPU vs KEDA on a
+Prometheus request-rate trigger vs a predictive/RL scaler, where a ranking claim is
+permitted. Consequence: the 27-run matrix, KEDA and the RL scaler must be built between
+February and April 2027. Decision C still governs unless paper 2 makes the scaler itself
+the contribution.
+
+### Framing revision, same day — problem-first, not standard-first
+
+Achintha's decision: the paper does **not** present itself as "here is the Standard". It
+presents measured problems in selecting a benchmark application for autoscaler evaluation, a
+benchmark built to fix those specific problems, and the evidence it does. A change of **claim
+type, not of content** — the five interfaces and the two-layer conformance model are
+unchanged, and are presented as this benchmark's design rather than as a rule for others.
+
+Stronger because it is an empirical claim rather than an authority claim (a standard proposed
+by one author with one implementation invites *says who?*), because §1 is already a catalogue
+of measured problems, because it makes the autoscaler comparison load-bearing rather than
+decorative, and because it **dissolves the v3 tension** — the subject becomes benchmark
+applications, which is what v3 §1 names.
+
+The duty it creates: every problem in §1 must map to a fix with evidence, **and the unfixed
+ones must say so**. Carried as **Table T0** in `OUTLINE-JOURNAL.md`, with two honest NOT
+rows — latency fidelity (Story 10.1's histogram) and automated conformance checking (no
+Evaluator). Gray and SPEC-RG are demoted from authority to method: they are how the
+requirements were derived and audited, not the right to prescribe.
+
+### Scope revision, same day — both contributions in one paper
+
+Achintha's decision, after the venue was settled: **one journal paper carries both the
+benchmark and the autoscaler comparison**, and **IC2E 2027 becomes DRAKE's paper** rather
+than a re-cut of paper 1. This supersedes Decision B3's split and restores what the original
+request asked for — "the CloudBench benchmark application, evaluated using existing
+autoscaler results".
+
+Three consequences, detailed in `OUTLINE-JOURNAL.md`:
+
+1. **`docs/00-locked-definition-v3.md` stays at v3.** Its §1 sentence scopes the Standard
+   and the Evaluator, not what research may do with the Reference Benchmark. The permission
+   is conditional on the abstract saying "a Standard and a Reference Benchmark, and a
+   comparison it makes possible" and never "a benchmark for evaluating autoscalers".
+2. **Decision B1 is relaxed, not deleted.** §6.5 may compare HPA and KEDA; it must not
+   *rank* them, because a ranking from one kind cluster is far more exposed to the external
+   -validity threat than a "the benchmark reveals this" claim, and buys nothing.
+   **Decision C is unchanged** and now has a home: DRAKE's motivation belongs to IC2E.
+3. **31 January stands.** A first pass moved it to 13 February on a ~27-working-day
+   estimate; that estimate costed 16 days of *writing* as human effort when the drafting is
+   Claude's, and costed the cluster work at 2 days when a probe cell measures ~25 min
+   wall-clock, so 6 KEDA cells is ~3 hours. The real long pole is teaching the probe
+   analyser what "comparable" means when the **scaler** is the variable rather than the
+   warm-up preset — a KEDA arm has no HPA settings of its own. DRAKE is **already built and
+   trained**
+   (`github_projects/kubepredict/` — DQN with LLM reward calculation, recorded training and
+   eval runs, HPA baseline comparison), so IC2E is not gated on building a scaler, and its
+   working KEDA setup can be lifted for §6.5's harness rather than rediscovered.
+
+### What changes about the writing
+
+`OUTLINE.md` is **budgeted to a limit that no longer applies** (10 pages inclusive, IEEE
+two-column, double-blind). Three consequences:
+
+1. **Anonymity work is off the critical path.** JSS is single-anonymous for authors in the
+   usual Elsevier model (verify at submission). The anonymized artifact, the scrubbed
+   Zenodo deposit and the third-person self-citation audit are no longer blocking. The
+   system's own name may appear.
+2. **§5 stops being the section that gets cut**, and §2's rubric — Gray's four criteria plus
+   the SPEC-RG eight principles, fixed before the design — becomes a strength rather than a
+   luxury. JSS is the venue that rewards it.
+3. **Ecological validity becomes the lead review risk.** A journal reviewer has room to
+   insist on more than one kind cluster on one machine, where a 9-page conference paper
+   would have let the §8 limitation stand. Decide before drafting §5 whether to add a
+   multi-node or real-cloud run, or to argue the contract is cluster-independent and the
+   kind run is its existence proof. This is the single most likely cause of a major revision.
+
+### Unverified, to check before submitting
+
+- **JSS aims-and-scope, article types, length guidance and APC/hybrid status.**
+  ScienceDirect returns HTTP 403 to automated fetches; these pages need opening in a
+  browser. The JSS **"In Practice" track is not our route** — it is 4 pages, requires an
+  industry first author, and excludes studies in artificial settings. We want the regular
+  research article track.
+- Whether the institution's department discounts any candidate publisher.
+- `conference-targets-2027.xlsx` → **Passed** tab records ICPE 2027 research track as
+  *"Submitted (per paper/PLAN.md)"*. **This is false** — §8a of this document says the
+  deadline passed unused. Correct the cell, or a future plan will be built on it.
 
 ---
 

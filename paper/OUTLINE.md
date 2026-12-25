@@ -1,7 +1,16 @@
 # Paper 1 — structure design
 
-**Status:** design, 2026-11-18. Supersedes `PLAN.md` §2's structural analysis by turning it
-into an outline with per-section claims, evidence and a page budget.
+**Status: SUPERSEDED 2026-12-25 by `OUTLINE-JOURNAL.md`.** The CCGrid deadline (1 Dec)
+passed unsubmitted and the venue is now a Q1 journal (`PLAN.md` §8b), so this document's
+10-pages-inclusive budget, its IEEE two-column assumptions and its double-blind obligations
+no longer apply. **Kept for its per-section claim-and-evidence analysis, which carries over
+unchanged** — and for the status notes recording what was measured when. Read it for what
+each section must prove; read `OUTLINE-JOURNAL.md` for the structure and the budget.
+
+---
+
+**Original status:** design, 2026-11-18. Supersedes `PLAN.md` §2's structural analysis by
+turning it into an outline with per-section claims, evidence and a page budget.
 
 **Target:** CCGrid 2027 (IEEE/ACM Int. Symp. on Cluster, Cloud and Internet Computing),
 Track 5 *Performance Modeling, Analysis, and Optimization* (names benchmarking explicitly).
