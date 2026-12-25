@@ -217,11 +217,25 @@ larger than the dependence one above.
 > `F(go)` is itself off-regime. Both exceed regime A's observed *maximum*
 > (0.242422) in raw value; only one exceeds the 3σ̂ tolerance.
 >
-> **Consequence:** the descriptive ordering that survives §7.1 — *"go
-> delivered nothing comparable to python's shifts"* — rests on the MME column,
-> which is independent of `F`, and that conclusion stands. Every ratio in the
-> `/F` column should be treated as **not interpretable** until a like-for-level
-> control set exists. That is 10.4c's work and is added to its brief.
+> **Consequence:** every ratio in the `/F` column should be treated as **not
+> interpretable** until a like-for-level control set exists. That is 10.4c's
+> work and is added to its brief.
+>
+> **The descriptive ordering that survives §7.1 — *"go delivered nothing
+> comparable to python's shifts"* — rests on the MME column, which is
+> independent of `F`, and it has been recomputed rather than restated.**
+> MME is the larger regime range per runtime: **MME_go = 0.001930**,
+> **MME_python = 0.017525**. All twelve `/MME` ratios reproduce to three
+> decimals from `|HL| ÷ MME`. The ordering is unambiguous:
+>
+> | | max `/MME` | reading |
+> |---|---|---|
+> | go | **0.976** (A80-r1) | **every** go injection delivered *less* than one minimum meaningful effect |
+> | python | **11.703** (A80-r2) | reaches twelve times it |
+>
+> A 12× gap between the two runtimes' largest delivered effects, with go's
+> maximum still below the threshold of meaningfulness. That conclusion needs
+> no `F` and no control set, and it is unaffected by everything above.
 | go A40-r1 | −0.000187 | 0.50 | 0.097 | silent |
 | go A20-r2 | −0.000341 | 0.91 | 0.177 | silent |
 | go A20-r1 | −0.000458 | 1.22 | 0.237 | silent |
