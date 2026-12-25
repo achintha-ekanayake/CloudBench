@@ -91,20 +91,53 @@ disk can distinguish a real latency change from the interpolation moving.
 
 ### Phase 2a — discovery (APPROVED, 24 attempts / 12 hours)
 
-- [ ] Pre-declared classification in `calibration/regime.py`: regime A/B
-      within `3 × spread`, **AMBIGUOUS** where both or neither-while-between,
-      **UNSEEN** outside both and outside the span.
+- [x] Pre-declared classification in `calibration/regime.py`: regime A/B
+      within **`3σ̂`, σ̂ = range ÷ d₂(n)**, **AMBIGUOUS** where both,
+      **INTERMEDIATE** where neither-while-between, **UNSEEN** outside the
+      span. Every non-regime verdict carries its distance in σ̂.
       **AC:** *Given* a value between the two levels, *when* it is
-      classified, *then* it is AMBIGUOUS and is **not** coerced into the
-      nearer regime; *given* a third level, *then* it is UNSEEN.
-- [ ] Transition counting that credits one host event once.
+      classified, *then* it is not coerced into the nearer regime; *given* a
+      third level, *then* it is reported as such. — **MET, after an
+      amendment that the first form FAILED.** `3 × spread` multiplied the
+      observed range, which is 11.5σ at n=22 and 8.1σ at n=7; for python it
+      spanned 47.7% of the whole A-to-B separation and classified two
+      *admissible* sham controls at 0.900/0.902 — a level in no clean run —
+      as regime A. Pinned by
+      `test_the_sham_controls_are_not_absorbed_into_regime_a`. The historical
+      22/7 split is unchanged, so no published figure and no frozen hash
+      moved.
+- [x] Transition counting that credits one host event once.
       **AC:** *Given* a transition exhibited by both runtimes with
       overlapping brackets, *when* transitions are counted, *then* the count
-      is 1; *given* two transitions of one runtime a day apart, *then* 2.
+      is 1; *given* two transitions of one runtime a day apart, *then* 2. —
+      **MET**, and verified on the real corpus (2 recorded, 1 counted). Three
+      downward biases are recorded in the protocol §3.2 rather than fixed
+      mid-campaign: an 88-minute false-merge window at this schedule, the
+      inconsistency of merging across runtimes while counting within one, and
+      a non-regime endpoint splitting one event in two.
+- [x] Shared admissible-corpus selection, so no analysis can read an
+      inadmissible run. **AC:** *Given* an analysis, *then* it reaches the
+      corpus only through `records.admissible_runs`. — **MET.** One run
+      (`20261223T034309Z-python-validation-r1`, two restarts) is dropped, and
+      it had contaminated three prior analyses.
+- [x] Close the review layers' confirmed findings.
+      **AC:** *Given* a confirmed finding, *then* it is fixed with a
+      demonstrated regression, or recorded with its owner. — **MET.** Both
+      layers run; the second checked the *claims*, and found four wrong
+      published figures (one above its arithmetic ceiling), a circular
+      representativeness argument, a wrong transition timestamp quoted in
+      three documents, a runtime-pooling defect in the predictor search, and
+      two overclaims in O1/O2. All corrected in `1a127a1`; I4 fixed in
+      `2d6b6ba` with its regression demonstrated.
 - [ ] Execute: one run per 30 min over 12 h, alternating go and python,
       stopping at 3 counted transitions or 24 attempts.
       **AC:** *Given* the campaign ends, *when* it is reported, *then* every
       attempt is retained and the outcome is one of the four declared ones.
+      — **IN FLIGHT**, launched 2026-12-25T16:19:09Z.
+- [ ] Report the outcome and the candidate predictors.
+      **AC:** *Given* a separating field, *then* it is published as a
+      CANDIDATE with the family-wise chance rate beside it, never as an
+      identifier.
 
 ## Design Notes
 
