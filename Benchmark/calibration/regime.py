@@ -34,19 +34,51 @@ import records
 # rather than merely asserted.
 LEVELS = {
     "go":     {"A": 0.242262, "B": 0.470469,
-               "spread_A": 0.000302, "spread_B": 0.001930},
+               "spread_A": 0.000302, "spread_B": 0.001930,
+               "n_A": 22, "n_B": 7},
     "python": {"A": 0.868962, "B": 0.979196,
-               "spread_A": 0.017525, "spread_B": 0.002573},
+               "spread_A": 0.017525, "spread_B": 0.002573,
+               "n_A": 22, "n_B": 7},
 }
 
-# A run is in a regime when it lies within this many of that regime's own
-# observed spread. Declared, not tuned: no value here was chosen after
+# A run is in a regime when it lies within TOLERANCE standard deviations of
+# that regime's level. Declared, not tuned: no value here was chosen after
 # seeing a Phase 2a run.
+#
+# AMENDED 2026-12-26, post-observation, against PRE-EXISTING evidence -- see
+# AMENDMENT below. The first form multiplied the observed RANGE, which is
+# n-dependent: 3 x range is 11.5 sigma at n=22 and 8.1 sigma at n=7, so the
+# tolerance was both enormous and asymmetric for no stated reason. For python
+# it reached +/-0.052575, i.e. 47.7% of the whole A-to-B separation, and
+# absorbed two admissible sham controls at 0.900 -- a level found in NO clean
+# run -- into regime A.
 TOLERANCE = 3.0
 
+# Hartley's d2: E[range] = sigma * d2(n). Indexed by n. Converting a range to
+# a sigma is what makes a tolerance mean the same thing at n=7 and n=22.
+_D2 = {2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534, 7: 2.704,
+       8: 2.847, 9: 2.970, 10: 3.078, 11: 3.173, 12: 3.258, 13: 3.336,
+       14: 3.407, 15: 3.472, 16: 3.532, 17: 3.588, 18: 3.640, 19: 3.689,
+       20: 3.735, 21: 3.778, 22: 3.819, 23: 3.858, 24: 3.895, 25: 3.931}
+
+
+def sigma_from_range(rng, n):
+    """A standard deviation estimated from an observed range."""
+    if n < 2:
+        return None
+    d2 = _D2.get(n) or _D2[25] + 0.03 * (n - 25)
+    return rng / d2
+
+
 REGIME_A, REGIME_B = "A", "B"
-AMBIGUOUS = "AMBIGUOUS"   # satisfies both, or neither while lying between
-UNSEEN = "UNSEEN"         # outside both and outside the span between them
+AMBIGUOUS = "AMBIGUOUS"       # satisfies BOTH -- genuinely undecidable
+INTERMEDIATE = "INTERMEDIATE" # a distinct level BETWEEN A and B
+UNSEEN = "UNSEEN"             # outside the span entirely
+
+# INTERMEDIATE and UNSEEN both falsify the two-level model and are reported
+# as such. Folding them together hid the distinction between "a third level
+# between the two" and "a level nobody has seen".
+NOT_A_KNOWN_REGIME = (AMBIGUOUS, INTERMEDIATE, UNSEEN)
 
 BOUNDARIES_MS = [b * 1000 for b in (
     0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01,
@@ -143,13 +175,48 @@ def window_mean(run_id):
     return statistics.fmean(window)
 
 
+def tolerances(runtime):
+    """Half-width of each regime's acceptance interval, in the same units as
+    the levels. TOLERANCE sigmas, with sigma estimated from the range."""
+    lv = LEVELS.get(runtime)
+    if lv is None:
+        return None
+    return {
+        "A": TOLERANCE * sigma_from_range(lv["spread_A"], lv["n_A"]),
+        "B": TOLERANCE * sigma_from_range(lv["spread_B"], lv["n_B"]),
+    }
+
+
+def classify_detail(value, runtime):
+    """The verdict PLUS how far out it is.
+
+    A bare INTERMEDIATE is ambiguous to a reader: a run 6 sigma above level
+    A and a run at the midpoint of the span both carry it, and they are very
+    different findings. The distance in sigmas is what distinguishes a
+    marginal excursion from a genuine third level, so it is reported with
+    every verdict rather than left to be re-derived.
+    """
+    verdict = classify(value, runtime)
+    lv = LEVELS.get(runtime)
+    if lv is None:
+        return {"verdict": verdict, "nearest": None, "sigmas": None}
+    best, bestd = None, None
+    for side in ("A", "B"):
+        sig = sigma_from_range(lv["spread_" + side], lv["n_" + side])
+        d = abs(value - lv[side]) / sig if sig else None
+        if d is not None and (bestd is None or d < bestd):
+            best, bestd = side, d
+    return {"verdict": verdict, "nearest": best, "sigmas": bestd}
+
+
 def classify(value, runtime):
     """Which regime a window mean belongs to, per the declaration above."""
     lv = LEVELS.get(runtime)
     if lv is None:
         return UNSEEN
-    in_a = abs(value - lv["A"]) <= TOLERANCE * lv["spread_A"]
-    in_b = abs(value - lv["B"]) <= TOLERANCE * lv["spread_B"]
+    tol = tolerances(runtime)
+    in_a = abs(value - lv["A"]) <= tol["A"]
+    in_b = abs(value - lv["B"]) <= tol["B"]
     if in_a and in_b:
         return AMBIGUOUS
     if in_a:
@@ -157,7 +224,9 @@ def classify(value, runtime):
     if in_b:
         return REGIME_B
     lo, hi = sorted((lv["A"], lv["B"]))
-    return AMBIGUOUS if lo <= value <= hi else UNSEEN
+    # Between the two but belonging to neither: a THIRD LEVEL, not a noisy
+    # member of the nearer one.
+    return INTERMEDIATE if lo <= value <= hi else UNSEEN
 
 
 def locate_in_bucket(value_ms):
@@ -197,7 +266,8 @@ def transitions(classified):
         for (id0, _, r0), (id1, _, r1) in zip(rows, rows[1:]):
             if r0 == r1:
                 continue
-            counted = r0 in (REGIME_A, REGIME_B) and r1 in (REGIME_A, REGIME_B)
+            counted = (r0 in (REGIME_A, REGIME_B)
+                       and r1 in (REGIME_A, REGIME_B))
             found.append({"runtime": runtime, "from": r0, "to": r1,
                           "after": id0, "before": id1,
                           "bracket": (run_time(id0), run_time(id1)),
@@ -275,6 +345,12 @@ ENV_LEVEL_FIELDS = ("loadavg1", "psi_cpu_some_avg10", "cpu_khz", "thermal_mc")
 ENV_RATE_FIELDS = ("psi_cpu_some_total", "psi_io_some_total",
                    "pod_throttled_usec", "pod_nr_throttled", "pod_usage_usec")
 
+# Properties of the MEASURED POD, not of the host. go draws 0.0568 cores and
+# python 0.1410 at the same 200 req/s -- a 2.5x difference -- so pooling the
+# runtimes makes these "separate A from B" whenever the two regime groups
+# have different runtime mixes. They are only ever tested within a runtime.
+POD_FIELDS = ("pod_throttled_usec", "pod_nr_throttled", "pod_usage_usec")
+
 
 def env_summary(run_id):
     """One number per field for a run: a mean for a level, a per-second rate
@@ -296,18 +372,47 @@ def env_summary(run_id):
 
 
 def candidate_predictors(classified):
-    """Every Phase 1 field tested for numeric separation of A from B.
+    """Every Phase 1 field tested for numeric separation of A from B,
+    WITHIN each runtime.
+
+    Pooling the runtimes was a defect: POD_FIELDS are properties of the
+    measured pod and differ 2.5x between go and python, so a pooled test
+    reports them as separating A from B when all they separate is go from
+    python.
 
     A field that separates is a CANDIDATE PREDICTOR and nothing more:
     promotion to a regime identifier needs prospective validation on runs it
-    was not derived from, which is Phase 2b.
+    was not derived from, which is Phase 2b. With small per-regime groups a
+    chance separation is likely -- see FAMILY_WISE below.
     """
-    groups = {}
-    for rows in classified.values():
+    out = []
+    for runtime, rows in sorted(classified.items()):
+        groups = {}
         for rid, _, reg in rows:
             for f, v in env_summary(rid).items():
                 groups.setdefault(f, {}).setdefault(reg, []).append(v)
-    return [separates(g, f) for f, g in sorted(groups.items())]
+        for f, g in sorted(groups.items()):
+            r = separates(g, f)
+            r["runtime"] = runtime
+            r["pod_level"] = f in POD_FIELDS
+            out.append(r)
+    return out
+
+
+def family_wise_separation_rate(m, n, fields):
+    """P(at least one of `fields` shows complete range separation by chance)
+    for two independent groups of sizes m and n.
+
+    P(one field separates) = 2 * m! n! / (m+n)!, so with 3 v 3 and nine
+    fields it is 61%. The stopping rule makes small groups the LIKELY
+    outcome, which is exactly where a chance separator appears -- the
+    number belongs beside any separation this tool reports.
+    """
+    if m < 1 or n < 1:
+        return None
+    p1 = 2.0 * math.factorial(m) * math.factorial(n) / math.factorial(m + n)
+    p1 = min(1.0, p1)
+    return 1.0 - (1.0 - p1) ** fields
 
 
 def collect(runtimes=("go", "python"), corpus=records.CORPUS_CLEAN):
@@ -356,6 +461,11 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
         print("\n%s -- %d run(s): %s" % (
             rt, len(rows),
             ", ".join("%s=%d" % kv for kv in sorted(tally.items()))), file=out)
+        for rid, v, reg in rows:
+            if reg in NOT_A_KNOWN_REGIME:
+                d = classify_detail(v, rt)
+                print("   %-12s %s  %.6f -- nearest level %s at %.1f sigma"
+                      % (reg, rid, v, d["nearest"], d["sigmas"]), file=out)
         seen = {}
         for _, v, reg in rows:
             lo, hi, frac = locate_in_bucket(v)
@@ -387,8 +497,10 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
         print("\nCANDIDATE PREDICTORS -- %d field(s), %d separating A from B"
               % (len(cands), len(sep)), file=out)
         for c in cands:
-            print("   %-22s %-12s %s"
-                  % (c["field"], "SEPARATES" if c["separates"] else "no",
+            print("   %-7s %-22s %-10s %s%s"
+                  % (c["runtime"], c["field"],
+                     "SEPARATES" if c["separates"] else "no",
+                     "[pod-level] " if c["pod_level"] else "",
                      c.get("why", "")), file=out)
             for reg, (lo, hi, n) in sorted(c.get("ranges", {}).items()):
                 print("        %-9s n=%-3d [%g, %g]" % (reg, n, lo, hi), file=out)
@@ -398,6 +510,17 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
             print("   Promotion needs prospective validation on runs it was",
                   file=out)
             print("   not derived from (Phase 2b, separately gated).", file=out)
+            # The chance rate belongs beside the finding, not in a footnote.
+            for c in sep:
+                ns = {r: v[2] for r, v in c.get("ranges", {}).items()}
+                a, b = ns.get(REGIME_A), ns.get(REGIME_B)
+                if a and b:
+                    fw = family_wise_separation_rate(a, b, len(ENV_LEVEL_FIELDS)
+                                                     + len(ENV_RATE_FIELDS))
+                    print("   %s/%s: with n=%d v %d over 9 fields, the chance "
+                          "of SOME field separating is %.0f%%"
+                          % (c["runtime"], c["field"], a, b, 100 * fw),
+                          file=out)
     return classified, found, events
 
 

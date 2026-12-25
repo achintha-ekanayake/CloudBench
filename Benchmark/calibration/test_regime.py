@@ -115,12 +115,22 @@ class ARunIsClassifiedByTheDeclaredRule(unittest.TestCase):
             self.assertEqual(regime.classify(lv["A"], rt), regime.REGIME_A, rt)
             self.assertEqual(regime.classify(lv["B"], rt), regime.REGIME_B, rt)
 
-    def test_a_value_between_the_levels_is_ambiguous_not_forced(self):
+    def test_a_value_between_the_levels_is_intermediate_not_forced(self):
         lv = regime.LEVELS["go"]
         mid = (lv["A"] + lv["B"]) / 2
-        self.assertEqual(regime.classify(mid, "go"), regime.AMBIGUOUS,
+        self.assertEqual(regime.classify(mid, "go"), regime.INTERMEDIATE,
                          "a value between the two levels belongs to neither "
                          "and must not be coerced into the nearer one")
+
+    def test_intermediate_and_ambiguous_are_different_outcomes(self):
+        """A third level between A and B is not the same finding as a value
+        that satisfies both intervals. Folding them together hid which one
+        had occurred."""
+        self.assertNotEqual(regime.INTERMEDIATE, regime.AMBIGUOUS)
+        for name in (regime.INTERMEDIATE, regime.AMBIGUOUS, regime.UNSEEN):
+            self.assertIn(name, regime.NOT_A_KNOWN_REGIME)
+        for name in (regime.REGIME_A, regime.REGIME_B):
+            self.assertNotIn(name, regime.NOT_A_KNOWN_REGIME)
 
     def test_a_third_level_is_unseen_not_a_noisy_b(self):
         lv = regime.LEVELS["go"]
@@ -131,10 +141,57 @@ class ARunIsClassifiedByTheDeclaredRule(unittest.TestCase):
 
     def test_the_boundary_is_on_the_inside(self):
         lv = regime.LEVELS["go"]
-        edge = lv["A"] + regime.TOLERANCE * lv["spread_A"]
+        edge = lv["A"] + regime.tolerances("go")["A"]
         self.assertEqual(regime.classify(edge, "go"), regime.REGIME_A)
         self.assertNotEqual(
             regime.classify(edge + lv["spread_A"], "go"), regime.REGIME_A)
+
+    def test_the_tolerance_is_a_sigma_not_a_range(self):
+        """AMENDMENT 2026-12-26. Multiplying the observed RANGE made the
+        tolerance n-dependent: 3 x range is 11.5 sigma at n=22 and 8.1 at
+        n=7. For python it reached 47.7% of the whole A-to-B separation."""
+        for rt, lv in regime.LEVELS.items():
+            tol = regime.tolerances(rt)
+            sep = abs(lv["B"] - lv["A"])
+            for side in ("A", "B"):
+                self.assertLess(
+                    tol[side], 0.25 * sep,
+                    "%s regime %s tolerance is %.1f%% of the separation -- "
+                    "wide enough to absorb a distinct level"
+                    % (rt, side, 100 * tol[side] / sep))
+            # The two sides must not differ merely because n does. Both
+            # regimes have the same TOLERANCE in sigma by construction.
+            self.assertAlmostEqual(
+                tol["A"] / regime.sigma_from_range(lv["spread_A"], lv["n_A"]),
+                tol["B"] / regime.sigma_from_range(lv["spread_B"], lv["n_B"]),
+                places=9)
+
+    def test_the_sham_controls_are_not_absorbed_into_regime_a(self):
+        """The defect the amendment fixes, pinned against the committed
+        runs. Two ADMISSIBLE python sham controls sit 1.35 regime-A widths
+        above regime A's observed maximum, at a level found in no clean
+        run. The first rule called them regime A, which falsified the
+        story's own acceptance criterion."""
+        ids = records.admissible_runs(records.CORPUS_CLEAN, "python")
+        a_max = max(regime.window_mean(r) for r in ids[:22])
+        for rid in ("20261223T153324Z-python-instability-control0-r1",
+                    "20261223T154013Z-python-instability-control0-r2"):
+            v = regime.window_mean(rid)
+            self.assertGreater(v, a_max,
+                               "fixture no longer sits above regime A")
+            self.assertNotEqual(
+                regime.classify(v, "python"), regime.REGIME_A,
+                "%s at %.6f is %.6f above regime A's observed maximum and "
+                "must not be classified as regime A" % (rid, v, v - a_max))
+
+    def test_the_amendment_leaves_the_historical_classification_intact(self):
+        """An amended rule that moved the 22/7 split would invalidate every
+        figure derived from it. It must not."""
+        for rt in ("go", "python"):
+            ids = records.admissible_runs(records.CORPUS_CLEAN, rt)
+            got = [regime.classify(regime.window_mean(r), rt) for r in ids]
+            self.assertEqual(got.count(regime.REGIME_A), 22, rt)
+            self.assertEqual(got.count(regime.REGIME_B), 7, rt)
 
     def test_an_unknown_runtime_is_unseen_rather_than_guessed(self):
         self.assertEqual(regime.classify(0.5, "java"), regime.UNSEEN)
@@ -386,6 +443,93 @@ class EverySuiteIsActuallyRun(unittest.TestCase):
         self.assertEqual(missing, [],
                          "these suites exist but check-calibration never "
                          "runs them")
+
+
+class ASeparationIsTestedWithinRuntime(unittest.TestCase):
+    """N1. Pooling the runtimes made pod-level fields separate A from B when
+    all they separate is go from python -- a 2.5x difference in CPU draw at
+    the same offered rate."""
+
+    def test_pod_fields_are_marked_and_never_pooled(self):
+        classified = {
+            "go":     [("g1", 0.242262, "A"), ("g2", 0.470469, "B")],
+            "python": [("p1", 0.868962, "A"), ("p2", 0.979196, "B")],
+        }
+        got = regime.candidate_predictors(classified)
+        for c in got:
+            self.assertIn(c["runtime"], ("go", "python"),
+                          "every result must name the runtime it is within")
+        for f in regime.POD_FIELDS:
+            self.assertIn(f, regime.ENV_RATE_FIELDS)
+            for c in got:
+                if c["field"] == f:
+                    self.assertTrue(c["pod_level"])
+
+    def test_a_runtime_confounded_field_cannot_separate_by_pooling(self):
+        """The defect, built as a fixture: go and python differ on the pod
+        field, and the regime groups have different runtime mixes. A pooled
+        test calls it separating; a within-runtime test cannot."""
+        import unittest.mock as mock
+        env = {"go": {"pod_usage_usec": 56800.0},
+               "python": {"pod_usage_usec": 141000.0}}
+        classified = {"go":     [("g1", 0.242262, "A"), ("g2", 0.242262, "A")],
+                      "python": [("p1", 0.979196, "B"), ("p2", 0.979196, "B")]}
+        def fake(rid):
+            return env["go" if rid.startswith("g") else "python"]
+        with mock.patch.object(regime, "env_summary", fake):
+            got = regime.candidate_predictors(classified)
+        for c in got:
+            self.assertFalse(
+                c["separates"],
+                "a field measured only in regime A for go and only in "
+                "regime B for python must not read as separating A from B")
+
+    def test_the_family_wise_rate_matches_the_closed_form(self):
+        import math
+        for m, n in ((3, 3), (3, 4), (4, 4), (5, 5)):
+            p1 = 2.0 * math.factorial(m) * math.factorial(n) / math.factorial(m + n)
+            want = 1 - (1 - p1) ** 9
+            self.assertAlmostEqual(
+                regime.family_wise_separation_rate(m, n, 9), want, places=12)
+        # The number that matters: stopping at 3 transitions leaves small
+        # groups, and that is where a chance separator appears.
+        self.assertGreater(regime.family_wise_separation_rate(3, 3, 9), 0.6)
+
+
+class AVerdictCarriesItsDistance(unittest.TestCase):
+    """A bare INTERMEDIATE cannot distinguish a marginal excursion from a
+    genuine third level."""
+
+    def test_a_marginal_excursion_and_a_midpoint_are_both_intermediate(self):
+        lv = regime.LEVELS["go"]
+        near = lv["A"] + 2 * regime.tolerances("go")["A"]
+        mid = (lv["A"] + lv["B"]) / 2
+        for v in (near, mid):
+            self.assertEqual(regime.classify(v, "go"), regime.INTERMEDIATE)
+        dn = regime.classify_detail(near, "go")
+        dm = regime.classify_detail(mid, "go")
+        self.assertEqual(dn["nearest"], "A")
+        self.assertLess(dn["sigmas"], 10)
+        self.assertGreater(dm["sigmas"], 100,
+                           "the midpoint must not read like a 6-sigma "
+                           "excursion from regime A")
+
+    def test_the_nearest_level_is_the_nearer_one_in_sigmas_not_units(self):
+        """go's two regimes have different sigmas (7.9e-5 and 7.1e-4), so
+        nearest-in-units and nearest-in-sigmas are not the same question."""
+        lv = regime.LEVELS["go"]
+        sa = regime.sigma_from_range(lv["spread_A"], lv["n_A"])
+        sb = regime.sigma_from_range(lv["spread_B"], lv["n_B"])
+        self.assertNotAlmostEqual(sa, sb)
+        v = lv["B"] - 4 * sb
+        d = regime.classify_detail(v, "go")
+        self.assertEqual(d["nearest"], "B")
+        self.assertAlmostEqual(d["sigmas"], 4.0, places=6)
+
+    def test_an_unknown_runtime_carries_no_distance(self):
+        d = regime.classify_detail(0.5, "java")
+        self.assertEqual(d["verdict"], regime.UNSEEN)
+        self.assertIsNone(d["sigmas"])
 
 
 class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
