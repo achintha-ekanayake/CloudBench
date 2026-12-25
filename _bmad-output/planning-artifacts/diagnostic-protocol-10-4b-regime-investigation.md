@@ -697,65 +697,68 @@ means re-registering the plan, which is a researcher decision, not a defect to
 fix quietly — **carried as an open item for 10.4d**, which already has to add
 the `calibration-run` class and will have to move that hash anyway.
 
-## 3.9 A Phase 2a run is not condition-identical to the level it is judged against
+## 3.9 Is a Phase 2a run comparable to the level it is judged against?
 
-Found during the campaign, from its own data, and it limits how the result may
-be read.
+**A claim first published in this section on 2026-12-26 is WITHDRAWN the same
+day, by a check that should have come first.** It is recorded rather than
+quietly removed, because the error is instructive and is this repository's own
+documented pitfall.
 
-**Phase 2a's run-to-run spread is well above the historical corpus's, in both
-runtimes:**
+**The withdrawn claim.** That Phase 2a's run-to-run spread was elevated
+**2.56×** (go) and **5.65×** (python) over the historical corpus, with this
+story's own 5-second sampler as the leading candidate cause.
 
-| | historical σ̂ (n=22) | Phase 2a σ̂ | ratio | level offset |
+**Why it was wrong.** It compared a **selected** group to an **unselected**
+one. The historical figure is the spread of regime A's 22 runs — a group
+chosen by splitting the corpus at its largest gap, which minimises within-group
+spread *by construction*, as §3.1 already records. The Phase 2a figure was the
+spread of **every** attempt, off-regime runs included. A mixture of levels is
+wider than one level; that extra width is **the signal the campaign is looking
+for**, not noise added to it. The ratio was an artifact of the comparison.
+
+**Like for like, restricting both sides to regime A:**
+
+| | historical σ̂ (n=22) | Phase 2a regime A σ̂ | ratio | offset |
 |---|---|---|---|---|
-| go | 0.000079 | 0.000202 (n=7) | **2.56×** | +1.46 σ̂ |
-| python | 0.004589 | 0.025914 (n=5) | **5.65×** | +2.43 σ̂ |
+| go | 0.000079 | 0.000081 (n=6) | **1.02×** | +0.75 σ̂ |
+| python | 0.004589 | n=2 — **not reportable** | — | — |
 
-**It is not the tolerance.** The amended 3σ̂ interval rejects **0 of the 22**
-historical regime-A runs in *both* runtimes, so it is consistent with the data
-it was derived from. The elevated off-regime rate is not a threshold artifact.
+**go's spread is indistinguishable from the historical corpus's.** The
+instrumentation hypothesis is **not supported** for go, and python's
+like-for-like group is two runs, which is no estimate of a spread at all — the
+relative SD of a range-based estimate is ~0.76 at n=2 against ~0.19 at n=22, so
+the "3.00×" that group yields is noise with a number on it. `dispersion_check`
+now refuses to report a ratio below n=4, and the mixture figure is printed
+beside it marked **NOT comparable**.
 
-**It is not the co-tenant.** The elevation appears in **both** halves of the
-§3.5a split — go 3.0× with the co-tenant present and 2.1× without, python 3.8×
-and 4.4× — so it predates the exit and persists after it.
+**A second, independent check agrees.** Within-run SD over the declared steady
+window is barely moved — go **1.12×** (median 0.000194 → 0.000218), python
+**1.38×** (0.008506 → 0.011748). A per-tick perturbation from the sampler
+would raise this roughly in proportion to any between-run effect. It does not.
 
-**The leading candidate is this story's own instrumentation, and it cannot be
-separated from the campaign.** Checked against the committed records: **11 runs
-declare `env-sampler-5s` and all 11 are Phase 2a's; none of the 189 historical
-runs declares it.** The condition is *perfectly confounded* with being a Phase
-2a run. The 5-second sampler reads `/proc`, `/sys` and a pod cgroup every tick
-and runs three `awk`s, during the recording, on the measured host — which is
-precisely why it was declared a condition in the first place (§3.7, finding
-I5). There is now evidence that declaring it was not merely bookkeeping.
+**What survives, and it is the narrower point.**
 
-**What this does and does not affect.**
+- The two groups are genuinely **not condition-identical**: against the
+  committed records, **11 runs declare `env-sampler-5s` and all 11 are Phase
+  2a's; none of the 189 historical runs declares it.** The confound is real and
+  perfectly aligned with the campaign, so it cannot be *measured* here —
+  it simply has no observed effect in the data above.
+- Therefore an off-regime verdict is still **reported rather than
+  interpreted**: `declared_outcome()` carries `off_regime_is_confounded` and
+  does not claim the two-level model has failed. But the reason is now "the
+  condition differs and its effect is unmeasured", not "the spread is inflated".
+- **The tolerance is sound.** It rejects **0 of the 22** historical regime-A
+  runs in both runtimes, so the off-regime rate is not a threshold artifact.
+  That check was right and is unchanged.
+- O3's **clean-arm re-baseline** (5 runs × 2 runtimes under post-sampler
+  conditions) remains the experiment that would close the confound properly.
 
-- **Unaffected: the transition count, and therefore the declared outcome.**
-  Transitions are compared *between Phase 2a runs*, all of which carry the same
-  condition, so a constant offset or a wider spread cannot manufacture or hide
-  an A↔B step. NOT ESTABLISHED stands on its own.
-- **Affected: every statement about a Phase 2a run's regime membership.** That
-  judgement compares a sampled run to a level measured on unsampled runs. So
-  the **5-of-12 off-regime rate must not be read as "the host changed" or as
-  "the two-level model is inadequate"** — the model may be fine and the
-  *comparison* broken. The report now says so in a COMPARABILITY block, and
-  `declared_outcome()` carries `off_regime_is_confounded: True` instead of the
-  bare adequacy claim it first published.
-
-**The clean test exists and is already costed.** O3's budget includes a
-**clean-arm re-baseline** — 5 runs × 2 runtimes under post-sampler conditions —
-precisely to re-measure the levels with the sampler present. Until that runs,
-Phase 2a's absolute values are comparable *to each other* and not to the
-historical levels. A historical run declaring the sampler would break the
-confound and let this caveat be dropped; `test_the_sampler_is_confounded_with_the_campaign`
-asserts none does, so the caveat cannot silently expire.
-
-**A side observation, candidate only.** In the diagnostic corpus the
-off-regime runs are the *hotter* ones: python's regime-A runs sit at
-43.1–43.2 °C while its INTERMEDIATE runs sit at 62.5–70.8 °C, with no overlap.
-That is disjoint on 2 against 2 runs, where the chance of some field of nine
-separating is **61%** (§3.3), and thermal state is also correlated with the
-sampler's own load. Recorded for Phase 2b to test prospectively, not offered
-as a finding.
+**The lesson, recorded for later stories.** §3.1 states plainly that both
+historical spreads are biased low because the split was taken at the largest
+gap. This section then compared against those very spreads without accounting
+for it. Writing a caveat down is not the same as applying it. The guard now in
+place is a test that compares the two sides **after** restricting both to the
+same regime, and would have failed on the original figures.
 
 ## 4. Outcomes — all are publishable, and two block the ladder
 

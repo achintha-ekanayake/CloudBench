@@ -737,6 +737,37 @@ class AnOffRegimeVerdictIsNotEvidenceOnItsOwn(unittest.TestCase):
                          "the bare adequacy claim was removed; an off-regime "
                          "verdict is reported, not interpreted")
 
+    def test_the_spread_comparison_restricts_both_sides_to_one_regime(self):
+        """The check that would have caught the withdrawn 2.56x claim. The
+        historical group is SELECTED within regime A, so comparing it to an
+        unselected mixture inflates the ratio automatically."""
+        for rt in ("go", "python"):
+            d = regime.dispersion_check(rt)
+            if d is None:
+                self.skipTest("corpus too small")
+            if d["dispersion_ratio"] is None:
+                continue
+            self.assertLessEqual(
+                d["n_phase2a_regime_a"], d["n_phase2a_all"],
+                "the like-for-like group must be a SUBSET of all attempts")
+            # The mixture ratio must be carried under a name that says it is
+            # not comparable, so it cannot be quoted as if it were.
+            self.assertIn("mixture_ratio_NOT_COMPARABLE", d)
+            self.assertIsNot(d["dispersion_ratio"],
+                             d["mixture_ratio_NOT_COMPARABLE"])
+
+    def test_a_ratio_is_refused_below_four_runs(self):
+        """A range over two observations is not an estimate of a spread: its
+        relative SD is ~0.76 against ~0.19 at n=22."""
+        d = regime.dispersion_check("python")
+        if d is None:
+            self.skipTest("corpus too small")
+        if d["n_phase2a_regime_a"] < 4:
+            self.assertIsNone(
+                d["dispersion_ratio"],
+                "a ratio was reported on %d run(s); below 4 it is noise with "
+                "a number on it" % d["n_phase2a_regime_a"])
+
     def test_the_tolerance_is_shown_not_to_reject_the_historical_runs(self):
         """If it rejected some, the off-regime rate would be the threshold's
         doing. It rejects none, which is what makes the comparison the

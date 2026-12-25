@@ -610,15 +610,37 @@ def dispersion_check(runtime, corpus=CORPUS_DIAGNOSTIC_DEFAULT):
     diag = [window_mean(r) for r in records.admissible_runs(corpus, runtime)]
     if len(diag) < 2:
         return None
-    sh = sigma_from_range(max(a) - min(a), 22)
-    sd = sigma_from_range(max(diag) - min(diag), len(diag))
     lvl = LEVELS[runtime]["A"]
-    med = statistics.median(diag)
-    return {"runtime": runtime, "n_historical": 22, "n_phase2a": len(diag),
-            "sigma_historical": sh, "sigma_phase2a": sd,
-            "dispersion_ratio": (sd / sh) if sh else None,
-            "level_offset": med - lvl,
-            "level_offset_sigmas": ((med - lvl) / sh) if sh else None,
+    sh = sigma_from_range(max(a) - min(a), 22)
+
+    # LIKE FOR LIKE, and this is the whole point. `a` is a SELECTED group:
+    # regime A's 22 runs, chosen by splitting the corpus at its largest gap,
+    # which minimises within-group spread by construction. Comparing it to
+    # Phase 2a's UNSELECTED mixture -- which includes the off-regime runs --
+    # inflates the ratio automatically, because the mixture's width IS the
+    # signal rather than noise. The first version of this function did
+    # exactly that and reported a 2.56x elevation for go that is not there.
+    # A range over two observations carries almost no information about a
+    # spread: the relative SD of the estimate is ~0.76 at n=2 against ~0.19
+    # at n=22, so a "3x elevation" on two runs is noise with a number on it.
+    # Four is the smallest n at which the estimate is worth printing.
+    MIN_N = 4
+    same = [v for v in diag if classify(v, runtime) == REGIME_A]
+    sd = (sigma_from_range(max(same) - min(same), len(same))
+          if len(same) >= MIN_N else None)
+    mixture = sigma_from_range(max(diag) - min(diag), len(diag))
+
+    return {"runtime": runtime, "n_historical": 22,
+            "n_phase2a_all": len(diag), "n_phase2a_regime_a": len(same),
+            "sigma_historical": sh,
+            "sigma_phase2a_regime_a": sd,
+            "sigma_phase2a_mixture": mixture,
+            # Only the like-for-like ratio is a ratio of comparable things.
+            "dispersion_ratio": (sd / sh) if (sd and sh) else None,
+            "mixture_ratio_NOT_COMPARABLE": (mixture / sh) if sh else None,
+            "level_offset_sigmas": (
+                (statistics.median(same) - lvl) / sh
+                if (same and sh) else None),
             "historical_runs_the_tolerance_rejects": sum(
                 1 for v in a if abs(v - lvl) > tolerances(runtime)["A"])}
 
@@ -766,18 +788,32 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
         d = dispersion_check(rt, corpus)
         if not d:
             continue
-        print("   %-7s historical sigma %.6f (n=22, tolerance rejects %d of "
-              "them)" % (rt, d["sigma_historical"],
-                         d["historical_runs_the_tolerance_rejects"]), file=out)
-        print("           phase 2a   sigma %.6f (n=%d) -- %.2fx, level offset "
-              "%+.2f sigma" % (d["sigma_phase2a"], d["n_phase2a"],
-                               d["dispersion_ratio"],
-                               d["level_offset_sigmas"]), file=out)
+        print("   %-7s historical regime A sigma %.6f (n=22; the tolerance "
+              "rejects %d)" % (rt, d["sigma_historical"],
+                               d["historical_runs_the_tolerance_rejects"]),
+              file=out)
+        if d["dispersion_ratio"] is not None:
+            print("           phase 2a regime A  sigma %.6f (n=%d) -- "
+                  "%.2fx, offset %+.2f sigma  [LIKE FOR LIKE]"
+                  % (d["sigma_phase2a_regime_a"], d["n_phase2a_regime_a"],
+                     d["dispersion_ratio"], d["level_offset_sigmas"]),
+                  file=out)
+        else:
+            print("           phase 2a regime A  n=%d -- too few to compare; "
+                  "a range over\n             fewer than 4 runs is not an "
+                  "estimate of a spread"
+                  % d["n_phase2a_regime_a"], file=out)
+        print("           phase 2a mixture   sigma %.6f (n=%d) -- NOT "
+              "comparable:\n             the historical group is SELECTED "
+              "within one regime, so a\n             mixture's extra width "
+              "is the signal, not added noise"
+              % (d["sigma_phase2a_mixture"], d["n_phase2a_all"]), file=out)
     print("   Every Phase 2a run declares `env-sampler-5s`; no historical run"
-          "\n   does. An elevated spread is therefore NOT evidence that the "
-          "host\n   changed -- the instrumentation is a confound that cannot "
-          "be\n   separated from this campaign. An off-regime verdict is "
-          "reported,\n   not interpreted.", file=out)
+          "\n   does, so the two groups are not condition-identical and that"
+          "\n   confound cannot be separated from this campaign. An "
+          "off-regime\n   verdict is therefore reported, not interpreted -- "
+          "but note the\n   like-for-like spread above does NOT show the "
+          "instrumentation\n   inflating anything.", file=out)
 
     return classified, found, events
 
