@@ -149,11 +149,13 @@ restated. **Withdrawn.** The argument that does work runs from the counts:
   boundary set permits.
 
 **What is measured, stated precisely.** The quantity that moved is **the tail
-mass at 0.25 ms**, not "p95 latency". Over these windows the reported p95
-correlates −0.89 with cum(0.25 ms) at a slope of −0.16 ms per unit fraction,
-and that single fraction accounts for ~89% of the within-run variance — go's
-reported p95 is, to first order, a rescaling of the fraction of requests
-exceeding 0.25 ms. The **true** p95 remains bounded only by its bucket:
+mass at 0.25 ms**, not "p95 latency". Over these 233 windows the reported p95
+correlates **−0.891** with cum(0.25 ms) at an empirical slope of **−0.1603** ms
+per unit fraction (analytic ∂V/∂f₂ = −0.1580), and the component that fraction
+predicts is **89.1% of the within-run SD** — equivalently **79.4% of the
+variance** (r² = 0.794). *An earlier draft said "89% of the variance", which
+conflated the two; 89% is the SD share.* go's reported p95 is, to first order,
+a rescaling of the fraction of requests exceeding 0.25 ms. The **true** p95 remains bounded only by its bucket:
 regime A's lies in (0.1, 0.25] ms and regime B's in (0.25, 0.5], so
 
 > **the true p95 ratio is bounded only to (1.0, 5.0)** against a reported
@@ -184,7 +186,9 @@ Limits on this inference, stated rather than buried:
 - It rests on **one** live run, and representativeness — not sampling error —
   is the binding uncertainty. Sampling error is negligible: the probability
   that a window of 1,799 draws at the measured rate shows a count below the
-  95% target is ~2.5 × 10⁻⁸⁷. What the run cannot establish is that the 22
+  95% target is **≈ 6 × 10⁻⁸³** (recomputed; an earlier draft quoted
+  2.5 × 10⁻⁸⁷, four orders out — the conclusion is unchanged). What the run
+  cannot establish is that the 22
   historical regime-A runs had this shape; their counts were never persisted
   and never can be.
 - The exact interval of §7.4 is exact **in the binomial model**, which assumes
@@ -1049,8 +1053,11 @@ be defined on a quantity that admits one.
 **A correction that points the other way.** §7.2 compares a *range over 22
 runs* to a *sample SD within one run* and reports them as "1.3×". On
 comparable scales they are equal: σ̂_between = 0.000302/3.819 = **7.91e-5**,
-and the standard error of the window mean, with the ~tenfold overlap taken
-into account (n_eff ≈ 8.9 of 96), is **8.05e-5**. Within-run sampling error
+and the standard error of the window mean, with the overlap taken into account
+(**n_eff = 8.3** of the selected window's 93 samples, from a measured ACF of
+0.928 / 0.846 / 0.762 / 0.671 / 0.568 at lags 1–5), is **8.44e-5**. *Both
+recomputed here; an earlier draft quoted n_eff ≈ 8.9 and 8.05e-5 from the
+review. The conclusion is unchanged — they remain equal.* Within-run sampling error
 and between-run variation contribute about **equally** to a run-level figure —
 so for anything finer than regime classification, lengthening the run is *not*
 negligible, and doubling to 8 minutes would tighten the run-level SD by ~14%.
