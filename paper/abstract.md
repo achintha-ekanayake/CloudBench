@@ -1,5 +1,13 @@
 # CCGrid 2027 abstract registration — ready to paste
 
+> **SUPERSEDED 2026-12-25 by `ABSTRACT-JOURNAL.md`.** The CCGrid deadline (1 Dec) passed
+> unsubmitted and the target is now Future Generation Computer Systems (`PLAN.md` §8b), so
+> this file's deadline, page limit, track choice and **every double-blind naming
+> instruction** no longer apply — FGCS is single-anonymous, and the system's real name may
+> be used. The framing has also changed from standard-first to problem-first.
+> **Kept for its claims-and-backing table**, which `ABSTRACT-JOURNAL.md` carries forward and
+> updates, and for the record of which citations were verified at source.
+
 **Abstract deadline: Tuesday 24 November 2026 (AoE). Full paper: Tuesday 1 December 2026
 (AoE).** Notification 1 February 2027, camera-ready 16 March 2027, conference 24–27 May
 2027, Dallas–Fort Worth. At least one author must register and present **in person** or the
