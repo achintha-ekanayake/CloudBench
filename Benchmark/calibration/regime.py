@@ -19,6 +19,7 @@ three let the same inadmissible run in.
 
 import bisect
 import json
+import math
 import os
 import statistics
 import sys
@@ -50,6 +51,89 @@ UNSEEN = "UNSEEN"         # outside both and outside the span between them
 BOUNDARIES_MS = [b * 1000 for b in (
     0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01,
     0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)]
+
+
+# --- uncertainty on a boundary-crossing fraction (O1) ---------------------
+#
+# The twelve historical moving-block bootstrap intervals were withdrawn: with
+# L=20 on a 15-sample segment the resampler returned the segment unchanged on
+# every replicate. The replacement does not resample at all.
+#
+# The quantity that actually moves a regime is the fraction of requests at or
+# below a boundary. That is a COUNT out of the window's own requests, so it
+# has an exact interval -- no block length, no replicates, and no assumption
+# about dependence BETWEEN windows, because the count lives inside one.
+#
+# What it does NOT cover: windows overlap tenfold at a 10 s window and 1 s
+# sampling, so an interval per window says nothing about the run-to-run term.
+# That term is still estimated from between-run spread and is still the weaker
+# half of the evidence.
+
+
+def _log_binom_cdf(p, k, n):
+    """log P(X <= k) for X ~ Bin(n, p). Log space: n is ~2000 per window and
+    the direct sum overflows."""
+    if p <= 0.0:
+        return 0.0 if k >= 0 else -math.inf
+    if p >= 1.0:
+        return 0.0 if k >= n else -math.inf
+    lp, lq = math.log(p), math.log1p(-p)
+    terms = [math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+             + i * lp + (n - i) * lq for i in range(0, k + 1)]
+    m = max(terms)
+    return m + math.log(sum(math.exp(t - m) for t in terms))
+
+
+def exact_interval(k, n, alpha=0.05):
+    """Clopper-Pearson exact two-sided interval for k successes of n.
+
+    Validated against the project's own zero-event formula
+    `1 - alpha**(1/n)`: n=29 gives 0.09814 and n=37 gives 0.07777, the
+    figures the validation report publishes.
+    """
+    if n <= 0:
+        raise ValueError("no observations")
+    lo, hi = 0.0, 1.0
+    if k > 0:
+        a, b = 0.0, 1.0
+        for _ in range(200):
+            mid = (a + b) / 2
+            if 1 - math.exp(_log_binom_cdf(mid, k - 1, n)) < alpha / 2:
+                a = mid
+            else:
+                b = mid
+        lo = (a + b) / 2
+    if k < n:
+        a, b = 0.0, 1.0
+        for _ in range(200):
+            mid = (a + b) / 2
+            if math.exp(_log_binom_cdf(mid, k, n)) > alpha / 2:
+                a = mid
+            else:
+                b = mid
+        hi = (a + b) / 2
+    return lo, hi
+
+
+def crossing_margin(trace, boundary_key="250", q=0.95):
+    """How far a window is from moving the reported p95 across `boundary_key`.
+
+    Returns the measured fraction at or below that boundary, its exact
+    interval, and the share of requests that must cross for the figure to
+    jump a bucket. This is the quantity the regime step is ABOUT: the
+    reported p95 is a deterministic function of the counts, so a step with
+    no count movement is impossible, and the size of the required movement
+    is what separates a real change from an interpolation artifact.
+    """
+    total = trace.get("total") or 0
+    if total <= 0 or boundary_key not in (trace.get("buckets") or {}):
+        return None
+    k = int(trace["buckets"][boundary_key])
+    n = int(total)
+    lo, hi = exact_interval(k, n)
+    return {"boundary": boundary_key, "k": k, "n": n, "p": k / n,
+            "ci": (lo, hi), "target": q,
+            "must_cross": max(0.0, k / n - q)}
 
 
 def window_mean(run_id):

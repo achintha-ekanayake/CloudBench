@@ -424,7 +424,7 @@ additionally flags the two-level model as inadequate.
 
 | id | direction | effect here |
 |---|---|---|
-| **O1** | open, pending a validated uncertainty procedure | the historical sham comparison is retained as **descriptive** evidence only; the calibrated 5% test claim is **withdrawn** (§7.1) |
+| **O1** | open, pending a validated uncertainty procedure | **a candidate procedure is now implemented and validated — §7.4.** The sham comparison stays **descriptive** and the 5% test claim stays withdrawn (§7.1) |
 | **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | **RESOLVED — 4 minutes is kept, §7.2.** No revalidation is triggered |
 | **O3** | prefer independent reliability confirmation for **both** intervention types if the claim covers both; recalculate costs before approval | **COSTED — §7.3.** 120 runs, 15.2 h back to back. Approval still withheld |
 | **O4** | 24-run maximum and 12-hour schedule acceptable in principle; execution withheld pending this review | adopted verbatim in §3.3 |
@@ -520,6 +520,55 @@ every row and is not costed here.
 
 **Approval is still withheld.** This is the recalculation O3 asked for, not a
 request to proceed.
+
+### 7.4 O1 — a candidate uncertainty procedure that does not resample
+
+O1 waited on a *validated* procedure. Here is one, with the validation.
+
+**The problem with the withdrawn intervals** was not the block length alone: it
+was that the quantity being bootstrapped — a shift in the interpolated p95 —
+sits downstream of a nonlinear amplification, and the only samples available
+were 15 heavily dependent windows.
+
+**The replacement changes the quantity.** The reported p95 is a deterministic
+function of the window's bucket counts, so what actually moves a regime is the
+**fraction of requests at or below a boundary**. That is a count out of the
+window's own requests, and a count has an exact interval:
+
+- `regime.exact_interval(k, n)` — Clopper–Pearson, computed in log space
+  because `n ≈ 2000` per window overflows the direct sum.
+- **Validated against the project's own published figures.** At zero events the
+  validation report publishes `1 − α^(1/n)` = **9.814%** for n=29 and
+  **7.777%** for n=37. The independent implementation reproduces both to nine
+  decimal places. Two implementations agreeing on committed numbers is the
+  check the withdrawn bootstrap never had.
+- **No block length, no replicates, no RNG.** A test asserts the source
+  contains no resampling parameter, because a parameter that cannot be set is a
+  parameter that cannot be set wrongly.
+
+**Applied to the measured window:**
+
+| | value |
+|---|---|
+| requests ≤ 0.25 ms | 1795 of 1799 |
+| p̂ | 0.99778 |
+| exact 95% interval | [0.99432, 0.99939], width **0.00508** |
+| must cross to move the figure one bucket | **4.78%** |
+| across 233 steady windows | 4.33% – 4.95% |
+
+**The required crossing is ~9× the interval width**, so §1.2's conclusion — that
+go's step requires a real distributional change — survives the sampling error by
+close to an order of magnitude. That is the first quantitative uncertainty
+statement in this story that rests on something other than a withdrawn method.
+
+**What it does not cover, and why O1 is not closed.** The interval is *within
+one window*. Windows overlap roughly tenfold at a 10-second window sampled
+every second, so this says nothing about the **run-to-run** term — which, given
+§1's regime finding, is the term that matters most. That half is still
+estimated from between-run spread over 22 and 7 runs, and it is still the
+weaker evidence. **O1 stays open**; what has changed is that the within-window
+half is now exact and validated rather than absent, and the effect witness in
+10.4c can be defined on a quantity that has an interval at all.
 
 
 ---

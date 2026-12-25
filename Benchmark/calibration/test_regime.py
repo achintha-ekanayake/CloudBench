@@ -388,5 +388,75 @@ class EverySuiteIsActuallyRun(unittest.TestCase):
                          "runs them")
 
 
+class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
+    """O1. The twelve moving-block bootstrap intervals were withdrawn: with
+    L=20 on a 15-sample segment the resampler returned the segment unchanged
+    on every replicate. The replacement does not resample."""
+
+    def test_it_reproduces_the_projects_own_zero_event_figures(self):
+        """The validation report publishes 9.81% at n=29 and 7.78% at n=37
+        from `1 - alpha**(1/n)`. An independent implementation must agree,
+        or one of the two is wrong."""
+        for n, want in ((29, 0.09814), (37, 0.07777)):
+            _, hi = regime.exact_interval(0, n, alpha=0.10)
+            self.assertAlmostEqual(hi, want, places=5, msg="n=%d" % n)
+            self.assertAlmostEqual(hi, 1 - 0.05 ** (1.0 / n), places=9)
+
+    def test_zero_and_full_counts_are_one_sided(self):
+        lo, hi = regime.exact_interval(0, 100)
+        self.assertEqual(lo, 0.0, "no events gives no positive lower bound")
+        self.assertGreater(hi, 0.0)
+        lo, hi = regime.exact_interval(100, 100)
+        self.assertEqual(hi, 1.0)
+        self.assertLess(lo, 1.0)
+
+    def test_the_interval_contains_the_estimate_and_narrows_with_n(self):
+        prev = None
+        for n in (100, 1000, 10000):
+            k = int(round(0.95 * n))
+            lo, hi = regime.exact_interval(k, n)
+            self.assertLessEqual(lo, k / n)
+            self.assertGreaterEqual(hi, k / n)
+            width = hi - lo
+            if prev is not None:
+                self.assertLess(width, prev, "more data must narrow it")
+            prev = width
+
+    def test_it_needs_no_block_length(self):
+        """The point of the replacement: no resampling parameter can be set
+        wrongly, because there is no resampling."""
+        import inspect
+        src = inspect.getsource(regime.exact_interval)
+        for bad in ("block", "resample", "bootstrap", "random"):
+            self.assertNotIn(bad, src.lower())
+
+    def test_an_empty_window_is_refused_not_defaulted(self):
+        with self.assertRaises(ValueError):
+            regime.exact_interval(0, 0)
+
+    def test_the_crossing_margin_is_robust_to_the_sampling_error(self):
+        """The conclusion that go's step needs a real distributional change
+        holds only if the required crossing is large against the interval."""
+        trace = {"total": 1799.0, "buckets": {"250": 1795.0}}
+        m = regime.crossing_margin(trace)
+        width = m["ci"][1] - m["ci"][0]
+        self.assertGreater(
+            m["must_cross"], 5 * width,
+            "the required crossing (%.5f) must exceed the sampling error "
+            "(%.5f) by a wide margin, or the inference is not supported"
+            % (m["must_cross"], width))
+
+    def test_the_margin_is_none_when_the_boundary_is_absent(self):
+        self.assertIsNone(regime.crossing_margin({"total": 0, "buckets": {}}))
+        self.assertIsNone(
+            regime.crossing_margin({"total": 10, "buckets": {"500": 9}}))
+
+    def test_a_window_already_past_the_boundary_needs_no_crossing(self):
+        m = regime.crossing_margin({"total": 1000.0, "buckets": {"250": 900.0}})
+        self.assertEqual(m["must_cross"], 0.0,
+                         "at p=0.90 the 95th percentile is already above the "
+                         "boundary, so nothing needs to cross")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
