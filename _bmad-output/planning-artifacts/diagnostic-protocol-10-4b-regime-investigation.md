@@ -483,22 +483,23 @@ publishes it as an INTER-RUN GAPS block. Instantaneous levels (`cpu_khz`,
 gap average for a quantity that is not a counter — and a counter that went
 backwards (a reboot) is omitted rather than reported as a negative rate.
 
-**First result, and it is a candidate only.** Over go's first five Phase 2a
-attempts the gap bracketing the one excursion is the noisiest of the four:
+**A first candidate was published here and is now WITHDRAWN by its own
+method.** On the first four gaps, PSI-IO looked 2.1–3.2× higher across the gap
+bracketing go's one excursion than across the quiet ones. With seven go gaps
+and five python gaps the pattern is gone:
 
-| gap | regimes | span | PSI-CPU | PSI-IO |
-|---|---|---|---|---|
-| `160146Z` → `161909Z` | A → INTERMEDIATE | 801 s | **6748 /s** | **7923 /s** |
-| `161909Z` → `171909Z` | INTERMEDIATE → A | 3359 s | 5534 /s | 2718 /s |
-| `171909Z` → `181909Z` | A → A | 3363 s | 6038 /s | 2452 /s |
-| `181909Z` → `191909Z` | A → A | 3364 s | 5994 /s | 3831 /s |
+| | PSI-IO across gaps WITH a regime change | across gaps WITHOUT one | separated? |
+|---|---|---|---|
+| go | 7923, 2718, 3766, 3760 | 2453, 3831, 3174 | **no** — overlapping |
+| python | 1214, 1282 | 1790, 1930, 2278 | **no** — and the *opposite* direction |
 
-PSI-IO is 2.1–3.2× higher across the excursion gap than across the three quiet
-ones. **This is a candidate predictor and nothing more.** It rests on **one**
-excursion; with groups this small the chance that *some* field of nine
-separates is **61%** (§3.3), and the first gap is also the shortest by a factor
-of four, which is itself a confound. It is recorded so Phase 2b can test it
-prospectively — not offered as a mechanism.
+The original 7923 /s came from the shortest gap in the set (801 s against
+~3360 s), where dividing a counter by a short span is noisiest, and that gap
+also contained a restarted attempt — both confounds flagged when it was
+published. **This is the 61% family-wise false-positive rate of §3.3 appearing
+exactly as predicted**, and it is the reason the figure was published as a
+candidate with its chance rate attached rather than as a mechanism. The method
+worked; the candidate did not survive.
 
 ### 3.5a The co-tenant stopped mid-campaign — a confound and a natural experiment
 
@@ -759,6 +760,40 @@ gap. This section then compared against those very spreads without accounting
 for it. Writing a caveat down is not the same as applying it. The guard now in
 place is a test that compares the two sides **after** restricting both to the
 same regime, and would have failed on the original figures.
+
+## 3.10 One observation at the co-tenant boundary, reported with its chance rate
+
+python's three post-exit attempts sit **entirely above** its three pre-exit
+attempts, with no overlap:
+
+| | n | median | range | verdicts |
+|---|---|---|---|---|
+| python, co-tenant **present** | 3 | 0.864606 | [0.850416, 0.880134] | A=2, UNSEEN=1 |
+| python, co-tenant **absent** | 3 | 0.908390 | [0.888025, 0.910692] | INTERMEDIATE=3 |
+| go, co-tenant **present** | 5 | 0.242299 | [0.242229, 0.242777] | A=4, INTERMEDIATE=1 |
+| go, co-tenant **absent** | 3 | 0.242434 | [0.242344, 0.242620] | A=2, INTERMEDIATE=1 |
+
+**Every reason to distrust it, stated first.**
+
+- The **chance of complete separation** of two exchangeable groups of three is
+  exactly `2·3!·3!/6!` = **0.10**. One pattern in ten arises with no effect.
+- The boundary is **post-hoc** (§3.5a) — chosen by an event, not by design.
+- **go does not replicate it**: its halves overlap.
+- The halves differ in **elapsed time** as well as in condition, and §3.3
+  cannot rule out ordinary host drift over four hours.
+- The direction is **counterintuitive**: removing a competing tenant is
+  associated with *worse* latency, not better.
+
+**Why it is recorded anyway.** It is the only comparison in this campaign where
+a pre-declared classification and an externally-caused condition change line up
+on the same boundary, and python's post-exit runs land at ~0.908 — close to
+where the 2026-12-23 sham controls sat (0.900/0.902, §7.1), which is a level
+the clean corpus never visits. Two independent routes arriving at the same
+off-regime level is worth a prospective test.
+
+**It is not evidence for the co-tenant as a mechanism**, and no test statistic
+is quoted. `condition_summary` reports the separation and its exact chance rate
+together, so the figure cannot be quoted without it.
 
 ## 4. Outcomes — all are publishable, and two block the ladder
 

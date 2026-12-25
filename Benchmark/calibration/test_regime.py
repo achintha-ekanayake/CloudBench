@@ -620,6 +620,45 @@ class TheCoTenantBoundaryIsReportedAsPostHoc(unittest.TestCase):
         self.assertTrue(got["co_tenant_present"][0][0].startswith(earlier))
         self.assertTrue(got["co_tenant_absent"][0][0].startswith(later))
 
+    def test_the_chance_of_separation_matches_the_closed_form(self):
+        import math
+        def rows(vals, present):
+            ts = "20261225T160000Z" if present else "20261225T200000Z"
+            return [("%s-go-r%d" % (ts, i), v, "A") for i, v in enumerate(vals)]
+        # Disjoint, absent higher.
+        c = {"go": rows([0.1, 0.11, 0.12], True) + rows([0.2, 0.21, 0.22], False)}
+        got = [r for r in regime.condition_summary(c)
+               if r["half"] == "__separation__"]
+        self.assertEqual(len(got), 1)
+        sp = got[0]["separation"]
+        self.assertTrue(sp["disjoint"])
+        self.assertEqual(sp["higher"], "absent")
+        want = 2.0 * math.factorial(3) * math.factorial(3) / math.factorial(6)
+        self.assertAlmostEqual(sp["chance_of_separation"], want, places=12)
+        self.assertAlmostEqual(sp["chance_of_separation"], 0.10, places=2)
+
+    def test_an_overlapping_pair_is_not_reported_as_separated(self):
+        def rows(vals, present):
+            ts = "20261225T160000Z" if present else "20261225T200000Z"
+            return [("%s-go-r%d" % (ts, i), v, "A") for i, v in enumerate(vals)]
+        c = {"go": rows([0.1, 0.3], True) + rows([0.2, 0.4], False)}
+        sp = [r for r in regime.condition_summary(c)
+              if r["half"] == "__separation__"][0]["separation"]
+        self.assertFalse(sp["disjoint"])
+        self.assertIsNone(sp["higher"])
+
+    def test_the_direction_of_separation_is_reported(self):
+        """Which half is higher matters: removing a competing tenant making
+        latency WORSE is a different finding from making it better."""
+        def rows(vals, present):
+            ts = "20261225T160000Z" if present else "20261225T200000Z"
+            return [("%s-go-r%d" % (ts, i), v, "A") for i, v in enumerate(vals)]
+        c = {"go": rows([0.5, 0.6], True) + rows([0.1, 0.2], False)}
+        sp = [r for r in regime.condition_summary(c)
+              if r["half"] == "__separation__"][0]["separation"]
+        self.assertTrue(sp["disjoint"])
+        self.assertEqual(sp["higher"], "present")
+
     def test_no_test_statistic_is_computed(self):
         """A p-value over a post-hoc boundary with a handful of runs either
         side is the calibrated-test claim 7.1 already withdrew."""

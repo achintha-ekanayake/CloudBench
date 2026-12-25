@@ -455,6 +455,23 @@ def condition_summary(classified):
     """
     rows = []
     for runtime, halves in sorted(condition_split(classified).items()):
+        a = [v for _, v, _ in halves["co_tenant_present"]]
+        b = [v for _, v, _ in halves["co_tenant_absent"]]
+        sep = None
+        if len(a) >= 2 and len(b) >= 2:
+            disjoint = min(b) > max(a) or min(a) > max(b)
+            # Exact probability of COMPLETE range separation of two
+            # exchangeable groups: 2 * m! n! / (m+n)!. No asymptotics, and
+            # no test statistic -- this is the chance of the pattern, not a
+            # p-value for a hypothesis the boundary was chosen to fit.
+            pr = (2.0 * math.factorial(len(a)) * math.factorial(len(b))
+                  / math.factorial(len(a) + len(b)))
+            sep = {"disjoint": disjoint, "chance_of_separation": min(1.0, pr),
+                   "higher": ("absent" if disjoint and min(b) > max(a)
+                              else "present" if disjoint else None)}
+        if sep:
+            rows.append({"runtime": runtime, "half": "__separation__",
+                         "separation": sep})
         for half, items in sorted(halves.items()):
             if not items:
                 continue
@@ -719,6 +736,18 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
               "ratified", file=out)
         print("   isolation condition; attempts after it meet it.", file=out)
         for r in cs:
+            if r["half"] == "__separation__":
+                sp = r["separation"]
+                if sp["disjoint"]:
+                    print("   %-7s the two halves are COMPLETELY SEPARATED "
+                          "(%s higher);\n           chance of that pattern "
+                          "for exchangeable groups: %.2f"
+                          % (r["runtime"], sp["higher"],
+                             sp["chance_of_separation"]), file=out)
+                else:
+                    print("   %-7s the two halves OVERLAP" % r["runtime"],
+                          file=out)
+                continue
             print("   %-7s %-19s n=%-3d median %.6f  [%.6f, %.6f]  %s"
                   % (r["runtime"], r["half"], r["n"], r["median"],
                      r["min"], r["max"],
