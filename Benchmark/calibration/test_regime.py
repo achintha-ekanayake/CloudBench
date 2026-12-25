@@ -532,6 +532,66 @@ class AVerdictCarriesItsDistance(unittest.TestCase):
         self.assertIsNone(d["sigmas"])
 
 
+class TheGapBetweenRunsIsMeasured(unittest.TestCase):
+    """The per-run sampler covers 4 minutes of every 30, and the uncovered 26
+    is exactly where a bracketed transition must fall. Monotonic counters
+    recover it."""
+
+    def test_only_monotonic_counters_are_differenced(self):
+        """A mean of two endpoints is not a gap average for a level. cpu_khz
+        and thermal_mc must never appear."""
+        for f in regime.GAP_COUNTERS:
+            self.assertIn(f, regime.ENV_RATE_FIELDS)
+        for f in ("cpu_khz", "thermal_mc", "loadavg1"):
+            self.assertNotIn(f, regime.GAP_COUNTERS)
+
+    def test_a_real_pair_yields_a_positive_span_and_rate(self):
+        ids = records.admissible_runs(records.CORPUS_DIAGNOSTIC, "go")
+        if len(ids) < 2:
+            self.skipTest("fewer than two diagnostic go runs on disk")
+        got = [regime.gap_rates(a, b) for a, b in zip(ids, ids[1:])]
+        got = [g for g in got if g]
+        self.assertTrue(got, "no diagnostic pair was differenceable")
+        for g in got:
+            self.assertGreater(g["span_seconds"], 0)
+            for f in regime.GAP_COUNTERS:
+                if f in g:
+                    self.assertGreaterEqual(g[f], 0.0)
+
+    def test_a_decreasing_counter_is_refused_not_reported_negative(self):
+        """A counter that went backwards means a reboot, not a negative
+        rate."""
+        import unittest.mock as mock
+        a = [{"t": 0, "psi_cpu_some_total": 500, "psi_io_some_total": 10}]
+        b = [{"t": 0, "psi_cpu_some_total": 100, "psi_io_some_total": 20}]
+        def fake(rid):
+            return a if rid.startswith("2026") and rid.endswith("a") else b
+        with mock.patch.object(regime, "environment_series", fake):
+            with mock.patch.object(regime, "run_time",
+                                   lambda r: "20261225T160000Z" if r.endswith("a")
+                                   else "20261225T163000Z"):
+                g = regime.gap_rates("20261225T160000Z-go-a", "20261225T163000Z-go-b")
+        self.assertIsNotNone(g)
+        self.assertNotIn("psi_cpu_some_total", g,
+                         "a counter that decreased must be omitted, not "
+                         "reported as a negative rate")
+        self.assertIn("psi_io_some_total", g)
+
+    def test_a_reversed_pair_is_refused(self):
+        ids = records.admissible_runs(records.CORPUS_DIAGNOSTIC, "go")
+        if len(ids) < 2:
+            self.skipTest("fewer than two diagnostic go runs on disk")
+        self.assertIsNone(regime.gap_rates(ids[1], ids[0]),
+                          "a pair in reverse order has no forward span")
+
+    def test_the_report_publishes_the_gaps(self):
+        """Computing is not publishing."""
+        import io
+        buf = io.StringIO()
+        regime.report(out=buf, corpus=records.CORPUS_DIAGNOSTIC)
+        self.assertIn("INTER-RUN GAPS", buf.getvalue())
+
+
 class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
     """O1. The twelve moving-block bootstrap intervals were withdrawn: with
     L=20 on a 15-sample segment the resampler returned the segment unchanged

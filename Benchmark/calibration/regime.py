@@ -371,6 +371,50 @@ def env_summary(run_id):
     return out
 
 
+# Counters that are monotonic since boot, so a difference across the GAP
+# between two runs is exact. The per-run sampler covers only 13% of a
+# 30-minute cadence, but these recover the other 87% retrospectively --
+# including for the attempts recorded before monitor-host.sh started.
+GAP_COUNTERS = ("psi_cpu_some_total", "psi_io_some_total")
+
+
+def gap_rates(run_a, run_b):
+    """Gap-average rate of each monotonic counter between two runs.
+
+    Differences the LAST row of run_a's series against the FIRST row of
+    run_b's. Instantaneous levels (cpu_khz, thermal_mc) are NOT recoverable
+    this way and are deliberately absent: a mean of two endpoints is not a
+    gap average for a quantity that is not a counter.
+    """
+    ra, rb = environment_series(run_a), environment_series(run_b)
+    if not ra or not rb:
+        return None
+    ta, tb = run_time(run_a), run_time(run_b)
+    if ta is None or tb is None:
+        return None
+    # Wall-clock seconds between the two sampled instants. The per-run `t`
+    # is run-relative, so it cannot be differenced across runs; the run id
+    # supplies the absolute start and `t` the offset into it.
+    try:
+        import datetime as _dt
+        fmt = "%Y%m%dT%H%M%SZ"
+        a0 = _dt.datetime.strptime(ta, fmt) + _dt.timedelta(
+            seconds=float(ra[-1].get("t") or 0))
+        b0 = _dt.datetime.strptime(tb, fmt) + _dt.timedelta(
+            seconds=float(rb[0].get("t") or 0))
+    except Exception:
+        return None
+    span = (b0 - a0).total_seconds()
+    if span <= 0:
+        return None
+    out = {"span_seconds": span, "from": run_a, "to": run_b}
+    for f in GAP_COUNTERS:
+        x, y = ra[-1].get(f), rb[0].get(f)
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)) and y >= x:
+            out[f] = (y - x) / span
+    return out if len(out) > 3 else None
+
+
 def candidate_predictors(classified):
     """Every Phase 1 field tested for numeric separation of A from B,
     WITHIN each runtime.
@@ -484,6 +528,29 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
               % (t["runtime"], t["from"], t["to"], t["host_event"],
                  "counted" if t["counted"] else "not counted",
                  t["bracket"][0], t["bracket"][1]), file=out)
+
+    # The inter-run gaps. The per-run sampler covers 13% of the cadence and
+    # the uncovered part is where a bracketed transition must fall, so the
+    # monotonic counters are differenced across it.
+    print("\nINTER-RUN GAPS -- monotonic counters differenced across the "
+          "interval the\n  per-run sampler does not observe", file=out)
+    any_gap = False
+    for runtime, rows in sorted(classified.items()):
+        ids = [r[0] for r in rows]
+        regs = {r[0]: r[2] for r in rows}
+        for a, b in zip(ids, ids[1:]):
+            g = gap_rates(a, b)
+            if not g:
+                continue
+            any_gap = True
+            print("   %-7s %s -> %s  %s->%s  span %.0fs  %s"
+                  % (runtime, a[:15], b[:15], regs[a], regs[b],
+                     g["span_seconds"],
+                     "  ".join("%s %.1f/s" % (f.replace("psi_", "").replace(
+                         "_some_total", ""), g[f])
+                         for f in GAP_COUNTERS if f in g)), file=out)
+    if not any_gap:
+        print("   (no run pair carries a differenceable series)", file=out)
 
     # Published, not merely computed. A field found here is a CANDIDATE and
     # the report must not let it read as an identifier.

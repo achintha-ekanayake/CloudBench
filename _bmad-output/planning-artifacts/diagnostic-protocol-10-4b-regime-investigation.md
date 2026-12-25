@@ -473,12 +473,32 @@ and thermal zone, plus the co-tenant's cgroup CPU, memory and throttling
 therefore carry **no** continuous series and no co-tenant measurement; the gap
 is recorded in `host-series/*.meta.json` and **nothing is imputed into it**.
 
-A second route needs no new instrument and recovers the gap retrospectively
-even for attempts 1–6: the PSI and cgroup counters are **monotonic since
-boot**, so differencing the last row of run *i* against the first row of run
-*i+1* yields the **gap-average rate** for every counter. That is available from
-the per-run series already written. It does not recover the instantaneous
-levels (`cpu_khz`, `thermal_mc`), which are not counters.
+**A second route, now implemented, recovers the gap retrospectively for every
+attempt including 1–6.** The PSI counters are **monotonic since boot**, so
+differencing the last row of run *i* against the first row of run *i+1* gives
+the **gap-average rate** across the unobserved interval, from the per-run
+series already written. `regime.gap_rates()` does this and `regime.py`'s report
+publishes it as an INTER-RUN GAPS block. Instantaneous levels (`cpu_khz`,
+`thermal_mc`) are **deliberately excluded** — a mean of two endpoints is not a
+gap average for a quantity that is not a counter — and a counter that went
+backwards (a reboot) is omitted rather than reported as a negative rate.
+
+**First result, and it is a candidate only.** Over go's first five Phase 2a
+attempts the gap bracketing the one excursion is the noisiest of the four:
+
+| gap | regimes | span | PSI-CPU | PSI-IO |
+|---|---|---|---|---|
+| `160146Z` → `161909Z` | A → INTERMEDIATE | 801 s | **6748 /s** | **7923 /s** |
+| `161909Z` → `171909Z` | INTERMEDIATE → A | 3359 s | 5534 /s | 2718 /s |
+| `171909Z` → `181909Z` | A → A | 3363 s | 6038 /s | 2452 /s |
+| `181909Z` → `191909Z` | A → A | 3364 s | 5994 /s | 3831 /s |
+
+PSI-IO is 2.1–3.2× higher across the excursion gap than across the three quiet
+ones. **This is a candidate predictor and nothing more.** It rests on **one**
+excursion; with groups this small the chance that *some* field of nine
+separates is **61%** (§3.3), and the first gap is also the shortest by a factor
+of four, which is itself a confound. It is recorded so Phase 2b can test it
+prospectively — not offered as a mechanism.
 
 ### 3.4 Phase 2a discovery, Phase 2b prospective validation
 
