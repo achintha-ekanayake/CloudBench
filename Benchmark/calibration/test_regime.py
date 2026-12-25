@@ -681,12 +681,14 @@ class TheOutcomeIsDerivedNotAsserted(unittest.TestCase):
                          "can separate")
         self.assertIn("no field separates", got["why"])
 
-    def test_an_off_regime_run_flags_the_two_level_model(self):
+    def test_an_off_regime_run_is_counted_but_not_interpreted(self):
         clean = regime.declared_outcome(self._rows(["A", "A"]))
-        self.assertTrue(clean["two_level_model_adequate"])
+        self.assertEqual(clean["off_regime_runs"], 0)
         dirty = regime.declared_outcome(self._rows(["A", "INTERMEDIATE"]))
-        self.assertFalse(dirty["two_level_model_adequate"])
         self.assertEqual(dirty["off_regime_runs"], 1)
+        # The count is reported; the inference is not drawn here, because a
+        # Phase 2a run is not condition-identical to a historical level.
+        self.assertTrue(dirty["off_regime_is_confounded"])
 
     def test_the_attempt_count_can_be_overridden(self):
         """Classified runs are the ADMISSIBLE ones; the budget counts every
@@ -702,6 +704,64 @@ class TheOutcomeIsDerivedNotAsserted(unittest.TestCase):
         txt = buf.getvalue()
         self.assertIn("DECLARED OUTCOME", txt)
         self.assertIn("unreachable from Phase 2a", txt)
+
+
+class AnOffRegimeVerdictIsNotEvidenceOnItsOwn(unittest.TestCase):
+    """A Phase 2a run and a historical level are not condition-identical:
+    every Phase 2a run declares `env-sampler-5s` and no historical run does.
+    So an off-regime verdict has at least two explanations."""
+
+    def test_the_sampler_is_confounded_with_the_campaign(self):
+        """The fact that makes the caveat necessary, asserted against the
+        committed records rather than stated."""
+        with_s, hist_with = 0, 0
+        for rid in records.all_run_ids():
+            rec = records._run_record(rid)
+            if "env-sampler-5s" in str(rec.get("conditions", "")):
+                with_s += 1
+                if rid < "20261225":
+                    hist_with += 1
+        self.assertGreater(with_s, 0, "no run declares the sampler")
+        self.assertEqual(
+            hist_with, 0,
+            "a historical run declaring the sampler would BREAK the confound "
+            "-- and would also mean the comparability caveat can be dropped")
+
+    def test_the_outcome_does_not_claim_the_model_is_inadequate(self):
+        got = regime.declared_outcome({"go": [
+            ("20261225T160000Z-go-a", 0.242262, "A"),
+            ("20261225T163000Z-go-b", 0.3, "INTERMEDIATE")]})
+        self.assertEqual(got["off_regime_runs"], 1)
+        self.assertTrue(got["off_regime_is_confounded"])
+        self.assertNotIn("two_level_model_adequate", got,
+                         "the bare adequacy claim was removed; an off-regime "
+                         "verdict is reported, not interpreted")
+
+    def test_the_tolerance_is_shown_not_to_reject_the_historical_runs(self):
+        """If it rejected some, the off-regime rate would be the threshold's
+        doing. It rejects none, which is what makes the comparison the
+        suspect half."""
+        for rt in ("go", "python"):
+            d = regime.dispersion_check(rt)
+            if d is None:
+                self.skipTest("corpus too small")
+            self.assertEqual(
+                d["historical_runs_the_tolerance_rejects"], 0,
+                "%s: the tolerance rejects %d of its own 22 historical runs, "
+                "so it is mis-scaled and the off-regime rate is an artifact"
+                % (rt, d["historical_runs_the_tolerance_rejects"]))
+
+    def test_the_report_publishes_the_comparability_caveat(self):
+        import io
+        buf = io.StringIO()
+        regime.report(out=buf, corpus=records.CORPUS_DIAGNOSTIC)
+        txt = buf.getvalue()
+        self.assertIn("COMPARABILITY", txt)
+        self.assertIn("env-sampler-5s", txt)
+        self.assertIn("not interpreted", txt)
+
+    def test_a_too_small_corpus_returns_none_rather_than_a_figure(self):
+        self.assertIsNone(regime.dispersion_check("java"))
 
 
 class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):

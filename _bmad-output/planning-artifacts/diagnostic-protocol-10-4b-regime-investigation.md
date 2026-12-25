@@ -697,6 +697,66 @@ means re-registering the plan, which is a researcher decision, not a defect to
 fix quietly — **carried as an open item for 10.4d**, which already has to add
 the `calibration-run` class and will have to move that hash anyway.
 
+## 3.9 A Phase 2a run is not condition-identical to the level it is judged against
+
+Found during the campaign, from its own data, and it limits how the result may
+be read.
+
+**Phase 2a's run-to-run spread is well above the historical corpus's, in both
+runtimes:**
+
+| | historical σ̂ (n=22) | Phase 2a σ̂ | ratio | level offset |
+|---|---|---|---|---|
+| go | 0.000079 | 0.000202 (n=7) | **2.56×** | +1.46 σ̂ |
+| python | 0.004589 | 0.025914 (n=5) | **5.65×** | +2.43 σ̂ |
+
+**It is not the tolerance.** The amended 3σ̂ interval rejects **0 of the 22**
+historical regime-A runs in *both* runtimes, so it is consistent with the data
+it was derived from. The elevated off-regime rate is not a threshold artifact.
+
+**It is not the co-tenant.** The elevation appears in **both** halves of the
+§3.5a split — go 3.0× with the co-tenant present and 2.1× without, python 3.8×
+and 4.4× — so it predates the exit and persists after it.
+
+**The leading candidate is this story's own instrumentation, and it cannot be
+separated from the campaign.** Checked against the committed records: **11 runs
+declare `env-sampler-5s` and all 11 are Phase 2a's; none of the 189 historical
+runs declares it.** The condition is *perfectly confounded* with being a Phase
+2a run. The 5-second sampler reads `/proc`, `/sys` and a pod cgroup every tick
+and runs three `awk`s, during the recording, on the measured host — which is
+precisely why it was declared a condition in the first place (§3.7, finding
+I5). There is now evidence that declaring it was not merely bookkeeping.
+
+**What this does and does not affect.**
+
+- **Unaffected: the transition count, and therefore the declared outcome.**
+  Transitions are compared *between Phase 2a runs*, all of which carry the same
+  condition, so a constant offset or a wider spread cannot manufacture or hide
+  an A↔B step. NOT ESTABLISHED stands on its own.
+- **Affected: every statement about a Phase 2a run's regime membership.** That
+  judgement compares a sampled run to a level measured on unsampled runs. So
+  the **5-of-12 off-regime rate must not be read as "the host changed" or as
+  "the two-level model is inadequate"** — the model may be fine and the
+  *comparison* broken. The report now says so in a COMPARABILITY block, and
+  `declared_outcome()` carries `off_regime_is_confounded: True` instead of the
+  bare adequacy claim it first published.
+
+**The clean test exists and is already costed.** O3's budget includes a
+**clean-arm re-baseline** — 5 runs × 2 runtimes under post-sampler conditions —
+precisely to re-measure the levels with the sampler present. Until that runs,
+Phase 2a's absolute values are comparable *to each other* and not to the
+historical levels. A historical run declaring the sampler would break the
+confound and let this caveat be dropped; `test_the_sampler_is_confounded_with_the_campaign`
+asserts none does, so the caveat cannot silently expire.
+
+**A side observation, candidate only.** In the diagnostic corpus the
+off-regime runs are the *hotter* ones: python's regime-A runs sit at
+43.1–43.2 °C while its INTERMEDIATE runs sit at 62.5–70.8 °C, with no overlap.
+That is disjoint on 2 against 2 runs, where the chance of some field of nine
+separating is **61%** (§3.3), and thermal state is also correlated with the
+sampler's own load. Recorded for Phase 2b to test prospectively, not offered
+as a finding.
+
 ## 4. Outcomes — all are publishable, and two block the ladder
 
 | outcome | condition | consequence |

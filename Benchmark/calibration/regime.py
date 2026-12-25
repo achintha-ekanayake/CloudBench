@@ -421,6 +421,7 @@ def gap_rates(run_a, run_b):
 # here as a timestamp rather than an attempt number so the partition follows
 # from the run ids rather than from a hand-maintained list.
 CO_TENANT_EXIT = "20261225T194002Z"
+CORPUS_DIAGNOSTIC_DEFAULT = records.CORPUS_DIAGNOSTIC
 
 
 def condition_split(classified):
@@ -585,8 +586,41 @@ def declared_outcome(classified, attempts=None):
     return {"outcome": outcome, "why": why, "counted_events": counted,
             "attempts": n, "separating_fields": [c["field"] for c in cands],
             "off_regime_runs": off,
-            "two_level_model_adequate": off == 0,
+            # NOT "the two-level model is inadequate". An off-regime verdict
+            # compares a Phase 2a run to a level measured under DIFFERENT
+            # declared conditions -- see dispersion_check.
+            "off_regime_is_confounded": True,
             "identifier_validated_reachable": False}
+
+
+def dispersion_check(runtime, corpus=CORPUS_DIAGNOSTIC_DEFAULT):
+    """Compare Phase 2a's run-to-run spread against the historical corpus.
+
+    Why this exists: an off-regime verdict is only evidence about the host if
+    a Phase 2a run and a historical run are comparable. They are NOT
+    condition-identical -- every Phase 2a run declares `env-sampler-5s` and
+    no historical run does -- so an elevated spread has at least two
+    explanations and this reports the figures rather than picking one.
+    """
+    hist = [window_mean(r) for r in
+            records.admissible_runs(records.CORPUS_CLEAN, runtime)]
+    if len(hist) < 23:
+        return None
+    a = hist[:22]
+    diag = [window_mean(r) for r in records.admissible_runs(corpus, runtime)]
+    if len(diag) < 2:
+        return None
+    sh = sigma_from_range(max(a) - min(a), 22)
+    sd = sigma_from_range(max(diag) - min(diag), len(diag))
+    lvl = LEVELS[runtime]["A"]
+    med = statistics.median(diag)
+    return {"runtime": runtime, "n_historical": 22, "n_phase2a": len(diag),
+            "sigma_historical": sh, "sigma_phase2a": sd,
+            "dispersion_ratio": (sd / sh) if sh else None,
+            "level_offset": med - lvl,
+            "level_offset_sigmas": ((med - lvl) / sh) if sh else None,
+            "historical_runs_the_tolerance_rejects": sum(
+                1 for v in a if abs(v - lvl) > tolerances(runtime)["A"])}
 
 
 def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
@@ -717,13 +751,33 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
     if verdict["separating_fields"]:
         print("   separating field(s): %s"
               % ", ".join(verdict["separating_fields"]), file=out)
-    if not verdict["two_level_model_adequate"]:
-        print("   %d run(s) are not regime A or B, which additionally flags "
-              "the\n   two-level model as inadequate"
+    if verdict["off_regime_runs"]:
+        print("   %d run(s) are not regime A or B. This is REPORTED, not "
+              "interpreted:\n   see COMPARABILITY below before reading it as "
+              "a host change or as\n   the two-level model failing."
               % verdict["off_regime_runs"], file=out)
     print("   IDENTIFIER VALIDATED is unreachable from Phase 2a alone: it "
           "needs\n   2b's prospective confirmation, which is separately "
           "gated.", file=out)
+
+    print("\nCOMPARABILITY -- is a Phase 2a run comparable to a historical "
+          "level?", file=out)
+    for rt in sorted(classified):
+        d = dispersion_check(rt, corpus)
+        if not d:
+            continue
+        print("   %-7s historical sigma %.6f (n=22, tolerance rejects %d of "
+              "them)" % (rt, d["sigma_historical"],
+                         d["historical_runs_the_tolerance_rejects"]), file=out)
+        print("           phase 2a   sigma %.6f (n=%d) -- %.2fx, level offset "
+              "%+.2f sigma" % (d["sigma_phase2a"], d["n_phase2a"],
+                               d["dispersion_ratio"],
+                               d["level_offset_sigmas"]), file=out)
+    print("   Every Phase 2a run declares `env-sampler-5s`; no historical run"
+          "\n   does. An elevated spread is therefore NOT evidence that the "
+          "host\n   changed -- the instrumentation is a confound that cannot "
+          "be\n   separated from this campaign. An off-regime verdict is "
+          "reported,\n   not interpreted.", file=out)
 
     return classified, found, events
 
