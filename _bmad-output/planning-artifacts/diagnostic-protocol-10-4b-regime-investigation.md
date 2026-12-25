@@ -500,6 +500,67 @@ separates is **61%** (§3.3), and the first gap is also the shortest by a factor
 of four, which is itself a confound. It is recorded so Phase 2b can test it
 prospectively — not offered as a mechanism.
 
+### 3.5a The co-tenant stopped mid-campaign — a confound and a natural experiment
+
+**`drake-teastore-control-plane` exited at 2026-12-25T19:40:02.5Z**, between
+attempts 7 and 8. Recorded from `docker inspect`: exit code **130** (SIGINT),
+`OOMKilled: false`, `RestartCount: 0`, restart policy `on-failure`, and the
+container's own log ends in an orderly systemd shutdown (`Reached target
+halt.target`, `Halting system`). It did not restart.
+
+**It was not stopped by this story's work.** Researcher direction was explicit
+— do not stop or modify unrelated projects — and nothing run here can signal a
+container: `monitor-host.sh` reads `/proc` and `/sys` and calls only
+`docker ps` and `docker inspect`, all read-only. The monitor did start 62
+seconds before the exit, and that coincidence is recorded rather than
+dismissed; but no read-only operation sends SIGINT, and the clean systemd halt
+is the signature of a deliberate stop from outside this session.
+
+**Which attempts are affected — the boundary is clean.**
+
+| attempts | co-tenant | ratified isolation condition |
+|---|---|---|
+| 1–7 (`161909Z` … `191909Z`) | **present** | **violated** |
+| 8–24 (`194909Z` onward) | **absent** | **met** |
+
+No attempt straddles the stop; it fell in the inter-run gap. So Phase 2a
+**changed host conditions mid-campaign**, and any comparison across attempt 7/8
+carries that confound. It is also a **natural experiment** on exactly the
+condition that violated the requirement — the two halves are directly
+comparable on everything else, and 7 against 17 attempts is a real contrast.
+Whether the step at that boundary moves the measured p95 is answerable from the
+campaign's own data and is part of the Phase 2a analysis.
+
+**The co-tenant measurement that exists is of its shutdown, not its steady
+state.** Continuous monitoring began 19:39:00Z and the container exited 62 s
+later, so the co-tenant is measured in **13 samples spanning 60 seconds** — and
+during them it was already shutting down:
+
+| | value |
+|---|---|
+| CPU over the window | 0.2411 cores (consistent with the 0.216 since-boot average) |
+| memory | **4.88 GiB → 1.69 GiB** — a shutdown in progress |
+| `throttled_usec` | 0 → 157,083 |
+
+**No attempt has a co-tenant measurement**, because attempt 7 ended at
+~19:26:44, before monitoring began. The 13 samples sit in the gap. Nothing is
+imputed into attempts 1–7, per researcher direction; they carry the co-tenant
+as a **declared, unmeasured** condition.
+
+**A bug this exposed, now fixed.** `monitor-host.sh` resolved each cgroup once
+at startup, so when the co-tenant vanished all three of its fields went null
+and would have stayed null even if it returned. The path is now re-resolved
+when a read fails, and — the case the first fix missed — on a slow timer while
+the list is empty, since with no co-tenant the read loop never runs and could
+never trigger re-resolution. The lookup itself was verified end to end against
+a live container's cgroup (`/sys/fs/cgroup/system.slice/docker-<id>.scope`,
+`usage_usec` and `memory.current` both readable), so the nulls were the
+co-tenant stopping and not a defect in the lookup.
+
+**Host isolation remains a prerequisite for any future authoritative
+calibration measurement**, and Phase 2a cannot certify compliance for attempts
+1–7 whatever it finds.
+
 ### 3.4 Phase 2a discovery, Phase 2b prospective validation
 
 **2a — discovery.** For each counted transition:

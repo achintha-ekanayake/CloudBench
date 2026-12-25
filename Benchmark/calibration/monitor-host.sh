@@ -25,16 +25,24 @@ INTERVAL="${INTERVAL:-5}"
 OUT="host-series/host-series-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
 META="${OUT%.jsonl}.meta.json"
 
-# Resolve each non-CloudBench node container's cgroup ONCE.
-names=""; paths=""
-for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
-    case "$c" in cloudbench-*) continue ;; esac
-    id="$(docker inspect --format '{{.Id}}' "$c" 2>/dev/null)" || continue
-    [ -n "$id" ] || continue
-    cg="$(find /sys/fs/cgroup -maxdepth 3 -type d -name "*${id}*" 2>/dev/null | head -1)"
-    [ -n "$cg" ] || continue
-    names="$names $c"; paths="$paths $cg"
-done
+# Resolve each non-CloudBench node container's cgroup. Re-resolved whenever
+# the cached path stops being readable, NOT once at startup: a co-tenant that
+# stops and comes back would otherwise never be seen again. Re-resolution is
+# triggered by a failed read rather than polled, so the steady state costs no
+# docker calls on the measured host.
+resolve() {
+    names=""; paths=""
+    for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
+        case "$c" in cloudbench-*) continue ;; esac
+        id="$(docker inspect --format '{{.Id}}' "$c" 2>/dev/null)" || continue
+        [ -n "$id" ] || continue
+        cg="$(find /sys/fs/cgroup -maxdepth 3 -type d -name "*${id}*" 2>/dev/null | head -1)"
+        [ -n "$cg" ] || continue
+        names="$names $c"; paths="$paths $cg"
+    done
+}
+resolve
+ticks=0
 
 # When monitoring began. Attempts before this retain MISSING co-tenant
 # measurements; they are not imputed.
@@ -58,18 +66,37 @@ while :; do
     khz="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)"
     temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
 
-    ct="["; first=1; i=0
-    set -- $paths
-    for n in $names; do
-        i=$((i+1)); cg="$(eval echo \${$i})"
-        u="$(awk '/^usage_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
-        m="$(cat "$cg/memory.current" 2>/dev/null)"
-        t="$(awk '/^throttled_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
-        [ "$first" = "1" ] || ct="$ct,"
-        first=0
-        ct="$ct{\"name\":\"$n\",\"usage_usec\":${u:-null},\"memory_bytes\":${m:-null},\"throttled_usec\":${t:-null}}"
+    # With no co-tenant the read loop below never runs, so a failed read can
+    # never trigger re-resolution and a co-tenant that COMES BACK would be
+    # missed for the rest of the campaign. Re-resolve on a slow timer while
+    # the list is empty: one `docker ps` a minute on the measured host.
+    ticks=$((ticks + 1))
+    if [ -z "$names" ] && [ $((ticks % 12)) -eq 0 ]; then
+        resolve
+        [ -n "$names" ] && echo "co-tenant appeared:$names" >&2
+    fi
+
+    # A read that comes back empty means the cgroup is gone: re-resolve once
+    # and retry, so a co-tenant that restarts is picked up again.
+    tries=0
+    while :; do
+        ct="["; first=1; i=0; miss=0
+        set -- $paths
+        for n in $names; do
+            i=$((i+1)); cg="$(eval echo \${$i})"
+            u="$(awk '/^usage_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
+            m="$(cat "$cg/memory.current" 2>/dev/null)"
+            t="$(awk '/^throttled_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
+            [ -n "$u" ] || miss=1
+            [ "$first" = "1" ] || ct="$ct,"
+            first=0
+            ct="$ct{\"name\":\"$n\",\"usage_usec\":${u:-null},\"memory_bytes\":${m:-null},\"throttled_usec\":${t:-null}}"
+        done
+        ct="$ct]"
+        [ "$miss" = "0" ] && break
+        [ "$tries" -ge 1 ] && break
+        tries=$((tries+1)); resolve
     done
-    ct="$ct]"
 
     printf '{"ts":"%s","loadavg1":%s,"psi_cpu_some_avg10":%s,"psi_cpu_some_total":%s,"psi_io_some_total":%s,"cpu_khz":%s,"thermal_mc":%s,"co_tenants":%s}\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
