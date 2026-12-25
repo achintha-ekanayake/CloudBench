@@ -592,6 +592,60 @@ class TheGapBetweenRunsIsMeasured(unittest.TestCase):
         self.assertIn("INTER-RUN GAPS", buf.getvalue())
 
 
+class TheCoTenantBoundaryIsReportedAsPostHoc(unittest.TestCase):
+    """The co-tenant stopped mid-campaign, so the split is an event's choice
+    rather than a design's."""
+
+    def test_the_partition_follows_the_run_ids(self):
+        classified = {"go": [
+            ("20261225T191909Z-go-validation-r107", 0.242299, "A"),
+            ("20261225T194909Z-go-validation-r108", 0.242620, "INTERMEDIATE"),
+        ]}
+        got = regime.condition_split(classified)["go"]
+        self.assertEqual(len(got["co_tenant_present"]), 1)
+        self.assertEqual(len(got["co_tenant_absent"]), 1)
+        self.assertTrue(got["co_tenant_present"][0][0].endswith("r107"))
+
+    def test_the_boundary_is_the_recorded_exit_not_an_attempt_number(self):
+        """A hand-maintained attempt list would drift from the evidence."""
+        self.assertRegex(regime.CO_TENANT_EXIT, r"^\d{8}T\d{6}Z$")
+        # A run started one second after the exit is in the absent half.
+        import datetime as dt
+        t = dt.datetime.strptime(regime.CO_TENANT_EXIT, "%Y%m%dT%H%M%SZ")
+        later = (t + dt.timedelta(seconds=1)).strftime("%Y%m%dT%H%M%SZ")
+        earlier = (t - dt.timedelta(seconds=1)).strftime("%Y%m%dT%H%M%SZ")
+        c = {"go": [("%s-go-a" % earlier, 0.1, "A"),
+                    ("%s-go-b" % later, 0.1, "A")]}
+        got = regime.condition_split(c)["go"]
+        self.assertTrue(got["co_tenant_present"][0][0].startswith(earlier))
+        self.assertTrue(got["co_tenant_absent"][0][0].startswith(later))
+
+    def test_no_test_statistic_is_computed(self):
+        """A p-value over a post-hoc boundary with a handful of runs either
+        side is the calibrated-test claim 7.1 already withdrew."""
+        import inspect
+        src = inspect.getsource(regime.condition_summary)
+        for bad in ("pvalue", "p_value", "ttest", "mannwhitney", "significan"):
+            self.assertNotIn(bad, src.lower())
+
+    def test_an_empty_half_is_omitted_rather_than_reported_as_zero(self):
+        c = {"go": [("20261225T160000Z-go-a", 0.242262, "A")]}
+        rows = regime.condition_summary(c)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["half"], "co_tenant_present")
+
+    def test_the_report_says_the_split_is_post_hoc(self):
+        import io
+        buf = io.StringIO()
+        regime.report(out=buf, corpus=records.CORPUS_DIAGNOSTIC)
+        txt = buf.getvalue()
+        self.assertIn("CO-TENANT CONDITION SPLIT", txt)
+        self.assertIn("POST-HOC", txt)
+        self.assertIn("VIOLATE", txt,
+                      "the report must say which half violates the ratified "
+                      "isolation condition")
+
+
 class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
     """O1. The twelve moving-block bootstrap intervals were withdrawn: with
     L=20 on a 15-sample segment the resampler returned the segment unchanged

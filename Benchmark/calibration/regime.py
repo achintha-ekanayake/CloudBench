@@ -415,6 +415,58 @@ def gap_rates(run_a, run_b):
     return out if len(out) > 3 else None
 
 
+# The co-tenant's own exit, from `docker inspect`. NOT pre-declared: the
+# container stopped on its own mid-campaign and the boundary is therefore a
+# POST-HOC split, labelled as one wherever it is reported. It is recorded
+# here as a timestamp rather than an attempt number so the partition follows
+# from the run ids rather than from a hand-maintained list.
+CO_TENANT_EXIT = "20261225T194002Z"
+
+
+def condition_split(classified):
+    """Partition attempts by whether the co-tenant was running.
+
+    A natural experiment on exactly the condition that violated the ratified
+    isolation requirement -- and a confound across the same boundary, since
+    host conditions changed mid-campaign. Both readings are reported.
+
+    This split is POST-HOC. It was not pre-declared, could not have been, and
+    carries every weakness that implies: the boundary was chosen by an event
+    rather than by design, and the two halves differ in elapsed time as well
+    as in condition.
+    """
+    out = {}
+    for runtime, rows in sorted(classified.items()):
+        before, after = [], []
+        for rid, v, reg in rows:
+            ts = rid.split("-")[0]
+            (before if ts < CO_TENANT_EXIT else after).append((rid, v, reg))
+        out[runtime] = {"co_tenant_present": before, "co_tenant_absent": after}
+    return out
+
+
+def condition_summary(classified):
+    """One row per runtime per half: n, median, range, and the verdict tally.
+
+    No test statistic. With a handful of runs either side and a post-hoc
+    boundary, a p-value here would be the calibrated-test claim 7.1 already
+    withdrew once.
+    """
+    rows = []
+    for runtime, halves in sorted(condition_split(classified).items()):
+        for half, items in sorted(halves.items()):
+            if not items:
+                continue
+            vs = [v for _, v, _ in items]
+            tally = {}
+            for _, _, reg in items:
+                tally[reg] = tally.get(reg, 0) + 1
+            rows.append({"runtime": runtime, "half": half, "n": len(vs),
+                         "median": statistics.median(vs),
+                         "min": min(vs), "max": max(vs), "verdicts": tally})
+    return rows
+
+
 def candidate_predictors(classified):
     """Every Phase 1 field tested for numeric separation of A from B,
     WITHIN each runtime.
@@ -551,6 +603,28 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
                          for f in GAP_COUNTERS if f in g)), file=out)
     if not any_gap:
         print("   (no run pair carries a differenceable series)", file=out)
+
+    # The co-tenant boundary. Published because the condition changed
+    # mid-campaign and a reader must see which half a figure came from.
+    cs = condition_summary(classified)
+    if cs:
+        print("\nCO-TENANT CONDITION SPLIT -- POST-HOC, not pre-declared",
+              file=out)
+        print("   the co-tenant exited %s, between attempts 7 and 8; no"
+              % CO_TENANT_EXIT, file=out)
+        print("   attempt straddles it. Attempts before it VIOLATE the "
+              "ratified", file=out)
+        print("   isolation condition; attempts after it meet it.", file=out)
+        for r in cs:
+            print("   %-7s %-19s n=%-3d median %.6f  [%.6f, %.6f]  %s"
+                  % (r["runtime"], r["half"], r["n"], r["median"],
+                     r["min"], r["max"],
+                     ", ".join("%s=%d" % kv for kv in sorted(
+                         r["verdicts"].items()))), file=out)
+        print("   No test statistic is quoted: the boundary is post-hoc and "
+              "the", file=out)
+        print("   halves differ in elapsed time as well as in condition.",
+              file=out)
 
     # Published, not merely computed. A field found here is a CANDIDATE and
     # the report must not let it read as an identifier.
