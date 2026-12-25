@@ -1769,6 +1769,86 @@ def run_corpus(rec):
             "baseline-run": CORPUS_BASELINE}[declared[0]]
 
 
+# --- the canonical corpus selector ----------------------------------------
+#
+# Story 10.4b. Every analysis used to decide for itself which runs it was
+# entitled to read, and three of them silently included
+# `20261223T034309Z-python-validation-r1` -- a run with two restarts before
+# recording, INADMISSIBLE, and therefore not evidence. It moved python's
+# regime B spread by 17x, widened a load-average range, and inflated an n.
+# Classification without admissibility is not a corpus, so the two are
+# decided together, here, once.
+
+_CORPUS_CACHE = {}
+
+
+def all_run_ids():
+    """Every run directory, in campaign (lexical timestamp) order."""
+    if not os.path.isdir(RUNS):
+        return []
+    return sorted(d for d in os.listdir(RUNS)
+                  if os.path.isdir(os.path.join(RUNS, d)))
+
+
+def admissible_runs(corpus=CORPUS_CLEAN, runtime=None):
+    """Run ids that are BOTH in `corpus` and admissible, in campaign order.
+
+    Admissibility is `accept_run.judge`'s verdict, not a re-derivation of it:
+    a second implementation of fourteen checks is a second thing to drift.
+    Returns {runtime: [run_id, ...]} when `runtime` is None, else a list.
+
+    A run whose record or series cannot be read is EXCLUDED and reported in
+    `admissible_runs_report`, never silently treated as admissible.
+    """
+    sel = _corpus_index()[corpus]
+    if runtime is None:
+        return {rt: list(ids) for rt, ids in sel.items()}
+    return list(sel.get(runtime, []))
+
+
+def admissible_runs_report(corpus=CORPUS_CLEAN):
+    """Why each run of `corpus` was kept or dropped -- so an exclusion is
+    auditable rather than invisible."""
+    return list(_corpus_index()["_report"].get(corpus, []))
+
+
+def _corpus_index():
+    """Classify and judge every run once. Cached: judging reads each run's
+    whole series."""
+    key = os.path.realpath(RUNS)
+    if key in _CORPUS_CACHE:
+        return _CORPUS_CACHE[key]
+    # Imported here, not at module scope: accept_run imports this module.
+    import accept_run
+
+    index = {c: {} for c in (CORPUS_CLEAN, CORPUS_INSTABILITY, CORPUS_TUNING,
+                             CORPUS_BASELINE, CORPUS_UNCLASSED, CORPUS_OTHER)}
+    report = {c: [] for c in index}
+    for run_id in all_run_ids():
+        try:
+            rec = _run_record(run_id)
+            corpus = run_corpus(rec)
+            runtime = run_runtime(run_id)
+        except Exception as exc:
+            report.setdefault(CORPUS_OTHER, []).append(
+                {"run_id": run_id, "kept": False, "why": "unreadable: %s" % exc})
+            continue
+        try:
+            verdict = accept_run.judge(run_id)
+            ok = bool(verdict.get("admissible"))
+            why = "admissible" if ok else "; ".join(
+                c["check"] for c in verdict.get("checks", []) if not c["ok"])
+        except Exception as exc:
+            ok, why = False, "unjudgeable: %s" % exc
+        report[corpus].append({"run_id": run_id, "runtime": runtime,
+                               "kept": ok, "why": why})
+        if ok:
+            index[corpus].setdefault(runtime, []).append(run_id)
+    index["_report"] = report
+    _CORPUS_CACHE[key] = index
+    return index
+
+
 def _run_record_check(run_id, ratified, rec=None):
     """Refuse a run that cannot have carried the registered reference load on
     ONE pod.

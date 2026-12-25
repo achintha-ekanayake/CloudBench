@@ -250,6 +250,9 @@ api() { # api <method> <path> [body]
 
 stop_load() { api POST /api/workload/stop >/dev/null 2>&1; }
 cleanup() {
+        # The sampler first: it writes into this run's directory, and a
+        # stranded one would keep appending after the run is judged.
+        [ -n "${ENV_SAMPLER_PID:-}" ] && kill "$ENV_SAMPLER_PID" 2>/dev/null
         stop_load
         echo "run-calibration: load stopped"
 }
@@ -409,12 +412,19 @@ env_sampler() {
     started="$(date +%s)"
     # `null` where a source is absent, never 0 -- SampleRow's convention.
     while :; do
-        local now psi_cpu psi_io la khz temp per thr thrus use
+        local now psi_cpu psi_io psi_cpu_avg psi_cpu_tot la khz temp per thr thrus use
         now="$(date +%s)"
         # Split on '=': the fields are `avg10=0.14`, `total=142763923`, and
         # printing them whole is not JSON.
         psi_cpu="$(awk '/^some/{split($2,a,"=");split($5,b,"=");print a[2]" "b[2]}' /proc/pressure/cpu 2>/dev/null | head -1)"
         psi_io="$(awk '/^some/{split($5,b,"=");print b[2]}' /proc/pressure/io 2>/dev/null | head -1)"
+        # Split here, not in the printf: `${x:+...}` expands to the EMPTY
+        # STRING when x is unset, which emits `"psi_cpu_some_avg10":,` -- not
+        # JSON. Every line of the series is lost on a host with no PSI.
+        psi_cpu_avg=""; psi_cpu_tot=""
+        if [ -n "$psi_cpu" ]; then
+            psi_cpu_avg="${psi_cpu%% *}"; psi_cpu_tot="${psi_cpu##* }"
+        fi
         la="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)"
         khz="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)"
         temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
@@ -428,7 +438,7 @@ env_sampler() {
         printf '{"t":%s,"ts":"%s","loadavg1":%s,"psi_cpu_some_avg10":%s,"psi_cpu_some_total":%s,"psi_io_some_total":%s,"cpu_khz":%s,"thermal_mc":%s,"pod_nr_periods":%s,"pod_nr_throttled":%s,"pod_throttled_usec":%s,"pod_usage_usec":%s,"pod_cgroup":%s}\n' \
             "$(( now - started ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             "${la:-null}" \
-            "${psi_cpu:+${psi_cpu%% *}}" "${psi_cpu:+${psi_cpu##* }}" \
+            "${psi_cpu_avg:-null}" "${psi_cpu_tot:-null}" \
             "${psi_io:-null}" "${khz:-null}" "${temp:-null}" \
             "${per:-null}" "${thr:-null}" "${thrus:-null}" "${use:-null}" \
             "$([ -n "$cg" ] && printf '"%s"' "$cg" || printf 'null')" \
@@ -438,9 +448,6 @@ env_sampler() {
 }
 env_sampler >/dev/null 2>&1 &
 ENV_SAMPLER_PID=$!
-# Stop it however this script leaves.
-trap '[ -n "${ENV_SAMPLER_PID:-}" ] && kill "$ENV_SAMPLER_PID" 2>/dev/null' EXIT
-
 ( cd "$BENCHMARK" && go run ./cmd/scaleout-recorder "${RECORDER_ARGS[@]}" ) 2>&1 | tee "$OUT/recorder.log"
 RECORDER_EXIT="${PIPESTATUS[0]}"
 kill "$ENV_SAMPLER_PID" 2>/dev/null; ENV_SAMPLER_PID=""

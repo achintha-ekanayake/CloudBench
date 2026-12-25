@@ -79,9 +79,13 @@ func TestTheFigureIsRecomputableFromWhatIsRecorded(t *testing.T) {
 	}
 	// Recompute exactly as an offline reader would, from the recorded
 	// fields alone.
+	if trace.LowerBoundS == nil || trace.UpperBoundS == nil {
+		t.Fatal("an interpolated quantile must record both finite bounds")
+	}
+	lo, hi := *trace.LowerBoundS, *trace.UpperBoundS
 	span := trace.UpperCount - trace.LowerCount
 	frac := (trace.Target - trace.LowerCount) / span
-	want := (trace.LowerBoundS + (trace.UpperBoundS-trace.LowerBoundS)*frac) * 1000
+	want := (lo + (hi-lo)*frac) * 1000
 	if math.Abs(want-trace.Value) > 1e-12 {
 		t.Fatalf("offline reconstruction %.12f != recorded %.12f", want, trace.Value)
 	}
@@ -216,5 +220,87 @@ func TestCumulativeCountsCannotRecoverTheWithinBucketShape(t *testing.T) {
 	// and within (0.25ms, 0.5ms]; nothing in the trace distinguishes them.
 	if len(ta.Buckets) != len(tb.Buckets) {
 		t.Fatal("same boundaries, same keys")
+	}
+}
+
+// --- Defect fixes: every branch must produce an encodable row ------------
+
+// allBranches returns one window per code path of the trace function, keyed
+// by the method it is expected to reach.
+func allBranches(t *testing.T) map[string]QuantileTrace {
+	t.Helper()
+	base := boundaryCounts(t, nil)
+	out := map[string]QuantileTrace{}
+	// Interpolated: mass straddles a finite boundary.
+	out["interpolated"] = quantileTraceFromBucketDeltas(base,
+		cumulative([]float64{0, 0, 90, 10}), 0.95)
+	// Last finite bound: the 95th percentile falls in the +Inf bucket.
+	out["inf"] = quantileTraceFromBucketDeltas(base,
+		cumulative([]float64{10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90}), 0.95)
+	// Underivable: an empty window.
+	out["empty"] = quantileTraceFromBucketDeltas(base, base, 0.95)
+	// Bucket upper: all mass at one edge.
+	out["edge"] = quantileTraceFromBucketDeltas(base,
+		cumulative([]float64{100}), 0.95)
+	return out
+}
+
+func TestNoBranchProducesAnUnencodableRow(t *testing.T) {
+	// The defect this pins: UpperBoundS carried +Inf for any window whose
+	// p95 fell in the top bucket, encoding/json REFUSES +Inf, and
+	// WriteSample propagates the error -- so the whole recording aborted on
+	// exactly the latency excursions this campaign exists to capture.
+	for name, trace := range allBranches(t) {
+		tr := trace
+		row := SampleRow{Pod: "p", P95LatencyMs: tr.Value, P95Trace: &tr}
+		if _, err := json.Marshal(row); err != nil {
+			t.Fatalf("%s: a sample row carrying this trace does not encode: %v", name, err)
+		}
+	}
+}
+
+func TestNoBranchPublishesANonFiniteFigure(t *testing.T) {
+	for name, trace := range allBranches(t) {
+		for field, v := range map[string]float64{
+			"value": trace.Value, "total": trace.Total,
+			"target": trace.Target, "fraction": trace.Fraction,
+			"lower_count": trace.LowerCount, "upper_count": trace.UpperCount,
+		} {
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				t.Fatalf("%s: %s is %v, which is not a measurement", name, field, v)
+			}
+		}
+		for field, p := range map[string]*float64{
+			"lower_bound_s": trace.LowerBoundS, "upper_bound_s": trace.UpperBoundS,
+		} {
+			if p != nil && (math.IsInf(*p, 0) || math.IsNaN(*p)) {
+				t.Fatalf("%s: %s is %v", name, field, *p)
+			}
+		}
+	}
+}
+
+func TestAnInfiniteBoundIsRecordedAsNullNotAsZero(t *testing.T) {
+	// A zero would be indistinguishable from a measured bound at zero
+	// seconds; null says the bucket has no finite upper edge.
+	trace := allBranches(t)["inf"]
+	if trace.Method != QuantileLastFiniteBound {
+		t.Fatalf("expected the last-finite-bound branch, got %q", trace.Method)
+	}
+	if trace.UpperBoundS != nil {
+		t.Fatalf("the +Inf bound must be nil, got %v", *trace.UpperBoundS)
+	}
+	if trace.LowerBoundS == nil {
+		t.Fatal("the lower bound is finite and must still be recorded")
+	}
+	b, err := json.Marshal(trace)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	if !strings.Contains(string(b), `"upper_bound_s":null`) {
+		t.Fatalf("expected a null upper bound in %s", b)
+	}
+	if strings.Contains(string(b), `"upper_bound_s":0`) {
+		t.Fatalf("an absent bound must not read as zero: %s", b)
 	}
 }

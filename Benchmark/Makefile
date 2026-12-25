@@ -200,6 +200,7 @@ check-calibration: ## Test the calibration tools (which runs are measurements)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }; \
 	cd calibration && python3 test_calibration.py && python3 test_records.py && \
 	python3 test_validation_plan.py && \
+	python3 test_regime.py && \
 	python3 records.py && \
 	python3 validation_plan.py && \
 	for f in thresholds/*.yaml; do python3 records.py --verify-baseline "$$f" >/dev/null || exit 1; done

@@ -378,12 +378,16 @@ type QuantileTrace struct {
 	Buckets map[string]float64 `json:"buckets"`
 	// The interpolation's own inputs, so Value can be recomputed offline
 	// and compared. Zero on an underivable window.
-	Total       float64 `json:"total"`
-	Target      float64 `json:"target"`
-	LowerBoundS float64 `json:"lower_bound_s"`
-	UpperBoundS float64 `json:"upper_bound_s"`
-	LowerCount  float64 `json:"lower_count"`
-	UpperCount  float64 `json:"upper_count"`
+	Total  float64 `json:"total"`
+	Target float64 `json:"target"`
+	// Pointers because the top bucket's upper bound is +Inf, which
+	// encoding/json REFUSES -- and WriteSample propagates that error, so an
+	// infinite bound aborted the whole recording. null, not a finite
+	// stand-in: the bucket really has no finite upper edge.
+	LowerBoundS *float64 `json:"lower_bound_s"`
+	UpperBoundS *float64 `json:"upper_bound_s"`
+	LowerCount  float64  `json:"lower_count"`
+	UpperCount  float64  `json:"upper_count"`
 	// Fraction is how far across [LowerBoundS, UpperBoundS] the quantile
 	// fell. The number that moves when interpolation amplifies a small
 	// real change.
@@ -394,6 +398,14 @@ type QuantileTrace struct {
 // bucketKey renders an upper bound as whole microseconds, or "+Inf". A
 // non-whole bound is rendered at full precision rather than rounded, so a
 // future boundary change cannot collapse two configurations onto one key.
+// finiteBound is nil for a non-finite bound, so it encodes as null.
+func finiteBound(f float64) *float64 {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return nil
+	}
+	return &f
+}
+
 func bucketKey(upper float64) string {
 	if math.IsInf(upper, 1) {
 		return "+Inf"
@@ -463,7 +475,7 @@ func quantileTraceFromBucketDeltas(earlier, later map[float64]float64, q float64
 			prevUpper, prevCount = b.upper, b.count
 			continue
 		}
-		out.LowerBoundS, out.UpperBoundS = prevUpper, b.upper
+		out.LowerBoundS, out.UpperBoundS = finiteBound(prevUpper), finiteBound(b.upper)
 		out.LowerCount, out.UpperCount = prevCount, b.count
 		// +Inf cannot be interpolated into, so the last finite bound is
 		// the best available answer rather than an infinite latency.
@@ -484,8 +496,17 @@ func quantileTraceFromBucketDeltas(earlier, later map[float64]float64, q float64
 		out.Value, out.Method = b.upper*1000, QuantileBucketUpper
 		return out
 	}
+	// Unreachable while the last bucket's count is the total, kept as
+	// defence. An infinite bound here is NOT an infinite latency: report
+	// the window underivable rather than publish +Inf as a measurement.
 	last := buckets[len(buckets)-1].upper
-	out.LowerBoundS, out.UpperBoundS = last, last
+	if math.IsInf(last, 0) || math.IsNaN(last) {
+		none.Buckets = counts
+		none.Total = total
+		none.Target = target
+		return none
+	}
+	out.LowerBoundS, out.UpperBoundS = finiteBound(last), finiteBound(last)
 	out.Value, out.Method = last*1000, QuantileBucketUpper
 	return out
 }

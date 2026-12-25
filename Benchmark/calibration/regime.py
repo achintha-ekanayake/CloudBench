@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""The latency regime diagnostic (Story 10.4b, spec-calibration-records).
+
+Two mid-campaign p95 levels appeared on 2026-12-23 in go (1.94x apart) and
+python (1.13x), with the same image digest, CPU limit and harness session,
+14 minutes apart. This tool decides, from committed evidence only, whether a
+run belongs to a known regime and whether the measurement is trustworthy.
+
+It MEASURES and CLASSIFIES. It registers nothing, fits no threshold, and
+reaches no causal conclusion: a field that separates the historical regimes
+is a candidate predictor, and only prospective validation on runs it was not
+derived from can make it an identifier. That validation is Phase 2b and is
+NOT implemented here: this tool cannot promote a candidate.
+
+Corpus membership comes from `records.admissible_runs` and is never
+re-derived here -- three earlier analyses each decided for themselves and
+three let the same inadmissible run in.
+"""
+
+import bisect
+import json
+import os
+import statistics
+import sys
+
+import records
+
+# --- pre-declared classification, fixed before Phase 2a ran ---------------
+#
+# Derived from the 58 admissible go/python clean runs, split at the largest
+# consecutive gap in campaign order. `--levels` recomputes them, and the
+# suite asserts the recomputation agrees, so the declaration is auditable
+# rather than merely asserted.
+LEVELS = {
+    "go":     {"A": 0.242262, "B": 0.470469,
+               "spread_A": 0.000302, "spread_B": 0.001930},
+    "python": {"A": 0.868962, "B": 0.979196,
+               "spread_A": 0.017525, "spread_B": 0.002573},
+}
+
+# A run is in a regime when it lies within this many of that regime's own
+# observed spread. Declared, not tuned: no value here was chosen after
+# seeing a Phase 2a run.
+TOLERANCE = 3.0
+
+REGIME_A, REGIME_B = "A", "B"
+AMBIGUOUS = "AMBIGUOUS"   # satisfies both, or neither while lying between
+UNSEEN = "UNSEEN"         # outside both and outside the span between them
+
+BOUNDARIES_MS = [b * 1000 for b in (
+    0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01,
+    0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)]
+
+
+def window_mean(run_id):
+    """The run's p95 over the REGISTERED selected window. Not the run mean:
+    selection is records.py's rule and this tool does not restate it."""
+    _, window = records.select_window(records._comparable_series(run_id))
+    return statistics.fmean(window)
+
+
+def classify(value, runtime):
+    """Which regime a window mean belongs to, per the declaration above."""
+    lv = LEVELS.get(runtime)
+    if lv is None:
+        return UNSEEN
+    in_a = abs(value - lv["A"]) <= TOLERANCE * lv["spread_A"]
+    in_b = abs(value - lv["B"]) <= TOLERANCE * lv["spread_B"]
+    if in_a and in_b:
+        return AMBIGUOUS
+    if in_a:
+        return REGIME_A
+    if in_b:
+        return REGIME_B
+    lo, hi = sorted((lv["A"], lv["B"]))
+    return AMBIGUOUS if lo <= value <= hi else UNSEEN
+
+
+def locate_in_bucket(value_ms):
+    """Which histogram bucket a p95 fell in, and how far across it.
+
+    The reported p95 is a deterministic function of the window's bucket
+    counts, so this says which boundary the figure is sensitive to.
+    """
+    i = bisect.bisect_left(BOUNDARIES_MS, value_ms)
+    lo = BOUNDARIES_MS[i - 1] if i > 0 else 0.0
+    if i >= len(BOUNDARIES_MS):
+        return lo, float("inf"), None
+    hi = BOUNDARIES_MS[i]
+    return lo, hi, (value_ms - lo) / (hi - lo)
+
+
+def run_time(run_id):
+    """The run's start instant, from its own id."""
+    return run_id.split("-", 1)[0]
+
+
+def transitions(classified):
+    """Counted regime transitions.
+
+    `classified` is {runtime: [(run_id, value, regime), ...]} in campaign
+    order. A transition is a change of regime between temporally consecutive
+    runs OF THE SAME RUNTIME. Two rules keep the count honest:
+
+      - a transition to or from AMBIGUOUS or UNSEEN is RECORDED but not
+        counted: the stopping rule exists to collect clean A<->B evidence;
+      - a transition is counted ONCE per host event. go and python stepped
+        at the same instant on 2026-12-23, so counting both would halve the
+        real budget and double-count one piece of evidence.
+    """
+    found = []
+    for runtime, rows in sorted(classified.items()):
+        for (id0, _, r0), (id1, _, r1) in zip(rows, rows[1:]):
+            if r0 == r1:
+                continue
+            counted = r0 in (REGIME_A, REGIME_B) and r1 in (REGIME_A, REGIME_B)
+            found.append({"runtime": runtime, "from": r0, "to": r1,
+                          "after": id0, "before": id1,
+                          "bracket": (run_time(id0), run_time(id1)),
+                          "counted": counted, "host_event": None})
+    # One host event when brackets overlap -- but only ACROSS runtimes. Two
+    # transitions of the SAME runtime are successive changes in one series
+    # (into a regime, then back out) and share their boundary run, so
+    # merging them would collapse a real pair into one.
+    event = 0
+    for t in sorted(found, key=lambda x: x["bracket"][0]):
+        if t["host_event"] is not None:
+            continue
+        event += 1
+        t["host_event"] = event
+        for u in found:
+            if (u["host_event"] is None
+                    and u["runtime"] != t["runtime"]
+                    and u["bracket"][0] <= t["bracket"][1]
+                    and t["bracket"][0] <= u["bracket"][1]):
+                u["host_event"] = event
+    counted_events = sorted({t["host_event"] for t in found if t["counted"]})
+    return found, counted_events
+
+
+def environment_series(run_id):
+    """The run's 5s environment series, or [] if it predates Phase 1."""
+    path = os.path.join(records.RUNS, run_id, "environment-series.jsonl")
+    if not os.path.isfile(path):
+        return []
+    rows = []
+    for line in open(path):
+        line = line.strip()
+        if line:
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    return rows
+
+
+def separates(groups, field):
+    """Whether `field` separates regimes with NO OVERLAP of ranges.
+
+    Numeric, not set-disjointness: Phase 0's first pass called loadavg a
+    separator because two float sets shared no member, while one regime's
+    range sat strictly inside the other's.
+    """
+    ranges = {}
+    for regime, values in groups.items():
+        vals = [v for v in values if isinstance(v, (int, float))]
+        if not vals:
+            return {"field": field, "separates": False, "why": "no values"}
+        ranges[regime] = (min(vals), max(vals), len(vals))
+    if len(ranges) < 2:
+        return {"field": field, "separates": False, "why": "one regime only"}
+    (ra, rb) = [ranges[k] for k in sorted(ranges)][:2]
+    overlap = not (ra[1] < rb[0] or rb[1] < ra[0])
+    contained = (ra[0] >= rb[0] and ra[1] <= rb[1]) or \
+                (rb[0] >= ra[0] and rb[1] <= ra[1])
+    return {"field": field, "separates": not overlap, "ranges": ranges,
+            "why": ("contained" if contained else
+                    "overlapping" if overlap else "disjoint")}
+
+
+def collect(runtimes=("go", "python")):
+    """Every admissible clean run, classified."""
+    out = {}
+    for rt in runtimes:
+        rows = []
+        for rid in records.admissible_runs(records.CORPUS_CLEAN, rt):
+            v = window_mean(rid)
+            rows.append((rid, v, classify(v, rt)))
+        out[rt] = rows
+    return out
+
+
+def recompute_levels(runtime):
+    """Re-derive a runtime's declared levels from the corpus, by the same
+    rule: split at the largest consecutive gap in campaign order."""
+    ids = records.admissible_runs(records.CORPUS_CLEAN, runtime)
+    vals = [window_mean(r) for r in ids]
+    if len(vals) < 3:
+        return None
+    i = max(range(len(vals) - 1), key=lambda k: abs(vals[k + 1] - vals[k]))
+    a, b = vals[:i + 1], vals[i + 1:]
+    return {"A": statistics.median(a), "B": statistics.median(b),
+            "spread_A": max(a) - min(a), "spread_B": max(b) - min(b),
+            "n_A": len(a), "n_B": len(b)}
+
+
+def report(out=sys.stdout):
+    classified = collect()
+    print("REGIME DIAGNOSTIC -- admissible clean runs only", file=out)
+    dropped = [r for r in records.admissible_runs_report(records.CORPUS_CLEAN)
+               if not r["kept"]]
+    print("  %d run(s) excluded as inadmissible: %s"
+          % (len(dropped), ", ".join(d["run_id"] for d in dropped) or "none"),
+          file=out)
+    for rt, rows in sorted(classified.items()):
+        tally = {}
+        for _, _, reg in rows:
+            tally[reg] = tally.get(reg, 0) + 1
+        print("\n%s -- %d run(s): %s" % (
+            rt, len(rows),
+            ", ".join("%s=%d" % kv for kv in sorted(tally.items()))), file=out)
+        seen = {}
+        for _, v, reg in rows:
+            lo, hi, frac = locate_in_bucket(v)
+            seen.setdefault((reg, lo, hi), []).append(frac)
+        for (reg, lo, hi), fracs in sorted(seen.items()):
+            fr = [f for f in fracs if f is not None]
+            print("   %-9s bucket (%g, %g] ms  n=%-3d  across it %.4f..%.4f"
+                  % (reg, lo, hi, len(fracs), min(fr), max(fr)) if fr else
+                  "   %-9s bucket (%g, +Inf]  n=%d" % (reg, lo, len(fracs)),
+                  file=out)
+    found, events = transitions(classified)
+    print("\nTRANSITIONS -- %d recorded, %d counted host event(s)"
+          % (len(found), len(events)), file=out)
+    for t in found:
+        print("   %-7s %s -> %s  event %s  %s  [%s .. %s]"
+              % (t["runtime"], t["from"], t["to"], t["host_event"],
+                 "counted" if t["counted"] else "not counted",
+                 t["bracket"][0], t["bracket"][1]), file=out)
+    return classified, found, events
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--levels" in argv:
+        for rt in ("go", "python"):
+            print(rt, recompute_levels(rt))
+        return 0
+    report()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

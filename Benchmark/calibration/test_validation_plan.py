@@ -1139,6 +1139,60 @@ class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
                                  "PSI is present on this host, so a null "
                                  "here means the parsing is wrong")
 
+    def test_the_sampler_does_not_displace_the_workload_cleanup(self):
+        """The defect: a second `trap ... EXIT` REPLACES the first in bash, so
+        installing one for the sampler silently removed the one that stops the
+        load generator -- leaving 200 req/s running into the next run."""
+        src = self.harness()
+        traps = re.findall(r"^\s*trap\s+(.*?)\s+EXIT\s*$", src, re.M)
+        self.assertEqual(len(traps), 1,
+                         "exactly one EXIT trap may be installed; a second "
+                         "replaces the first. Found: %r" % (traps,))
+        body = src[src.index("cleanup() {"):src.index("trap cleanup EXIT")]
+        self.assertIn("stop_load", body,
+                      "the surviving trap must still stop the load")
+        self.assertIn("ENV_SAMPLER_PID", body,
+                      "and must also stop the sampler, since it cannot have "
+                      "a trap of its own")
+
+    def test_an_unreadable_psi_source_still_emits_json(self):
+        """The defect: `${x:+...}` expands to the EMPTY STRING when x is
+        unset, so a host without /proc/pressure emitted
+        `"psi_cpu_some_avg10":,` -- and every line of the series was lost.
+        Every other field used `${x:-null}`; these two did not."""
+        src = self.harness()
+        body = src[src.index('ENV_SERIES="$OUT/environment-series.jsonl"'):
+                   src.index("env_sampler >/dev/null")]
+        code = "\n".join(l for l in body.split("\n")
+                         if not l.lstrip().startswith("#"))
+        self.assertNotIn(":+", code,
+                         "`${x:+...}` yields an empty token, not null; use "
+                         "`${x:-null}` so an absent source stays JSON")
+        # Run the emission with PSI forced unreadable.
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        patched = body.replace("/proc/pressure/cpu", "/nonexistent/pressure/cpu")
+        patched = patched.replace("/proc/pressure/io", "/nonexistent/pressure/io")
+        script = ("set -u\nNS=cloudbench\nSERVICE=catalog\nOUT=%s\n" % tmp
+                  + patched
+                  + '\nenv_sampler >/dev/null 2>&1 &\nP=$!\nsleep 6\n'
+                    'kill $P 2>/dev/null\nwait $P 2>/dev/null\n')
+        subprocess.run([shutil.which("bash") or "/bin/bash", "-c", script],
+                       capture_output=True, text=True, timeout=60)
+        path = os.path.join(tmp, "environment-series.jsonl")
+        if not os.path.isfile(path):
+            self.skipTest("sampler wrote nothing on this host")
+        rows = [l for l in open(path) if l.strip()]
+        self.assertTrue(rows, "no rows written")
+        for line in rows:
+            row = json.loads(line)   # the assertion: it must still parse
+            self.assertIsNone(row["psi_cpu_some_avg10"],
+                              "an unreadable source must be null, not 0")
+            self.assertIsNone(row["psi_cpu_some_total"])
+            self.assertIsNone(row["psi_io_some_total"])
+            self.assertIsNotNone(row["ts"],
+                                 "the rest of the row must survive")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
