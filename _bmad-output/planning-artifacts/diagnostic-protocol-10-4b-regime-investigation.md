@@ -21,13 +21,26 @@ produces no floor.
 ## 1. What is already known, and what cannot be learned without new measurement
 
 **The finding.** Mean selected-window p95 over the admissible clean runs is
-bimodal, in both runtimes, stepping at the same instant (2026-12-23 09:17 UTC)
+bimodal, in both runtimes, stepping within one shared window on 2026-12-23,
 with identical image digest, CPU limit and offered rate:
 
 | runtime | regime A | regime B | ratio |
 |---|---|---|---|
 | go | n=22, median 0.242262 ms, spread 0.000302 | n=7, median 0.470469 ms, spread 0.001930 | **1.94×** |
 | python | n=22, median 0.868962 ms, spread 0.017525 | n=7, median 0.979196 ms, spread 0.002573 | 1.13× |
+
+**When, exactly.** Earlier drafts named *09:17 UTC*. That is **wrong and is
+withdrawn**: it is go's *later* bracketing run, not an instant both runtimes
+share. From the committed runs the brackets are
+
+| runtime | last A | first B | bracket |
+|---|---|---|---|
+| go | `090347Z` | `091734Z` | (09:03:47, 09:17:34) |
+| python | `085654Z` | `091041Z` | (08:56:54, 09:10:41) |
+
+If one event moved both, it lies in the **intersection, (09:03:47, 09:10:41) —
+a 6.9-minute window that excludes 09:17.** The corrected claim is *stronger*
+than the one it replaces, which is why it is worth getting right.
 
 The state **reverted** before the instability arm: go's 11:06 and 11:13 controls
 sit in regime B, its 15:47 controls and all six counted interventions in regime
@@ -105,43 +118,115 @@ window-mean p95 **0.242378 ms**, classified **regime A** at 0.000116 from the
 declared level). Its persisted counts answer the question the historical
 corpus could not.
 
-**The measurement is trustworthy for go.** In regime A:
+**go's step requires a real distributional change.** Every figure below is
+over the **233 windows of that run whose 10-second window was full**
+(`total ≥ 1500`; the run holds 240 traces, the 7 excluded are warm-up
+partials). Min–max and median, not percentiles — see the correction note.
 
-| quantity | measured |
-|---|---|
-| requests completing ≤ 0.25 ms | **99.75%** |
-| mass inside the crossing bucket (0.1, 0.25] ms | **93.7%** |
-| interpolation fraction across it | **0.9492** (historical regime A: 0.9475–0.9495) |
-| **requests that must cross 0.25 ms to move the reported p95 one bucket** | **4.33%–5.39%** (p5–p95 over 217 windows) |
+| quantity | measured (median) | range |
+|---|---|---|
+| requests completing ≤ 0.25 ms | **99.750%** | 99.333% – 99.950% |
+| mass inside the crossing bucket (0.1, 0.25] ms | **93.95%** | 90.10% – 96.50% |
+| interpolation fraction across it | **0.949187** | — |
+| **requests that must cross 0.25 ms to move the reported p95 one bucket** | **4.750 pp** | 4.333 – 4.950 pp |
 
 The reported p95 leaves regime A only when the cumulative count at 0.25 ms
-falls below the 95% target — that is, when at least **4.75 percentage points**
-of the distribution move from ≤ 0.25 ms to above it. **go's 1.94× step is
-therefore a real distributional change, not an interpolation artifact.**
+falls below the 95% target, so that last row is the mass that has to move.
+
+**Why this is not circular.** An earlier draft argued that the run's
+interpolation fraction "falls inside the historical regime-A range, so the
+shape is closely comparable". That is a tautology: the fraction is
+`(p95 − 0.1)/0.15`, a deterministic function of the recorded p95, so "the
+fraction matches" is only "the p95 matches" — the regime-A classification
+restated. **Withdrawn.** The argument that does work runs from the counts:
+
+- The recorded value fixes φ = 0.949187, which **forces** cum(0.1 ms) ≥
+  0.016006 — any less and cum(0.25 ms) would have to exceed 1.
+- Measured cum(0.1 ms) is 0.0578 (median), comfortably above that floor.
+- The required crossing is therefore **4.750 pp of an arithmetic maximum of
+  5.000 pp — 95% of the largest value the quantity can take.** A degenerate
+  shape would sit near zero. This one is as far from degenerate as the
+  boundary set permits.
+
+**What is measured, stated precisely.** The quantity that moved is **the tail
+mass at 0.25 ms**, not "p95 latency". Over these windows the reported p95
+correlates −0.89 with cum(0.25 ms) at a slope of −0.16 ms per unit fraction,
+and that single fraction accounts for ~89% of the within-run variance — go's
+reported p95 is, to first order, a rescaling of the fraction of requests
+exceeding 0.25 ms. The **true** p95 remains bounded only by its bucket:
+regime A's lies in (0.1, 0.25] ms and regime B's in (0.25, 0.5], so
+
+> **the true p95 ratio is bounded only to (1.0, 5.0)** against a reported
+> 1.9420×.
+
+So the correct claim is *"a real change in the tail mass at 0.25 ms occurred"*
+— not *"the p95 doubled"* and not *"the measurement is trustworthy"* without
+qualification. The detection floor and the effect witness inherit this: they
+are expressed in reported-p95 units, and MME_go = 0.001930 ms corresponds to a
+movement of **1.27 pp** of that tail mass.
 
 **This supersedes the earlier reading, and the earlier reading was not wrong —
 it was answering a different question.** From the recorded p95 *alone*, as the
 historical corpus holds it, inverting the interpolation is underdetermined and
-the step places **no** lower bound on the real change: the infimum is zero,
-reachable by a degenerate count distribution with nearly all mass just below
-the boundary. The measured distribution is not degenerate, so with the counts
-persisted the bound is real and is ~4.75%. **That gap between "no bound" and
-"4.75%" is exactly what Phase 1 bought.**
+the step places **no positive** lower bound on the real change: the infimum is
+zero. Two corrections to how that was put. The infimum is **approached, never
+attained** — at exactly zero movement the reported p95 cannot change at all,
+since it is a deterministic function of the counts. And the degenerate family
+is not "nearly all mass just below the boundary" but the opposite shape: 95%
+of the mass **at or below 0.1 ms**, with the crossing bucket nearly empty.
 
-Two limits on this inference, stated rather than buried:
+The upper end was never in doubt either — cum ≤ 1 caps the required crossing
+at 5.00 pp whatever the counts are. So what Phase 1 bought is the **lower**
+end: the interval narrowed from (0, 5.00] pp to ≈ 4.75 pp, not from nothing.
 
-- It rests on **one** live run. Its interpolation fraction falls inside the
-  historical regime-A range, so the shape is closely comparable — but a
-  matching fraction constrains the *relationship* between the counts at 0.1
+Limits on this inference, stated rather than buried:
+
+- It rests on **one** live run, and representativeness — not sampling error —
+  is the binding uncertainty. Sampling error is negligible: the probability
+  that a window of 1,799 draws at the measured rate shows a count below the
+  95% target is ~2.5 × 10⁻⁸⁷. What the run cannot establish is that the 22
+  historical regime-A runs had this shape; their counts were never persisted
+  and never can be.
+- The exact interval of §7.4 is exact **in the binomial model**, which assumes
+  the ~1,800 requests in a window are independent. They are not: §2.7 measured
+  serial dependence, and this run itself recorded CPU frequency moving
+  2.17↔3.78 GHz and `nr_throttled = 3`, both of which move consecutive
+  requests together. A design effect of 10 would widen the interval 3.2× to
+  ±0.8 pp — the 4.75 pp margin survives, but "exact" is a model statement.
+- The old draft's second limit — that regime B's distribution is unmeasured —
+  **does not actually bind.** Regime B *requires* cum(0.25 ms) < 95% whatever
+  its shape, and regime A *measures* it at 99.75%, so the ≥ 4.75 pp drop
+  follows by subtraction without any assumption about B.
+- A matching fraction constrains the *relationship* between the counts at 0.1
   and 0.25 ms, not their absolute values, and the historical counts were never
   persisted. Phase 2a's runs test this across 24 attempts.
 - It bounds the change **leaving regime A**. Regime B's shape is still
   unmeasured, so nothing here bounds the return transition.
 
-**python remains unresolved and cannot be resolved by this instrument.** Its
-two levels sit *inside* (0.5, 1.0] ms, the interpolation moving 0.718 → 0.957
-across one bucket. §2.1's assessment stands: an out-of-band latency sample is
-required, and more runs at this resolution will not substitute for it.
+**python is only partly resolvable by this instrument — and the earlier
+"cannot be resolved" was too strong.** Its two levels sit *inside* (0.5, 1.0]
+ms, the interpolation moving 0.738 → 0.958 across one bucket, so the
+instrument cannot localise movement *within* that bucket. But the boundary set
+does place a checkable constraint on one side. Because the reported value
+fixes the interpolation fraction φ, cum(1 ms) ≤ 0.95/φ:
+
+| | φ | bound on cum(1 ms) | implication |
+|---|---|---|---|
+| regime **A** | 0.737924 | ≤ 1.287 | **vacuous** — compatible with no mass above 1 ms |
+| regime **B** | 0.958392 | ≤ 0.991244 | **≥ 0.876% of requests must exceed 1.0 ms** |
+
+So regime B carries a real, falsifiable distributional claim at the 1 ms
+boundary, and the now-persisted counts at 0.5 / 1 / 2.5 ms **measure** the
+regime-A side directly. Whether the mass above 1.0 ms moved is therefore
+answerable from Phase 2a's own data.
+
+The earlier recommendation that **an out-of-band latency sample is required**
+is accordingly **not established**, and neither is the claim that no
+instrument on these boundaries can distinguish a real 13% change from
+anything else. What remains true: localising the change *inside* (0.5, 1.0] ms
+needs either §2.1's option 1 (finer boundaries, an AD-4 change that moves the
+boundary hash) or option 2 (an out-of-band sampler). Deciding whether that
+localisation is needed should wait for Phase 2a's measured 1 ms counts.
 
 ---
 
@@ -211,7 +296,13 @@ corpus, the ladder and every published baseline.
 
 ### 3.1 Pre-declared regime classification
 
-Fixed before any run; no boundary is chosen after seeing the data.
+Fixed before any Phase 2a run. The accurate statement of what is
+pre-declared is `regime.py`'s own: *no value here was chosen after seeing a
+Phase 2a run.* An earlier draft said "no boundary is chosen after seeing the
+data", which is **false as written** — the levels, both spreads and the
+multiplier were all derived from the historical corpus, and the split was
+taken at the largest consecutive gap, which minimises within-group spread and
+maximises separation **by selection**. Both spreads are therefore biased low.
 
 **Reference levels**, from the admissible clean corpus:
 
@@ -222,17 +313,59 @@ Fixed before any run; no boundary is chosen after seeing the data.
 
 **Classification of a run's window-mean p95 `m`:**
 
-- **A** if `|m − A| ≤ 3 × spread_A` ; **B** if `|m − B| ≤ 3 × spread_B`, using
-  each regime's own observed spread (go 0.000302 / 0.001930; python 0.017525 /
-  0.002573).
-- **AMBIGUOUS** if it satisfies both, or neither while lying between them.
-- **UNSEEN** if it lies outside both intervals and outside the interval between
-  them — a third level, not a noisy A or B.
+- **A** if `|m − A| ≤ 3σ̂_A` ; **B** if `|m − B| ≤ 3σ̂_B`, where
+  **σ̂ = observed range ÷ d₂(n)** (Hartley), d₂(22) = 3.819 and d₂(7) = 2.704.
+- **AMBIGUOUS** if it satisfies **both** — genuinely undecidable.
+- **INTERMEDIATE** if it satisfies neither while lying **between** the levels:
+  a distinct third level.
+- **UNSEEN** if it lies outside the span entirely.
 
-**Ambiguous and unseen runs are retained, reported, and counted toward the
-budget, and are NOT forced into A or B.** An UNSEEN run is a finding in its own
-right: it would mean the quantity has more than two levels, and a two-level
-model chosen in advance would have hidden it.
+| | go | python |
+|---|---|---|
+| σ̂_A | 7.91e-5 | 0.004589 |
+| σ̂_B | 7.14e-4 | 0.000952 |
+| tolerance A | ±0.000237 | ±0.013767 |
+| tolerance B | ±0.002141 | ±0.002855 |
+
+> **AMENDMENT, 2026-12-26 — post-observation, against pre-existing evidence.**
+> The first form of this rule multiplied the observed **range**:
+> `|m − A| ≤ 3 × spread_A`. A range is n-dependent as a scale estimate, so
+> `3 × range` is **11.5σ at n=22 and 8.1σ at n=7** — enormous, and asymmetric
+> for no stated reason. For python the A interval reached **±0.052575, i.e.
+> 47.7% of the entire A-to-B separation**, and it classified two **admissible
+> sham controls** (`20261223T153324Z` at 0.900071 and `20261223T154013Z` at
+> 0.901536) as **regime A**, though they sit 1.35 regime-A widths above
+> regime A's observed maximum at a level found in **no clean run**. That
+> directly falsified this section's own promise that a third level is reported
+> rather than absorbed, and the story's acceptance criterion with it.
+>
+> The amendment was made after seeing those **2026-12-23** runs, which
+> pre-date Phase 2a; no Phase 2a run informed it. It **leaves the historical
+> 22/7 split of both runtimes exactly unchanged** — a test pins that — so no
+> published figure moves and no registered threshold or frozen hash is
+> touched. It is a reporting change.
+>
+> Under the amended rule python's **entire** instability arm classifies as
+> not-regime-A (4 INTERMEDIATE, 4 UNSEEN), which bears directly on §7.1.
+
+**Every non-regime verdict carries its distance to the nearest level in σ̂.**
+A bare INTERMEDIATE cannot distinguish a marginal excursion from a genuine
+third level: a run 6σ above level A and a run at the midpoint both earn it,
+and they are very different findings.
+
+**Ambiguous, intermediate and unseen runs are retained, reported, and counted
+toward the budget, and are NOT forced into A or B.** Such a run is a finding in
+its own right: it would mean the quantity has more than two levels, and a
+two-level model chosen in advance would have hidden it.
+
+**A known consequence for the budget.** A transition with a non-regime endpoint
+is *recorded but not counted*. go's A tolerance (±0.000237) is of the same
+order as the within-run measurement noise (SD 0.000240), so a genuine regime-A
+run can land outside it; two Phase 2a attempts already have (6.5σ and 4.0σ from
+their nearest levels). The campaign may therefore exhaust 24 attempts without
+counting three transitions **even while the measurement is moving**. That
+pushes toward NOT ESTABLISHED, which is a legitimate outcome — but it must be
+read as *the counting rule was conservative*, not as *the host was quiet*.
 
 ### 3.2 Transition counting
 
@@ -240,13 +373,42 @@ model chosen in advance would have hidden it.
   consecutive runs of the same runtime**.
 - A transition to or from AMBIGUOUS or UNSEEN is recorded but **does not count**
   toward the stopping rule: the rule exists to collect clean A↔B evidence.
-- **A host transition is counted once.** Both runtimes stepped at the same
-  instant on 2026-12-23, and they are the same underlying event. Transitions in
-  go and python whose bracketing runs overlap in time are **one** transition.
-  Counting two would halve the real budget and inflate the evidence.
+- **A host transition is counted once.** Both runtimes stepped within one
+  shared window on 2026-12-23, and they are plausibly the same underlying
+  event. Transitions in go and python whose bracketing runs overlap in time are
+  **one** transition. Counting two would halve the real budget and inflate the
+  evidence.
 - Because runs alternate between runtimes, a transition is bracketed to within
-  one hour. That bracket is published with it; the series in
-  `environment-series.jsonl` is what narrows it further.
+  one hour. That bracket is published with it.
+
+**Three limitations of this rule, stated because they bias it downward.**
+
+1. **The merge window is up to 88 minutes at this schedule.** Under 30-minute
+   alternation a go bracket is [t, t+60] and the next python bracket
+   [t+30, t+90], so *adjacent brackets always overlap*. A go event at t+1 and
+   a python event at t+89 merge as "one host event". The criterion is right
+   for genuine co-occurrence but has little discrimination here; under the
+   historical 14.5-minute spacing the window was ~29 minutes.
+2. **It counts within runtime while merging across it.** §3.2 merges the two
+   runtimes *because* they observe one host state, yet counts transitions only
+   between consecutive runs of the *same* runtime — a 60-minute bracket, when
+   the merged alternating sequence would give 30. Both halves cannot be held
+   as written. Counting on the merged sequence is the consistent choice and is
+   **not** adopted mid-campaign, because the rule was pre-declared; it is
+   recorded here as the correction a successor should make.
+3. **A non-regime endpoint can split one event into two.** A transition
+   through INTERMEDIATE is recorded-not-counted; the runtime's next *counted*
+   transition then carries a non-overlapping bracket and reads as a second host
+   event.
+
+**The counter cannot see the revert.** Run on the clean corpus the tool reports
+*2 recorded, 1 counted host event* — the A→B step only. The **B→A revert**,
+which is the whole basis for calling the phenomenon intermittent, lives in
+instability-arm runs that `CORPUS_CLEAN` excludes (go `110659Z`/`111349Z` at
+0.4706/0.4702 = B; `154702Z`/`155356Z` at 0.2427/0.2425 = A). Harmless for
+Phase 2a, where every run is in the diagnostic corpus — but the base rate used
+to size the budget is **not** the base rate the counter measures, and §3.3's
+arithmetic uses the former.
 
 ### 3.3 Schedule, budget and stopping rule (O4)
 
@@ -256,6 +418,67 @@ model chosen in advance would have hidden it.
   capture nothing.
 - **Stop** at 3 counted transitions, or 24 runs, whichever first.
 - Not extendable without a further researcher decision.
+
+**The probability of reaching the stopping rule is about one in three, and
+that estimate rests on one degree of freedom.** Published here rather than
+left implicit, because it determines how the outcome should be read:
+
+| | value |
+|---|---|
+| historical span | 04:00:28 → 15:47:02 on 2026-12-23 = **11.78 h** |
+| counted transitions in it | **2** (one complete A→B→A excursion) |
+| point estimate | λ = **0.170 /h** → E[N] in 12 h = **2.04** |
+| **P(N ≥ 3)** | **0.334** |
+| exact 95% CI on λ from k=2 | [0.0206, 0.6135] /h |
+| ⇒ E[N] in 12 h | [0.25, 7.36] |
+| ⇒ **P(N ≥ 3)** | **[0.002, 0.977]** |
+| excursion model (3 events needs ≥2 excursions) | P = **0.271** |
+
+So **NOT ESTABLISHED is the more likely single outcome**, and the available
+evidence does not pin the budget's adequacy to within three orders of
+magnitude. This is the same one-degree-of-freedom objection §7.1 raises
+against the control base, and it is accepted here in the same words rather
+than waved past: a rate estimated from **one excursion** cannot size a
+campaign, and 24 runs is a *bounded attempt*, not a powered design.
+
+**The schedule is also 4.3× sparser per runtime than the campaign that found
+the phenomenon** — 60 minutes between same-runtime runs against the historical
+14.5. Spreading is still right (§3.3's reasoning holds), but any excursion
+shorter than 60 minutes can be missed by a runtime and shorter than 30 by
+both, and the dwell distribution is bounded only by the single observed
+episode ([1.95 h, 6.5 h]).
+
+### 3.3a The per-run sampler does not cover the gap a transition falls in
+
+Phase 1's `environment-series.jsonl` is started at the recording and killed at
+its end, so it covers **4 minutes of every 30 — 13.4%** — and the uncovered 26
+minutes is *exactly* the inter-run interval in which a bracketed transition
+must have occurred. Measured: 49 rows spanning 242 s on each Phase 1 run.
+
+Two consequences, both of which read as capability the protocol does not have:
+
+- §3.2's *"the series is what narrows the bracket further"* — it cannot narrow
+  a bracket across an interval it never observes.
+- §3.4 step 3's *"is the transition coincident with a host event in the 5 s
+  series"* — unanswerable by construction for a between-run event. It would be
+  answerable only if the event happened to fall inside a recording, p ≈ 0.13.
+
+**Closed, for the remainder of Phase 2a, by a second sampler.**
+`calibration/monitor-host.sh` runs **continuously** at 5 s, outside any run,
+writing `calibration/host-series/`. It samples host PSI, load, CPU frequency
+and thermal zone, plus the co-tenant's cgroup CPU, memory and throttling
+(§3.5). It is a separate process and **does not modify the running campaign**.
+
+**Monitoring began 2026-12-25T19:39:00Z**, after attempt 6. Attempts 1–6
+therefore carry **no** continuous series and no co-tenant measurement; the gap
+is recorded in `host-series/*.meta.json` and **nothing is imputed into it**.
+
+A second route needs no new instrument and recovers the gap retrospectively
+even for attempts 1–6: the PSI and cgroup counters are **monotonic since
+boot**, so differencing the last row of run *i* against the first row of run
+*i+1* yields the **gap-average rate** for every counter. That is available from
+the per-run series already written. It does not recover the instantaneous
+levels (`cpu_khz`, `thermal_mc`), which are not counters.
 
 ### 3.4 Phase 2a discovery, Phase 2b prospective validation
 
@@ -280,7 +503,17 @@ transitions 2a captures and is proposed to the researcher then, not guessed now.
 ## 3.5 A measured violation of the ratified conditions
 
 The ratification requires **a single node with nothing else scheduled**. It is
-not met, and was not met when the historical corpus was taken.
+not met. **Whether it was also running when the historical corpus was taken
+is NOT established** — an earlier draft asserted it was. The container was
+created on 2026-10-19 and restarts with the host, which makes it *plausible*,
+but no per-run record of its state exists for 2026-12-23 and the claim is
+withdrawn pending evidence. Continuous co-tenant monitoring begins
+**2026-12-25T19:39:00Z** (`calibration/host-series/`), so attempts before that
+timestamp carry **no** co-tenant measurement; absent is absent and nothing is
+imputed. Host isolation is recorded as a **prerequisite for any future
+authoritative calibration measurement**, and Phase 2a is a diagnostic
+investigation under shared-host conditions that **cannot certify compliance
+with the ratified isolation requirement**.
 
 A second kind cluster, `drake-teastore-control-plane`, created 2026-10-19 and
 restarted by Docker on every host boot, runs a TeaStore deployment on the same
@@ -424,8 +657,8 @@ additionally flags the two-level model as inadequate.
 
 | id | direction | effect here |
 |---|---|---|
-| **O1** | open, pending a validated uncertainty procedure | **a candidate procedure is now implemented and validated — §7.4.** The sham comparison stays **descriptive** and the 5% test claim stays withdrawn (§7.1) |
-| **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | **RESOLVED — 4 minutes is kept, §7.2.** No revalidation is triggered |
+| **O1** | open, pending a validated uncertainty procedure | **OPEN.** A candidate procedure is implemented and its *arithmetic* is cross-checked (§7.4); the **coverage check O1 asks for has not been done**. The sham comparison stays **descriptive** and the 5% test claim stays withdrawn (§7.1) |
+| **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | **RESOLVED FOR CLASSIFICATION — 4 minutes is kept, §7.2.** No revalidation is triggered. Precision for the *effect witness* is 10.4c's and stays open |
 | **O3** | prefer independent reliability confirmation for **both** intervention types if the claim covers both; recalculate costs before approval | **COSTED — §7.3.** 120 runs, 15.2 h back to back. Approval still withheld |
 | **O4** | 24-run maximum and 12-hour schedule acceptable in principle; execution withheld pending this review | adopted verbatim in §3.3 |
 
@@ -455,6 +688,25 @@ nothing comparable to python's", and it does **not** support a stated error
 rate. Every figure in the r3 cross-tab stands as a measurement; only the word
 "test" and the "~5%" are withdrawn. Restoring either needs (1)-(3) addressed,
 which is O1's work and needs more than two control runs.
+**A fourth objection, larger than the first, added 2026-12-26.** The two
+admissible python controls behind `F(python) = 0.006245` are
+`20261223T153324Z` (0.900071) and `20261223T154013Z` (0.901536) — the pair
+from §3.1's amendment. They sit at a level found in **no clean run**, 1.35
+regime-A widths above regime A's observed maximum, and under the amended rule
+they classify **INTERMEDIATE, not regime A**. go's two admissible controls
+(`154702Z` 0.242721, `155356Z` 0.242465) likewise both sit above regime A's
+observed maximum of 0.242422.
+
+So the sham null is estimated on runs at a level that does not occur in the
+population it is used to judge. Since python's fluctuation scale is strongly
+level-dependent (regime A spread 0.0175 against regime B's 0.0026, a 6.8×
+difference), **a null estimated at one level is not the null of the other**,
+and this is plausibly a larger problem than the dependence that reason 1
+names. It is also a **direct contradiction with §2.8**, which promises that
+every claim is published with its regime membership: §2.4's cross-tab
+publishes no regime column for any of the twelve runs or for the controls.
+Adding that column is owed before any of these figures is quoted again.
+
 ### 7.2 O2 — four minutes is enough, measured
 
 The question was whether adequate precision is reachable without extending the
@@ -475,13 +727,21 @@ Measured on `20261225T160146Z-go-validation-r100`, a 4-minute run:
 window sampled every second, so they overlap roughly tenfold and the SD above
 is *not* an independent-sample SD — it understates the true sampling error.
 That does not threaten the conclusion: the separation would have to be
-overstated by **two orders of magnitude** for 4 minutes to be inadequate here,
-and the independent between-run spread (0.000302 ms over 22 runs) is itself
-only 1.3× the within-run figure.
+overstated by **two orders of magnitude** for 4 minutes to be inadequate here.
 
-**Scope.** This resolves precision for **regime classification**, which is a
-750-fold separation. It says nothing about precision for the **effect witness**,
-whose effects are far smaller; that is 10.4c's question and remains open.
+A sentence comparing the between-run spread to the within-run SD as "1.3×" has
+been **withdrawn** — it set a range over 22 runs against a sample SD within one
+run, which are not comparable scales. Put on one scale they are *equal*
+(7.91e-5 against 8.05e-5); see §7.4's closing note, which draws the opposite
+conclusion for anything finer than classification.
+
+**Scope — and the heading overstates it.** "Four minutes is enough" is true
+**for regime classification**, which is the only question this section answers,
+and there the separation is 950× the within-run SD (or 756× its between-run
+range — two different ratios, both appearing in earlier drafts unlabelled).
+It says nothing about precision for the **effect witness**, whose effects are
+far smaller; that is 10.4c's question and remains open. O1 is marked *costed
+and reasoned* rather than *resolved* for that reason.
 Because 4 minutes is kept, the clean-arm revalidation the researcher attached
 to a 6-minute protocol is **not** triggered.
 
@@ -537,11 +797,22 @@ window's own requests, and a count has an exact interval:
 
 - `regime.exact_interval(k, n)` — Clopper–Pearson, computed in log space
   because `n ≈ 2000` per window overflows the direct sum.
-- **Validated against the project's own published figures.** At zero events the
-  validation report publishes `1 − α^(1/n)` = **9.814%** for n=29 and
-  **7.777%** for n=37. The independent implementation reproduces both to nine
-  decimal places. Two implementations agreeing on committed numbers is the
-  check the withdrawn bootstrap never had.
+- **Cross-checked against the project's own published figures.** At zero
+  events the validation report publishes a one-sided 95% bound
+  `1 − α^(1/n)` = **9.814%** for n=29 and **7.777%** for n=37. The
+  implementation reproduces both to nine decimal places — **called at
+  `alpha=0.10`**, because a one-sided 95% upper bound is the upper limit of a
+  two-sided 90% interval. At the function's default `alpha=0.05` the two-sided
+  upper limits are 11.944% and 9.489% instead; the doubling is not a
+  discrepancy but it must be stated, or a reader checking at the default finds
+  a mismatch.
+- **This is an arithmetic cross-check, not the validation O1 asks for.** Two
+  implementations agreeing confirms neither is miscoded; it says nothing about
+  **coverage**. O1 requires a simulation on control data with a known injected
+  shift, confirming a nominal 95% interval covers at ~95%. That has **not**
+  been run, and it is precisely what would expose the binomial-independence
+  assumption flagged in §1.2. Calling the cross-check "validation" would
+  reintroduce the substitution O1 exists to prevent.
 - **No block length, no replicates, no RNG.** A test asserts the source
   contains no resampling parameter, because a parameter that cannot be set is a
   parameter that cannot be set wrongly.
@@ -566,9 +837,21 @@ one window*. Windows overlap roughly tenfold at a 10-second window sampled
 every second, so this says nothing about the **run-to-run** term — which, given
 §1's regime finding, is the term that matters most. That half is still
 estimated from between-run spread over 22 and 7 runs, and it is still the
-weaker evidence. **O1 stays open**; what has changed is that the within-window
-half is now exact and validated rather than absent, and the effect witness in
-10.4c can be defined on a quantity that has an interval at all.
+weaker evidence. **O1 stays open** on two counts — no coverage check, and no run-to-run term.
+What has changed is that the within-window half now has an interval at all,
+computed by a method with no tunable parameter, so 10.4c's effect witness can
+be defined on a quantity that admits one.
+
+**A correction that points the other way.** §7.2 compares a *range over 22
+runs* to a *sample SD within one run* and reports them as "1.3×". On
+comparable scales they are equal: σ̂_between = 0.000302/3.819 = **7.91e-5**,
+and the standard error of the window mean, with the ~tenfold overlap taken
+into account (n_eff ≈ 8.9 of 96), is **8.05e-5**. Within-run sampling error
+and between-run variation contribute about **equally** to a run-level figure —
+so for anything finer than regime classification, lengthening the run is *not*
+negligible, and doubling to 8 minutes would tighten the run-level SD by ~14%.
+That is the comparison 10.4c needs, and it is a materially different
+conclusion from the one the "1.3×" sentence conveys.
 
 
 ---

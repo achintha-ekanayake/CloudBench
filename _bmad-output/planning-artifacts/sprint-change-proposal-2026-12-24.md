@@ -291,7 +291,10 @@ largest consecutive gap in campaign order (a changepoint, not a value cut):
 | go | n=22, median 0.242262 ms, spread 0.000302 (0.125%) | n=7, median 0.470469 ms, spread 0.001930 (0.410%) | **1.94×** |
 | python | n=22, median 0.868962 ms, spread 0.017525 (2.017%) | n=7, median 0.979196 ms, spread 0.002573 (0.263%) | 1.13× |
 
-Both runtimes step at the same point, 2026-12-23 09:17 UTC, with identical image
+Both runtimes step within one shared 6.9-minute window on 2026-12-23 --
+(09:03:47, 09:10:41) UTC, the intersection of their two brackets; an earlier
+draft named 09:17, which is go's later bracketing run and not a shared
+instant -- with identical image
 digest and CPU limit. No recorded environment field distinguishes the regimes;
 load average at the step (1.35) sits inside the range seen throughout. **The
 state reverted before the instability arm**: go's 11:06 and 11:13 controls sit
