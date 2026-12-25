@@ -1,7 +1,8 @@
 # Diagnostic Protocol — Story 10.4b, the between-run regime investigation
 
 **Date:** 2026-12-25
-**Status:** DRAFT — presented for researcher review. **Not approved, not run.**
+**Status:** Phase 1 **APPROVED and IMPLEMENTED** (commit `8fd6e01`, §8).
+Phase 2 **revised r2** and presented for review. **Not approved, not run.**
 **Parent:** `sprint-change-proposal-2026-12-24.md` §2.8 (finding), §3 I2, §9 O4
 **Blocks:** 10.4c onward, and therefore the detection ladder and registration
 
@@ -41,8 +42,18 @@ one-minute load lies strictly *inside* regime A's range:
 
 | runtime | regime A loadavg₁ | regime B loadavg₁ | separable? |
 |---|---|---|---|
-| go | [0.51, 1.80] | [1.31, 1.66] | **no** — B is contained in A |
-| python | [0.44, 3.86] | [0.73, 2.40] | **no** — B is contained in A |
+| go | n=22, [0.51, 1.80] | n=7, [1.31, 1.66] | **no** — B is contained in A |
+| python | n=22, [0.44, 3.86] | n=7, **[1.09, 2.40]** | **no** — B is contained in A |
+
+**Corrected on review.** The first pass reported python's regime B as n=8,
+[0.73, 2.40]. It filtered to the clean corpus but **not to admissibility**, so
+it included `20261223T034309Z-python-validation-r1` — two restarts before
+recording — whose load average was the 0.73. Reconciled against the 58
+admissible go/python clean runs (29 + 29), regime B is **n=7, [1.09, 2.40]**.
+go is unaffected. **The containment conclusion is unchanged**, and the
+correction makes it slightly stronger: B's range is narrower than first
+reported and still lies wholly inside A's. That run has now contaminated three
+separate analyses in this story; every figure here is admissibility-filtered.
 
 (An earlier set-disjointness test appeared to show `loadavg` separating the
 regimes. That was an artifact of comparing continuous values as strings, where
@@ -61,117 +72,292 @@ claims is resolved — is therefore **untestable retrospectively**.
 Hence this protocol. Phase 0 having failed is what makes new instrumentation
 necessary rather than merely desirable.
 
+### 1.1 Regime identification is not mechanism identification
+
+Three distinct claims, and this protocol must not let one pass for another:
+
+| claim | what it needs | status |
+|---|---|---|
+| **Candidate predictor** — a field that separates the historical regimes | one retrospective dataset | cheap, and worth nothing on its own |
+| **Reliable regime identifier** — a field that predicts regime membership on runs it was not derived from | **independent prospective validation**: the rule is fixed, then tested on later runs | required before any ladder run uses it |
+| **Causal mechanism** — the field explains *why* p95 moved | an intervention, or a mechanism argument closed by independent evidence | not promised by this protocol |
+
+A field found to separate `n=29` historical runs is a **candidate predictor**,
+nothing more. With eight recorded fields and two regimes, something separating
+them by chance is unsurprising — the first Phase 0 pass produced exactly that
+false positive, finding `loadavg` "separates" on a set-disjointness test that is
+near-automatic for continuous values.
+
+**Therefore:** any candidate found in Phase 2's captured transitions is frozen
+as a written rule and **validated on a disjoint set of later runs** before it is
+used. A candidate that is not prospectively validated is published as a
+candidate and the regime is treated as unidentifiable. This splits Phase 2 into
+2a (discovery) and 2b (prospective validation) — see §3.
+
 ---
 
-## 2. Phase 1 — instrumentation (no new runs)
+## 2. Phase 1 — instrumentation — DELIVERED
 
-Instrumentation only: **nothing here changes a judgement, a threshold or a
-verdict.** Each item is separately verifiable and separately revertible.
+Implemented in `8fd6e01`. Verification evidence in §8.
 
-| # | change | where | why |
-|---|---|---|---|
-| 1 | persist each scrape's cumulative bucket counts in the sample row | `internal/scaleout/jsonl.go`, `recorder.go` | the counts already exist in memory and are discarded; without them no transition, past or future, can be diagnosed |
-| 2 | persist the interpolation inputs beside the output p95: the bucket the quantile fell in, its two boundaries, the cumulative fraction at each, and the interpolated position across it | `recorder.go` near `quantileFromBucketDeltas` | makes the bucket-edge hypothesis directly checkable: a regime change *in the interpolation* and one *in the latency distribution* look identical in p95 alone |
-| 3 | capture host state at a resolution that can resolve a regime: PSI `/proc/pressure/cpu` `some avg10`, the pod cgroup's `nr_throttled` and `throttled_time`, and CPU frequency / thermal state | `run-calibration.sh` environment capture | the one-minute load average demonstrably cannot (Phase 0); `some avg10` is a 10 s window and is verified present on this host |
-| 4 | record the capture **before and after** the recording, not once | `run-calibration.sh` | a single snapshot cannot show the state changed during a run |
+| # | delivered | where |
+|---|---|---|
+| 1 | `QuantileTrace` records the window's differenced bucket counts, keyed in whole microseconds (the form `metricsmw.BucketBoundariesSHA256` hashes) | `internal/scaleout/sampler.go` |
+| 2 | the interpolation's own inputs — total, target, both bounds, both counts, the fraction across the bucket, and which branch produced the figure | same |
+| 3 | a **5-second timestamped environment series** per run: PSI cpu/io `total` counters and `some avg10`, the measured pod's cgroup `nr_periods` / `nr_throttled` / `throttled_usec` / `usage_usec`, CPU frequency, thermal state | `calibration/run-calibration.sh` → `environment-series.jsonl` |
+| 4 | `p95_trace` is `omitempty`, so every existing sample file still reads, with `nil` rather than a zero | `internal/scaleout/jsonl.go` |
 
-**Cost and risk.** 17 boundaries × 241 rows ≈ 4k extra numbers per run; the
-sample file roughly doubles and stays well under a megabyte. This is the
-recorder's own JSONL, **not** Prometheus, so Story 8.3's cardinality limits are
-not engaged — but that claim is to be checked, not assumed, before item 1 lands.
+Item 3 replaces the before/after pair the r1 draft proposed: **a snapshot pair
+cannot establish coincidence with a 10-second event**, and the counters are
+monotonic so a per-tick delta is exact where `avg10` is already smoothed over
+twice the sampling interval.
 
-**Verification for Phase 1:** `make verify` green; a test asserting the bucket
-counts round-trip and that the persisted interpolation inputs **reproduce** the
-recorded p95 when recomputed offline (if they cannot, the instrumentation is
-wrong and nothing downstream is trustworthy).
+### 2.1 What the bucket counts can and cannot settle
+
+**Acknowledged explicitly, and asserted in the suite** rather than only written
+down: the counts are **cumulative**. They record how many observations fell
+below each boundary and nothing about where inside a bucket they fell, so:
+
+- they **can** settle "the mass crossed the 0.25 ms boundary" versus "the
+  interpolation moved while the mass did not" — which is the go hypothesis;
+- they **cannot** establish that the latency distribution is unchanged when all
+  the movement is **inside one bucket** — which is python's case, whose two
+  levels (0.869 and 0.979 ms) both sit in (0.5, 1.0].
+
+`TestCumulativeCountsCannotRecoverTheWithinBucketShape` pins this: two
+populations sharing every boundary count produce an identical trace.
+
+**Is a higher-resolution diagnostic necessary?** For go, no — the hypothesis is
+about boundary crossing and the counts address it directly. **For python, yes.**
+Its shift is entirely within one bucket, so no instrument built on these
+boundaries can distinguish a real 13% latency change from anything else. Two
+options, neither approved and both deferred to the Phase 2 outcome:
+
+1. **A temporary finer histogram** for the diagnostic runs only — extra
+   boundaries bracketing each runtime's observed p95. This is an AD-4 change
+   needing an architecture note and a cardinality check against Story 8.3's
+   limits, and it changes the boundary hash, which invalidates every baseline
+   binding. **Not** to be done casually.
+2. **An out-of-band latency sample** — per-request timings from the load
+   generator, independent of the service's histogram entirely. Cheaper, no
+   AD-4 change, no hash movement, and it is a genuinely independent instrument
+   rather than a finer version of the same one. **Preferred, if a finer
+   diagnostic proves necessary.**
+
+Recommendation: run Phase 2 with the shipped resolution first. If go's
+transition resolves to boundary crossing, the mechanism is established for the
+case that matters most and python may not need option 2 at all.
 
 ---
 
 ## 3. Phase 2 — the measurement campaign
 
-**Condition.** The registered reference load, unchanged: 200 req/s to one pod,
-`mode=bootstrap`, 4 m recording, go and python only, all four binding conditions
-honoured. **Nothing about the measured condition changes** — the point is to
-observe the existing protocol with better instruments, not a new protocol.
+**Condition.** Unchanged: 200 req/s to one pod, `mode=bootstrap`, **4 m
+recording** (O2 — preserved for comparability), go and python, all four binding
+conditions honoured. Only the instruments change.
 
-**Schedule — spread, not back-to-back.** The observed transition period is
-*hours*, so 24 consecutive runs (3.6 h) could plausibly capture **zero**
-transitions while exhausting the budget. The same 24 runs are therefore spaced
-**one run every 30 minutes over 12 hours**, alternating go and python, so the
-observation window matches the timescale of the thing being observed. Wall-clock
-cost is 12 h; compute cost is the same 24 runs.
+**Run class.** `calibration-run`, added to `RUN_CLASSES` so A7's exclusivity
+covers it and every corrected consumer excludes these runs from the clean
+corpus, the ladder and every published baseline.
 
-**Run class.** Each run declares `calibration-run` — a new class added to
-`RUN_CLASSES` for this purpose, so A7's exclusivity covers it and every corrected
-consumer excludes it from the clean corpus, the ladder and every published
-baseline. *(This is the one run-class change the programme needs; it was
-deliberately kept out of 10.4a, which changes only how runs are counted.)*
+### 3.1 Pre-declared regime classification
 
-**Budget and stopping rule, fixed in advance (O4):**
+Fixed before any run; no boundary is chosen after seeing the data.
 
-- **Maximum 24 runs.** Not extendable without a further researcher decision.
-- **Stop** at 3 captured transitions, or at 24 runs, whichever comes first.
-- A *transition* is a change of regime between consecutive runs **of the same
-  runtime**, where regime is assigned by the run's own window-mean p95 against
-  the two established levels.
+**Reference levels**, from the admissible clean corpus:
 
-**Analysis, for every captured transition:**
+| runtime | level A | level B | midpoint |
+|---|---|---|---|
+| go | 0.242262 ms | 0.470469 ms | **0.356366 ms** |
+| python | 0.868962 ms | 0.979196 ms | **0.924079 ms** |
 
-1. Did the **latency distribution** change, or only the **reported quantile**?
-   Read from the persisted bucket counts: compare the full empirical
-   distribution across the transition, not just p95. If the distribution is
-   materially unchanged and only the interpolated p95 moved, the finding is a
-   measurement artifact and Story 10.1's defect is not closed.
-2. Does any Phase 1 field separate the regimes **numerically**, with no overlap,
-   across all captured transitions? Tested the way Phase 0 should have been —
-   numerically, per field, with the overlap check stated.
-3. Is the transition coincident with a host event (PSI excursion, cgroup
-   throttling, frequency change) at 10 s resolution?
+**Classification of a run's window-mean p95 `m`:**
 
----
+- **A** if `|m − A| ≤ 3 × spread_A` ; **B** if `|m − B| ≤ 3 × spread_B`, using
+  each regime's own observed spread (go 0.000302 / 0.001930; python 0.017525 /
+  0.002573).
+- **AMBIGUOUS** if it satisfies both, or neither while lying between them.
+- **UNSEEN** if it lies outside both intervals and outside the interval between
+  them — a third level, not a noisy A or B.
 
-## 4. Outcomes — all three are publishable, and two block the ladder
+**Ambiguous and unseen runs are retained, reported, and counted toward the
+budget, and are NOT forced into A or B.** An UNSEEN run is a finding in its own
+right: it would mean the quantity has more than two levels, and a two-level
+model chosen in advance would have hidden it.
+
+### 3.2 Transition counting
+
+- A **transition** is a change of classified regime between **temporally
+  consecutive runs of the same runtime**.
+- A transition to or from AMBIGUOUS or UNSEEN is recorded but **does not count**
+  toward the stopping rule: the rule exists to collect clean A↔B evidence.
+- **A host transition is counted once.** Both runtimes stepped at the same
+  instant on 2026-12-23, and they are the same underlying event. Transitions in
+  go and python whose bracketing runs overlap in time are **one** transition.
+  Counting two would halve the real budget and inflate the evidence.
+- Because runs alternate between runtimes, a transition is bracketed to within
+  one hour. That bracket is published with it; the series in
+  `environment-series.jsonl` is what narrows it further.
+
+### 3.3 Schedule, budget and stopping rule (O4)
+
+- **One run every 30 minutes over 12 hours, alternating go and python: 24 runs
+  maximum.** Spread rather than back-to-back because the observed transition
+  period is *hours*; 24 consecutive runs would span 3.6 h and could plausibly
+  capture nothing.
+- **Stop** at 3 counted transitions, or 24 runs, whichever first.
+- Not extendable without a further researcher decision.
+
+### 3.4 Phase 2a discovery, Phase 2b prospective validation
+
+**2a — discovery.** For each counted transition:
+
+1. Did the **mass** move, or only the **interpolation**? From the persisted
+   counts: compare the boundary counts across the transition. If the counts are
+   materially unchanged and only `Fraction` moved, the step is an interpolation
+   artifact (see §2.1 for what this cannot settle for python).
+2. Does any Phase 1 field separate the regimes **numerically, with no overlap**?
+   Tested per field, with the overlap check stated — not by set disjointness,
+   which is how the first Phase 0 pass produced a false positive.
+3. Is the transition coincident with a host event in the 5 s series — a PSI
+   excursion, a throttling burst, a frequency or thermal step?
+
+**2b — prospective validation.** Any candidate from 2a is written down as a
+fixed rule **before** 2b and tested on a **disjoint** set of later runs. Only a
+candidate that predicts regime membership on runs it was not derived from is
+reported as a **regime identifier**. Sample size for 2b is set by the
+transitions 2a captures and is proposed to the researcher then, not guessed now.
+
+## 4. Outcomes — all are publishable, and two block the ladder
 
 | outcome | condition | consequence |
 |---|---|---|
-| **MECHANISM ESTABLISHED, regime identifiable** | ≥3 transitions captured, and some Phase 1 field separates the regimes numerically with no overlap | a prospective regime identifier is pre-registered; the ladder may proceed, with every run carrying its regime; MME is re-derived per regime |
-| **MECHANISM ESTABLISHED, measurement untrustworthy** | the bucket counts show p95 moved without the distribution moving | **the ladder does not run.** The published p95 is not measuring what a floor would be about, and this returns to the researcher as a Story 10.1 question |
-| **REGIME MECHANISM NOT ESTABLISHED** | fewer than 3 transitions in 24 runs, or transitions captured but no field separates them | report what was captured, publish the limitation, and **return to the researcher** with two options: extend the budget, or proceed with a declared limitation that regime membership cannot be determined prospectively. **It does not silently extend, and does not proceed as though the mechanism were known.** |
+| **IDENTIFIER VALIDATED** | ≥3 counted transitions, a candidate separates them numerically, **and** 2b confirms it prospectively on disjoint runs | the rule is pre-registered; the ladder may proceed with every run carrying its regime; MME is re-derived per regime |
+| **CANDIDATE ONLY** | a field separates the historical transitions but 2b does not confirm it, or 2b cannot be sized | published as a candidate; the regime is treated as **unidentifiable**; returns to the researcher under O4's terms |
+| **MEASUREMENT UNTRUSTWORTHY** | the counts show p95 moved while the mass did not | **the ladder does not run.** The published p95 is not measuring what a floor would be about; returns as a Story 10.1 question |
+| **NOT ESTABLISHED** | fewer than 3 counted transitions in 24 runs | report what was captured, publish the limitation, return to the researcher: extend the budget, or proceed with a declared limitation that regime membership cannot be determined prospectively. **No silent extension, no proceeding as though the mechanism were known.** |
 
-The third outcome is the likely one if transitions are rarer than the 12-hour
-window, and it is a legitimate result, not a failure of the protocol.
-
----
+An UNSEEN regime (§3.1) is reported under whichever outcome obtains and
+additionally flags the two-level model as inadequate.
 
 ## 5. Acceptance criteria for Story 10.4b
 
-1. Phase 1 lands with `make verify` green and the round-trip test passing: the
-   persisted interpolation inputs recompute the recorded p95.
-2. Phase 2 runs to its stopping rule, within 24 runs, every attempt retained.
-3. The report states one of §4's three outcomes explicitly, with its evidence.
-4. If a regime identifier is found, it is **pre-registered** — evaluated on a
-   run's own recorded state, before its gate verdict, and demonstrated on the
-   captured transitions before any ladder run uses it.
-5. No threshold registered, no baseline measured, no verdict changed, CAP-4
-   still refused. Regimes are **neither pooled nor retrospectively selected**.
+1. **Phase 1 (done):** `make verify` green; the persisted interpolation inputs
+   recompute the recorded p95; older sample files still read; the within-bucket
+   limitation asserted in the suite. §8.
+2. Phase 2 runs to its stopping rule within 24 runs, every attempt retained.
+3. Classification, transition counting and the budget are applied **as
+   pre-declared in §3**, with ambiguous and unseen runs reported, not coerced.
+4. A regime identifier is reported as such **only** after 2b validates it on
+   disjoint runs; otherwise it is a candidate.
+5. The report states one of §4's outcomes explicitly, with its evidence.
+6. No threshold registered, no baseline measured, no verdict changed, CAP-4
+   still refused. Regimes neither pooled nor retrospectively selected.
 
 ## 6. What this protocol deliberately does not do
 
-- It does not fix the histogram resolution. If outcome 2 obtains, that is a
-  Story 10.1 decision with an AD-4 architecture note and a cardinality check
-  against Story 8.3's limits — named here, owned there.
-- It does not touch java or node, whose control and clean-arm failures are a
-  separate investigation (I5).
-- It does not settle O1 (the uncertainty estimator), O2 (the 4 m versus 6 m
-  duration collision) or O3 (which intervention type is binding). Those are
-  design decisions, not measurements, and are owed before 10.4c.
-- It does not decide whether the clean arm must be re-run. O2 does, and it is a
-  researcher decision.
+- It does not fix the histogram resolution. §2.1 names two options if a finer
+  diagnostic proves necessary; both are deferred and option 1 is an AD-4 change
+  that moves the boundary hash.
+- It does not touch java or node (I5).
+- It does not settle O1, O2 or O3. §7 records their current direction.
+- It does not establish a **causal mechanism** (§1.1) — only whether the
+  measurement is trustworthy and whether a regime can be identified
+  prospectively.
 
-## 7. Open question for the researcher, before approval
+## 7. Researcher direction on the outstanding decisions, as recorded
 
-The 12-hour schedule is chosen to match an observed transition period of hours,
-inferred from exactly **two** observed transitions (one step, one reversion).
-That is a weak basis for a schedule. If 24 runs over 12 hours capture nothing,
-the honest reading is that the budget was too small rather than that the regime
-is gone — and extending it is the researcher's call under O4, not mine.
+| id | direction | effect here |
+|---|---|---|
+| **O1** | open, pending a validated uncertainty procedure | the historical sham comparison is retained as **descriptive** evidence only; the calibrated 5% test claim is **withdrawn** (§7.1) |
+| **O2** | prefer preserving the 4-minute protocol for comparability; investigate adequate precision without changing it; if 6 minutes becomes necessary, require equivalent clean-arm revalidation | Phase 2 runs at **4 m** (§3). The precision question is 10.4c's, not this protocol's |
+| **O3** | prefer independent reliability confirmation for **both** intervention types if the claim covers both; recalculate costs before approval | budget recalculation owed before the ladder is approved; not in scope here |
+| **O4** | 24-run maximum and 12-hour schedule acceptable in principle; execution withheld pending this review | adopted verbatim in §3.3 |
+
+### 7.1 The sham comparison is descriptive, not a calibrated test
+
+The r3 proposal called `F(R)` — the 95th percentile of |HL| over sham injections
+across a runtime's controls — a "calibrated one-sided test at ~5%". **That claim
+is withdrawn.** Three reasons, none yet addressed:
+
+1. **Dependence.** The sham values come from 86 overlapping window placements
+   per control run. They are heavily dependent, so the 95th percentile of 172
+   values is not the 95th percentile of 172 independent draws, and its sampling
+   error is far larger than the count suggests.
+2. **Control sample size.** It rests on **two** admissible control runs per
+   runtime. A null distribution estimated from two runs cannot carry a 5%
+   tail claim however many placements are slid across them, because the
+   between-run component — the one that matters, given §1's regime finding — is
+   estimated from a single degree of freedom.
+3. **No empirical coverage check.** Nothing has verified that a threshold at
+   this quantile actually rejects ~5% of undisturbed segments. Until a coverage
+   simulation on control data says so, the rate is nominal, not measured.
+
+**What survives:** `|HL|` compared to `F(R)` remains a useful **descriptive**
+ordering — it says a run's shift is large or small relative to what undisturbed
+runs of that runtime exhibited. It supports statements like "go delivered
+nothing comparable to python's", and it does **not** support a stated error
+rate. Every figure in the r3 cross-tab stands as a measurement; only the word
+"test" and the "~5%" are withdrawn. Restoring either needs (1)-(3) addressed,
+which is O1's work and needs more than two control runs.
+
+---
+
+## 8. Phase 1 verification evidence
+
+**Offline p95 reconstruction** — `TestTheFigureIsRecomputableFromWhatIsRecorded`
+recomputes the quantile from the persisted fields alone
+(`lower + (upper − lower) · (target − lower_count)/(upper_count − lower_count)`)
+and requires agreement with the recorded value to 1e-12, and the recorded
+`Fraction` to agree with the recomputed one.
+
+**No figure changed** — `TestTheTraceDoesNotChangeTheFigure` runs the wrapper
+and the trace over four windows, including one straddling the 0.25 ms edge and
+one with tail mass, and requires identical values. Every committed p95 came from
+that wrapper.
+
+**Backward compatibility** — `TestAnOlderSampleFileStillReads` unmarshals a
+pre-Phase-1 row and requires the figure to survive and the trace to be `nil`,
+not a zero value. `TestTheTraceIsOmittedRatherThanWrittenEmpty` requires a
+traceless row not to gain a `p95_trace` key.
+
+**The limitation is asserted** —
+`TestCumulativeCountsCannotRecoverTheWithinBucketShape`.
+
+**Other cases** — counts are the window's own differenced distribution, not
+since-birth; keys are whole microseconds with no `.`, `e` or `E`; an empty
+window and a counter reset both report −1 with method `none`, never 0.
+
+**The environment sampler** — five Python cases, including one that **runs the
+real sampler function** against the live host and parses what it writes. That
+case is why the sampler is correct: the first version emitted
+`"psi_cpu_some_avg10":avg10=0.14`, which is not JSON, and only running it
+revealed that. A live sample:
+
+```
+{"t":0,"ts":"2026-12-25T13:38:37Z","loadavg1":0.59,"psi_cpu_some_avg10":0.00,
+ "psi_cpu_some_total":142933730,"psi_io_some_total":12551384,
+ "cpu_khz":2170657,"thermal_mc":53000,"pod_nr_periods":14718,
+ "pod_nr_throttled":3,"pod_throttled_usec":59777,"pod_usage_usec":15254156,
+ "pod_cgroup":"…/kubelet-kubepods-pod0f1d6f91_….slice"}
+```
+
+Two things worth noting from the probe: the pod's cgroup shows **non-zero
+throttling** (`nr_throttled` 3) at a 250m limit, and CPU frequency moved between
+2.17 and 3.78 GHz across consecutive ticks. Both are plausible contributors to a
+latency regime change and neither was observable before. **This is an
+observation from an instrumentation probe, not evidence of a mechanism** — it is
+what Phase 2 exists to test.
+
+**Regression demonstration against `HEAD`:** reverting the Go instrumentation
+fails the package build (the new cases reference types that do not exist);
+reverting the sampler fails all five environment cases (3 failures, 2 errors).
+
+**Gate:** `make verify` **exit 0**. `test_validation_plan.py` 75 → **80 OK**,
+`test_records.py` 126 OK, `internal/scaleout` OK, every other suite green.
+
+**Frozen state after the work:** plan hash `b080e05fda96`; `records.json`,
+`validation-plan.json` and all five `thresholds/*.yaml` unchanged; band and
+amplitude `resolved: false`; `RUN_CLASSES` still the original three
+(`calibration-run` arrives with Phase 2, not before); no run directory or
+recorded verdict touched.

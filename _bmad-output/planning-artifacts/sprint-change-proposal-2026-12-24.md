@@ -170,15 +170,21 @@ quoted.** The r3 intervals were computed with a block length longer than the
 segment they resampled and are withdrawn (§0); the comparison that survives
 needs no bootstrap.
 
-**The surviving reference is a size-matched sham null.** `F(R)` is the 95th
-percentile of |HL| over sham injections slid across that runtime's admissible
-controls, computed on segments of **exactly the same sizes** as the real ones
-(100 pre, 15 during). Exceeding `F(R)` is therefore a one-sided test at ~5%
-against a null measured on undisturbed runs of the same runtime — a calibrated
-reference, not a distributional assumption. MME ≥ `F` by construction, so
-`|HL| ≥ MME` implies the null is exceeded.
+**The surviving reference is a size-matched sham comparison — DESCRIPTIVE, not
+a test.** `F(R)` is the 95th percentile of |HL| over sham injections slid across
+that runtime's admissible controls, on segments of exactly the same sizes as the
+real ones (100 pre, 15 during).
 
-| run | HL (ms) | /F (is it detectable?) | /MME (is it meaningful?) | gate |
+r3 called exceeding `F(R)` "a one-sided test at ~5%". **That claim is withdrawn
+(r4).** The 172 sham values per runtime come from 86 overlapping placements
+across **two** control runs, so they are heavily dependent and the between-run
+component rests on one degree of freedom; and no coverage check has confirmed
+that a threshold at this quantile rejects ~5% of undisturbed segments. The
+figures stand as measurements; the stated error rate does not. `F(R)` orders a
+run's shift against what undisturbed runs of that runtime exhibited, and nothing
+more. Restoring a test claim is O1's work and needs more than two controls.
+
+| run | HL (ms) | /F (descriptive) | /MME (is it meaningful?) | gate |
 |---|---|---|---|---|
 | python A40-r1 | −0.041786 | 6.69 | 2.384 | **silent** |
 | python A20-r2 | −0.051917 | 8.31 | 2.962 | FIRED |
@@ -196,7 +202,7 @@ reference, not a distributional assumption. MME ≥ `F` by construction, so
 Three readings, with the claims the evidence supports and no more:
 
 1. **go produced zero verified disturbances.** Not one of six reached MME. Two
-   runs (A80) exceed the sham null by ~5×, so *something* measurable happened —
+   runs (A80) sit ~5× above the sham reference, so *something* moved —
    but at 0.90 and 0.98 of MME it is smaller than the run-to-run variation of
    the published figure, so it could not corrupt a baseline. **No claim is made
    that go's p95 was unaffected**; the claim is only that no disturbance large
@@ -204,8 +210,8 @@ Three readings, with the claims the evidence supports and no more:
    gate sensitivity in either direction. Establishing *absence* of an effect
    needs an equivalence test, and the data cannot currently support one (O1).
 2. **python's gate response is discordant in both directions.** The 2.384× MME
-   disturbance (6.69× the null) was met with silence; the 0.268× run, which does
-   **not even exceed the sham null** at 0.75×, fired.
+   disturbance (6.69× the sham reference) was met with silence; the 0.268× run,
+   which does not even reach that reference at 0.75×, fired.
 3. **Detectable and meaningful are different questions**, and separating them is
    what `F` and `S` are for. go A80 is detectable and not meaningful; python
    A20-r1 is neither, yet fired.
@@ -999,7 +1005,11 @@ Each blocks 10.4c onward. None is resolved here.
 resting on them are **withdrawn** (§0, §2.4). The block length exceeded the
 segment, so the during segment was never resampled.
 
-**Still owed, before any equivalence claim is made again:**
+**Also withdrawn (r4):** the description of the sham comparison as a calibrated
+~5% test. Dependence, a two-run control base and absent coverage evidence are
+each sufficient to withhold it; see the 10.4b protocol §7.1.
+
+**Still owed, before any equivalence or test claim is made again:**
 
 1. A justified estimator for the *prospective* segments, with its block length
    derived from the measured decorrelation of that runtime's own controls and

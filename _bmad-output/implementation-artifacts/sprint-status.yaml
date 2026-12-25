@@ -125,7 +125,7 @@ development_status:
   # staged prerequisites the instability ladder needs before any band may be
   # registered; 10-4 itself stays in-progress until 10-4e reports.
   10-4a-correct-run-class-classification-and-audit-consumers: done
-  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: backlog
+  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: in-progress
   10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
   10-4d-calibration-sweep-and-rung-separation-evidence: backlog
   10-4e-detection-ladder-execution-and-reporting: backlog
