@@ -349,6 +349,70 @@ class TheMinimumMeaningfulEffectIsTheMaximumOfBoth(unittest.TestCase):
                              "or a gate verdict: found %r" % banned)
 
 
+class TheMagnitudeAxisDividesTheWitnessByTheMme(unittest.TestCase):
+    """Story 10.4d. Until it, `WITNESS.md` recorded this axis as implemented
+    and nothing divided the two: `hl_shift` and `mme` both existed and no
+    function joined them."""
+
+    @staticmethod
+    def _m(value, reason="because"):
+        return {"runtime": "synthetic", "MME": value, "F": value, "S": value,
+                "binding_term": "S", "binding_reading": "between-run",
+                "provisional": True, "provisional_reason": reason}
+
+    def test_it_is_the_shift_over_the_mme(self):
+        a = witness.magnitude_in_mme_units(0.6, "synthetic", self._m(0.2))
+        self.assertAlmostEqual(a["magnitude_mme_units"], 3.0)
+
+    def test_it_measures_the_real_corpus_when_no_mme_is_passed(self):
+        """The `measured` argument is a cache, not an override: omitting it
+        must measure the runtime rather than return nothing."""
+        a = witness.magnitude_in_mme_units(witness.mme("go")["MME"], "go")
+        self.assertAlmostEqual(a["magnitude_mme_units"], 1.0)
+        self.assertEqual(a["MME_ms"], witness.mme("go")["MME"])
+
+    def test_the_provisional_reason_travels_verbatim(self):
+        a = witness.magnitude_in_mme_units(0.6, "go")
+        self.assertTrue(a["provisional"])
+        self.assertEqual(a["provisional_reason"], witness.PROVISIONAL_REASON)
+
+    def test_an_mme_that_is_not_positive_is_refused_rather_than_dividing(self):
+        """`not x > 0` is false for zero, for a negative AND for NaN, and the
+        key said "zero" for all three -- so a negative MME, which inverts the
+        axis so that a larger effect reads as a smaller magnitude, was
+        reported as a zero one. The key now covers what the predicate
+        covers, and the detail names all three failure modes."""
+        for value in (0.0, -0.2, float("nan")):
+            with self.assertRaises(witness.Refusal) as c:
+                witness.magnitude_in_mme_units(0.6, "synthetic",
+                                               self._m(value))
+            self.assertEqual(c.exception.key,
+                             "an_mme_is_not_a_positive_number", value)
+        detail = c.exception.detail
+        for mode in ("infinitely many units", "inverts the axis", "NaN"):
+            self.assertIn(mode, detail)
+
+    def test_a_measured_mme_for_another_runtime_is_refused(self):
+        """The mismatch the `measured` parameter's own use case invites: a
+        sweep holds ONE `measured` dict and loops over rungs, and
+        `magnitude_in_mme_units(0.05, "go", mme("python"))` returned a block
+        labelled `go` carrying python's MME -- nine times go's -- against a
+        docstring promising "it is not an override". The cache is now
+        checked against the runtime it is used for."""
+        with self.assertRaises(witness.Refusal) as c:
+            witness.magnitude_in_mme_units(0.05, "go", witness.mme("python"))
+        self.assertEqual(c.exception.key,
+                         "a_measured_mme_is_for_another_runtime")
+        self.assertIn("'python'", c.exception.detail)
+        self.assertIn("'go'", c.exception.detail)
+        # The discriminating half: the matching runtime still goes through,
+        # so this is a mismatch check and not a ban on the parameter.
+        ok = witness.magnitude_in_mme_units(0.05, "python",
+                                            witness.mme("python"))
+        self.assertEqual(ok["runtime"], "python")
+        self.assertEqual(ok["MME_ms"], witness.mme("python")["MME"])
+
+
 class TheReportStatesTheLimits(unittest.TestCase):
 
     def test_it_says_every_value_is_provisional(self):
@@ -444,6 +508,31 @@ class TheDocumentMatchesTheTool(unittest.TestCase):
         document has to say so or a later story restores the substring."""
         self.assertIn("intervention-control", self.flat)
         self.assertIn("naming convention", self.flat)
+
+    def test_the_overstated_axis_row_is_corrected(self):
+        """Story 10.4d. The row read a bare `implemented` while no function
+        existed, so the correction has to be readable in the document and the
+        retired wording must not come back alone beside it."""
+        self.assertIn("declared at 10.4c, implemented at 10.4d", self.flat)
+        self.assertIn("overstated what had shipped", self.flat)
+        self.assertIn("magnitude_in_mme_units", self.flat)
+
+    def test_the_fourth_run_class_row_is_corrected(self):
+        self.assertIn("added at 10.4d", self.flat)
+        self.assertNotIn("| **blocked, by choice** |", self.flat)
+        self.assertIn("no member on disk", self.flat)
+
+    def test_the_document_does_not_claim_to_be_generated(self):
+        """There is no `--write` for this file. A header claiming otherwise
+        sends a later story looking for a generator that does not exist."""
+        self.assertIn("**Hand-written**", self.flat)
+        self.assertIn("there is no `--write` to regenerate this document",
+                      self.flat)
+
+    def test_the_document_sends_a_rung_reader_to_the_rung_artifact(self):
+        self.assertIn("RUNGS.md", self.flat)
+        self.assertIn("AC-4 is UNMET", self.flat)
+        self.assertIn("UNDECIDABLE", self.flat)
 
     def test_the_document_states_the_discrepancy(self):
         """Removing this section would make the figures look like the

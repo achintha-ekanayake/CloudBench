@@ -80,6 +80,8 @@ REFUSAL_KEYS = (
     "a_regime_carries_fewer_than_two_runs",
     "the_series_is_too_short_for_one_placement",
     "a_negative_control_declares_a_non_zero_magnitude",
+    "a_measured_mme_is_for_another_runtime",
+    "an_mme_is_not_a_positive_number",
 )
 
 # What a negative control DECLARES. The ladder writes `intervention-control`
@@ -245,6 +247,74 @@ def mme(runtime):
             "F_detail": f, "S_detail": s,
             "provisional": True,
             "provisional_reason": PROVISIONAL_REASON}
+
+
+def magnitude_in_mme_units(shift, runtime, measured=None):
+    """THE MAGNITUDE AXIS (P1): a delivered effect, in units of the runtime's
+    minimum meaningful effect.
+
+    Story 10.4c declared this axis and `WITNESS.md` recorded it as
+    implemented, but nothing divided the witness by the MME: `hl_shift` and
+    `mme` both existed and no function joined them, so every rung magnitude
+    in the repository was still an offered-req/s literal in shell
+    (`run-instability-ladder.sh`'s `A_MAGNITUDES="20 40 80"`). This is that
+    function, and it is CALLED -- `rungs.py` reads nothing else.
+
+    `shift` is a signed HL shift in ms, as `hl_shift` returns it. The axis
+    itself is UNSIGNED, because P3's "verified disturbance" condition is
+    `|HL| >= MME`: a fall of one MME and a rise of one MME are the same
+    distance from an undisturbed run. The signed ratio is published beside
+    it so the direction stays readable -- an absolute value alone would make
+    warm-up and saturation the same observation.
+
+    `measured` lets a caller pass an MME it already has, so a sweep over
+    several rungs of one runtime measures the corpus once instead of once a
+    rung. It is not an override, and the check below is what makes that true:
+    the only thing it may carry is the output of `mme` FOR THIS RUNTIME, and
+    the provisionality below is read out of whatever it carries. Passing
+    python's MME under `runtime="go"` returned a block labelled `go` carrying
+    a figure nine times go's own -- precisely the mismatch a multi-rung sweep
+    invites, since the caller holds one `measured` dict and loops.
+
+    PROVISIONALITY TRAVELS. MME is provisional for Story 10.4b's NOT
+    ESTABLISHED, so every magnitude on this axis is provisional for exactly
+    that reason, carried verbatim rather than restated.
+    """
+    m = measured if measured is not None else mme(runtime)
+    if m.get("runtime") != runtime:
+        raise Refusal(
+            "a_measured_mme_is_for_another_runtime",
+            "`measured` carries runtime %r and the magnitude was asked for "
+            "%r. `measured` is a cache, not an override: scaling one "
+            "runtime's shift by another's MME publishes a magnitude in the "
+            "wrong units under the right label"
+            % (m.get("runtime"), runtime))
+    # `not x > 0` is false for zero, for a negative, and for NaN, and the key
+    # said "zero" for all three -- so a negative MME was reported as a zero
+    # one. The key and detail now cover what the predicate covers.
+    if not m["MME"] > 0:
+        raise Refusal(
+            "an_mme_is_not_a_positive_number",
+            "runtime %r measures MME=%r, which is not a positive number. A "
+            "magnitude axis in MME units needs one: at zero every shift "
+            "reads as infinitely many units including a shift of nothing, a "
+            "negative MME inverts the axis so a larger effect reads as a "
+            "smaller magnitude, and NaN makes every comparison false so a "
+            "ladder would silently grade as separated"
+            % (runtime, m["MME"]))
+    return {
+        "runtime": runtime,
+        "shift_ms": shift,
+        "MME_ms": m["MME"],
+        # The axis. Unsigned, for the reason in the docstring.
+        "magnitude_mme_units": abs(shift) / m["MME"],
+        "signed_mme_units": shift / m["MME"],
+        "direction": ("rise" if shift > 0 else
+                      "fall" if shift < 0 else "none"),
+        "reads_a_threshold": False,
+        "provisional": m["provisional"],
+        "provisional_reason": m["provisional_reason"],
+    }
 
 
 def report(out=sys.stdout, runtimes=("go", "python")):

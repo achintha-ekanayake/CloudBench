@@ -59,18 +59,28 @@ type RunRecord struct {
 	// sixteen runs were cross-pod.
 	DistinctPods int
 	// RunClasses are the mutually exclusive class markers the run declares
-	// (`tuning-run`, `validation-run`, `baseline-run`), read out of its own
-	// conditions. A run that declares more than one has fed two purposes at
-	// once: a run that both fits the band and carries a baseline makes the
-	// band circular, and naming discipline is not a control.
+	// (`tuning-run`, `validation-run`, `baseline-run`, `calibration-run`),
+	// read out of its own conditions. A run that declares more than one has
+	// fed two purposes at once: a run that both fits the band and carries a
+	// baseline makes the band circular, and naming discipline is not a
+	// control.
+	//
+	// The list is a MIRROR of calibration/records.py's RUN_CLASSES and must
+	// stay equal to it. `calibration-run` was added by Story 10.4d and this
+	// copy had to move with it; nothing held the two together until that
+	// story added the cross-language case, unlike the histogram boundaries,
+	// which HistogramBucketsAgreeAcrossEveryRuntime has pinned since 10.1.
 	RunClasses []string
 }
 
 // runClassesFromConditions reads the mutually exclusive run-class markers out
 // of a run record's own declared conditions.
+//
+// Keep this list equal to calibration/records.py's RUN_CLASSES: a Python case
+// parses it out of this source and fails naming both sites if they diverge.
 func runClassesFromConditions(conditions string) []string {
 	var got []string
-	for _, class := range []string{"tuning-run", "validation-run", "baseline-run"} {
+	for _, class := range []string{"tuning-run", "validation-run", "baseline-run", "calibration-run"} {
 		for _, c := range strings.Split(conditions, ",") {
 			if strings.TrimSpace(c) == class {
 				got = append(got, class)

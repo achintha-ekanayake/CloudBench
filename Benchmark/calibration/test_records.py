@@ -1771,7 +1771,13 @@ class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
     def test_the_main_guard_is_the_last_statement_in_this_file(self):
         with open(os.path.abspath(__file__)) as fh:
             src = fh.read()
-        guard = src.index('if __name__ == "__main__":')
+        # rindex, not index: the first occurrence of this text in the file is
+        # the LITERAL on this very line, so `index` made the check start here
+        # and treat every class written below this case as "after the guard".
+        # It passed only while this was the last class in the file, and the
+        # next story to append one -- 10.4d did -- got a failure naming the
+        # wrong defect.
+        guard = src.rindex('if __name__ == "__main__":')
         after = src[guard:]
         for offender in ("\nclass ", "\ndef "):
             self.assertNotIn(
@@ -1792,6 +1798,257 @@ class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
         self.assertEqual(declared, defined,
                          "%d test classes are written in this file and %d are "
                          "defined at run time" % (declared, defined))
+
+
+class TheFourthRunClassReachesNoStatistic(unittest.TestCase):
+    """Story 10.4d. `calibration-run` is a declared class with no member on
+    disk, so every case here plants one.
+
+    Asserted PER CONSUMER rather than once centrally: the two sites that
+    `KeyError`d on a fourth class were reachable only through two different
+    consumers, and a single `run_corpus` assertion would have passed while
+    both of them crashed.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+        # The corpus cache is NOT cleared: its key carries the realpath of
+        # RUNS, so a temp dir gets its own entry and the real corpus's entry
+        # survives. Clearing it made every later case in this process
+        # re-judge every run on disk, which added 80 s to the gate.
+
+    def _plant(self, run_id, conds, rate=200):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": rate, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-go,rate-200," + conds}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for _ in range(10):
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": 1.0,
+                                     "pod": "solo"}) + "\n")
+        return run_id
+
+    # --- consumer 1: the router itself ----------------------------------
+    def test_the_class_routes_to_its_own_corpus(self):
+        self.assertIn("calibration-run", records.RUN_CLASSES)
+        self.assertEqual(
+            records.run_corpus({"conditions": "runtime-go,calibration-run"}),
+            records.CORPUS_CALIBRATION)
+
+    def test_the_corpus_is_none_of_the_counted_ones(self):
+        for other in (records.CORPUS_CLEAN, records.CORPUS_INSTABILITY,
+                      records.CORPUS_TUNING, records.CORPUS_BASELINE,
+                      records.CORPUS_DIAGNOSTIC):
+            self.assertNotEqual(records.CORPUS_CALIBRATION, other)
+
+    def test_a_marker_still_beats_the_fourth_class(self):
+        """The marker is tested BEFORE the class, and a run carrying both is
+        a mistake whose conservative answer is the ladder."""
+        self.assertEqual(
+            records.run_corpus(
+                {"conditions": "calibration-run,regime-diagnostic"}),
+            records.CORPUS_DIAGNOSTIC)
+        self.assertEqual(
+            records.run_corpus(
+                {"conditions": "calibration-run,instability-case"}),
+            records.CORPUS_INSTABILITY)
+
+    def test_two_classes_are_still_refused_with_the_fourth(self):
+        self._plant("t-go-two", "calibration-run,validation-run")
+        with self.assertRaises(records.Refusal) as caught:
+            records._run_record_check("t-go-two", 200)
+        self.assertEqual(caught.exception.key,
+                         "a_run_declares_more_than_one_class")
+
+    # --- consumer 2: the corpus index -----------------------------------
+    def test_the_corpus_index_places_it_and_does_not_crash(self):
+        """`_corpus_index` carried an explicit 7-corpus tuple and raised
+        KeyError on the eighth, which killed every consumer of the index on
+        the first calibration run."""
+        rid = self._plant("t-go-cal", "calibration-run")
+        kept = [r["run_id"] for r in records.admissible_runs_report(
+            records.CORPUS_CALIBRATION)]
+        self.assertIn(rid, kept)
+        for other in (records.CORPUS_CLEAN, records.CORPUS_TUNING,
+                      records.CORPUS_BASELINE, records.CORPUS_INSTABILITY,
+                      records.CORPUS_DIAGNOSTIC):
+            self.assertNotIn(
+                rid, [r["run_id"]
+                      for r in records.admissible_runs_report(other)],
+                "a calibration run reached the %s corpus" % other)
+
+    def test_it_reaches_neither_clean_arm_nor_any_other_selector(self):
+        self._plant("t-go-cal", "calibration-run")
+        for corpus in (records.CORPUS_CLEAN, records.CORPUS_TUNING,
+                       records.CORPUS_BASELINE, records.CORPUS_INSTABILITY,
+                       records.CORPUS_DIAGNOSTIC):
+            self.assertEqual(records.admissible_runs(corpus), {},
+                             "a calibration run was selected as %s" % corpus)
+
+    # --- consumer 3: the band fit ---------------------------------------
+    def test_it_is_not_discovered_as_a_tuning_run(self):
+        """`discover_tuning_runs` reads raw conditions rather than
+        run_corpus. It requires the `tuning-run` token POSITIVELY, so the
+        fourth class is excluded structurally -- audited rather than
+        assumed."""
+        self._plant("t-go-cal", "calibration-run")
+        found, excluded = records.discover_tuning_runs()
+        self.assertEqual(found, {})
+        self.assertEqual(excluded, [])
+
+    # --- consumer 4: the baseline pair ----------------------------------
+    def test_it_is_not_a_baseline_candidate(self):
+        """`derive_baseline` also reads raw conditions. A calibration run
+        declares no `baseline-run`, so it cannot be MIS-ROUTED into a
+        baseline pair: the pair is simply short, which is an explicit
+        refusal rather than a silent inclusion."""
+        reg = copy.deepcopy(committed())
+        band = reg["steady_state_selection"]["gate"]["band"]
+        band["resolved"] = True
+        band["fitted_values_per_runtime"] = {"go": 5.0}
+        reg["steady_state_selection"]["tuning_run_bar"]["barred_run_ids"] = []
+        self._plant("t-go-cal", "calibration-run")
+        with self.assertRaises(records.Refusal) as caught:
+            records.derive_baseline(reg, "go")
+        self.assertEqual(caught.exception.key,
+                         "a_runtime_does_not_have_its_two_baseline_runs")
+        self.assertIn("0 run(s)", str(caught.exception))
+
+
+class EachArtifactSuppliesItsOwnProvenanceSentences(unittest.TestCase):
+    """`register` hardcoded `why_one_hash` ("the reference load and the
+    selection rule register together") and `fixed_before`, and every artifact
+    in this directory inherited them -- so `rungs.json` published provenance
+    prose about an artifact it does not describe, and a `fixed_before`
+    claiming everything predates a measurement that its own `regenerate_when`
+    contradicts. The block is outside `content_sha256`, so the correction
+    moved no hash."""
+
+    def test_the_defaults_are_this_module_s_own_and_still_apply_here(self):
+        with open(records.ARTIFACT) as fh:
+            block = json.load(fh)["registration"]
+        self.assertEqual(block["why_one_hash"], records.WHY_ONE_HASH)
+        self.assertEqual(block["fixed_before"], records.FIXED_BEFORE)
+        self.assertIn("the reference load and the selection rule",
+                      block["why_one_hash"])
+
+    def test_a_caller_s_sentences_win_over_the_defaults(self):
+        """Which alternative wins, not that both are accepted."""
+        reg = records.register({"x": 1}, "mine", "also mine")
+        self.assertEqual(reg["registration"]["why_one_hash"], "mine")
+        self.assertEqual(reg["registration"]["fixed_before"], "also mine")
+
+    def test_the_provenance_block_is_not_hashed(self):
+        """Why the correction was free: `content_hash` strips the whole
+        registration block, so two artifacts with different sentences and
+        identical content hash the same."""
+        body = {"x": 1}
+        a = records.register(dict(body), "one", "two")
+        b = records.register(dict(body), "three", "four")
+        self.assertEqual(a["registration"]["content_sha256"],
+                         b["registration"]["content_sha256"])
+        self.assertIn("`registration` block removed",
+                      a["registration"]["hashed_over"])
+
+
+class TheGoAndPythonRunClassListsAgree(unittest.TestCase):
+    """The Go mirror of `RUN_CLASSES` is a second copy and nothing held it to
+    the first -- unlike the histogram boundaries, which
+    `test_calibration.py`'s HistogramBucketsAgreeAcrossEveryRuntime has
+    pinned since Story 10.1. A run declaring a class Go cannot see reads as
+    "no class declared" and is refused as unclassed rather than routed.
+
+    A STATIC check against the Go source, so it runs in the gate with no
+    cluster and no build.
+    """
+
+    GO_SOURCE = os.path.join(os.path.dirname(HERE), "internal", "warmjudge",
+                             "evidence.go")
+
+    def _go_classes(self):
+        import re
+        with open(self.GO_SOURCE) as fh:
+            src = fh.read()
+        m = re.search(
+            r"for _, class := range \[\]string\{(.*?)\}", src, re.S)
+        self.assertIsNotNone(
+            m, "%s no longer declares the run-class list this case reads; "
+               "find it and update BOTH sites" % self.GO_SOURCE)
+        return tuple(re.findall(r'"([^"]+)"', m.group(1)))
+
+    def test_the_two_lists_are_equal(self):
+        go = self._go_classes()
+        self.assertEqual(
+            go, tuple(records.RUN_CLASSES),
+            "the run classes disagree across languages. Python declares %s "
+            "in calibration/records.py (RUN_CLASSES) and Go declares %s in "
+            "%s (runClassesFromConditions); change BOTH in one commit"
+            % (list(records.RUN_CLASSES), list(go), self.GO_SOURCE))
+
+    def test_the_fourth_class_is_in_both(self):
+        self.assertIn("calibration-run", records.RUN_CLASSES)
+        self.assertIn("calibration-run", self._go_classes())
+
+    @staticmethod
+    def _comment_block_above(src, declaration):
+        """The contiguous `//` comment immediately above `declaration`.
+
+        Exact, not "everything before": this case scanned
+        `src[:src.index("func runClassesFromConditions")]`, which is most of
+        the file. The names it matched are in the `RunClasses` FIELD comment
+        and not in the function's doc comment at all, so the function's own
+        comment could have named nothing and the case would still have
+        passed.
+        """
+        lines = src[:src.index(declaration)].splitlines()
+        block = []
+        for line in reversed(lines):
+            if line.strip().startswith("//"):
+                block.append(line)
+                continue
+            break
+        return "\n".join(reversed(block))
+
+    def test_the_field_comment_names_every_class(self):
+        """A stale doc comment teaches the next agent the wrong list.
+
+        The FIELD comment is where the four names are documented -- it is
+        what a reader of `RunClasses` sees -- so it is what this grades, and
+        it grades that comment alone.
+        """
+        with open(self.GO_SOURCE) as fh:
+            src = fh.read()
+        block = self._comment_block_above(src, "\tRunClasses []string")
+        self.assertTrue(block, "no comment block above the RunClasses field")
+        self.assertNotIn("func runClassesFromConditions", block)
+        for cls in records.RUN_CLASSES:
+            self.assertIn("`%s`" % cls, block,
+                          "the RunClasses field comment does not name %r"
+                          % cls)
+
+    def test_the_function_doc_comment_points_at_the_python_list(self):
+        """The comment directly above the literal, graded on its own.
+
+        It deliberately does NOT restate the four names -- the literal is on
+        the next lines -- so what it must carry is the pointer that tells a
+        reader where the other copy lives.
+        """
+        with open(self.GO_SOURCE) as fh:
+            src = fh.read()
+        block = self._comment_block_above(
+            src, "func runClassesFromConditions")
+        self.assertTrue(block, "runClassesFromConditions has no doc comment")
+        self.assertNotIn("RunClasses []string", block)
+        self.assertIn("records.py", block)
+        self.assertIn("RUN_CLASSES", block)
 
 
 # The main guard goes LAST, after every class and after tearDownModule.

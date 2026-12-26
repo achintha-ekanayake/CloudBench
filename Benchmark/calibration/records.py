@@ -981,7 +981,31 @@ def build():
     }
 
 
-def register(registered):
+# This module's OWN two provenance sentences. Defaults rather than the only
+# values: `register` is shared by every artifact in this directory, and a
+# shared default published `rungs.json` with prose about "the reference load
+# and the selection rule" -- an artifact it does not describe -- and a
+# `fixed_before` that contradicted that artifact's own `regenerate_when`. Each
+# caller supplies its own; the block sits outside `content_sha256` (see
+# `hashed_over`), so changing one moves no hash.
+WHY_ONE_HASH = (
+    "the reference load and the selection rule register together. A reference "
+    "load means nothing without the rule that says which samples are measured "
+    "at it, and the rule means nothing without the load it selects under, so "
+    "no consumer can pair one version of the load with another version of the "
+    "rule")
+FIXED_BEFORE = (
+    "any baseline is measured. The rule, the gate and the tuning-run bar all "
+    "predate Story 10.4's measurements, which is the property that makes the "
+    "rule a RULE: a selection rule written after the numbers arrive can be "
+    "chosen to suit them")
+
+
+def register(registered, why_one_hash=WHY_ONE_HASH,
+             fixed_before=FIXED_BEFORE):
+    """Stamp the registration block. Both provenance sentences are the
+    CALLER's: they describe what the artifact registers and when it was
+    fixed, and no two artifacts here register the same thing."""
     registered["registration"] = {
         "content_sha256": content_hash(registered),
         "hashed_over":
@@ -989,17 +1013,8 @@ def register(registered):
             "with sorted keys and no insignificant whitespace, so the hash is "
             "a function of content rather than of serialization and any "
             "reader can recompute it",
-        "why_one_hash":
-            "the reference load and the selection rule register together. A "
-            "reference load means nothing without the rule that says which "
-            "samples are measured at it, and the rule means nothing without "
-            "the load it selects under, so no consumer can pair one version "
-            "of the load with another version of the rule",
-        "fixed_before":
-            "any baseline is measured. The rule, the gate and the tuning-run "
-            "bar all predate Story 10.4's measurements, which is the property "
-            "that makes the rule a RULE: a selection rule written after the "
-            "numbers arrive can be chosen to suit them",
+        "why_one_hash": why_one_hash,
+        "fixed_before": fixed_before,
     }
     return registered
 
@@ -1108,6 +1123,14 @@ def derive_baseline(registered, runtime):
         rec = _run_record(run_id)
         if rec.get("mode") != "bootstrap" or rec.get("offered_rate") != ratified:
             continue
+        # A RAW-CONDITIONS TEST, deliberately not run_corpus. Audited when
+        # Story 10.4d added the fourth class: a `calibration-run` declares
+        # `calibration-run` and nothing else (the classes are exclusive), so
+        # `"baseline-run" not in conds` drops it here. It cannot be
+        # MIS-ROUTED into a baseline pair; the worst it can do is leave the
+        # pair short, which is the explicit refusal below rather than a
+        # silent inclusion. That is the safe direction, and it is the reason
+        # this site was left as it is rather than rewritten.
         conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
         if "tuning-run" in conds or "baseline-run" not in conds:
             continue
@@ -1365,6 +1388,13 @@ def discover_tuning_runs():
             continue
         with open(path) as fh:
             rec = json.load(fh)
+        # The second raw-conditions test, audited with the one in
+        # derive_baseline when Story 10.4d added `calibration-run`. It
+        # requires the token POSITIVELY, so a run of any other class -- the
+        # fourth included -- is excluded structurally. A missing class here
+        # under-counts the fit's inputs, and the fit refuses a runtime that
+        # does not have exactly TUNING_RUNS_PER_RUNTIME of them, so again the
+        # failure is loud rather than silent.
         conds = [c.strip() for c in str(rec.get("conditions", "")).split(",")]
         if "tuning-run" not in conds:
             continue
@@ -1698,7 +1728,20 @@ def _run_record(run_id):
         return json.load(fh)
 
 
-RUN_CLASSES = ("tuning-run", "validation-run", "baseline-run")
+# The mutually exclusive run classes. `calibration-run` was added by Story
+# 10.4d, and the reason it is a CLASS rather than a marker is the same reason
+# the other three are: a calibration run exists to find the actuator setting
+# that delivers a rung target, which is what it is FOR. Story 10.4c declined
+# to add it on the grounds that "an unused class puts a member in the
+# exclusivity rules that no run carries and no case could exercise" -- that is
+# true of the exclusivity rule and false of everything else, because the two
+# sites that KeyError on a fourth class (`run_corpus`'s terminal map and
+# `_corpus_index`'s corpus tuple) are reachable from a synthetic record with no
+# cluster, and were the actual defect. The exclusivity rule needs no new case:
+# `_run_record_check` refuses any run declaring more than one member of this
+# tuple, whichever members those are.
+RUN_CLASSES = ("tuning-run", "validation-run", "baseline-run",
+               "calibration-run")
 
 # Markers that are NOT run classes. A marker says what was done TO a run; a
 # class says what the run is FOR, and A7 makes the classes mutually
@@ -1748,6 +1791,13 @@ def run_markers(rec):
 CORPUS_CLEAN = "clean"               # feeds the clean-arm statistics
 CORPUS_INSTABILITY = "instability"   # feeds the ladder, barred from the above
 CORPUS_DIAGNOSTIC = "diagnostic"     # Phase 2a, barred from all of the above
+# Story 10.4d. A calibration run finds the actuator setting that delivers a
+# rung target. It is barred from the detection corpus, the clean corpus and
+# every published baseline alike: no calibration run contributes to a response
+# curve, a floor or an MME. The bar is structural rather than a convention --
+# the class routes here and nowhere else, so no consumer that counts a corpus
+# can reach one.
+CORPUS_CALIBRATION = "calibration"   # finds the actuator setting for a rung
 CORPUS_TUNING = "tuning"             # fits the band, barred from baselines
 CORPUS_BASELINE = "baseline"         # a published baseline
 CORPUS_UNCLASSED = "unclassed"       # declares no class: inadmissible anyway
@@ -1776,9 +1826,15 @@ def run_corpus(rec):
     if len(declared) > 1:
         # _run_record_check refuses this; classify it rather than guess.
         return CORPUS_OTHER
+    # Every member of RUN_CLASSES must appear here. A missing member raises
+    # KeyError rather than mis-routing, which is the safe direction but is
+    # still a crash in every consumer that counts runs -- Story 10.4d added
+    # `calibration-run` and this is one of the two sites that had to change
+    # with it.
     return {"validation-run": CORPUS_CLEAN,
             "tuning-run": CORPUS_TUNING,
-            "baseline-run": CORPUS_BASELINE}[declared[0]]
+            "baseline-run": CORPUS_BASELINE,
+            "calibration-run": CORPUS_CALIBRATION}[declared[0]]
 
 
 # --- the canonical corpus selector ----------------------------------------
@@ -1971,9 +2027,13 @@ def _corpus_index():
     # Imported here, not at module scope: accept_run imports this module.
     import accept_run
 
+    # Every corpus `run_corpus` can return must be a key here, or the
+    # `report[corpus]` and `index[corpus]` writes below raise KeyError and
+    # every consumer of the index dies on the first run of the missing
+    # corpus. The second site Story 10.4d's fourth class had to change.
     index = {c: {} for c in (CORPUS_CLEAN, CORPUS_INSTABILITY, CORPUS_TUNING,
                              CORPUS_BASELINE, CORPUS_UNCLASSED, CORPUS_OTHER,
-                             CORPUS_DIAGNOSTIC)}
+                             CORPUS_DIAGNOSTIC, CORPUS_CALIBRATION)}
     report = {c: [] for c in index}
     for run_id in ids:
         try:

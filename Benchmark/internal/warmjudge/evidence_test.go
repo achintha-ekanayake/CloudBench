@@ -507,6 +507,19 @@ func TestRunClassesFromConditions(t *testing.T) {
 	if n := len(runClassesFromConditions("runtime-go,image-cached")); n != 0 {
 		t.Errorf("want no classes, got %d", n)
 	}
+	// The fourth class, added by Story 10.4d. This Go list mirrors
+	// calibration/records.py's RUN_CLASSES, and a calibration run that read
+	// as "no class declared" would be refused as unclassed rather than
+	// routed to its own corpus.
+	got = runClassesFromConditions("runtime-go,calibration-run,rate-200")
+	if len(got) != 1 || got[0] != "calibration-run" {
+		t.Errorf("want [calibration-run], got %v", got)
+	}
+	// Exclusivity still has to see it: a run declaring the fourth class and
+	// any other has served two purposes, and VerifyEvidence refuses that.
+	if n := len(runClassesFromConditions("calibration-run,baseline-run")); n != 2 {
+		t.Errorf("want 2 classes, got %d", n)
+	}
 }
 
 func TestVerifyEvidence_RefusesARunTakenOnMoreThanOnePod(t *testing.T) {

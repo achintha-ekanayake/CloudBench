@@ -688,6 +688,18 @@ pretending to cover them.
 
 ### 3.8 A registration gap this story cannot close
 
+**CLOSED 2026-12-26 by Story 10.4d**, exactly as this section hands it over.
+`validation_plan.py`'s `separation_of_run_classes` now registers a bar per
+marker, indexed over `records.RUN_MARKERS` so a marker with no bar raises
+rather than being omitted, and `regime-diagnostic`'s entry names what it bars
+(band fitting, the validation statistics, every published baseline) and how
+many runs it bars — 25 in the diagnostic corpus, of which 24 are the
+campaign's scheduled attempts. The plan's hash moved `b080e05fda96` →
+`8606fc2f5097` with no threshold touched, and both superseded hashes and what
+each applied to are preserved in `validation-plan.json`'s
+`superseded_registrations`, so this section's citation of `b080e05fda96` still
+resolves. The original finding follows.
+
 `regime-diagnostic` is **not** in any registered declaration.
 `validation_plan.py`'s `separation_of_run_classes` (hash `b080e05fda96`) still
 names only `instability-case` as barred from the clean statistics, the band fit
