@@ -87,10 +87,15 @@ while :; do
             u="$(awk '/^usage_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
             m="$(cat "$cg/memory.current" 2>/dev/null)"
             t="$(awk '/^throttled_usec/{print $2;exit}' "$cg/cpu.stat" 2>/dev/null)"
-            [ -n "$u" ] || miss=1
+            # No reading means the cgroup is gone. Omit the entry entirely
+            # rather than emitting its name with null fields: a consumer
+            # counting co_tenants would otherwise read a departed container
+            # as still present. The first campaign's series carries 547 such
+            # rows over the 45 min after the co-tenant exited.
+            if [ -z "$u" ]; then miss=1; continue; fi
             [ "$first" = "1" ] || ct="$ct,"
             first=0
-            ct="$ct{\"name\":\"$n\",\"usage_usec\":${u:-null},\"memory_bytes\":${m:-null},\"throttled_usec\":${t:-null}}"
+            ct="$ct{\"name\":\"$n\",\"usage_usec\":$u,\"memory_bytes\":${m:-null},\"throttled_usec\":${t:-null}}"
         done
         ct="$ct]"
         [ "$miss" = "0" ] && break
