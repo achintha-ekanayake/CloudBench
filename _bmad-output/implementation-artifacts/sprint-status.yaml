@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 12-22-2026 22:05
+last_updated: 12-26-2026 18:50
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -167,14 +167,62 @@ development_status:
   # anyway); 2.4's /F ratios are not interpretable until 10-4c has a
   # like-for-level control set.
   # Phase 2b, registration, baseline and CAP-4 remain separately gated.
-  10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
-  10-4d-calibration-sweep-and-rung-separation-evidence: backlog
+  10-4c-implement-the-effect-witness-and-the-floor-definition: in-progress
+  # Corrected 2026-12-26: this row read `backlog` while the story had already
+  # shipped in 3583776 and f7a7069. PARTIALLY IMPLEMENTED, and the unshipped
+  # part is named rather than rounded up. Shipped: the effect witness
+  # (`witness.hl_shift`, the Hodges-Lehmann shift), both MME terms -- F(R)
+  # within-run from the two admissible negative controls per runtime and S(R)
+  # between-run from the 29 admissible clean runs -- and `MME(R) = max(F, S)`,
+  # measured for `go` and `python`. The floor DEFINITION (P3) is declared.
+  # NOT shipped, and each needs a later story: the floor VALUE, which needs the
+  # ladder (10-4e); MME's finalisation, which cannot happen while 10-4b's
+  # regime question is NOT ESTABLISHED, so every MME figure and everything
+  # derived from it stays PROVISIONAL; `java` and `node`, which have no second
+  # admissible clean run inside any one regime and therefore no S(R), no MME
+  # and no magnitude axis at all; and A13's measured `n_eff >= 20` segment
+  # sizing, which the shipped PRE_SAMPLES=100 / DURING_SAMPLES=15 contradict.
+  # Two rows of its own WITNESS.md table OVERSTATED what it shipped and were
+  # corrected by 10-4d: the magnitude axis was declared at 10-4c and only
+  # implemented at 10-4d (`witness.magnitude_in_mme_units`), and
+  # `calibration-run` was recorded `blocked, by choice` and was added at 10-4d.
+  # 2.4's /F ratios still await a like-for-level control set from this story.
+  10-4d-calibration-sweep-and-rung-separation-evidence: review
+  # Declarations shipped and reviewed 2026-12-26 (755445c): the MME-unit
+  # magnitude axis as a called function, the three rung targets, assignment by
+  # calibrated nominal target, the retry rule, the adjacent-overlap refusal and
+  # `calibration-run` as a fourth run class. AC-4 IS EXPLICITLY UNMET AND THIS
+  # STORY DOES NOT CLOSE 10-4d: no calibration sweep was run, no actuator
+  # setting has been calibrated to any rung target, no delivered effect has been
+  # placed on the axis, no response curve is published and no detection floor
+  # has a value. Rung separation is UNDECIDABLE and acceptance is BLOCKED --
+  # `rungs.VALIDATED_INTERVAL_ESTIMATORS` is empty, so ADMITTED is unreachable
+  # until O1 resolves. The sweep itself is deferred by user decision 2026-12-26
+  # until measurement trustworthiness is established (Phase 2b or another
+  # justified investigation); `review` here means the DECLARATIONS are ready to
+  # review, never that the story is complete.
   10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: drafted
-  # Protocol drafted 2026-12-26; dependency (10.1) is done and the host is
-  # isolated again (the Phase 2a co-tenant has stopped). BLOCKED ON AN
-  # EXPERIMENTAL BUDGET: the sweep's rate count, per-rate duration and
+  # Protocol drafted 2026-12-26; dependency (10.1) is done. HOST ISOLATION HAS
+  # LAPSED AGAIN -- the claim above it ("the host is isolated again") was true
+  # when written and was false by the end of the same day. Verified
+  # 2026-12-26T13:16:41Z, every instant below read from docker's own UTC
+  # fields (the host runs at UTC+0530, and an earlier draft of this note
+  # mislabelled a local wall-clock time as `Z`; these are the UTC instants):
+  #   2026-12-25T07:38:50Z  cloudbench-control-plane started
+  #   2026-12-25T19:40:02Z  drake-teastore-control-plane stopped
+  #   2026-12-26T08:18:02Z  drake-teastore-control-plane started again
+  #   2026-12-26T08:40:06Z  cloudbench-control-plane SIGKILLed, exit 137
+  # The two clusters ALTERNATE rather than overlap, which is what makes the
+  # 22 minutes between the last two lines read as a deliberate swap: exit 137
+  # with `OOMKilled: false`, no kernel OOM kill, no memory limit and 0
+  # restarts under an `on-failure` policy is the signature of a `docker stop`
+  # whose grace period elapsed, not a crash and not resource pressure (14Gi
+  # was available). The active kube context is `kind-drake-teastore`. NO
+  # AUTHORITATIVE MEASUREMENT MAY BE TAKEN UNTIL THE CLOUDBENCH CLUSTER IS BACK
+  # AND SOLE TENANT, and no CloudBench workload may be run against the TeaStore
+  # cluster. ALSO BLOCKED ON AN EXPERIMENTAL BUDGET: the sweep's rate count, per-rate duration and
   # repeat count are undeclared, and the researcher reserves experimental
   # budgets for escalation. The five declarations the story owes can be
   # written and tested without one; the sweep cannot start without one.

@@ -812,6 +812,331 @@ class ThePostObservationRegisterIsHonest(unittest.TestCase):
         self.assertIn("A8", ids)
         self.assertIn("1.43x", ids["A8"]["amendment"])
 
+    # --- Story 10.4d: A10-A16, recorded at their IMPLEMENTED scope -------
+
+    def _ids(self):
+        return {a["id"]: a for a in
+                validation_plan.committed()["post_observation_amendments"]}
+
+    def test_the_2026_12_24_amendments_are_all_recorded(self):
+        ids = self._ids()
+        for n in range(10, 17):
+            self.assertIn("A%d" % n, ids,
+                          "the sprint change proposal's register names A%d "
+                          "and this one does not" % n)
+
+    def test_each_one_declares_its_implementation_state(self):
+        ids = self._ids()
+        for n in range(10, 17):
+            a = ids["A%d" % n]
+            self.assertTrue(a.get("state", "").strip(),
+                            "A%d records no implementation state, so a "
+                            "reader cannot tell a shipped amendment from a "
+                            "proposed one" % n)
+
+    def test_a13_is_pending_because_the_shipped_segment_sizes_contradict_it(self):
+        """The case the acceptance criterion names: recording A13 as
+        implemented must fail. `witness.DURING_SAMPLES` is 15 and A13 requires
+        a measured `n_eff >= 20`, which python does not reach until ~120 s --
+        so the claim is not merely unimplemented, it is contradicted."""
+        import witness
+        a13 = self._ids()["A13"]
+        self.assertIn("PENDING", a13["state"])
+        self.assertNotIn("IMPLEMENTED", a13["state"])
+        self.assertIn("n_eff", a13["amendment"])
+        self.assertEqual(witness.DURING_SAMPLES, 15)
+        self.assertIn(str(witness.DURING_SAMPLES), a13["amendment"],
+                      "the contradiction must name the shipped size, or the "
+                      "pending state reads as mere absence")
+
+    def test_the_pending_amendments_say_what_each_awaits(self):
+        ids = self._ids()
+        for n in (12, 13, 14, 15):
+            a = ids["A%d" % n]
+            self.assertIn("PENDING", a["state"], a["id"])
+            self.assertIn("AWAITS", a["amendment"],
+                          "A%d is pending and does not say what it awaits"
+                          % n)
+
+    def test_the_implemented_amendments_are_the_three_that_shipped(self):
+        """A11 and A16 shipped whole; A10 shipped in part. Nothing else
+        claims to be implemented, because nothing else is."""
+        ids = self._ids()
+        implemented = sorted(k for k in ids
+                             if "IMPLEMENTED" in ids[k].get("state", ""))
+        self.assertEqual(implemented, ["A10", "A11", "A16"])
+        self.assertEqual(ids["A10"]["state"], "IMPLEMENTED IN PART")
+        self.assertIn("PENDING", ids["A10"]["amendment"],
+                      "A10's unshipped half must be named, not implied by "
+                      "`IN PART`")
+
+    def test_a11_does_not_claim_the_sweep(self):
+        """The axis and the class shipped; the sweep that would put a
+        measured effect on the axis did not."""
+        a11 = self._ids()["A11"]
+        self.assertIn("calibration-run", a11["amendment"])
+        self.assertIn("NOT RUN", a11["amendment"].upper())
+        self.assertIn("no calibration run exists", a11["amendment"])
+
+    def test_the_register_is_rendered_with_its_states(self):
+        with open(validation_plan.DOCUMENT) as fh:
+            flat = " ".join(fh.read().split())
+        self.assertIn("| # | state | observed | amendment |", flat)
+        for n in range(10, 17):
+            self.assertIn("| A%d |" % n, flat)
+        self.assertIn("A13 is *contradicted*", flat)
+
+
+class TheSupersededHashesStayResolvable(unittest.TestCase):
+    """Story 10.4d moved this artifact's content hash, and 141 runs on disk
+    carry `plan-b080e05fda96` in their own conditions. A document citing a
+    hash that resolves to nothing is a silently orphaned citation."""
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def _register(self):
+        return validation_plan.committed()["superseded_registrations"]
+
+    def test_the_superseded_entry_states_its_own_population(self):
+        """`60 clean-arm runs` here and `all 58 clean runs` in the amendment
+        register and rungs.json count two different populations of one
+        corpus, and sat in the same artifact pair saying so nowhere."""
+        entry = [e for e in self._register()
+                 if e["content_sha256_prefix"] == "b080e05fda96"][0]
+        pop = entry["which_population_the_counts_are_over"]
+        self.assertIn("DECLARE each corpus", pop)
+        self.assertIn("29 go + 29 python + 1 node + 1 java", pop)
+        self.assertIn("58", pop)
+        with open(validation_plan.DOCUMENT) as fh:
+            flat = " ".join(fh.read().split())
+        self.assertIn("Which population `b080e05fda96`'s counts are over",
+                      flat)
+        amendment = [a for a in
+                     validation_plan.committed()["post_observation_amendments"]
+                     if a["id"] == "A13"][0]
+        self.assertIn("58 counts the two COMPLETED clean arms",
+                      amendment["amendment"])
+
+    def test_the_provenance_sentences_are_this_artifact_s_own(self):
+        """`records.register`'s defaults describe the reference load and the
+        selection rule, neither of which is registered here, so this
+        artifact published provenance prose about another one. The block is
+        outside `content_sha256`, so correcting it moved no hash."""
+        block = validation_plan.committed()["registration"]
+        self.assertNotEqual(block["why_one_hash"], records.WHY_ONE_HASH)
+        self.assertNotEqual(block["fixed_before"], records.FIXED_BEFORE)
+        self.assertNotIn("selection rule", block["why_one_hash"])
+        self.assertIn("PRE-registration", block["fixed_before"])
+        self.assertIn("post_observation_amendments", block["fixed_before"])
+
+    def test_both_superseded_hashes_are_preserved(self):
+        prefixes = [s["content_sha256_prefix"] for s in self._register()]
+        self.assertIn("34b54a82af81", prefixes)
+        self.assertIn("b080e05fda96", prefixes)
+
+    def test_the_live_hash_is_not_listed_as_superseded(self):
+        live = validation_plan.committed()["registration"]["content_sha256"]
+        for s in self._register():
+            self.assertNotEqual(s["content_sha256_prefix"], live[:12],
+                                "the live registration is not superseded")
+
+    def test_each_one_records_what_it_applied_to(self):
+        for s in self._register():
+            self.assertTrue(s["what_it_applied_to"].strip())
+            self.assertTrue(s["what_changed"].strip())
+            self.assertIn("NONE", s["thresholds_changed"],
+                          "a hash move that touched a threshold would need a "
+                          "different statement than this register makes")
+
+    def test_the_thresholds_really_did_not_move(self):
+        """Asserted against the committed numbers, not against the claim: the
+        register says the four candidate bands and the tolerance are
+        byte-identical across the change, and a band is recomputed from the
+        tuning runs on every regeneration, so this holds the claim to the
+        arithmetic."""
+        ct = validation_plan.candidate_thresholds()
+        committed_ct = validation_plan.committed()["candidate_thresholds"]
+        self.assertEqual(
+            json.dumps(ct, sort_keys=True),
+            json.dumps(committed_ct, sort_keys=True))
+        self.assertEqual(
+            committed_ct["window_range_ratio"]["candidate_tolerance"],
+            validation_plan.CANDIDATE_AMPLITUDE_TOLERANCE)
+
+    def test_the_run_census_under_the_superseded_hash_recomputes(self):
+        """A PINNED HISTORICAL COUNT: every future run carries the current
+        hash, so the census under a superseded one is fixed forever. Read out
+        of the committed runs rather than trusted."""
+        counts = {}
+        for rid in records.all_run_ids():
+            rec = records.read_run(rid)
+            if rec is None:
+                continue
+            if "plan-b080e05fda96" not in records.run_conditions(rec):
+                continue
+            counts[records.run_corpus(rec)] = \
+                counts.get(records.run_corpus(rec), 0) + 1
+        total = sum(counts.values())
+        entry = [s for s in self._register()
+                 if s["content_sha256_prefix"] == "b080e05fda96"][0]
+        applied = entry["what_it_applied_to"]
+        self.assertIn("%d runs" % total, applied)
+        self.assertIn("%d clean-arm" % counts[records.CORPUS_CLEAN], applied)
+        self.assertIn("%d retained instability-ladder"
+                      % counts[records.CORPUS_INSTABILITY], applied)
+        self.assertIn("%d diagnostic-corpus"
+                      % counts[records.CORPUS_DIAGNOSTIC], applied)
+        scheduled = sum(len(v) for v in records.campaign_runs().values())
+        self.assertIn("%d scheduled attempts" % scheduled, applied)
+
+    def test_the_register_is_rendered(self):
+        with open(validation_plan.DOCUMENT) as fh:
+            flat = " ".join(fh.read().split())
+        self.assertIn("## Superseded registrations", flat)
+        self.assertIn("`b080e05fda96`", flat)
+        self.assertIn("`34b54a82af81`", flat)
+
+
+class TheRegimeDiagnosticBarIsRegistered(unittest.TestCase):
+    """The bar existed only as a code constant: `records.run_corpus` honoured
+    it while records.json, RECORDS.md and this plan carried zero occurrences
+    of `regime-diagnostic`, so a reader of the registered plan concluded that
+    only instability cases were barred."""
+
+    def _sep(self):
+        return validation_plan.committed()["run_class_separation"]
+
+    def test_every_declared_marker_carries_a_bar(self):
+        markers = self._sep()["markers"]
+        self.assertEqual(sorted(markers), sorted(records.RUN_MARKERS))
+        for m, text in markers.items():
+            self.assertIn("barred from", text.lower(), m)
+
+    def test_the_diagnostic_bar_names_what_it_bars(self):
+        bar = self._sep()["markers"]["regime-diagnostic"]
+        for expected in ("band fitting", "validation statistics",
+                         "published baseline"):
+            self.assertIn(expected, bar)
+
+    def test_the_count_it_bars_recomputes(self):
+        n = sum(len(v) for v in
+                records.admissible_runs(records.CORPUS_DIAGNOSTIC).values())
+        self.assertIn("%d runs declare this marker" % n,
+                      self._sep()["markers"]["regime-diagnostic"])
+
+    def test_both_bar_counts_are_derived_rather_than_typed(self):
+        """`instability-case` typed "56 attempts are retained ... 32 of them
+        carry a usable verdict" by hand, duplicating this suite's own pinned
+        LADDER_RETAINED and LADDER_COUNTED. The retained figure is now read
+        out of the corpus by `declared_corpus_census`; the usable-verdict
+        tally is NOT restated at all, because deriving it needs a verdict per
+        run and this function runs on every regeneration."""
+        census = validation_plan.declared_corpus_census()
+        bar = self._sep()["markers"]["instability-case"]
+        self.assertEqual(census[records.CORPUS_INSTABILITY],
+                         AnInjectedRunIsNotACleanRun.LADDER_RETAINED,
+                         "the census and the suite's pinned historical count "
+                         "must agree, or one of them is wrong")
+        self.assertIn("%d runs declare this marker"
+                      % census[records.CORPUS_INSTABILITY], bar)
+        self.assertNotIn(
+            str(AnInjectedRunIsNotACleanRun.LADDER_COUNTED), bar,
+            "a second hand-typed copy of the usable-verdict tally is what "
+            "this bar carried before; it names report_validation.py instead")
+        self.assertIn("report_validation.py", bar)
+
+    def test_the_census_counts_declared_markers_not_admissible_runs(self):
+        """Which population, asserted by the two differing. A bar excludes a
+        run whether or not it was a valid measurement, so the census counts
+        what a record DECLARES; the clean corpus is where the two diverge
+        (61 declared, 60 admissible), which is why the superseded-hash entry
+        states its own population."""
+        census = validation_plan.declared_corpus_census()
+        admissible = sum(len(v) for v in
+                         records.admissible_runs(records.CORPUS_CLEAN).values())
+        self.assertGreater(census[records.CORPUS_CLEAN], admissible,
+                           "if these ever agree the case below proves "
+                           "nothing; re-derive rather than loosening it")
+
+    def test_the_scheduled_attempt_count_is_read_from_the_records(self):
+        scheduled = sum(
+            1 for rid in records.all_run_ids()
+            if records.read_run(rid) is not None
+            and records.campaign_attempt(records.read_run(rid)) is not None)
+        self.assertEqual(
+            validation_plan.declared_corpus_census()["_scheduled_phase_2a"],
+            scheduled)
+        self.assertIn("of which %d are the campaign's scheduled attempts"
+                      % scheduled,
+                      self._sep()["markers"]["regime-diagnostic"])
+
+    def test_a_marker_added_without_a_bar_stops_the_regeneration(self):
+        """The direction a hand-written list cannot see. The markers block is
+        indexed over `records.RUN_MARKERS`, so a marker with no bar raises
+        rather than being silently omitted from the registered plan."""
+        real = records.RUN_MARKERS
+        records.RUN_MARKERS = real + ("some-new-marker",)
+        try:
+            with self.assertRaises(KeyError):
+                validation_plan.separation_of_run_classes()
+        finally:
+            records.RUN_MARKERS = real
+
+    def test_the_classes_are_imported_rather_than_restated(self):
+        """The list in this plan had already gone stale once: `records`
+        carried the fourth class and the plan still declared three."""
+        self.assertEqual(self._sep()["classes"], list(records.RUN_CLASSES))
+        with open(validation_plan.__file__) as fh:
+            src = fh.read()
+        self.assertNotIn('"tuning-run", "validation-run"', src,
+                         "the class tuple is restated in validation_plan.py; "
+                         "it has exactly one definition, in records.py")
+
+    def test_the_bar_is_rendered_as_a_table_over_every_marker(self):
+        with open(validation_plan.DOCUMENT) as fh:
+            flat = " ".join(fh.read().split())
+        self.assertIn("| marker | barred from |", flat)
+        for m in records.RUN_MARKERS:
+            self.assertIn("| `%s` |" % m, flat)
+
+
+class TheCalibrationSweepIsDeclaredNotRun(unittest.TestCase):
+
+    def _sweep(self):
+        return (validation_plan.committed()["campaign_size"]
+                ["calibration_sweep"])
+
+    def test_it_is_declared_as_not_run(self):
+        sw = self._sweep()
+        self.assertEqual(sw["status"], "NOT RUN")
+        self.assertIn("ledger entry 142", sw["why_not"])
+
+    def test_ac_4_is_reported_unmet(self):
+        self.assertIn("UNMET", self._sweep()["ac_4_is_unmet"])
+
+    def test_its_runs_are_not_counted_into_the_campaign_total(self):
+        """Counting an unrun arm into a total is how a sized plan reads as a
+        completed one."""
+        cs = validation_plan.committed()["campaign_size"]
+        self.assertEqual(cs["total_runs"],
+                         cs["clean_runs"] + cs["instability_runs"])
+        self.assertGreater(self._sweep()["runs"], 0)
+        self.assertNotEqual(cs["total_runs"],
+                            cs["clean_runs"] + cs["instability_runs"]
+                            + self._sweep()["runs"])
+
+    def test_no_calibration_run_exists_on_disk(self):
+        """The claim the plan makes, read off the corpus rather than
+        asserted. A later story that records one must correct the plan."""
+        self.assertEqual(
+            records.admissible_runs(records.CORPUS_CALIBRATION), {})
+
+    def test_the_sweep_is_rendered_with_its_status(self):
+        with open(validation_plan.DOCUMENT) as fh:
+            flat = " ".join(fh.read().split())
+        self.assertIn("### The calibration sweep: **NOT RUN**", flat)
+        self.assertIn("**AC-4 is UNMET.**", flat)
+
 
 class AMissingToolStopsBeforeTheClusterIsTouched(unittest.TestCase):
     """The first supervised launch of the A arm drove 13 attempts over 1.5
@@ -970,6 +1295,40 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
         rec = {"conditions": "runtime-go,validation-run,barred-from-baselines"}
         self.assertEqual(records.run_corpus(rec), records.CORPUS_CLEAN)
 
+    def test_the_reporter_counts_a_calibration_run_as_neither_arm(self):
+        """Story 10.4d, the fifth consumer. report_validation's branch chain
+        has no `else`, which is correct once run_corpus stops raising: a
+        calibration run reaches neither the clean-arm counters nor the
+        ladder. Driven through `collect()` over a planted corpus, so the
+        branch itself is exercised rather than the classifier alone."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        real = records.RUNS
+        records.RUNS = d
+        self.addCleanup(setattr, records, "RUNS", real)
+        # No cache clear: the index is keyed on the realpath of RUNS, so
+        # the temp dir gets its own entry and the real corpus keeps its own.
+        run_id = "20261226T000000Z-go-calibration-rung1"
+        os.makedirs(os.path.join(d, run_id))
+        with open(os.path.join(d, run_id, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-go,rate-200,calibration-run"},
+                      fh)
+        with open(os.path.join(d, run_id, "scaleout-samples-x.jsonl"),
+                  "w") as fh:
+            for _ in range(10):
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": 1.0,
+                                     "pod": "solo"}) + "\n")
+        _, clean, ladder = report_validation.collect()
+        for rt in validation_plan.RUNTIMES:
+            self.assertEqual(clean[rt]["passing"], 0, rt)
+            self.assertEqual(clean[rt]["invalid"], 0, rt)
+            self.assertIsNone(clean[rt]["rejected_by"], rt)
+            self.assertEqual(ladder[rt], [], rt)
+
     def test_the_corrected_reporter_reproduces_the_historical_counts(self):
         _, clean, _ = self.collected
         for rt in validation_plan.RUNTIMES:
@@ -1070,6 +1429,12 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
         rather than quietly repeating this bug. Only records.py may name the
         class markers in a corpus test; everyone else goes through
         run_corpus."""
+        offenders = self._conds_tests_naming("validation-run")
+        self.assertEqual(offenders, [],
+                         "these classify a corpus without the shared "
+                         "classifier: %s" % offenders)
+
+    def _conds_tests_naming(self, class_name):
         offenders = []
         for name in sorted(os.listdir(self.HERE)):
             if not (name.endswith(".py") or name.endswith(".sh")):
@@ -1082,12 +1447,74 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     continue
-                if ('"validation-run"' in line or "'validation-run'" in line) \
+                if ('"%s"' % class_name in line
+                        or "'%s'" % class_name in line) \
                         and " in conds" in line:
                     offenders.append("%s: %s" % (name, stripped))
+        return offenders
+
+    def test_no_consumer_classifies_the_fourth_class_on_its_own(self):
+        """Story 10.4d, the analogous rule. A consumer testing
+        `"calibration-run" in conds` has its own classifier again, and would
+        have to be found by hand the next time the vocabulary grows."""
+        offenders = self._conds_tests_naming("calibration-run")
         self.assertEqual(offenders, [],
-                         "these classify a corpus without the shared "
-                         "classifier: %s" % offenders)
+                         "these classify the calibration corpus without the "
+                         "shared classifier: %s" % offenders)
+
+    def test_no_consumer_classifies_the_tuning_corpus_on_its_own(self):
+        """`tuning-run`'s own case. `records.discover_tuning_runs` requires
+        the class POSITIVELY, which is the audited bypass, and it lives in
+        `records.py` -- the one file the scan excludes. Any other consumer
+        reading the raw conditions has a second classifier."""
+        offenders = self._conds_tests_naming("tuning-run")
+        self.assertEqual(offenders, [],
+                         "these classify the tuning corpus without the "
+                         "shared classifier: %s" % offenders)
+
+    def test_no_consumer_classifies_the_baseline_corpus_on_its_own(self):
+        """`baseline-run`'s own case, for the same reason: the positive
+        requirement in `records.derive_baseline` is the audited bypass and is
+        excluded with `records.py`."""
+        offenders = self._conds_tests_naming("baseline-run")
+        self.assertEqual(offenders, [],
+                         "these classify the baseline corpus without the "
+                         "shared classifier: %s" % offenders)
+
+    def test_every_declared_class_is_scanned_and_comes_back_clean(self):
+        """The RESULT of the scan, for every class, not just that it ran.
+
+        This looped over RUN_CLASSES, discarded `_conds_tests_naming`'s
+        return value -- the helper raises nothing -- and then pinned
+        `len(records.RUN_CLASSES) == 4`, so the only real assertion was a
+        hardcoded count, the pattern AGENTS.md records as removed from
+        `test_compile.py` and `test_split.py`. All four classes are expected
+        to come back EMPTY: the two audited raw-conditions bypasses are in
+        `records.py`, which the scan excludes.
+        """
+        for cls in records.RUN_CLASSES:
+            offenders = self._conds_tests_naming(cls)
+            self.assertEqual(offenders, [],
+                             "%s is classified outside the shared "
+                             "classifier: %s" % (cls, offenders))
+
+    def test_the_count_of_classes_with_a_rule_is_derived_not_pinned(self):
+        """A fifth class added to RUN_CLASSES with no dedicated case of its
+        own would simply be scanned by the loop above and agree with itself.
+        The guard is therefore the set of classes this suite names in a
+        case of their own, read out of this file, against RUN_CLASSES
+        itself -- so the count follows from the vocabulary instead of being
+        typed beside it."""
+        with open(os.path.join(self.HERE, "test_validation_plan.py")) as fh:
+            src = fh.read()
+        named = set(re.findall(r"_conds_tests_naming\(\s*[\"']([a-z-]+)[\"']",
+                               src))
+        self.assertEqual(
+            named, set(records.RUN_CLASSES),
+            "every declared class needs a case of its own here, as 10.4d "
+            "added for the fourth; missing: %s, unknown: %s"
+            % (sorted(set(records.RUN_CLASSES) - named),
+               sorted(named - set(records.RUN_CLASSES))))
 
 
 class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):

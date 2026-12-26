@@ -1,0 +1,249 @@
+{
+  "ac_4": {
+    "criterion": "a calibration sweep publishes rung-separation evidence per runtime and per intervention type, and the ladder is refused if rungs overlap (I4)",
+    "prerequisites_of_the_sweep": [
+      "O1 -- a justified interval estimator with a verified coverage check. Rung separation is a statement about intervals, and without one the verdict is UNDECIDABLE whatever the sweep measures. This is the named prerequisite: the sweep can be run without it and cannot be GRADED without it",
+      "the deferral itself -- live runs are deferred by user decision 2026-12-26 (ledger entry 142) until measurement trustworthiness is established, via Phase 2b or another justified investigation",
+      "I2 -- the between-run regime shift. A ladder run across an unidentified regime change cannot be interpreted: a rung's delivered effect and the regime shift are confounded. It is also what makes MME provisional, and every rung target inherits that",
+      "I3 -- ratification of the statistical design (MME estimator, segment lengths, block length, equivalence rule, retry limits, rung assignment). Fixing these after seeing results is the retrofit the design exists to refuse",
+      "O2 -- the 6-minute protocol against the 4-minute admissibility requirement. P2's 130 s injection needs about 6 m of recording, and all 58 clean runs, all 32 counted instability runs and both frozen thresholds were established at 4 m -- where 58 counts the two COMPLETED clean arms (29 go + 29 python) and is NOT the 60 that validation-plan.json's `superseded_registrations` counts for the same corpus, which is all four runtimes and therefore includes the node and java arms that stopped at their first joint-gate failure. Two populations, one corpus, stated here because the two numbers sit in the same artifact pair"
+    ],
+    "status": "UNMET",
+    "this_story_does_not_close_10_4d": "AC-4 is unmet, so Story 10.4d stays open. A green `make verify` says the declarations are consistent and enforced; it says nothing about a sweep that was never run",
+    "what_did_not": "the sweep itself. No calibration run exists, no actuator setting has been calibrated to any rung target, no delivered-effect interval has been measured, no response curve has been published and no detection floor has a value",
+    "what_shipped": "the declarations and their enforcement: the magnitude axis as a called function, the three rung targets carrying MME's provisionality, assignment by calibrated nominal target with assignment by measured effect refused, the retry vocabulary, and the adjacent-overlap refusal with its UNDECIDABLE state. All of it graded on a checkout with no cluster"
+  },
+  "assignment": {
+    "an_undeclared_multiple_is_refused": "`a_rung_target_is_not_a_declared_nominal_multiple`. A rung outside the declared ladder is not a rung of this ladder",
+    "enforced_by": "`assign_rung` refuses a measured effect outright, raising `a_rung_may_not_be_assigned_by_its_measured_effect`, so the mistake is unrepresentable rather than merely documented",
+    "measured_effect_is_recorded_never_assigned_on": "every detection run's measured delivered effect is recorded on the axis and published in the response curve. It does not decide which rung the run belongs to. Re-binning by measured effect converts a non-monotone response into a monotone one by moving the bins, which is retrospective selection",
+    "nominal_multiples": [
+      1.0,
+      3.0,
+      9.0
+    ],
+    "rule": "a rung is assigned by its CALIBRATED NOMINAL TARGET, fixed before any detection run",
+    "why_three": "three rungs span an order of magnitude with one rung near the threshold, and a ladder's monotone structure corroborates across rungs in a way repeats at a single magnitude cannot"
+  },
+  "magnitude_axis": {
+    "every_magnitude_is_provisional": "MME is provisional for Story 10.4b's NOT ESTABLISHED, and the reason travels with every figure on this axis verbatim",
+    "implemented_as": "`witness.magnitude_in_mme_units`, CALLED from `rungs.delivered_magnitude` and restated nowhere",
+    "reads_no_threshold": "nothing on this axis reads a gate threshold or a gate verdict, so the axis a gate is graded on cannot be circular with the gate",
+    "statistic": "|HL shift| divided by the runtime's MME, where the HL shift is the median of all pairwise during-minus-pre differences",
+    "unsigned": "the axis is a distance from an undisturbed run, and P3's verified-disturbance condition is |HL| >= MME, so a fall of one MME and a rise of one MME are one magnitude. The SIGNED ratio is published beside it, because an absolute value alone would make warm-up and saturation the same observation",
+    "what_it_replaces": "offered req/s. run-instability-ladder.sh's A_MAGNITUDES and B_MAGNITUDES are ACTUATOR SETTINGS, and the 10.4b evidence shows they are not monotone in delivered effect: A40-r1 delivered 2.384x what A20-r2 did, so the rungs inverted in the quantity reaching the detector. A ladder graded on the actuator is ungraded"
+  },
+  "refusals": [
+    {
+      "about_separation": false,
+      "key": "a_rung_may_not_be_assigned_by_its_measured_effect",
+      "refuses": "a rung is assigned by its calibrated nominal target. Re-binning by the delivered effect converts a non-monotone response into a monotone one by moving the bins",
+      "separation_state": null
+    },
+    {
+      "about_separation": false,
+      "key": "a_rung_target_is_not_a_declared_nominal_multiple",
+      "refuses": "a rung outside the declared ladder is not a rung of this ladder",
+      "separation_state": null
+    },
+    {
+      "about_separation": false,
+      "key": "a_rung_slot_has_exhausted_its_retries",
+      "refuses": "a slot gets at most the declared number of retries. An unbounded retry is sampling until the answer is convenient",
+      "separation_state": null
+    },
+    {
+      "about_separation": false,
+      "key": "a_separation_state_is_not_in_the_declared_precedence",
+      "refuses": "an acceptance verdict follows from a declared state only. An undeclared state is neither a pass nor a refusal",
+      "separation_state": null
+    },
+    {
+      "about_separation": true,
+      "key": "a_separation_verdict_needs_one_interval_per_rung",
+      "refuses": "a separation verdict over a partial ladder says nothing about the pairs it omits",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": false,
+      "key": "a_usable_verdict_may_not_be_retried",
+      "refuses": "re-running a slot that already produced a result is fishing for a different one",
+      "separation_state": null
+    },
+    {
+      "about_separation": false,
+      "key": "a_verdict_is_in_neither_declared_vocabulary",
+      "refuses": "a verdict outside both of classify_instability's vocabularies is covered by no retry rule. Distinct from the key above: that one says stop, this one says fix the classifier",
+      "separation_state": null
+    },
+    {
+      "about_separation": true,
+      "key": "adjacent_rungs_deliver_overlapping_effects",
+      "refuses": "a run at the lower rung may have delivered more than a run at the upper one, so the ladder is UNGRADED. It is re-calibrated, and the runs are NOT re-binned by measured effect (I4)",
+      "separation_state": "REFUSED"
+    },
+    {
+      "about_separation": true,
+      "key": "an_interval_is_not_ordered",
+      "refuses": "an interval whose lower bound exceeds its upper would read as disjoint from everything",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_unvalidated_interval_estimator_may_not_be_used",
+      "refuses": "an interval whose coverage is unverified is not evidence (O1)",
+      "separation_state": "INVALID"
+    }
+  ],
+  "regenerate_when": "MME moves. The rung targets are multiples of a MEASURED MME, so a change to the clean or instability corpus moves this artifact's content hash and `check-calibration` fails until it is regenerated. That coupling is deliberate: a rung target that outlived the MME it was derived from is a target in no units",
+  "registration": {
+    "content_sha256": "972310e7edc390e83932f59cb9344ac2bb0fe68a5da5eb66d89f511bc2f9a819",
+    "fixed_before": "any calibration sweep -- which is the whole of what was fixed in advance here, and it is less than `records.json`'s default sentence claims. The assignment rule, the retry limit, the overlap refusal and the state precedence all predate every sweep run, because no sweep run exists. The TARGETS do not: they are multiples of an MME measured by Story 10.4c from runs already taken, and they move when it moves (see `regenerate_when`). The nominal multiples 1x/3x/9x predate the measurement; the millisecond figures they resolve to do not",
+    "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+    "why_one_hash": "the magnitude axis and the rungs measured on it register together. A rung target means nothing without the axis its multiple is taken on, and the axis means nothing without the ladder it grades, so no consumer can pair one version of the axis with another version of the ladder. The separation rule joins them because it is the only thing that says whether the ladder those targets describe is gradeable at all"
+  },
+  "retries": {
+    "DECLARED_NOT_ENFORCED": "the LIMIT is declared here and is NOT honoured by run-instability-ladder.sh, which retries a slot without counting the retries. Its fail-fast after 3 CONSECUTIVE failed attempts is a different rule: it stops a broken pipeline, not a slot that keeps coming back ineffective. Enforcing this limit in the driver is part of the sweep, which is not run",
+    "exhaustion": "a rung exhausting its retries with every attempt ineffective is reported INEFFECTIVE AT THAT RUNG, and the floor is NOT ESTABLISHED at or below it",
+    "max_retries_per_slot": 2,
+    "never_retried": [
+      "TRUE POSITIVE",
+      "MISSED DETECTION",
+      "CORRECT NEGATIVE",
+      "FALSE POSITIVE"
+    ],
+    "retryable_verdicts": [
+      "INADMISSIBLE",
+      "CONFOUNDED",
+      "INEFFECTIVE INTERVENTION",
+      "UNREADABLE"
+    ],
+    "vocabularies_imported": "both lists are classify_instability's, imported rather than restated: the same two tuples decide what a resumed campaign re-runs, and a second copy is how a result becomes retryable",
+    "why": "a retry is permitted only for a FAILED ATTEMPT. MISSED DETECTION and FALSE POSITIVE are RESULTS -- the first is what a detection floor is made of -- and re-running either until it came out the other way is fishing"
+  },
+  "run_class": {
+    "barred_from": "the detection corpus, the clean corpus, the band fit and every published baseline. No calibration run contributes to a response curve, a floor or an MME",
+    "class": "calibration-run",
+    "corpus": "calibration",
+    "declared_in": "records.RUN_CLASSES, imported by every consumer"
+  },
+  "rungs": {
+    "go": {
+      "targets": [
+        {
+          "MME_ms": 0.001930112134476747,
+          "binding_term": "S",
+          "nominal_multiple": 1.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 1,
+          "target_mme_units": 1.0,
+          "target_ms": 0.001930112134476747
+        },
+        {
+          "MME_ms": 0.001930112134476747,
+          "binding_term": "S",
+          "nominal_multiple": 3.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 2,
+          "target_mme_units": 3.0,
+          "target_ms": 0.005790336403430241
+        },
+        {
+          "MME_ms": 0.001930112134476747,
+          "binding_term": "S",
+          "nominal_multiple": 9.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 3,
+          "target_mme_units": 9.0,
+          "target_ms": 0.017371009210290722
+        }
+      ]
+    },
+    "java": {
+      "detail": "java",
+      "refused": "a_regime_carries_fewer_than_two_runs",
+      "targets": null,
+      "why_no_ladder": "a ladder cannot be declared on an axis that does not exist. Whatever refused the MME refuses the rungs with it, and the refusal above is the one that fired"
+    },
+    "node": {
+      "detail": "node",
+      "refused": "a_regime_carries_fewer_than_two_runs",
+      "targets": null,
+      "why_no_ladder": "a ladder cannot be declared on an axis that does not exist. Whatever refused the MME refuses the rungs with it, and the refusal above is the one that fired"
+    },
+    "python": {
+      "targets": [
+        {
+          "MME_ms": 0.01752523807087747,
+          "binding_term": "S",
+          "nominal_multiple": 1.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 1,
+          "target_mme_units": 1.0,
+          "target_ms": 0.01752523807087747
+        },
+        {
+          "MME_ms": 0.01752523807087747,
+          "binding_term": "S",
+          "nominal_multiple": 3.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 2,
+          "target_mme_units": 3.0,
+          "target_ms": 0.05257571421263241
+        },
+        {
+          "MME_ms": 0.01752523807087747,
+          "binding_term": "S",
+          "nominal_multiple": 9.0,
+          "provisional": true,
+          "provisional_reason": "S(R) is the largest within-regime range of the published figure, and Story 10.4b returned NOT ESTABLISHED on whether the regime shift is a measurement artifact or a change in the service -- regime B was never reached in 24 attempts. Until that is settled S(R) may be measuring an artifact, so MME cannot be finalised.",
+          "rung": 3,
+          "target_mme_units": 9.0,
+          "target_ms": 0.15772714263789722
+        }
+      ]
+    }
+  },
+  "separation": {
+    "non_overlap_primitive": "`regime.separates`, called per adjacent pair. It is this repository's only numeric range non-overlap test and it already distinguishes a contained range from a merely overlapping one -- the distinction a set-disjointness test got wrong once, and reported two fully overlapping regimes as separated",
+    "overlap_refusal_key": "adjacent_rungs_deliver_overlapping_effects",
+    "refusal_states": {
+      "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
+      "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+      "an_interval_is_not_ordered": "INVALID",
+      "an_unvalidated_interval_estimator_may_not_be_used": "INVALID"
+    },
+    "rule": "adjacent rungs' delivered-effect intervals must be disjoint. If any adjacent pair overlaps the ladder is REFUSED AS UNGRADED and re-calibrated before any detection run",
+    "runs_are_not_re_binned": "if delivered effects still overlap during validation the ladder is reported as RUNGS NOT SEPARATED, the floor is NOT ESTABLISHED BY RUNG, and the response curve is published on measured effect as an EXPLORATORY result. The runs are not re-binned",
+    "state_precedence": [
+      "INVALID",
+      "REFUSED",
+      "UNDECIDABLE",
+      "ADMITTED"
+    ],
+    "today": {
+      "acceptance": "BLOCKED",
+      "admitted_is_unreachable": "the validated-estimator set is EMPTY, so no call can reach ADMITTED. The success path ships and is exercised against a stand-in registry, which is what makes it a path rather than a promise",
+      "never_admitted_by_default": "the absence of an estimator is undecided, not separated. Reading it as ADMITTED would publish a graded ladder on the strength of having no way to grade it",
+      "state": "UNDECIDABLE",
+      "why": "no validated interval estimator exists, so the ladder's delivered-effect intervals do not exist either and adjacent-rung separation cannot be evaluated. O1 requires a justified estimator with a coverage check -- a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95% -- before any claim rests on one. An interval whose coverage is unverified is not evidence"
+    },
+    "validated_interval_estimators": [],
+    "what_resolves_it": "O1. A justified estimator for the prospective segments, its block length derived from the measured decorrelation of that runtime's own controls, AND a coverage check: a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95%. No estimator is adopted whose dependence assumptions have not been validated"
+  },
+  "story": "Story 10.4d -- calibration sweep and rung separation evidence (I4, P1), spec-calibration-records",
+  "the_sweep_is_not_run": "nothing in this artifact was measured by a calibration sweep. What is registered here is what a sweep would be graded by",
+  "what_is_not_claimed": [
+    "no rung is separated. Separation is UNDECIDABLE for every ladder, because no validated interval estimator exists",
+    "no detection floor has a value, by rung or otherwise",
+    "no response curve is published",
+    "no calibration run exists. `calibration-run` is a declared class with no member on disk, and the class routes to a corpus barred from the clean arm, the band fit and every published baseline",
+    "no rung target is final. Every one carries MME's provisional reason verbatim, and MME cannot be finalised while Story 10.4b's regime question is NOT ESTABLISHED",
+    "the retry LIMIT is not enforced by the ladder driver, only declared"
+  ]
+}

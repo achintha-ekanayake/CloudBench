@@ -1,0 +1,991 @@
+#!/usr/bin/env python3
+"""Story 10.4d: the detection ladder's rungs, declared on the MME axis.
+
+THE SWEEP IS NOT RUN. Nothing here starts a cluster, measures a rung or
+publishes a floor. What ships is the set of DECLARATIONS a calibration sweep
+would be graded by, implemented as called functions and graded on a checkout
+with no cluster:
+
+  * the magnitude axis, in units of the runtime's minimum meaningful effect
+    (`witness.magnitude_in_mme_units`, called from here and not restated);
+  * the three rung targets, at nominally 1x, 3x and 9x MME;
+  * assignment by CALIBRATED NOMINAL TARGET, with assignment by measured
+    effect refused rather than merely discouraged;
+  * the retry limit and which verdicts a retry is permitted for;
+  * adjacent-rung separation, and the state a rung pair is in when no
+    validated interval estimator exists.
+
+WHY THE MAGNITUDE AXIS NEEDED A FUNCTION AT ALL
+-----------------------------------------------
+Before this story a rung's magnitude existed only as an offered-req/s literal
+in shell -- `run-instability-ladder.sh`'s `A_MAGNITUDES="20 40 80"` and
+`B_MAGNITUDES="8 16 32"`. Offered req/s is an ACTUATOR SETTING, not a
+delivered effect, and the 10.4b evidence shows the two are not monotonically
+related: A40-r1 delivered 2.384x what A20-r2 did at half the nominal setting
+up the ladder, so the rungs inverted in the quantity actually reaching the
+detector. A ladder graded on the actuator is ungraded.
+
+WHAT STATE A RUNG PAIR IS IN TODAY
+----------------------------------
+`UNDECIDABLE`, and acceptance is BLOCKED. Separation is a statement about two
+INTERVALS, and the repository has no validated interval estimator: the
+proposal's moving-block bootstrap was degenerate on the historical segments
+(the block exceeded the 15-sample during segment, so only the pre segment
+varied) and every interval resting on it is withdrawn. O1 requires a
+justified estimator WITH a coverage check before any claim rests on one, so
+`VALIDATED_INTERVAL_ESTIMATORS` is empty and `ADMITTED` is unreachable. An
+absent estimator reads as undecided, never as a separated rung -- which is
+the whole point of carrying the state rather than a boolean.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import classify_instability  # noqa: E402
+import records  # noqa: E402
+import regime  # noqa: E402
+import validation_plan  # noqa: E402
+import witness  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ARTIFACT = os.path.join(HERE, "rungs.json")
+DOCUMENT = os.path.join(HERE, "RUNGS.md")
+
+
+class Refusal(Exception):
+    """Raised rather than returning a rung that is not graded."""
+
+    def __init__(self, key, detail=""):
+        super().__init__("%s: %s" % (key, detail) if detail else key)
+        self.key = key
+        self.detail = detail
+
+
+REFUSAL_KEYS = (
+    "a_rung_may_not_be_assigned_by_its_measured_effect",
+    "a_rung_target_is_not_a_declared_nominal_multiple",
+    "a_rung_slot_has_exhausted_its_retries",
+    "a_separation_state_is_not_in_the_declared_precedence",
+    "a_separation_verdict_needs_one_interval_per_rung",
+    "a_usable_verdict_may_not_be_retried",
+    "a_verdict_is_in_neither_declared_vocabulary",
+    "adjacent_rungs_deliver_overlapping_effects",
+    "an_interval_is_not_ordered",
+    "an_unvalidated_interval_estimator_may_not_be_used",
+)
+
+# What each declared refusal refuses, in one clause. This exists because the
+# enforcement surface the story is ABOUT -- the adjacent-overlap refusal --
+# appeared twice in rungs.json and not once in RUNGS.md: a reader of the
+# document could not see that the ladder is refused when rungs overlap, which
+# is the only thing I4 asks for. `build` renders this table, and the guard
+# below means a key added without a gloss fails at import rather than
+# shipping a blank row.
+REFUSAL_GLOSSES = {
+    "a_rung_may_not_be_assigned_by_its_measured_effect":
+        "a rung is assigned by its calibrated nominal target. Re-binning by "
+        "the delivered effect converts a non-monotone response into a "
+        "monotone one by moving the bins",
+    "a_rung_target_is_not_a_declared_nominal_multiple":
+        "a rung outside the declared ladder is not a rung of this ladder",
+    "a_rung_slot_has_exhausted_its_retries":
+        "a slot gets at most the declared number of retries. An unbounded "
+        "retry is sampling until the answer is convenient",
+    "a_separation_state_is_not_in_the_declared_precedence":
+        "an acceptance verdict follows from a declared state only. An "
+        "undeclared state is neither a pass nor a refusal",
+    "a_separation_verdict_needs_one_interval_per_rung":
+        "a separation verdict over a partial ladder says nothing about the "
+        "pairs it omits",
+    "a_usable_verdict_may_not_be_retried":
+        "re-running a slot that already produced a result is fishing for a "
+        "different one",
+    "a_verdict_is_in_neither_declared_vocabulary":
+        "a verdict outside both of classify_instability's vocabularies is "
+        "covered by no retry rule. Distinct from the key above: that one "
+        "says stop, this one says fix the classifier",
+    "adjacent_rungs_deliver_overlapping_effects":
+        "a run at the lower rung may have delivered more than a run at the "
+        "upper one, so the ladder is UNGRADED. It is re-calibrated, and the "
+        "runs are NOT re-binned by measured effect (I4)",
+    "an_interval_is_not_ordered":
+        "an interval whose lower bound exceeds its upper would read as "
+        "disjoint from everything",
+    "an_unvalidated_interval_estimator_may_not_be_used":
+        "an interval whose coverage is unverified is not evidence (O1)",
+}
+
+if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
+    raise AssertionError(
+        "every declared refusal key needs a gloss for RUNGS.md: %s"
+        % sorted(set(REFUSAL_KEYS) ^ set(REFUSAL_GLOSSES)))
+
+
+# --- the declarations ------------------------------------------------------
+
+# Three rungs, spanning an order of magnitude with one rung near the
+# threshold. NOMINAL: these are multiples of the runtime's own MME, so the
+# ladder is the same ladder for every runtime on the axis the detector sees,
+# and a different actuator setting on every runtime.
+NOMINAL_MULTIPLES = (1.0, 3.0, 9.0)
+
+# The frozen plan sizes the ladder by a COUNT (`LADDER_MAGNITUDES = 3`), and a
+# count agrees with any three numbers at all. Checked on import so the values
+# here and the arm the plan sized cannot describe different ladders: a fourth
+# multiple added here without the plan's count moving would size an arm for
+# three rungs and declare four.
+if len(NOMINAL_MULTIPLES) != validation_plan.LADDER_MAGNITUDES:
+    raise AssertionError(
+        "rungs declares %d nominal multiple(s) and the frozen plan sizes the "
+        "ladder at %d magnitude(s); they must be the same ladder"
+        % (len(NOMINAL_MULTIPLES), validation_plan.LADDER_MAGNITUDES))
+
+# Pre-declared by the proposal (P1). DECLARED HERE AND NOT YET ENFORCED BY
+# THE DRIVER: `run-instability-ladder.sh` retries a slot without counting the
+# retries, bounded only by the fail-fast after 3 CONSECUTIVE failed attempts,
+# which is a different rule -- it stops a broken pipeline, not a slot that
+# keeps coming back ineffective. Honouring this limit in the driver is part
+# of the sweep, which is not run. Saying "declared" here and "implemented" in
+# a document would be the overstatement this story exists to correct.
+MAX_RETRIES_PER_SLOT = 2
+
+# A retry is permitted only for a FAILED ATTEMPT, never for a scientific
+# result. Imported from classify_instability rather than restated: the same
+# two tuples decide what a resumed campaign re-runs, and a second copy here
+# is how a MISSED DETECTION -- which IS the floor -- gets re-run until it
+# comes out the other way.
+RETRYABLE_VERDICTS = classify_instability.RETRY_VERDICTS
+USABLE_VERDICTS = classify_instability.USABLE_VERDICTS
+
+# Interval estimators whose dependence assumptions have been validated AND
+# whose nominal coverage has been checked against a known injected shift.
+# EMPTY, and emptiable only by O1. The moving-block bootstrap at L = 2W is
+# deliberately NOT in here: on the historical segments it was degenerate.
+VALIDATED_INTERVAL_ESTIMATORS = ()
+
+# The house vocabulary, in the same precedence order `profiles/criteria.py`
+# declares. Stated here rather than imported across components -- `calibration`
+# does not otherwise depend on `profiles`, and a runtime import would make the
+# calibration gate fail on a defect in a load-profile tool. The two copies are
+# held together by a case in `test_rungs.py` that reads criteria.py's own
+# tuple, so they cannot drift silently.
+STATE_PRECEDENCE = ("INVALID", "REFUSED", "UNDECIDABLE", "ADMITTED")
+
+# Which state each refusal key puts a separation question in. INVALID is "not
+# a well-formed question"; REFUSED is "asked, answered, and the answer is that
+# the ladder is ungraded".
+REFUSAL_STATES = {
+    "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
+    "an_interval_is_not_ordered": "INVALID",
+    "an_unvalidated_interval_estimator_may_not_be_used": "INVALID",
+    "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+}
+
+
+# --- the axis, and the targets on it ---------------------------------------
+
+
+def delivered_magnitude(shift, runtime, measured=None):
+    """A delivered effect on the magnitude axis.
+
+    A one-line passthrough ON PURPOSE: the axis has exactly one
+    implementation, in `witness`, beside the two terms it divides. This
+    module calls it and defines no arithmetic of its own, so a change to MME
+    cannot be honoured in one place and missed in the other.
+    """
+    return witness.magnitude_in_mme_units(shift, runtime, measured)
+
+
+def rung_targets(runtime, measured=None):
+    """This runtime's three rung targets, in MME units and in milliseconds.
+
+    Each target carries MME's `provisional` and `provisional_reason`
+    VERBATIM. A rung is published as provisional for the same reason MME is,
+    and dropping the reason would publish a figure that looks settled.
+    """
+    m = measured if measured is not None else witness.mme(runtime)
+    out = []
+    for i, mult in enumerate(NOMINAL_MULTIPLES, start=1):
+        target_ms = mult * m["MME"]
+        # `target_mme_units` is the axis READ BACK, through the same function
+        # a delivered effect goes through -- not a copy of `mult`. It is
+        # therefore the axis's own arithmetic and can differ from the nominal
+        # multiple in the last place: at MME=0.1 the 3x rung reads back
+        # 3.0000000000000004, because `3*0.1/0.1` is not exactly 3 in binary
+        # floating point. NOTHING COMPARES THE TWO, and an earlier comment
+        # here claimed a mismatch "must surface" -- it did not and would not,
+        # since the only mismatch reachable from this code is that rounding,
+        # and refusing on it would refuse a correct target. The claim is
+        # withdrawn rather than implemented: a real disagreement between the
+        # axis and the targets is a defect in `magnitude_in_mme_units`, which
+        # `test_rungs.py` grades directly against hand-computed values.
+        axis = delivered_magnitude(target_ms, runtime, m)
+        out.append({
+            "rung": i,
+            "nominal_multiple": mult,
+            # The axis read back, not a copy of `nominal_multiple`: see the
+            # comment above for why the two can differ in the last place.
+            "target_mme_units": axis["magnitude_mme_units"],
+            "target_ms": target_ms,
+            "MME_ms": m["MME"],
+            "binding_term": m["binding_term"],
+            "provisional": m["provisional"],
+            "provisional_reason": m["provisional_reason"],
+        })
+    return out
+
+
+def assign_rung(nominal_multiple=None, measured_effect=None):
+    """Which rung a run belongs to, from its CALIBRATED NOMINAL TARGET.
+
+    `measured_effect` exists only to be refused. Re-binning runs by the
+    effect they turned out to deliver is retrospective selection: it is how a
+    non-monotone response gets rescued into a monotone one after the fact,
+    and the proposal refuses it in terms. Taking the argument and refusing it
+    makes the mistake unrepresentable rather than merely documented -- a
+    caller that has a measured effect and wants a rung gets a refusal naming
+    what it did, instead of an answer.
+    """
+    if measured_effect is not None:
+        raise Refusal(
+            "a_rung_may_not_be_assigned_by_its_measured_effect",
+            "a rung is assigned by its calibrated nominal target, fixed "
+            "before any detection run. Re-binning by the delivered effect "
+            "(%r MME units here) is post hoc selection: it converts a "
+            "non-monotone response into a monotone one by moving the bins"
+            % (measured_effect,))
+    if nominal_multiple is None or nominal_multiple not in NOMINAL_MULTIPLES:
+        raise Refusal(
+            "a_rung_target_is_not_a_declared_nominal_multiple",
+            "%r is not one of the declared nominal multiples %s. A rung "
+            "outside the ladder is not a rung of this ladder"
+            % (nominal_multiple, list(NOMINAL_MULTIPLES)))
+    return NOMINAL_MULTIPLES.index(nominal_multiple) + 1
+
+
+# --- retries ---------------------------------------------------------------
+
+
+def may_retry(verdict, attempts_so_far):
+    """Whether a slot may be retried, and refusing both ways it must not be.
+
+    `attempts_so_far` counts attempts ALREADY MADE, so the first attempt
+    passes 1 and the limit permits two more.
+    """
+    if verdict in USABLE_VERDICTS:
+        raise Refusal(
+            "a_usable_verdict_may_not_be_retried",
+            "%r is a scientific RESULT, not a failed attempt. Re-running it "
+            "until it comes out the other way is fishing -- and MISSED "
+            "DETECTION in particular is what a detection floor is made of"
+            % verdict)
+    if verdict not in RETRYABLE_VERDICTS:
+        # Its OWN key. This branch shared
+        # `a_usable_verdict_may_not_be_retried` until the two conditions were
+        # found indistinguishable to a caller matching on `exc.key`: "running
+        # this again is fishing" and "this verdict is in neither vocabulary"
+        # call for opposite responses -- accept the result, or fix the
+        # classifier.
+        raise Refusal(
+            "a_verdict_is_in_neither_declared_vocabulary",
+            "%r is neither a declared result (%s) nor a declared failed "
+            "attempt (%s), so no retry rule covers it. The two vocabularies "
+            "are classify_instability's and are not extended here"
+            % (verdict, ", ".join(USABLE_VERDICTS),
+               ", ".join(RETRYABLE_VERDICTS)))
+    if attempts_so_far > MAX_RETRIES_PER_SLOT:
+        raise Refusal(
+            "a_rung_slot_has_exhausted_its_retries",
+            "%d attempt(s) already made at this slot against a pre-declared "
+            "limit of %d retries. A rung exhausting its retries with every "
+            "attempt ineffective is reported INEFFECTIVE AT THAT RUNG, and "
+            "the floor is NOT ESTABLISHED at or below it"
+            % (attempts_so_far, MAX_RETRIES_PER_SLOT))
+    return True
+
+
+# --- separation ------------------------------------------------------------
+
+
+def check_intervals_are_ordered(intervals):
+    """Refuse an interval whose lower bound exceeds its upper.
+
+    Split out of `adjacent_overlaps` so `rung_separation` can run it BEFORE
+    the estimator branch. It used to run only inside the overlap arithmetic,
+    which the no-estimator path never reaches -- so an unordered interval
+    came back `UNDECIDABLE` while `REFUSAL_STATES` maps its key to `INVALID`
+    and the artifact publishes `INVALID > REFUSED > UNDECIDABLE > ADMITTED`.
+    With no validated estimator in the repository the no-estimator path is
+    the ONLY reachable one, so that was the only path the precedence had to
+    hold on, and it was the one it did not hold on.
+    """
+    for i, iv in enumerate(intervals, start=1):
+        lo, hi = iv
+        if not lo <= hi:
+            raise Refusal(
+                "an_interval_is_not_ordered",
+                "rung %d carries the interval [%r, %r], whose lower bound "
+                "exceeds its upper. An unordered interval would read as "
+                "disjoint from everything" % (i, lo, hi))
+
+
+def adjacent_overlaps(intervals):
+    """Which adjacent rung pairs fail to separate, and why.
+
+    The non-overlap test is `regime.separates`, CALLED rather than
+    reimplemented: it is this repository's only numeric range non-overlap
+    primitive, and it already distinguishes `contained` from merely
+    `overlapping` -- the distinction a set-disjointness test got wrong once
+    and reported two fully overlapping regimes as separated. Each adjacent
+    pair is handed to it as the two groups it compares.
+    """
+    check_intervals_are_ordered(intervals)
+    out = []
+    for i in range(len(intervals) - 1):
+        lo_a, hi_a = intervals[i]
+        lo_b, hi_b = intervals[i + 1]
+        verdict = regime.separates(
+            {regime.REGIME_A: [lo_a, hi_a], regime.REGIME_B: [lo_b, hi_b]},
+            "delivered effect, MME units")
+        out.append({
+            "lower_rung": i + 1,
+            "upper_rung": i + 2,
+            "lower_interval": [lo_a, hi_a],
+            "upper_interval": [lo_b, hi_b],
+            "separates": verdict["separates"],
+            "why": verdict["why"],
+        })
+    return out
+
+
+def rung_separation(intervals, estimator=None):
+    """Whether this ladder's rungs are separated in delivered effect.
+
+    `intervals` are per-rung delivered-effect intervals on the magnitude
+    axis, in rung order. `estimator` names the interval estimator they came
+    from and MUST be a member of `VALIDATED_INTERVAL_ESTIMATORS`.
+
+    Returns a verdict for `UNDECIDABLE` and `ADMITTED`; RAISES for the two
+    definitive states, because an unanswerable question and an ungraded
+    ladder are not results a caller should be able to ignore by reading a
+    field. `separation_state` is the same decision with the refusals mapped
+    back onto the precedence order, for a caller that wants all four.
+
+    `estimator=None` -- no estimator available -- is UNDECIDABLE and blocks
+    acceptance. It is NOT `ADMITTED` by default and it is not an error
+    either: the rungs may well be separated, and nothing can currently say.
+    """
+    if len(intervals) != len(NOMINAL_MULTIPLES):
+        raise Refusal(
+            "a_separation_verdict_needs_one_interval_per_rung",
+            "%d interval(s) for a %d-rung ladder. A separation verdict over "
+            "a partial ladder says nothing about the pairs it omits"
+            % (len(intervals), len(NOMINAL_MULTIPLES)))
+    # BEFORE the estimator branch, deliberately. An unordered interval is
+    # INVALID and the artifact publishes INVALID > REFUSED > UNDECIDABLE >
+    # ADMITTED; this check used to run only inside `adjacent_overlaps`, which
+    # the `estimator is None` path returns before reaching, so
+    # `rung_separation([(5.0, 1.0), ...])` answered UNDECIDABLE. With no
+    # validated estimator in the repository that path is the ONLY reachable
+    # one, so the declared precedence held on no reachable path at all.
+    check_intervals_are_ordered(intervals)
+    if estimator is None:
+        return {
+            "state": "UNDECIDABLE",
+            "acceptance_blocked": True,
+            "estimator": None,
+            "pairs": [],
+            "why":
+                "no validated interval estimator exists, so the ladder's "
+                "delivered-effect intervals do not exist either and "
+                "adjacent-rung separation cannot be evaluated. O1 requires a "
+                "justified estimator with a coverage check -- a simulation on "
+                "control data with a known injected shift, confirming the "
+                "nominal 95% interval covers at about 95% -- before any claim "
+                "rests on one. An interval whose coverage is unverified is "
+                "not evidence",
+            "never_admitted_by_default":
+                "the absence of an estimator is undecided, not separated. "
+                "Reading it as ADMITTED would publish a graded ladder on the "
+                "strength of having no way to grade it",
+        }
+    # Ordered before the arithmetic: an unvalidated estimator must refuse
+    # BEFORE any interval is read, or a reader sees a separation verdict and
+    # infers the estimator behind it was acceptable.
+    if estimator not in VALIDATED_INTERVAL_ESTIMATORS:
+        raise Refusal(
+            "an_unvalidated_interval_estimator_may_not_be_used",
+            "%r is not a validated interval estimator. The validated set is "
+            "%s -- empty, because O1 is unresolved: the proposal's "
+            "moving-block bootstrap at L = 2W was degenerate on the "
+            "historical segments and every interval resting on it is "
+            "withdrawn" % (estimator, list(VALIDATED_INTERVAL_ESTIMATORS)))
+    pairs = adjacent_overlaps(intervals)
+    bad = [p for p in pairs if not p["separates"]]
+    if bad:
+        raise Refusal(
+            "adjacent_rungs_deliver_overlapping_effects",
+            "rung pair(s) %s deliver overlapping effects, so the ladder is "
+            "UNGRADED: a run at the lower rung may have delivered more than "
+            "a run at the upper one. The ladder is re-calibrated before any "
+            "detection run; the runs are NOT re-binned by measured effect"
+            % ", ".join("%d/%d (%s)" % (p["lower_rung"], p["upper_rung"],
+                                        p["why"]) for p in bad))
+    return {
+        "state": "ADMITTED",
+        "acceptance_blocked": False,
+        "estimator": estimator,
+        "pairs": pairs,
+        "why": "every adjacent rung pair's delivered-effect intervals are "
+               "disjoint under a validated estimator",
+    }
+
+
+def separation_state(intervals, estimator=None):
+    """`rung_separation` with its refusals mapped onto the precedence order.
+
+    One decision, two surfaces -- the refusal path is `rung_separation`'s, so
+    there is no second implementation of the overlap test to drift.
+    """
+    try:
+        return rung_separation(intervals, estimator)
+    except Refusal as exc:
+        state = REFUSAL_STATES.get(exc.key)
+        if state is None:
+            raise
+        return {"state": state, "acceptance_blocked": True,
+                "estimator": estimator, "pairs": [],
+                "refusal_key": exc.key, "why": exc.detail}
+
+
+def acceptance(separation):
+    """Whether the ladder may be accepted, given a separation verdict.
+
+    ADMITTED is the only state that does not block. UNDECIDABLE blocks: a
+    floor read off rungs that cannot be shown to be separated is a floor
+    attributed to a magnitude that may not have been the magnitude.
+    """
+    state = separation["state"]
+    if state not in STATE_PRECEDENCE:
+        # Its OWN key. This raised
+        # `a_separation_verdict_needs_one_interval_per_rung` -- a key about
+        # the SHAPE of the question -- with a detail about the precedence
+        # order, which describes neither the condition nor the remedy.
+        raise Refusal(
+            "a_separation_state_is_not_in_the_declared_precedence",
+            "state %r is not in the declared precedence order %s, so no "
+            "acceptance verdict follows from it: an undeclared state is "
+            "neither a pass nor a refusal and must not default to either"
+            % (state, list(STATE_PRECEDENCE)))
+    blocked = state != "ADMITTED"
+    return {
+        "state": state,
+        "acceptance": "BLOCKED" if blocked else "NOT BLOCKED",
+        "why": ("the ladder is not graded, so no floor may be read off it"
+                if blocked else
+                "the rungs are separated under a validated estimator"),
+    }
+
+
+# --- the registered artifact -----------------------------------------------
+
+
+def magnitude_axis():
+    return {
+        "statistic":
+            "|HL shift| divided by the runtime's MME, where the HL shift is "
+            "the median of all pairwise during-minus-pre differences",
+        "implemented_as":
+            "`witness.magnitude_in_mme_units`, CALLED from "
+            "`rungs.delivered_magnitude` and restated nowhere",
+        "unsigned":
+            "the axis is a distance from an undisturbed run, and P3's "
+            "verified-disturbance condition is |HL| >= MME, so a fall of one "
+            "MME and a rise of one MME are one magnitude. The SIGNED ratio is "
+            "published beside it, because an absolute value alone would make "
+            "warm-up and saturation the same observation",
+        "reads_no_threshold":
+            "nothing on this axis reads a gate threshold or a gate verdict, "
+            "so the axis a gate is graded on cannot be circular with the gate",
+        "what_it_replaces":
+            "offered req/s. run-instability-ladder.sh's A_MAGNITUDES and "
+            "B_MAGNITUDES are ACTUATOR SETTINGS, and the 10.4b evidence shows "
+            "they are not monotone in delivered effect: A40-r1 delivered "
+            "2.384x what A20-r2 did, so the rungs inverted in the quantity "
+            "reaching the detector. A ladder graded on the actuator is "
+            "ungraded",
+        "every_magnitude_is_provisional":
+            "MME is provisional for Story 10.4b's NOT ESTABLISHED, and the "
+            "reason travels with every figure on this axis verbatim",
+    }
+
+
+def declared_rungs():
+    """The three targets per runtime, or the refusal that stands in for them.
+
+    A runtime whose MME cannot be measured gets its refusal KEY recorded
+    rather than a target of zero or an omitted row: java and node have no
+    second clean run in any one regime, so S(R) and therefore MME do not
+    exist for them, and a ladder cannot be declared on an axis that does not
+    exist.
+    """
+    out = {}
+    for runtime in validation_plan.RUNTIMES:
+        try:
+            out[runtime] = {"targets": rung_targets(runtime)}
+        except (witness.Refusal, records.Refusal) as exc:
+            # The REFUSAL'S OWN detail, not a stock sentence. A hardcoded
+            # explanation about "no second admissible clean run" shipped here
+            # first, and it was published under whatever `exc.key` turned out
+            # to be -- so any other refusal would have been registered in this
+            # artifact under an explanation that was not its own.
+            out[runtime] = {
+                "targets": None,
+                "refused": exc.key,
+                "detail": exc.detail,
+                "why_no_ladder":
+                    "a ladder cannot be declared on an axis that does not "
+                    "exist. Whatever refused the MME refuses the rungs with "
+                    "it, and the refusal above is the one that fired",
+            }
+    return out
+
+
+def assignment_rule():
+    return {
+        "rule": "a rung is assigned by its CALIBRATED NOMINAL TARGET, fixed "
+                "before any detection run",
+        "nominal_multiples": list(NOMINAL_MULTIPLES),
+        "why_three": "three rungs span an order of magnitude with one rung "
+                     "near the threshold, and a ladder's monotone structure "
+                     "corroborates across rungs in a way repeats at a single "
+                     "magnitude cannot",
+        "measured_effect_is_recorded_never_assigned_on":
+            "every detection run's measured delivered effect is recorded on "
+            "the axis and published in the response curve. It does not decide "
+            "which rung the run belongs to. Re-binning by measured effect "
+            "converts a non-monotone response into a monotone one by moving "
+            "the bins, which is retrospective selection",
+        "enforced_by":
+            "`assign_rung` refuses a measured effect outright, raising "
+            "`a_rung_may_not_be_assigned_by_its_measured_effect`, so the "
+            "mistake is unrepresentable rather than merely documented",
+        "an_undeclared_multiple_is_refused":
+            "`a_rung_target_is_not_a_declared_nominal_multiple`. A rung "
+            "outside the declared ladder is not a rung of this ladder",
+    }
+
+
+def retry_rule():
+    return {
+        "max_retries_per_slot": MAX_RETRIES_PER_SLOT,
+        "retryable_verdicts": list(RETRYABLE_VERDICTS),
+        "never_retried": list(USABLE_VERDICTS),
+        "why": "a retry is permitted only for a FAILED ATTEMPT. MISSED "
+               "DETECTION and FALSE POSITIVE are RESULTS -- the first is what "
+               "a detection floor is made of -- and re-running either until it "
+               "came out the other way is fishing",
+        "vocabularies_imported":
+            "both lists are classify_instability's, imported rather than "
+            "restated: the same two tuples decide what a resumed campaign "
+            "re-runs, and a second copy is how a result becomes retryable",
+        "exhaustion":
+            "a rung exhausting its retries with every attempt ineffective is "
+            "reported INEFFECTIVE AT THAT RUNG, and the floor is NOT "
+            "ESTABLISHED at or below it",
+        "DECLARED_NOT_ENFORCED":
+            "the LIMIT is declared here and is NOT honoured by "
+            "run-instability-ladder.sh, which retries a slot without counting "
+            "the retries. Its fail-fast after 3 CONSECUTIVE failed attempts is "
+            "a different rule: it stops a broken pipeline, not a slot that "
+            "keeps coming back ineffective. Enforcing this limit in the driver "
+            "is part of the sweep, which is not run",
+    }
+
+
+def separation_rule():
+    undecided = rung_separation([(0.0, 0.0)] * len(NOMINAL_MULTIPLES))
+    return {
+        "rule": "adjacent rungs' delivered-effect intervals must be disjoint. "
+                "If any adjacent pair overlaps the ladder is REFUSED AS "
+                "UNGRADED and re-calibrated before any detection run",
+        "non_overlap_primitive":
+            "`regime.separates`, called per adjacent pair. It is this "
+            "repository's only numeric range non-overlap test and it already "
+            "distinguishes a contained range from a merely overlapping one -- "
+            "the distinction a set-disjointness test got wrong once, and "
+            "reported two fully overlapping regimes as separated",
+        "overlap_refusal_key": "adjacent_rungs_deliver_overlapping_effects",
+        "runs_are_not_re_binned":
+            "if delivered effects still overlap during validation the ladder "
+            "is reported as RUNGS NOT SEPARATED, the floor is NOT ESTABLISHED "
+            "BY RUNG, and the response curve is published on measured effect "
+            "as an EXPLORATORY result. The runs are not re-binned",
+        "state_precedence": list(STATE_PRECEDENCE),
+        "refusal_states": dict(REFUSAL_STATES),
+        "validated_interval_estimators": list(VALIDATED_INTERVAL_ESTIMATORS),
+        "today": {
+            "state": undecided["state"],
+            "acceptance": acceptance(undecided)["acceptance"],
+            "why": undecided["why"],
+            "never_admitted_by_default":
+                undecided["never_admitted_by_default"],
+            "admitted_is_unreachable":
+                "the validated-estimator set is EMPTY, so no call can reach "
+                "ADMITTED. The success path ships and is exercised against a "
+                "stand-in registry, which is what makes it a path rather than "
+                "a promise",
+        },
+        "what_resolves_it":
+            "O1. A justified estimator for the prospective segments, its block "
+            "length derived from the measured decorrelation of that runtime's "
+            "own controls, AND a coverage check: a simulation on control data "
+            "with a known injected shift, confirming the nominal 95% interval "
+            "covers at about 95%. No estimator is adopted whose dependence "
+            "assumptions have not been validated",
+    }
+
+
+def ac_4_status():
+    """AC-4's status, reported rather than inferred from a green gate.
+
+    The acceptance criterion is the sprint change proposal's: *a calibration
+    sweep publishes rung-separation evidence per runtime and per intervention
+    type, and the ladder is refused if rungs overlap (I4)*. Half of that
+    ships here. The half that needs a cluster does not, and a green
+    `make verify` is not evidence of it.
+    """
+    return {
+        "criterion":
+            "a calibration sweep publishes rung-separation evidence per "
+            "runtime and per intervention type, and the ladder is refused if "
+            "rungs overlap (I4)",
+        "status": "UNMET",
+        "what_shipped":
+            "the declarations and their enforcement: the magnitude axis as a "
+            "called function, the three rung targets carrying MME's "
+            "provisionality, assignment by calibrated nominal target with "
+            "assignment by measured effect refused, the retry vocabulary, and "
+            "the adjacent-overlap refusal with its UNDECIDABLE state. All of "
+            "it graded on a checkout with no cluster",
+        "what_did_not":
+            "the sweep itself. No calibration run exists, no actuator setting "
+            "has been calibrated to any rung target, no delivered-effect "
+            "interval has been measured, no response curve has been published "
+            "and no detection floor has a value",
+        "prerequisites_of_the_sweep": [
+            "O1 -- a justified interval estimator with a verified coverage "
+            "check. Rung separation is a statement about intervals, and "
+            "without one the verdict is UNDECIDABLE whatever the sweep "
+            "measures. This is the named prerequisite: the sweep can be run "
+            "without it and cannot be GRADED without it",
+            "the deferral itself -- live runs are deferred by user decision "
+            "2026-12-26 (ledger entry 142) until measurement trustworthiness "
+            "is established, via Phase 2b or another justified investigation",
+            "I2 -- the between-run regime shift. A ladder run across an "
+            "unidentified regime change cannot be interpreted: a rung's "
+            "delivered effect and the regime shift are confounded. It is also "
+            "what makes MME provisional, and every rung target inherits that",
+            "I3 -- ratification of the statistical design (MME estimator, "
+            "segment lengths, block length, equivalence rule, retry limits, "
+            "rung assignment). Fixing these after seeing results is the "
+            "retrofit the design exists to refuse",
+            "O2 -- the 6-minute protocol against the 4-minute admissibility "
+            "requirement. P2's 130 s injection needs about 6 m of recording, "
+            "and all 58 clean runs, all 32 counted instability runs and both "
+            "frozen thresholds were established at 4 m -- where 58 counts the "
+            "two COMPLETED clean arms (29 go + 29 python) and is NOT the 60 "
+            "that validation-plan.json's `superseded_registrations` counts "
+            "for the same corpus, which is all four runtimes and therefore "
+            "includes the node and java arms that stopped at their first "
+            "joint-gate failure. Two populations, one corpus, stated here "
+            "because the two numbers sit in the same artifact pair",
+        ],
+        "this_story_does_not_close_10_4d":
+            "AC-4 is unmet, so Story 10.4d stays open. A green `make verify` "
+            "says the declarations are consistent and enforced; it says "
+            "nothing about a sweep that was never run",
+    }
+
+
+def what_is_not_claimed():
+    return [
+        "no rung is separated. Separation is UNDECIDABLE for every ladder, "
+        "because no validated interval estimator exists",
+        "no detection floor has a value, by rung or otherwise",
+        "no response curve is published",
+        "no calibration run exists. `calibration-run` is a declared class "
+        "with no member on disk, and the class routes to a corpus barred from "
+        "the clean arm, the band fit and every published baseline",
+        "no rung target is final. Every one carries MME's provisional reason "
+        "verbatim, and MME cannot be finalised while Story 10.4b's regime "
+        "question is NOT ESTABLISHED",
+        "the retry LIMIT is not enforced by the ladder driver, only declared",
+    ]
+
+
+def refusal_table():
+    """Every declared refusal, its gloss, and the state it puts a separation
+    question in. Rendered into RUNGS.md: a refusal that exists only in the
+    JSON is an enforcement surface a reader of the document cannot see."""
+    return [
+        {"key": key,
+         "refuses": REFUSAL_GLOSSES[key],
+         "separation_state": REFUSAL_STATES.get(key),
+         "about_separation": key in REFUSAL_STATES}
+        for key in REFUSAL_KEYS
+    ]
+
+
+def build():
+    return {
+        "story": "Story 10.4d -- calibration sweep and rung separation "
+                 "evidence (I4, P1), spec-calibration-records",
+        "the_sweep_is_not_run":
+            "nothing in this artifact was measured by a calibration sweep. "
+            "What is registered here is what a sweep would be graded by",
+        "magnitude_axis": magnitude_axis(),
+        "rungs": declared_rungs(),
+        "assignment": assignment_rule(),
+        "retries": retry_rule(),
+        "separation": separation_rule(),
+        "run_class": {
+            "class": "calibration-run",
+            "corpus": records.CORPUS_CALIBRATION,
+            "declared_in": "records.RUN_CLASSES, imported by every consumer",
+            "barred_from":
+                "the detection corpus, the clean corpus, the band fit and "
+                "every published baseline. No calibration run contributes to "
+                "a response curve, a floor or an MME",
+        },
+        "refusals": refusal_table(),
+        "ac_4": ac_4_status(),
+        "what_is_not_claimed": what_is_not_claimed(),
+        "regenerate_when":
+            "MME moves. The rung targets are multiples of a MEASURED MME, so "
+            "a change to the clean or instability corpus moves this artifact's "
+            "content hash and `check-calibration` fails until it is "
+            "regenerated. That coupling is deliberate: a rung target that "
+            "outlived the MME it was derived from is a target in no units",
+    }
+
+
+def render(reg):
+    out = []
+    w = out.append
+    w("# The detection ladder's rungs, on the MME axis\n")
+    w("*Generated by `rungs.py --write`. Do not edit: `check-calibration` "
+      "regenerates it and compares.*\n")
+    w("Content hash `%s`.\n" % reg["registration"]["content_sha256"])
+    w("**%s.**\n" % records.sentence(reg["the_sweep_is_not_run"]))
+
+    ac = reg["ac_4"]
+    w("## AC-4: %s\n" % ac["status"])
+    w("*Criterion:* %s.\n" % records.sentence(ac["criterion"]))
+    w("*What shipped:* %s.\n" % records.sentence(ac["what_shipped"]))
+    w("*What did not:* %s.\n" % records.sentence(ac["what_did_not"]))
+    w("*Prerequisites of the sweep:*\n")
+    for p in ac["prerequisites_of_the_sweep"]:
+        w("- %s." % records.sentence(p))
+    w("")
+    w("**%s.**\n" % records.sentence(ac["this_story_does_not_close_10_4d"]))
+
+    ax = reg["magnitude_axis"]
+    w("## The magnitude axis\n")
+    w("*Statistic:* %s.\n" % records.sentence(ax["statistic"]))
+    w("*Implemented as:* %s.\n" % records.sentence(ax["implemented_as"]))
+    w("*What it replaces:* %s.\n" % records.sentence(ax["what_it_replaces"]))
+    w("*Unsigned:* %s.\n" % records.sentence(ax["unsigned"]))
+    w("*Reads no threshold:* %s.\n" % records.sentence(ax["reads_no_threshold"]))
+    w("*Every magnitude is provisional:* %s.\n"
+      % records.sentence(ax["every_magnitude_is_provisional"]))
+
+    w("## The three rung targets\n")
+    w("Nominally %s x MME. Every figure below is **provisional** for the "
+      "reason MME is.\n"
+      % ", ".join("%g" % m for m in reg["assignment"]["nominal_multiples"]))
+    # Header and rows GENERATED from the targets. Both were hardcoded --
+    # `rung 1 (1x) | rung 2 (3x) | rung 3 (9x)` and `ts[0]/ts[1]/ts[2]` -- so
+    # changing NOMINAL_MULTIPLES to anything else of length three still
+    # satisfied the LADDER_MAGNITUDES guard and rendered a document that
+    # misstated every rung.
+    declared = [reg["rungs"][rt]["targets"] for rt in sorted(reg["rungs"])
+                if reg["rungs"][rt]["targets"] is not None]
+    shape = declared[0] if declared else []
+    heads = ["rung %d (%gx)" % (t["rung"], t["nominal_multiple"])
+             for t in shape]
+    w("| runtime | MME | %s |" % " | ".join(heads))
+    w("|---%s|" % ("|---" * (len(heads) + 1)))
+    for rt in sorted(reg["rungs"]):
+        block = reg["rungs"][rt]
+        if block["targets"] is None:
+            w("| %s | — | *refused: `%s`*%s |"
+              % (rt, block["refused"], " |" * (len(heads) - 1)))
+            continue
+        ts = block["targets"]
+        w("| %s | %.6f ms | %s |"
+          % (rt, ts[0]["MME_ms"],
+             " | ".join("%.6f ms" % t["target_ms"] for t in ts)))
+    w("")
+    # Each refused runtime's OWN detail. This printed `refused[0]`'s detail
+    # for every refused runtime, so a second runtime refused for a different
+    # reason was published under the first one's explanation.
+    for rt in sorted(reg["rungs"]):
+        block = reg["rungs"][rt]
+        if block["targets"] is None:
+            w("No rung target is declarable for `%s`. Refused: `%s` "
+              "(detail: `%s`). %s.\n"
+              % (rt, block["refused"], block["detail"],
+                 records.sentence(block["why_no_ladder"])))
+
+    asg = reg["assignment"]
+    w("## Assignment\n")
+    w("*Rule:* %s.\n" % records.sentence(asg["rule"]))
+    w("*Measured effect:* %s.\n"
+      % records.sentence(asg["measured_effect_is_recorded_never_assigned_on"]))
+    w("*Enforced by:* %s.\n" % asg["enforced_by"])
+    w("*An undeclared multiple is refused:* %s.\n"
+      % records.sentence(asg["an_undeclared_multiple_is_refused"]))
+
+    rr = reg["retries"]
+    w("## Retries\n")
+    w("*Limit:* **%d** per slot. *Retryable:* %s. *Never retried:* %s.\n"
+      % (rr["max_retries_per_slot"],
+         ", ".join("`%s`" % v for v in rr["retryable_verdicts"]),
+         ", ".join("`%s`" % v for v in rr["never_retried"])))
+    w("*Why:* %s.\n" % records.sentence(rr["why"]))
+    w("*Declared, not enforced:* %s.\n"
+      % records.sentence(rr["DECLARED_NOT_ENFORCED"]))
+
+    sep = reg["separation"]
+    w("## Rung separation\n")
+    w("*Rule:* %s.\n" % records.sentence(sep["rule"]))
+    w("*Non-overlap primitive:* %s.\n" % sep["non_overlap_primitive"])
+    w("*Overlap refusal key:* `%s`.\n" % sep["overlap_refusal_key"])
+    w("*Runs are not re-binned:* %s.\n"
+      % records.sentence(sep["runs_are_not_re_binned"]))
+    w("*States, in precedence order:* %s.\n"
+      % " > ".join("`%s`" % s for s in sep["state_precedence"]))
+    w("*Validated interval estimators:* %s.\n"
+      % (", ".join("`%s`" % e for e in sep["validated_interval_estimators"])
+         or "**none**"))
+    today = sep["today"]
+    w("**Today the state is `%s` and acceptance is %s.** %s.\n"
+      % (today["state"], today["acceptance"],
+         records.sentence(today["why"])))
+    w("*Never admitted by default:* %s.\n"
+      % records.sentence(today["never_admitted_by_default"]))
+    w("*`ADMITTED` is unreachable:* %s.\n"
+      % records.sentence(today["admitted_is_unreachable"]))
+    w("*What resolves it:* %s.\n" % records.sentence(sep["what_resolves_it"]))
+
+    w("## Refusals\n")
+    w("Every refusal this module declares, and -- for the four that decide a "
+      "separation question -- the state it puts that question in. The "
+      "precedence above is what makes the state column mean something: a "
+      "refusal mapped to `INVALID` outranks the `UNDECIDABLE` that no "
+      "estimator produces, so an unordered interval is refused on the "
+      "no-estimator path rather than reported as undecided.\n")
+    w("| refusal key | separation state | refuses |")
+    w("|---|---|---|")
+    for r in reg["refusals"]:
+        w("| `%s` | %s | %s |"
+          % (r["key"],
+             "`%s`" % r["separation_state"] if r["about_separation"]
+             else "—",
+             r["refuses"]))
+    w("")
+
+    rc = reg["run_class"]
+    w("## The fourth run class\n")
+    w("`%s` routes to the `%s` corpus, and is barred from %s.\n"
+      % (rc["class"], rc["corpus"], rc["barred_from"][0].lower()
+         + rc["barred_from"][1:]))
+    w("*Declared in:* %s.\n" % rc["declared_in"])
+
+    w("## What is not claimed\n")
+    for item in reg["what_is_not_claimed"]:
+        w("- %s." % records.sentence(item))
+    w("")
+    w("*Regenerate when:* %s.\n" % records.sentence(reg["regenerate_when"]))
+    return "\n".join(out) + "\n"
+
+
+# This artifact's OWN provenance sentences. `records.register`'s defaults
+# describe the reference load and the selection rule -- neither of which is
+# registered here -- and its `fixed_before` claims everything predates a
+# measurement, which this artifact's own `regenerate_when` contradicts: the
+# rung targets are multiples of a MEASURED MME.
+WHY_ONE_HASH = (
+    "the magnitude axis and the rungs measured on it register together. A "
+    "rung target means nothing without the axis its multiple is taken on, "
+    "and the axis means nothing without the ladder it grades, so no consumer "
+    "can pair one version of the axis with another version of the ladder. "
+    "The separation rule joins them because it is the only thing that says "
+    "whether the ladder those targets describe is gradeable at all")
+FIXED_BEFORE = (
+    "any calibration sweep -- which is the whole of what was fixed in "
+    "advance here, and it is less than `records.json`'s default sentence "
+    "claims. The assignment rule, the retry limit, the overlap refusal and "
+    "the state precedence all predate every sweep run, because no sweep run "
+    "exists. The TARGETS do not: they are multiples of an MME measured by "
+    "Story 10.4c from runs already taken, and they move when it moves (see "
+    "`regenerate_when`). The nominal multiples 1x/3x/9x predate the "
+    "measurement; the millisecond figures they resolve to do not")
+
+
+def registered_rungs():
+    """`build()` stamped with THIS artifact's provenance sentences."""
+    return records.register(build(), WHY_ONE_HASH, FIXED_BEFORE)
+
+
+def committed():
+    with open(ARTIFACT) as fh:
+        return json.load(fh)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--write", action="store_true",
+                    help="regenerate rungs.json and RUNGS.md")
+    args = ap.parse_args(argv)
+
+    if args.write:
+        reg = registered_rungs()
+        with open(ARTIFACT, "w") as fh:
+            fh.write(json.dumps(reg, indent=2, sort_keys=True,
+                                ensure_ascii=False) + "\n")
+        with open(DOCUMENT, "w") as fh:
+            fh.write(render(reg))
+        print("wrote rungs.json and RUNGS.md (%s)"
+              % reg["registration"]["content_sha256"][:12])
+        return 0
+
+    reg = committed()
+    rebuilt = registered_rungs()
+    if reg != rebuilt:
+        print("rungs.json is not what the tool renders: regenerate it with "
+              "--write", file=sys.stderr)
+        return 1
+    if records.content_hash(reg) != reg["registration"]["content_sha256"]:
+        print("rungs.json's content hash does not recompute", file=sys.stderr)
+        return 1
+    with open(DOCUMENT) as fh:
+        if fh.read() != render(reg):
+            print("RUNGS.md is not what the tool renders: regenerate it with "
+                  "--write", file=sys.stderr)
+            return 1
+    print("ok  rungs: AC-4 %s, separation %s, acceptance %s, %d validated "
+          "interval estimator(s), hash %s"
+          % (reg["ac_4"]["status"], reg["separation"]["today"]["state"],
+             reg["separation"]["today"]["acceptance"],
+             len(reg["separation"]["validated_interval_estimators"]),
+             reg["registration"]["content_sha256"][:12]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

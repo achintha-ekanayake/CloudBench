@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,18 +20,78 @@ import (
 	"cloudbench/internal/controlplane/k8sclient"
 )
 
+// offlineKubeconfig pins KUBECONFIG to a syntactically valid kubeconfig in
+// this test's own temp directory, whose server is a closed loopback port.
+//
+// Four fault-route tests need k8sclient.LoadConfig to SUCCEED -- they assert
+// a decision faultinject reaches before any pod Get (an unknown target's
+// 404, or clear()/status()'s no-active-fault no-op) -- and each one's doc
+// comment already says it makes no Kubernetes API network call. They took
+// that config from the ambient environment until 2026-12-26, so they failed
+// on any machine with no kubeconfig (502 fault_application_failed from the
+// LoadConfig the wrapper does before delegating) and silently depended on a
+// real cluster's config file otherwise.
+//
+// The server address is deliberately unreachable rather than a live or
+// recorded one: these tests must not reach a cluster, and if a future change
+// moved a pod Get ahead of the short-circuit the call would fail fast here
+// instead of quietly succeeding against whatever cluster the developer
+// happened to have. LoadConfig parses files only and
+// kubernetes.NewForConfig contacts nothing, so no connection to port 1 is
+// ever attempted on these paths.
+//
+// It does NOT relax any assertion: each test still asserts the same status
+// and the same response shape that only the real faultinject wiring
+// produces.
+func offlineKubeconfig(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	const cfg = `apiVersion: v1
+kind: Config
+clusters:
+- name: offline
+  cluster:
+    server: https://127.0.0.1:1
+contexts:
+- name: offline
+  context:
+    cluster: offline
+    namespace: cloudbench
+    user: offline
+current-context: offline
+users:
+- name: offline
+  user:
+    token: offline-test-token
+`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatalf("write offline kubeconfig: %v", err)
+	}
+	t.Setenv("KUBECONFIG", path)
+}
+
 // TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring covers
 // Story 6.1's route registration end-to-end at the real mux, mirroring the
 // epic-4-retro's Finding C pattern (also applied by
 // TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers
 // above): it asserts a response shape only the real faultinject wiring
-// could produce. There is no live/configured cluster in this test
-// environment, so faultinject.Inject's own k8sclient.LoadConfig("") call
-// fails immediately -- proving the route reaches the real faultinject
+// could produce. The test PINS a missing kubeconfig rather than assuming
+// the host has no cluster -- it asserted the latter until 2026-12-26 and
+// failed on any machine with a reachable context (a kind cluster in
+// ~/.kube/config was enough) -- so faultinject.Inject's own
+// k8sclient.LoadConfig("") call fails immediately, proving the route
+// reaches the real faultinject
 // package (wrapped as AD-13's 502 fault_application_failed, per Inject's
 // own doc comment) rather than a stub that would otherwise report a
 // different failure shape (or succeed with no cluster at all).
 func TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring(t *testing.T) {
+	// Pin a missing kubeconfig so Inject fails on config load the same way on
+	// a machine that has a reachable cluster in ~/.kube/config -- the same
+	// isolation TestRunServeWith_MetricsAndResourceUsageRoutesReachDistinctHandlers
+	// applies, and for the same reason. t.Setenv also bars t.Parallel, which
+	// this test does not use.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen: %v", err)
@@ -71,7 +133,7 @@ func TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring(t *testing.T)
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, want %d (no live cluster/kubeconfig in this test environment)", resp.StatusCode, http.StatusBadGateway)
+		t.Fatalf("status = %d, want %d (KUBECONFIG is pinned to a missing file, so Inject must fail on config load)", resp.StatusCode, http.StatusBadGateway)
 	}
 	var body struct {
 		Error struct {
@@ -95,6 +157,11 @@ func TestRunServeWith_FaultInjectRouteReachesRealFaultinjectWiring(t *testing.T)
 // kubeconfig/cluster call, so (unlike the happy-path test above) it
 // succeeds deterministically even with no live cluster configured.
 func TestRunServeWith_FaultInjectRouteRejectsUnknownTarget(t *testing.T) {
+	// An unknown target is a 404 decided inside InjectWith before any pod
+	// Get, but the Inject wrapper loads the kubeconfig first, so this needs a
+	// loadable config to reach the check at all.
+	offlineKubeconfig(t)
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen: %v", err)
@@ -168,6 +235,10 @@ func TestRunServeWith_FaultInjectRouteRejectsUnknownTarget(t *testing.T) {
 // isDomainServiceTarget's own real check ran, not a stub that always
 // succeeds).
 func TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring(t *testing.T) {
+	// clear() with no active fault recorded is a no-op success that touches
+	// no pod, but the Clear wrapper loads the kubeconfig before delegating.
+	offlineKubeconfig(t)
+
 	// This test asserts the real no-active-fault no-op response shape for
 	// "catalog" -- reset first so it never implicitly depends on no other
 	// test in this same binary having left "catalog" recorded (mirrors
@@ -239,6 +310,10 @@ func TestRunServeWith_FaultClearRouteReachesRealFaultinjectWiring(t *testing.T) 
 // kubeconfig/cluster call, so it succeeds deterministically even with no
 // live cluster configured.
 func TestRunServeWith_FaultClearRouteRejectsUnknownTarget(t *testing.T) {
+	// Same as the inject unknown-target case: the 404 is decided before any
+	// pod Get, behind a wrapper that loads the kubeconfig first.
+	offlineKubeconfig(t)
+
 	faultinject.ResetActiveFaultsForTest()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -314,6 +389,10 @@ func TestRunServeWith_FaultClearRouteRejectsUnknownTarget(t *testing.T) {
 // Metadata (proving isDomainService's own real check ran, not a stub that
 // always succeeds).
 func TestRunServeWith_FaultStatusRouteReachesRealFaultinjectWiring(t *testing.T) {
+	// status() with no active fault recorded short-circuits before any pod
+	// Get, but the Status wrapper loads the kubeconfig before delegating.
+	offlineKubeconfig(t)
+
 	// This test asserts the real no-active-fault response shape for
 	// "catalog" -- reset first so it never implicitly depends on no other
 	// test in this same binary having left "catalog" recorded (mirrors

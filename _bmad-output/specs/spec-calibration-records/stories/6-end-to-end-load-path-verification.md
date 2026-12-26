@@ -68,12 +68,35 @@ happened:
    above a rate where it fell. The honest answer is likely that the ceiling
    is the *lowest* rate at which it fell, with the recovery published beside
    it, but that must be declared rather than decided after seeing the data.
-5. **Host isolation.** The co-tenant that shared the host during Phase 2a has
-   stopped (verified 2026-12-26: the cluster carries the `cloudbench`
-   namespace and nothing else). The researcher recorded host isolation as a
+5. **Host isolation.** The researcher recorded host isolation as a
    **prerequisite for future authoritative calibration measurements**, so
    this story must record the isolation evidence per rate, not once at the
-   start.
+   start. This paragraph previously read that the Phase 2a co-tenant "has
+   stopped (verified 2026-12-26: the cluster carries the `cloudbench`
+   namespace and nothing else)". **That verification did not hold out the
+   day, which is itself the argument for per-rate evidence.** Verified
+   2026-12-26T13:16:41Z. Every instant here is read from docker's own UTC
+   fields; the host runs at **UTC+0530**, and an earlier draft of this
+   paragraph mislabelled a local wall-clock time as `Z`, which is exactly
+   the error a per-rate isolation record has to not make:
+
+   | instant (UTC) | event |
+   |---|---|
+   | 2026-12-25T07:38:50Z | `cloudbench-control-plane` started |
+   | 2026-12-25T19:40:02Z | `drake-teastore-control-plane` stopped |
+   | 2026-12-26T08:18:02Z | `drake-teastore-control-plane` started again |
+   | 2026-12-26T08:40:06Z | `cloudbench-control-plane` SIGKILLed, exit 137 |
+
+   The two clusters **alternate rather than overlap**, which is what makes
+   the 22 minutes between the last two rows read as a deliberate swap: exit
+   137 with `OOMKilled: false`, no kernel OOM kill, no memory limit and no
+   restart attempt under an `on-failure` policy is the signature of a
+   `docker stop` that outran its grace period — not a crash, and not
+   resource pressure (14 GiB was available). The active kube context is
+   `kind-drake-teastore`. So the host is **not** isolated, the CloudBench
+   cluster is **down**, and a reading taken now would measure a co-tenanted
+   host — or, worse, the wrong cluster. A once-at-the-start isolation check
+   would have recorded "isolated" and been wrong by lunchtime.
 
 ## What blocks it
 

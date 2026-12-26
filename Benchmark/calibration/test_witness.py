@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Story 10.4c, P1/P2: the witness and the two MME terms."""
 import contextlib
+import io
 import os
 import sys
 import unittest
@@ -349,6 +350,70 @@ class TheMinimumMeaningfulEffectIsTheMaximumOfBoth(unittest.TestCase):
                              "or a gate verdict: found %r" % banned)
 
 
+class TheMagnitudeAxisDividesTheWitnessByTheMme(unittest.TestCase):
+    """Story 10.4d. Until it, `WITNESS.md` recorded this axis as implemented
+    and nothing divided the two: `hl_shift` and `mme` both existed and no
+    function joined them."""
+
+    @staticmethod
+    def _m(value, reason="because"):
+        return {"runtime": "synthetic", "MME": value, "F": value, "S": value,
+                "binding_term": "S", "binding_reading": "between-run",
+                "provisional": True, "provisional_reason": reason}
+
+    def test_it_is_the_shift_over_the_mme(self):
+        a = witness.magnitude_in_mme_units(0.6, "synthetic", self._m(0.2))
+        self.assertAlmostEqual(a["magnitude_mme_units"], 3.0)
+
+    def test_it_measures_the_real_corpus_when_no_mme_is_passed(self):
+        """The `measured` argument is a cache, not an override: omitting it
+        must measure the runtime rather than return nothing."""
+        a = witness.magnitude_in_mme_units(witness.mme("go")["MME"], "go")
+        self.assertAlmostEqual(a["magnitude_mme_units"], 1.0)
+        self.assertEqual(a["MME_ms"], witness.mme("go")["MME"])
+
+    def test_the_provisional_reason_travels_verbatim(self):
+        a = witness.magnitude_in_mme_units(0.6, "go")
+        self.assertTrue(a["provisional"])
+        self.assertEqual(a["provisional_reason"], witness.PROVISIONAL_REASON)
+
+    def test_an_mme_that_is_not_positive_is_refused_rather_than_dividing(self):
+        """`not x > 0` is false for zero, for a negative AND for NaN, and the
+        key said "zero" for all three -- so a negative MME, which inverts the
+        axis so that a larger effect reads as a smaller magnitude, was
+        reported as a zero one. The key now covers what the predicate
+        covers, and the detail names all three failure modes."""
+        for value in (0.0, -0.2, float("nan")):
+            with self.assertRaises(witness.Refusal) as c:
+                witness.magnitude_in_mme_units(0.6, "synthetic",
+                                               self._m(value))
+            self.assertEqual(c.exception.key,
+                             "an_mme_is_not_a_positive_number", value)
+        detail = c.exception.detail
+        for mode in ("infinitely many units", "inverts the axis", "NaN"):
+            self.assertIn(mode, detail)
+
+    def test_a_measured_mme_for_another_runtime_is_refused(self):
+        """The mismatch the `measured` parameter's own use case invites: a
+        sweep holds ONE `measured` dict and loops over rungs, and
+        `magnitude_in_mme_units(0.05, "go", mme("python"))` returned a block
+        labelled `go` carrying python's MME -- nine times go's -- against a
+        docstring promising "it is not an override". The cache is now
+        checked against the runtime it is used for."""
+        with self.assertRaises(witness.Refusal) as c:
+            witness.magnitude_in_mme_units(0.05, "go", witness.mme("python"))
+        self.assertEqual(c.exception.key,
+                         "a_measured_mme_is_for_another_runtime")
+        self.assertIn("'python'", c.exception.detail)
+        self.assertIn("'go'", c.exception.detail)
+        # The discriminating half: the matching runtime still goes through,
+        # so this is a mismatch check and not a ban on the parameter.
+        ok = witness.magnitude_in_mme_units(0.05, "python",
+                                            witness.mme("python"))
+        self.assertEqual(ok["runtime"], "python")
+        self.assertEqual(ok["MME_ms"], witness.mme("python")["MME"])
+
+
 class TheReportStatesTheLimits(unittest.TestCase):
 
     def test_it_says_every_value_is_provisional(self):
@@ -444,6 +509,125 @@ class TheDocumentMatchesTheTool(unittest.TestCase):
         document has to say so or a later story restores the substring."""
         self.assertIn("intervention-control", self.flat)
         self.assertIn("naming convention", self.flat)
+
+    def test_the_overstated_axis_row_is_corrected(self):
+        """Story 10.4d. The row read a bare `implemented` while no function
+        existed, so the correction has to be readable in the document and the
+        retired wording must not come back alone beside it."""
+        self.assertIn("declared at 10.4c, implemented at 10.4d", self.flat)
+        self.assertIn("overstated what had shipped", self.flat)
+        self.assertIn("magnitude_in_mme_units", self.flat)
+
+    def test_the_fourth_run_class_row_is_corrected(self):
+        self.assertIn("added at 10.4d", self.flat)
+        self.assertNotIn("| **blocked, by choice** |", self.flat)
+        self.assertIn("no member on disk", self.flat)
+
+    def test_the_header_says_it_is_generated_and_must_not_be_edited(self):
+        """The reverse of what this case asserted for one commit. There was
+        no `--write` then, so the header said hand-written; there is one now,
+        so the header must say so and the hand-written explanation must be
+        gone -- a document that says "hand-written" while a generator
+        overwrites it invites an edit that the next gate run silently
+        destroys."""
+        self.assertIn("**Generated by `witness.py --write`. Do not edit: "
+                      "`check-calibration` regenerates it and compares.**",
+                      self.flat)
+        self.assertNotIn("Hand-written", self.flat)
+        self.assertNotIn("there is no `--write` to regenerate this document",
+                         self.flat)
+
+    def test_the_committed_document_is_what_the_tool_renders(self):
+        """Byte for byte, the gate's own comparison."""
+        with open(self.DOC) as fh:
+            self.assertEqual(fh.read(), witness.render())
+
+    def test_the_bare_invocation_refuses_a_falsified_document(self):
+        """The gate, driven: a document that differs by one character must
+        exit non-zero naming `--write`, not merely print a summary. The
+        committed file is never written -- the stand-in replaces the reader,
+        not the file."""
+        falsified = witness.render().replace("0.001930", "0.001931", 1)
+        self.assertNotEqual(falsified, witness.render())
+        out, err = io.StringIO(), io.StringIO()
+        real = witness.committed_document
+        witness.committed_document = lambda: falsified
+        try:
+            with contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                rc = witness.main([])
+        finally:
+            witness.committed_document = real
+        self.assertEqual(rc, 1)
+        self.assertIn("--write", err.getvalue())
+        self.assertEqual(out.getvalue(), "",
+                         "a refusing gate must not also print an ok line")
+
+    def test_the_bare_invocation_passes_on_the_committed_document(self):
+        """The discriminating half of the case above: the same code path,
+        unfalsified, exits 0. Without it the refusal could be unconditional."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = witness.main([])
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("every MME PROVISIONAL", out.getvalue())
+
+    def test_the_human_summary_is_still_reachable(self):
+        """`report()` is not what the Makefile runs any more -- a summary
+        cannot refuse a stale document -- but nothing that wants it loses
+        it."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = witness.main(["--summary"])
+        self.assertEqual(rc, 0)
+        self.assertIn("EVERY MME ABOVE IS PROVISIONAL", out.getvalue())
+
+    def test_no_table_figure_is_typed_into_the_renderer(self):
+        """The measured-values table must come from the measuring functions.
+        Proved by injecting a stand-in `mme` whose figures DIFFER and
+        asserting the rendered table moved with it: a renderer carrying its
+        own literals would render the committed figures regardless."""
+        real = witness.mme
+
+        def standin(rt, *a, **k):
+            m = dict(real(rt))
+            m["F"], m["S"], m["MME"] = 0.111111, 0.222222, 0.222222
+            m["S_detail"] = dict(m["S_detail"], regime="Z", n=99)
+            m["binding_term"], m["binding_reading"] = "Q", "sideways"
+            return m
+
+        witness.mme = standin
+        try:
+            moved = " ".join(witness.render().split())
+        finally:
+            witness.mme = real
+        for figure in ("0.111111", "0.222222", "regime Z, n=99", "Q, sideways"):
+            self.assertIn(figure, moved,
+                          "%r is typed into the renderer, not measured"
+                          % figure)
+        for committed in ("0.001930 ms", "regime B, n=7"):
+            self.assertNotIn(committed, moved)
+
+    def test_the_renderer_invents_no_registered_artifact(self):
+        """A `witness.json` with its own content hash would be a second thing
+        to keep in step, and the requirement is a generated document."""
+        self.assertFalse(os.path.exists(
+            os.path.join(os.path.dirname(self.DOC), "witness.json")))
+        self.assertFalse(hasattr(witness, "ARTIFACT"),
+                         "an ARTIFACT path is how a registered artifact "
+                         "starts; this module generates a document only")
+        with open(witness.__file__) as fh:
+            src = fh.read()
+        # The substring appears once, in the comment saying there is no such
+        # file; what must be absent is a WRITE of one and any content hash.
+        self.assertNotIn('open(ARTIFACT', src)
+        self.assertNotIn("content_hash", src)
+        self.assertNotIn("content_sha256", src)
+
+    def test_the_document_sends_a_rung_reader_to_the_rung_artifact(self):
+        self.assertIn("RUNGS.md", self.flat)
+        self.assertIn("AC-4 is UNMET", self.flat)
+        self.assertIn("UNDECIDABLE", self.flat)
 
     def test_the_document_states_the_discrepancy(self):
         """Removing this section would make the figures look like the

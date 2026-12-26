@@ -203,7 +203,7 @@ test-race: ## Run the Go tests under -race
 # made `make verify` fail outright on a host without python3 instead of
 # degrading. Verified on all five after the fix.
 
-check-calibration: ## Test the calibration tools (which runs are measurements)
+check-calibration: ## Test the calibration tools (which runs are measurements, and what a detection rung is graded by)
 	@command -v python3 >/dev/null 2>&1 || { echo "check-calibration: python3 not found, SKIPPED (the calibration tools are unverified in this run)"; exit 0; }; \
 	cd calibration && python3 test_calibration.py && python3 test_records.py && \
 	python3 test_validation_plan.py && \
@@ -211,8 +211,11 @@ check-calibration: ## Test the calibration tools (which runs are measurements)
 	python3 test_campaign_ledger.py && \
 	python3 test_coverage.py && \
 	python3 test_witness.py && \
+	python3 test_rungs.py && \
 	python3 records.py && \
 	python3 validation_plan.py && \
+	python3 witness.py && \
+	python3 rungs.py && \
 	for f in thresholds/*.yaml; do python3 records.py --verify-baseline "$$f" >/dev/null || exit 1; done
 
 check-trace-replay: ## Test the trace-replay tools (which figures may be quoted)
