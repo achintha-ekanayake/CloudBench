@@ -43,6 +43,7 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import classify_instability  # noqa: E402
 import records  # noqa: E402
 import regime  # noqa: E402
 
@@ -78,7 +79,14 @@ REFUSAL_KEYS = (
     "a_runtime_has_no_admissible_clean_run",
     "a_regime_carries_fewer_than_two_runs",
     "the_series_is_too_short_for_one_placement",
+    "a_negative_control_declares_a_non_zero_magnitude",
 )
+
+# What a negative control DECLARES. The ladder writes `intervention-control`
+# and `magnitude-0` into the run's own conditions, and those two tokens are
+# the selector -- see _control_ids for why the run id is not one.
+CONTROL_INTERVENTION = "control"
+CONTROL_MAGNITUDE = 0.0
 
 
 def percentile(values, pct):
@@ -134,10 +142,35 @@ def sham_placements(series, pre_n=PRE_SAMPLES, during_n=DURING_SAMPLES):
 
 def _control_ids(runtime):
     """This runtime's admissible negative controls, from the instability
-    corpus. Admissibility is accept_run's verdict via records, never
-    re-derived here."""
+    corpus, selected by what each run's OWN record declares.
+
+    Admissibility is accept_run's verdict via records, never re-derived here.
+    Membership is the run's declared intervention, never its id: `"control0"
+    in run_id` is a naming convention, not a condition. It admits any future
+    run whose id happens to contain that substring, and misses a control
+    named anything else -- the same substring-for-token mistake
+    records.RUN_MARKERS records the cost of, and the one
+    records.campaign_attempt matches whole tokens to avoid.
+
+    The declaration is read through classify_instability._declared, the same
+    reader the ladder's own intervention verification uses, so the selector
+    and the verifier cannot drift apart. A run declaring `intervention-
+    control` at a magnitude that is not zero is a contradiction -- a control
+    injects nothing -- and is refused rather than quietly pooled into the
+    undisturbed wobble F is made of.
+    """
     ids = records.admissible_runs(records.CORPUS_INSTABILITY, runtime)
-    return [r for r in ids if "control0" in r]
+    out = []
+    for rid in ids:
+        kind, mag, _ = classify_instability._declared(records._run_record(rid))
+        if kind != CONTROL_INTERVENTION:
+            continue
+        if mag is not None and float(mag) != CONTROL_MAGNITUDE:
+            raise Refusal("a_negative_control_declares_a_non_zero_magnitude",
+                          "run %r declares intervention-%s at magnitude-%s; a "
+                          "negative control injects nothing" % (rid, kind, mag))
+        out.append(rid)
+    return out
 
 
 def within_run_floor(runtime):

@@ -30,6 +30,24 @@ existing evidence and synthetic tests. The answer, item by item:
 Both runtimes are bound by the **between-run** term: MME is set by run-to-run
 variation of the published figure, not by within-run wobble.
 
+**By how much S binds, stated as the measured ratio.** `S/F` is **4.91x** for
+`go` and **2.58x** for `python`. An earlier draft of this document said S bound
+"by more than an order of magnitude in each case"; it does not, and `python`'s
+margin is not even half an order. The correction changes no figure above — S
+still binds both runtimes, which is the claim the next section rests on — but
+the margin is now the number rather than a word, and
+`test_the_margin_by_which_S_binds_is_not_an_order_of_magnitude` fails if the
+retired wording returns.
+
+The negative controls F is measured over are selected by **what each run's own
+record declares** — `intervention-control` at `magnitude-0`, read through
+`classify_instability._declared`, the same reader the ladder's intervention
+verification uses. Not by `"control0"` appearing in the run id: that is a
+naming convention, it admits any future run whose id happens to contain the
+substring, and it misses a control named anything else. A run declaring
+`intervention-control` at a non-zero magnitude is refused rather than pooled
+into the undisturbed wobble F is made of.
+
 `S(R)` takes the **largest** regime spread, not the spread of the regime with
 more runs — picking by *n* is the retrospective selection the proposal
 removed. For `go` that means regime B at *n*=7, the **smaller** regime, and
@@ -49,8 +67,12 @@ series that is not in the records. The recomputed F values are therefore
 and 0.006245.
 
 **This moves no published figure**, because F is not the binding term for
-either runtime — MME is `max(F, S)` and S binds both, by more than an order
-of magnitude in each case. The discrepancy is recorded rather than
+either runtime — MME is `max(F, S)`, and S binds both under the **proposal's**
+F (0.000376, 0.006245) exactly as it does under the recomputed one, so
+`max(F, S)` is the same figure either way. That conclusion rests on the
+ordering, not on the size of the gap: the margins are 4.91x and 2.58x, and
+`test_the_f_discrepancy_still_moves_no_published_figure` asserts the ordering
+under both sets of F values. The discrepancy is recorded rather than
 reconciled, because reconciling it means deciding which 200 of 240 samples
 the proposal used, and nothing in the records says.
 
@@ -90,6 +112,9 @@ settling the regime question has reintroduced the hole, and
 - **F rests on two controls**, so its between-run component has one degree of
   freedom.
 - **F does not reproduce the proposal's figures**, for the reason above.
+- **S binds by 4.91x and 2.58x**, not by an order of magnitude. The ordering
+  is what the argument above needs, and it holds; the margin is narrower than
+  the first draft claimed.
 - **No detection floor exists.** The definition is available; establishing a
   value needs 10.4d and 10.4e.
 - **`go`'s S is measured at *n*=7** and is a lower bound on that regime's

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Story 10.4c, P1/P2: the witness and the two MME terms."""
+import contextlib
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import records
+import regime
 import witness
 
 _RAISED = set()
@@ -20,7 +22,51 @@ def _track(self, key, detail=""):
 witness.Refusal.__init__ = _track
 
 
+# --- test isolation, verified rather than assumed -------------------------
+#
+# A case that replaces a module attribute must put it back. The first draft
+# of the singleton-regime case patched THREE attributes and restored two,
+# leaving `regime.window_mean` bound to a stub returning 1.0 for every run.
+# Nothing failed: every case loaded after it then measured a corpus in which
+# all runs sit at one level, which changes the numbers without touching any
+# assertion about text. A leak that only moves figures is invisible unless
+# something checks for the leak itself, so two things do.
+#
+# 1. `_patched` drives the save and the restore off ONE tuple, so they
+#    cannot name different attributes.
+# 2. `tearDownModule` compares every patchable attribute against the object
+#    bound at import, which fails loudly if any case restores nothing.
+_PATCHABLE = (
+    (records, "admissible_runs"),
+    (records, "_run_record"),
+    (records, "_comparable_series"),
+    (regime, "window_mean"),
+    (regime, "classify"),
+)
+_PRISTINE = tuple((mod, name, getattr(mod, name)) for mod, name in _PATCHABLE)
+
+
+@contextlib.contextmanager
+def _patched(*targets):
+    """Replace (module, name, value) triples, restoring all of them."""
+    saved = [(mod, name, getattr(mod, name)) for mod, name, _ in targets]
+    for mod, name, value in targets:
+        setattr(mod, name, value)
+    try:
+        yield
+    finally:
+        for mod, name, value in saved:
+            setattr(mod, name, value)
+
+
 def tearDownModule():
+    leaked = ["%s.%s" % (mod.__name__, name)
+              for mod, name, was in _PRISTINE
+              if getattr(mod, name) is not was]
+    if leaked:
+        raise AssertionError(
+            "a case replaced these and did not restore them, so every later "
+            "case measured a corpus it did not declare: " + ", ".join(leaked))
     missing = sorted(set(witness.REFUSAL_KEYS) - _RAISED)
     if missing:
         raise AssertionError(
@@ -146,7 +192,6 @@ class TheBetweenRunFloorTakesTheLargestRegimeSpread(unittest.TestCase):
 
 
 def regime_b():
-    import regime
     return regime.REGIME_B
 
 
@@ -180,6 +225,58 @@ class TheWithinRunFloorRestsOnTwoControls(unittest.TestCase):
         self.assertNotEqual(f["placements"], 172)
 
 
+class TheNegativeControlsAreSelectedByWhatTheyDeclare(unittest.TestCase):
+    """The run id is a naming convention. The conditions are the selector."""
+
+    def test_every_selected_control_declares_the_intervention(self):
+        for rt in ("go", "python"):
+            ids = witness._control_ids(rt)
+            self.assertEqual(len(ids), 2, rt)
+            for rid in ids:
+                conds = records.run_conditions(records._run_record(rid))
+                self.assertIn("intervention-control", conds, rid)
+                self.assertIn("magnitude-0", conds, rid)
+
+    def test_the_run_id_is_not_consulted(self):
+        """The discriminating case: ids and declarations disagree. A
+        `"control0" in run_id` selector picks the injected run and drops the
+        real control, so it fails here and the declared one passes."""
+        planted = {
+            "x-instability-control0-r9": "intervention-A,magnitude-80",
+            "x-instability-quiet-r1": "intervention-control,magnitude-0",
+        }
+        with _patched(
+                (records, "admissible_runs", lambda c, r=None: sorted(planted)),
+                (records, "_run_record",
+                 lambda rid: {"conditions": planted[rid]})):
+            self.assertEqual(witness._control_ids("go"),
+                             ["x-instability-quiet-r1"])
+
+    def test_a_control_declaring_a_non_zero_magnitude_is_refused(self):
+        """A control injects nothing. One that declares a magnitude is a
+        contradiction, and pooling it into F would put a real disturbance
+        into the undisturbed wobble F is made of."""
+        with _patched(
+                (records, "admissible_runs", lambda c, r=None: ["x"]),
+                (records, "_run_record",
+                 lambda rid: {"conditions":
+                              "intervention-control,magnitude-20"})):
+            with self.assertRaises(witness.Refusal) as c:
+                witness._control_ids("go")
+        self.assertEqual(c.exception.key,
+                         "a_negative_control_declares_a_non_zero_magnitude")
+
+    def test_a_corpus_of_only_injected_runs_has_no_control(self):
+        with _patched(
+                (records, "admissible_runs", lambda c, r=None: ["x"]),
+                (records, "_run_record",
+                 lambda rid: {"conditions": "intervention-A,magnitude-20"})):
+            with self.assertRaises(witness.Refusal) as c:
+                witness.within_run_floor("go")
+        self.assertEqual(c.exception.key,
+                         "a_runtime_has_no_admissible_negative_control")
+
+
 class TheMinimumMeaningfulEffectIsTheMaximumOfBoth(unittest.TestCase):
 
     def test_it_is_the_maximum_and_names_the_binding_term(self):
@@ -200,9 +297,36 @@ class TheMinimumMeaningfulEffectIsTheMaximumOfBoth(unittest.TestCase):
 
     def test_the_ordering_between_runtimes_holds(self):
         """go delivered nothing comparable to python's shifts: python's MME
-        is an order of magnitude larger."""
+        measures 9.08x go's. A margin is asserted rather than that figure,
+        because the claim under test is the ordering, not the ratio."""
         self.assertGreater(witness.mme("python")["MME"],
                            witness.mme("go")["MME"] * 5)
+
+    def test_the_margin_by_which_S_binds_is_not_an_order_of_magnitude(self):
+        """The corrected claim. An earlier draft said S bound "by more than an
+        order of magnitude in each case"; the measured margins are 4.91x (go)
+        and 2.58x (python), and python's is not even half an order. Asserted
+        against the published ratios, and with the upper bound the retired
+        wording asserted, so restoring it fails here."""
+        for rt, published in (("go", 4.91), ("python", 2.58)):
+            m = witness.mme(rt)
+            ratio = m["S"] / m["F"]
+            self.assertAlmostEqual(ratio, published, places=2)
+            self.assertLess(ratio, 10.0,
+                            "%s: S binds by %.2fx, which is not an order of "
+                            "magnitude" % (rt, ratio))
+
+    def test_the_f_discrepancy_still_moves_no_published_figure(self):
+        """What licenses leaving the discrepancy with the proposal
+        unreconciled: S binds under the PROPOSAL's F as well as under the
+        recomputed one, so MME = max(F, S) is the same figure either way.
+        That conclusion rests on the ordering, which survives the corrected
+        margins -- it never needed an order of magnitude."""
+        for rt, proposal_f in (("go", 0.000376), ("python", 0.006245)):
+            m = witness.mme(rt)
+            self.assertGreater(m["S"], m["F"])
+            self.assertGreater(m["S"], proposal_f)
+            self.assertEqual(max(proposal_f, m["S"]), m["MME"])
 
     def test_every_mme_is_provisional_and_says_why(self):
         """The reason is Story 10.4b's NOT ESTABLISHED. A later story that
@@ -247,18 +371,26 @@ class TheRegimeFewerThanTwoRefusalExists(unittest.TestCase):
     """The last declared key, reached by a corpus with a singleton regime."""
 
     def test_a_regime_with_one_run_cannot_give_a_spread(self):
-        import regime as reg
-        orig_cls, orig_adm = reg.classify, records.admissible_runs
-        try:
-            records.admissible_runs = lambda c, r=None: ["only-one"]
-            reg.window_mean = lambda rid: 1.0
-            reg.classify = lambda v, rt: "A"
+        with _patched((records, "admissible_runs", lambda c, r=None: ["one"]),
+                      (regime, "window_mean", lambda rid: 1.0),
+                      (regime, "classify", lambda v, rt: "A")):
             with self.assertRaises(witness.Refusal) as c:
                 witness.between_run_floor("go")
             self.assertEqual(c.exception.key,
                              "a_regime_carries_fewer_than_two_runs")
-        finally:
-            reg.classify, records.admissible_runs = orig_cls, orig_adm
+
+    def test_the_patch_helper_restores_every_attribute_it_replaced(self):
+        """The isolation check itself, exercised rather than trusted. This is
+        the case the first draft's try/finally would have failed."""
+        before = [getattr(mod, name) for mod, name in _PATCHABLE]
+        with _patched(*[(mod, name, lambda *a, **k: None)
+                        for mod, name in _PATCHABLE]):
+            for (mod, name), was in zip(_PATCHABLE, before):
+                self.assertIsNot(getattr(mod, name), was,
+                                 "%s was not patched, so this proves nothing"
+                                 % name)
+        for (mod, name), was in zip(_PATCHABLE, before):
+            self.assertIs(getattr(mod, name), was)
 
 
 class TheDocumentMatchesTheTool(unittest.TestCase):
@@ -290,6 +422,28 @@ class TheDocumentMatchesTheTool(unittest.TestCase):
         self.assertIn("MME cannot be finalised", self.flat)
         self.assertIn("NOT ESTABLISHED", self.flat)
         self.assertIn("Unresolved limitations", self.flat)
+
+    def test_the_published_margins_recompute_and_the_claim_is_retired(self):
+        """Computing the ratio is not publishing it. These are read out of
+        the committed document, and the retired wording is asserted absent so
+        it cannot drift back in beside the corrected figures."""
+        for rt in ("go", "python"):
+            m = witness.mme(rt)
+            self.assertIn("%.2fx" % (m["S"] / m["F"]), self.flat,
+                          "WITNESS.md does not carry %s's S/F margin" % rt)
+        # The retired phrase survives in the document exactly once, as a
+        # quotation inside its own retraction. Asserting it absent would be
+        # satisfied by deleting the correction; asserting it bound to the
+        # denial is what actually holds.
+        retired = "by more than an order of magnitude in each case"
+        self.assertEqual(self.flat.count(retired), 1)
+        self.assertIn('said S bound "%s"; it does not' % retired, self.flat)
+
+    def test_the_document_says_how_controls_are_selected(self):
+        """The selector is a declaration, not a naming convention, and the
+        document has to say so or a later story restores the substring."""
+        self.assertIn("intervention-control", self.flat)
+        self.assertIn("naming convention", self.flat)
 
     def test_the_document_states_the_discrepancy(self):
         """Removing this section would make the figures look like the
