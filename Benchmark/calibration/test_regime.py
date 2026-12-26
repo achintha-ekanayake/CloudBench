@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Grades regime.py and the shared admissible-corpus selector (Story 10.4b)."""
 
+import datetime
 import os
 import sys
 import unittest
@@ -78,7 +79,8 @@ class TheCorpusIsSelectedInOnePlace(unittest.TestCase):
                 continue
             if name == "records.py":
                 continue
-            body = open(os.path.join(here, name), errors="ignore").read()
+            with open(os.path.join(here, name), errors="ignore") as fh:
+                body = fh.read()
             if '"validation-run"' in body and " in conds" in body:
                 offenders.append(name)
         self.assertEqual(offenders, [], "these classify a corpus themselves")
@@ -401,10 +403,11 @@ class SeparationIsNumericNotSetDisjointness(unittest.TestCase):
                 path = os.path.join(records.RUNS, rid, "environment.txt")
                 if not os.path.isfile(path):
                     continue
-                for line in open(path):
-                    if line.startswith("loadavg="):
-                        groups.setdefault(reg, []).append(
-                            float(line.split("=", 1)[1].split()[0]))
+                with open(path) as fh:
+                    for line in fh:
+                        if line.startswith("loadavg="):
+                            groups.setdefault(reg, []).append(
+                                float(line.split("=", 1)[1].split()[0]))
             if len(groups) < 2:
                 continue
             got = regime.separates(groups, "loadavg1")
@@ -418,10 +421,11 @@ class SeparationIsNumericNotSetDisjointness(unittest.TestCase):
             path = os.path.join(records.RUNS, rid, "environment.txt")
             if not os.path.isfile(path):
                 continue
-            for line in open(path):
-                if line.startswith("loadavg="):
-                    groups.setdefault(reg, []).append(
-                        float(line.split("=", 1)[1].split()[0]))
+            with open(path) as fh:
+                for line in fh:
+                    if line.startswith("loadavg="):
+                        groups.setdefault(reg, []).append(
+                            float(line.split("=", 1)[1].split()[0]))
         b = groups.get(regime.REGIME_B, [])
         self.assertEqual(len(b), 7, "regime B is 7 admissible runs, not 8")
         self.assertAlmostEqual(min(b), 1.09, places=2)
@@ -434,7 +438,8 @@ class EverySuiteIsActuallyRun(unittest.TestCase):
 
     def test_the_gate_runs_every_calibration_suite(self):
         here = os.path.dirname(os.path.abspath(__file__))
-        recipe = open(os.path.join(here, os.pardir, "Makefile")).read()
+        with open(os.path.join(here, os.pardir, "Makefile")) as fh:
+            recipe = fh.read()
         block = recipe[recipe.index("check-calibration:"):]
         block = block[:block.index("\n\n")] if "\n\n" in block else block
         missing = [n for n in sorted(os.listdir(here))
@@ -706,7 +711,7 @@ class TheOutcomeIsDerivedNotAsserted(unittest.TestCase):
     def _rows(self, verdicts):
         base = 1700000000
         return {"go": [("%s-go-r%d" % (
-            __import__("datetime").datetime.utcfromtimestamp(base + i * 1800)
+            datetime.datetime.fromtimestamp(base + i * 1800, datetime.timezone.utc)
             .strftime("%Y%m%dT%H%M%SZ"), i), 0.242262, v)
             for i, v in enumerate(verdicts)]}
 
@@ -1047,6 +1052,76 @@ class TheRoutingIsCentralised(unittest.TestCase):
         self.assertNotIn("records.admissible_runs(corpus", body,
                          "a consumer takes `corpus` straight to "
                          "admissible_runs, bypassing the campaign narrowing")
+
+
+class TheToolsLeakNoHandles(unittest.TestCase):
+    """A ResourceWarning in a gate's output trains readers to ignore the
+    output. It also means a long analysis run can exhaust file descriptors.
+
+    Checked by SOURCE rather than by running under -W error, because the
+    suite cannot re-run itself: a bare `open(...)` whose result is read and
+    dropped is the pattern that produced 108 of them.
+    """
+
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    TOOLS = ("regime.py", "records.py", "campaign_ledger.py",
+             "test_regime.py", "test_records.py", "test_campaign_ledger.py",
+             "test_validation_plan.py")
+
+    def test_no_tool_opens_a_file_without_closing_it(self):
+        import re
+        # `open(...)` NOT preceded by `with ` and immediately consumed:
+        # .read(), .readlines(), or iterated in a for/comprehension.
+        bad = re.compile(
+            r"(?<!with )\bopen\([^()]*\)\s*\.(read|readlines)\(|"
+            r"\bin open\(|"
+            r"for [a-z_]+ in open\(")
+        offenders = []
+        for name in self.TOOLS:
+            path = os.path.join(self.HERE, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path) as fh:
+                for n, line in enumerate(fh, 1):
+                    if line.lstrip().startswith("#"):
+                        continue
+                    if bad.search(line):
+                        offenders.append("%s:%d %s" % (name, n, line.strip()))
+        self.assertEqual(offenders, [],
+                         "unclosed file handle(s):\n  " +
+                         "\n  ".join(offenders))
+
+    def test_the_check_detects_the_pattern_it_is_written_for(self):
+        """Proves the regex bites: the guard above is only worth having if
+        it would have caught the real offenders."""
+        import re
+        bad = re.compile(
+            r"(?<!with )\bopen\([^()]*\)\s*\.(read|readlines)\(|"
+            r"\bin open\(|"
+            r"for [a-z_]+ in open\(")
+        o = "open(path)"
+        for sample in ("    src = %s.read()" % o,
+                       "    rows = [l for l in %s]" % o,
+                       "    for line in %s:" % o):
+            self.assertTrue(bad.search(sample), "missed: %s" % sample)
+        for ok in ('    with open(path) as fh:',
+                   '        body = fh.read()'):
+            self.assertFalse(bad.search(ok), "false positive: %s" % ok)
+
+    def test_no_tool_uses_a_deprecated_datetime_constructor(self):
+        offenders = []
+        for name in self.TOOLS:
+            path = os.path.join(self.HERE, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path) as fh:
+                for n, line in enumerate(fh, 1):
+                    needles = ("utc" + "now(", "utc" + "fromtimestamp(")
+                    if any(nd in line for nd in needles):
+                        offenders.append("%s:%d" % (name, n))
+        self.assertEqual(offenders, [],
+                         "deprecated naive-UTC constructor(s): %s"
+                         % ", ".join(offenders))
 
 
 if __name__ == "__main__":

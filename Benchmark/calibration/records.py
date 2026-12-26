@@ -1638,7 +1638,8 @@ def exported_boundaries():
     why ONE recorded boundary hash is sufficient for all four: if that parity
     ever broke, check-calibration fails before any baseline is consulted."""
     try:
-        src = open(GO_BUCKETS).read()
+        with open(GO_BUCKETS) as fh:
+            src = fh.read()
     except OSError as exc:
         raise Refusal("the_exported_boundaries_cannot_be_read",
                       "%s could not be read (%s), so the boundaries a "
@@ -2876,7 +2877,9 @@ def main(argv=None):
     if not os.path.isfile(DOCUMENT):
         print("RECORDS.md is absent. Run with --write", file=sys.stderr)
         return 1
-    if open(DOCUMENT).read() != render(registered):
+    with open(DOCUMENT) as fh:
+        on_disk = fh.read()
+    if on_disk != render(registered):
         print("REFUSED the_document_is_not_what_the_tool_renders",
               file=sys.stderr)
         print("        RECORDS.md differs from the render of records.json. "

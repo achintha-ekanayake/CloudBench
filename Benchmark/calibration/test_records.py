@@ -1414,7 +1414,9 @@ class TheDerivationReproducesTheCommittedConvention(unittest.TestCase):
         got = round(sum(pooled) / len(pooled), 1)
         path = os.path.join(HERE, "thresholds", "go.yaml")
         published = None
-        for line in open(path):
+        with open(path) as fh:
+            lines = fh.readlines()
+        for line in lines:
             if "servedRatePerCPU:" in line:
                 published = float(line.split(":", 1)[1].strip())
                 break
@@ -1756,7 +1758,8 @@ class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
     main guard never exists during a gate run."""
 
     def test_the_main_guard_is_the_last_statement_in_this_file(self):
-        src = open(os.path.abspath(__file__)).read()
+        with open(os.path.abspath(__file__)) as fh:
+            src = fh.read()
         guard = src.index('if __name__ == "__main__":')
         after = src[guard:]
         for offender in ("\nclass ", "\ndef "):
@@ -1770,7 +1773,8 @@ class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
         """Counts the classes in the source and compares to the classes the
         module actually defines, which differ exactly when something sits
         below the guard."""
-        src = open(os.path.abspath(__file__)).read()
+        with open(os.path.abspath(__file__)) as fh:
+            src = fh.read()
         declared = src.count("\nclass ")
         defined = sum(1 for v in list(globals().values())
                       if isinstance(v, type) and issubclass(v, unittest.TestCase))

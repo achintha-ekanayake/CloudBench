@@ -298,7 +298,9 @@ def environment_series(run_id):
     if not os.path.isfile(path):
         return []
     rows = []
-    for line in open(path):
+    with open(path) as fh:
+        lines = fh.readlines()
+    for line in lines:
         line = line.strip()
         if line:
             try:

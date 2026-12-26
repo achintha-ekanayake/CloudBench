@@ -1044,7 +1044,8 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
         not each carry their own condition test -- they both carried one, and
         both had it the same wrong way round."""
         path = os.path.join(self.HERE, "run-validation-campaign.sh")
-        src = open(path).read()
+        with open(path) as fh:
+            src = fh.read()
         marker = "STATE=$(python3 - <<'PY'"
         start = src.index(marker) + len(marker)
         code = src[start:src.index("\nPY\n", start)]
@@ -1075,7 +1076,8 @@ class AnInjectedRunIsNotACleanRun(unittest.TestCase):
                 continue
             if name in ("records.py",) or name.startswith("test_"):
                 continue
-            body = open(os.path.join(self.HERE, name)).read()
+            with open(os.path.join(self.HERE, name)) as fh:
+                body = fh.read()
             for line in body.splitlines():
                 stripped = line.strip()
                 if stripped.startswith("#"):
@@ -1096,7 +1098,8 @@ class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
     HERE = os.path.dirname(os.path.abspath(__file__))
 
     def harness(self):
-        return open(os.path.join(self.HERE, "run-calibration.sh")).read()
+        with open(os.path.join(self.HERE, "run-calibration.sh")) as fh:
+            return fh.read()
 
     def test_the_sampler_runs_for_the_whole_recording(self):
         src = self.harness()
@@ -1149,7 +1152,8 @@ class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
         if not os.path.isfile(path):
             self.skipTest("sampler wrote nothing (no /proc or no cluster): %s"
                           % (proc.stderr[:200],))
-        rows = [json.loads(l) for l in open(path) if l.strip()]
+        with open(path) as fh:
+            rows = [json.loads(l) for l in fh if l.strip()]
         self.assertTrue(rows, "no rows written")
         for row in rows:
             for field in ("t", "ts", "psi_cpu_some_total", "loadavg1"):
@@ -1250,7 +1254,8 @@ class TheEnvironmentIsSampledThroughoutTheRecording(unittest.TestCase):
         path = os.path.join(tmp, "environment-series.jsonl")
         if not os.path.isfile(path):
             self.skipTest("sampler wrote nothing on this host")
-        rows = [l for l in open(path) if l.strip()]
+        with open(path) as fh:
+            rows = [l for l in fh if l.strip()]
         self.assertTrue(rows, "no rows written")
         for line in rows:
             row = json.loads(line)   # the assertion: it must still parse
