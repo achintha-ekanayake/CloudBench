@@ -1063,6 +1063,37 @@ each sufficient to withhold it; see the 10.4b protocol §7.1.
    **a coverage check** — a simulation on control data with a known injected
    shift, confirming the nominal 95% interval covers at ~95%. An interval whose
    coverage is unverified is not evidence.
+   **RESOLVED 2026-12-26** by `Benchmark/calibration/estimator.py` and its
+   committed campaign under `calibration/interval-coverage/`. The original
+   text above is preserved as written; what follows is the outcome, not an
+   edit to the requirement.
+
+   The estimator this item anticipated — a plain moving-block bootstrap — was
+   **rejected on measurement**: it under-covered at every during-segment
+   length tested (0.000–0.780 against a nominal 0.95), non-monotonically,
+   because the dominant uncertainty in a delivered effect is *between-window
+   drift* and a within-placement resample cannot see any of it. That drift is
+   **flat in segment length**, so no affordable segment fixes it.
+
+   What is validated instead is a **drift-aware** variant convolving the
+   measured between-window term, leave-one-control-out so no fold's block
+   length or drift sample comes from the series it is graded on. Its coverage
+   is **conservative, not calibrated**: at least nominal at during-segment
+   lengths **60, 100 and 140** for both runtimes, calibrated at none. That is
+   sufficient for a rung **disjointness** verdict and is enforced per segment
+   length by `rungs.rung_separation`, whose `during_samples` argument has no
+   default. `ADMITTED` is now reachable; separation stays `UNDECIDABLE`
+   because no sweep has produced intervals, not because no estimator exists.
+
+   Two consequences for the items below. **O1.2 is not unblocked** — an
+   equivalence bound needs a calibrated width, and a conservative interval is
+   not one. **O2 item 1 is now quantified**: `n_eff` peaks at **19.80** over a
+   whole 240-sample control series and is 1.0–1.3 at the historical 15-sample
+   during segment, so A13's `n_eff ≥ 20` is unreachable at every segment
+   length the registered 4-minute run admits — for *both* runtimes, not only
+   python as the text below supposes. Reaching 20 needs a during segment of
+   roughly 235–300 samples.
+
 2. An explicit **equivalence procedure** (two one-sided tests, or an interval
    wholly inside ±MME under a validated estimator) before "no meaningful effect"
    is claimed for any run. Until then that category is defined and unused.

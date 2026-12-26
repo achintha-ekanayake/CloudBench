@@ -93,11 +93,17 @@
       "key": "an_unvalidated_interval_estimator_may_not_be_used",
       "refuses": "an interval whose coverage is unverified is not evidence (O1)",
       "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_interval_is_from_an_unvalidated_segment_length",
+      "refuses": "the estimator's coverage was validated PER during-segment length, so a name alone does not license an interval. This refuses one measured at a length no fold checked -- which is what the twelve withdrawn historical intervals were",
+      "separation_state": "INVALID"
     }
   ],
   "regenerate_when": "MME moves. The rung targets are multiples of a MEASURED MME, so a change to the clean or instability corpus moves this artifact's content hash and `check-calibration` fails until it is regenerated. That coupling is deliberate: a rung target that outlived the MME it was derived from is a target in no units",
   "registration": {
-    "content_sha256": "972310e7edc390e83932f59cb9344ac2bb0fe68a5da5eb66d89f511bc2f9a819",
+    "content_sha256": "463c02ec9528a0ffd335aaa0d2cc75d9e3237c73d96083f9a3e01ef6201ccde6",
     "fixed_before": "any calibration sweep -- which is the whole of what was fixed in advance here, and it is less than `records.json`'s default sentence claims. The assignment rule, the retry limit, the overlap refusal and the state precedence all predate every sweep run, because no sweep run exists. The TARGETS do not: they are multiples of an MME measured by Story 10.4c from runs already taken, and they move when it moves (see `regenerate_when`). The nominal multiples 1x/3x/9x predate the measurement; the millisecond figures they resolve to do not",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the magnitude axis and the rungs measured on it register together. A rung target means nothing without the axis its multiple is taken on, and the axis means nothing without the ladder it grades, so no consumer can pair one version of the axis with another version of the ladder. The separation rule joins them because it is the only thing that says whether the ladder those targets describe is gradeable at all"
@@ -215,26 +221,39 @@
     "refusal_states": {
       "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
       "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+      "an_interval_is_from_an_unvalidated_segment_length": "INVALID",
       "an_interval_is_not_ordered": "INVALID",
       "an_unvalidated_interval_estimator_may_not_be_used": "INVALID"
     },
     "rule": "adjacent rungs' delivered-effect intervals must be disjoint. If any adjacent pair overlaps the ladder is REFUSED AS UNGRADED and re-calibrated before any detection run",
     "runs_are_not_re_binned": "if delivered effects still overlap during validation the ladder is reported as RUNGS NOT SEPARATED, the floor is NOT ESTABLISHED BY RUNG, and the response curve is published on measured effect as an EXPLORATORY result. The runs are not re-binned",
+    "separation_uses_a_conservative_interval": "the validated estimator's coverage is CONSERVATIVE (at least nominal at every validated length) and CALIBRATED at none of them. A disjointness verdict is sound on a conservative interval, because a too-wide interval can only fail to show two rungs apart. No statement of the form `the delivered effect is X plus or minus Y at 95%` follows from it, and O1.2's equivalence procedure still has no estimator",
     "state_precedence": [
       "INVALID",
       "REFUSED",
       "UNDECIDABLE",
       "ADMITTED"
     ],
+    "superseded_what_resolves_it": "O1. A justified estimator for the prospective segments, its block length derived from the measured decorrelation of that runtime's own controls, AND a coverage check: a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95%. No estimator is adopted whose dependence assumptions have not been validated",
+    "the_registry_is_derived": "both lists above are read from `estimator.json`, the artifact that measured the coverage, and are not typed here. A name written in by hand would be a claim about coverage made in a file that measures none",
     "today": {
       "acceptance": "BLOCKED",
-      "admitted_is_unreachable": "the validated-estimator set is EMPTY, so no call can reach ADMITTED. The success path ships and is exercised against a stand-in registry, which is what makes it a path rather than a promise",
+      "admitted_is_reachable_but_unreached": "O1.1 is resolved, so a validated estimator now exists and ADMITTED is reachable -- it is reached in the suite against real intervals rather than a stand-in registry. It is NOT reached by anything on disk, because no calibration sweep has run and therefore no delivered-effect interval exists. The verdict below is UNDECIDABLE for that reason now, and no longer for the absence of an estimator",
       "never_admitted_by_default": "the absence of an estimator is undecided, not separated. Reading it as ADMITTED would publish a graded ladder on the strength of having no way to grade it",
       "state": "UNDECIDABLE",
-      "why": "no validated interval estimator exists, so the ladder's delivered-effect intervals do not exist either and adjacent-rung separation cannot be evaluated. O1 requires a justified estimator with a coverage check -- a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95% -- before any claim rests on one. An interval whose coverage is unverified is not evidence"
+      "why": "no validated interval estimator exists, so the ladder's delivered-effect intervals do not exist either and adjacent-rung separation cannot be evaluated. O1 requires a justified estimator with a coverage check -- a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95% -- before any claim rests on one. An interval whose coverage is unverified is not evidence",
+      "why_it_is_still_undecidable": "no calibration sweep has been run, so the ladder has no delivered-effect intervals to compare. An estimator without measurements grades nothing, exactly as measurements without an estimator did"
     },
-    "validated_interval_estimators": [],
-    "what_resolves_it": "O1. A justified estimator for the prospective segments, its block length derived from the measured decorrelation of that runtime's own controls, AND a coverage check: a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95%. No estimator is adopted whose dependence assumptions have not been validated"
+    "validated_interval_estimators": [
+      "drift-aware moving-block bootstrap"
+    ],
+    "validated_segment_lengths": [
+      60,
+      100,
+      140
+    ],
+    "what_resolved_the_estimator_half": "O1.1, by measurement. `estimator.py` derives the block length from the measured decorrelation of each runtime's own controls and checks coverage against a known injected shift of one MME, leave-one-control-out so no fold's block length or drift sample comes from the series it is graded on. The plain within-placement bootstrap under-covered at every length (0.000 to 0.780 against a nominal 0.95); the drift-aware variant covers at least nominally at during-segment lengths [60, 100, 140] for both runtimes, and is calibrated at none of them",
+    "what_resolves_the_remaining_half": "a calibration sweep. Until one runs there are no delivered-effect intervals, and AC-4 stays UNMET"
   },
   "story": "Story 10.4d -- calibration sweep and rung separation evidence (I4, P1), spec-calibration-records",
   "the_sweep_is_not_run": "nothing in this artifact was measured by a calibration sweep. What is registered here is what a sweep would be graded by",
