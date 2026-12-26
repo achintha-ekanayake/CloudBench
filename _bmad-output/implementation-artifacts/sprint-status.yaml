@@ -126,7 +126,20 @@ development_status:
   # registered; 10-4 itself stays in-progress until 10-4e reports.
   10-4a-correct-run-class-classification-and-audit-consumers: done
   10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: in-progress
-  # Phase 1 instrumentation done (8fd6e01, a9e0611); Phase 2a executing.
+  # Phase 1 instrumentation done (8fd6e01, a9e0611). Phase 2a executing from
+  # 2026-12-25T16:19Z, 24 attempts at 30 min; outcome derived by
+  # regime.declared_outcome, standing at NOT ESTABLISHED (0 counted events).
+  # Three claims of this story's own were WITHDRAWN after checking: the
+  # calibrated 5% test (sprint-change-proposal 7.1), the elevated-spread
+  # finding (protocol 3.9, a selected-vs-unselected comparison) and the
+  # PSI-IO candidate (protocol 3.3a, killed by more gaps). The classification
+  # tolerance was amended -- 3 sigma from range/d2(n), not 3 x range -- after
+  # the first form absorbed two admissible sham controls into regime A; the
+  # historical 22/7 split is unchanged and no frozen hash moved.
+  # Open: O1's coverage check; the `regime-diagnostic` marker is in no
+  # registered declaration (carried to 10-4d, which must move that hash
+  # anyway); 2.4's /F ratios are not interpretable until 10-4c has a
+  # like-for-level control set.
   # Phase 2b, registration, baseline and CAP-4 remain separately gated.
   10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
   10-4d-calibration-sweep-and-rung-separation-evidence: backlog
