@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 12-26-2026 18:50
+last_updated: 12-26-2026 19:05
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -187,7 +187,7 @@ development_status:
   # implemented at 10-4d (`witness.magnitude_in_mme_units`), and
   # `calibration-run` was recorded `blocked, by choice` and was added at 10-4d.
   # 2.4's /F ratios still await a like-for-level control set from this story.
-  10-4d-calibration-sweep-and-rung-separation-evidence: review
+  10-4d-calibration-sweep-and-rung-separation-evidence: in-progress
   # Declarations shipped and reviewed 2026-12-26 (755445c): the MME-unit
   # magnitude axis as a called function, the three rung targets, assignment by
   # calibrated nominal target, the retry rule, the adjacent-overlap refusal and
@@ -199,8 +199,11 @@ development_status:
   # `rungs.VALIDATED_INTERVAL_ESTIMATORS` is empty, so ADMITTED is unreachable
   # until O1 resolves. The sweep itself is deferred by user decision 2026-12-26
   # until measurement trustworthiness is established (Phase 2b or another
-  # justified investigation); `review` here means the DECLARATIONS are ready to
-  # review, never that the story is complete.
+  # justified investigation). MERGED to development 2026-12-26T13:26:44Z as
+  # PR #62 (c0aa06f). BACK TO `in-progress`, NOT `done`: the declarations are
+  # merged and AC-4 is still unmet, so the story is not complete and must not
+  # be marked as though it were. It closes when the sweep has run and rung
+  # separation is decidable, which needs O1 first.
   10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: drafted
