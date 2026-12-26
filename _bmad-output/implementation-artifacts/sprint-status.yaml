@@ -122,6 +122,54 @@ development_status:
   10-2-reassess-the-committed-records-against-the-new-resolution: done
   10-3-ratify-and-record-the-reference-load: done
   10-4-the-latency-baseline-at-the-reference-load: in-progress
+  # Split by sprint-change-proposal-2026-12-24.md, approved 2026-12-25. The
+  # staged prerequisites the instability ladder needs before any band may be
+  # registered; 10-4 itself stays in-progress until 10-4e reports.
+  10-4a-correct-run-class-classification-and-audit-consumers: done
+  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: done
+  # Phase 1 instrumentation done (8fd6e01, a9e0611). Phase 2a executing from
+  # 2026-12-25T16:19Z to 2026-12-26T03:53Z: 24 attempts, 24 clean, 0 skipped,
+  # evidence in bab192b. Analysed over the 24 SCHEDULED attempts, 12 go and 12
+  # python: the smoke test 20261225T160146Z declares `regime-diagnostic` and so
+  # is in the diagnostic CORPUS but is not a scheduled attempt. Membership is a
+  # declared-token rule (`phase-2a` AND `attempt-N`, matched whole, since
+  # `phase-2a-smoke` contains `phase-2a`), not a run-id blacklist.
+  # Derived outcome NOT ESTABLISHED (0 counted events of the 3 required).
+  # REGIME B WAS NEVER REACHED in either runtime, so all 18 candidate
+  # predictor fields report `needs both A and B` and the search is
+  # structurally empty -- Phase 2a cannot answer the prospective-identifier
+  # question even in principle. That is a finding about the design, not a
+  # negative result; do not read "0 separating fields" as evidence.
+  # go A=9 INTERMEDIATE=3; python A=5 INTERMEDIATE=6 UNSEEN=1; 9 transitions.
+  # Those figures are now PINNED against the committed records: widening the
+  # counted rule by one token flipped the result to CANDIDATE ONLY with the
+  # whole suite green, so the published numbers were asserted nowhere.
+  # Review also found the driver's stopping rule never evaluated: it unpacked
+  # three values from a two-value return inside try/except: print(0), so
+  # every "counted host transitions so far: 0" line, and the ledger's
+  # counted_transitions_after, were a masked crash. The outcome stands on the
+  # independent analysis; what was lost is the option to stop early.
+  # Done means 10-4b's own scope. Four items stay open IN its subject matter
+  # and are named in the story: O1's coverage check, the unregistered
+  # `regime-diagnostic` marker (10-4d), 2.4's /F ratios (10-4c), and 3.2's
+  # counting biases (Phase 2b's design).
+  # Three claims of this story's own were WITHDRAWN after checking: the
+  # calibrated 5% test (sprint-change-proposal 7.1), the elevated-spread
+  # finding (protocol 3.9, a selected-vs-unselected comparison) and the
+  # PSI-IO candidate (protocol 3.3a, killed by more gaps). A FOURTH died on
+  # the full sample: python's co-tenant separation held at 3-vs-6 and broke
+  # at 3-vs-9; both runtimes now overlap. The classification
+  # tolerance was amended -- 3 sigma from range/d2(n), not 3 x range -- after
+  # the first form absorbed two admissible sham controls into regime A; the
+  # historical 22/7 split is unchanged and no frozen hash moved.
+  # Open: O1's coverage check; the `regime-diagnostic` marker is in no
+  # registered declaration (carried to 10-4d, which must move that hash
+  # anyway); 2.4's /F ratios are not interpretable until 10-4c has a
+  # like-for-level control set.
+  # Phase 2b, registration, baseline and CAP-4 remain separately gated.
+  10-4c-implement-the-effect-witness-and-the-floor-definition: backlog
+  10-4d-calibration-sweep-and-rung-separation-evidence: backlog
+  10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: backlog
   10-7-the-replica-ceiling-on-one-machine: backlog

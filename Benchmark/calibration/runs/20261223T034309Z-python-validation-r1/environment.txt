@@ -1,0 +1,8 @@
+run_id=20261223T034309Z-python-validation-r1
+session=1
+plan_hash=34b54a82af81275c469f15c0ef89f1bb23dafd8311fbd5a0b9159b3076b1365b
+loadavg=0.73 1.17 1.09
+nproc=16
+time_wait=4
+conntrack=53/262144
+port_range=32768	60999

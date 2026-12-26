@@ -59,6 +59,19 @@ shipped threshold file declares itself invalid, so `warmjudge` answers
    `records.json`'s `barred_run_ids`, which permanently bars it from contributing to
    any published baseline. A band fitted on a run that also feeds a baseline is
    circular and is refused.
+
+   **Amended 2026-12-23 (sprint change proposal).** Fitting is no longer enough to
+   register. Two gates now decide validity, not one: the maximum-transition band and
+   a `window_range_ratio` amplitude bound, both mandatory and independent, neither
+   able to move the window. **Neither threshold is registered**, and both are instead
+   *frozen as candidates* in `calibration/validation-plan.json` pending an
+   independent validation campaign — 29 clean runs per runtime with exact one-sided
+   Clopper–Pearson bounds, plus a controlled instability ladder. `records.json`
+   therefore still carries no value for either gate, the gate stays `UNDECIDABLE`,
+   and CAP-4 stays refused for every runtime. The eight corrected tuning runs are
+   retained as the fitting corpus; the sixteen exploratory runs and the pilot stay
+   permanently excluded. Post-observation amendments are registered in the plan's own
+   amendment table rather than folded in silently.
 3. **Derive each baseline** from the selected window, and write it with the full
    `validity` block. The verification will refuse anything that does not resolve.
 4. **Scale runs 2 → 3** thereafter, which reach `AuthorityMedian` and do not depend

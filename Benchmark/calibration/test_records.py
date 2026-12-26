@@ -291,6 +291,283 @@ class TheSelectionRuleAndItsGate(unittest.TestCase):
         self.assertEqual(bar["barred_run_ids"], [])
 
 
+class TheRegisteredConditionIsOnePodCarryingTheWholeRate(unittest.TestCase):
+    """The 2026-12-22 experimental discrepancy, as a regression.
+
+    Sixteen tuning runs were taken at two replicas sharing the offered rate,
+    so per-pod load was ~100 req/s against a registered 200 and every field a
+    reader checks still said 200. The offered rate equals the per-pod rate
+    only at ONE replica, and nothing asserted that."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, replicas, pods=("p-a",)):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        rec = {"offered_rate": 200, "cpu_limit": "250m", "mode": "bootstrap",
+               "image_digest": "sha256:abc", "conditions": "runtime-go,rate-200"}
+        if replicas is not None:
+            rec["replicas_from"] = rec["replicas_to"] = replicas
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump(rec, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for i in range(10):
+                for pod in pods:
+                    fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                         "p95_latency_ms": 1.0,
+                                         "pod": pod}) + "\n")
+
+    def test_a_two_replica_run_cannot_support_a_baseline(self):
+        self._run("two", 2)
+        with self.assertRaises(records.Refusal) as cm:
+            records._run_record_check("two", 200)
+        self.assertEqual(cm.exception.key,
+                         "a_named_run_was_taken_on_more_than_one_pod")
+        self.assertIn("100", cm.exception.detail)
+
+    def test_an_absent_replica_count_refuses_rather_than_assuming_one(self):
+        """The field is required with no default: a record that omits it must
+        not read as a single-pod run."""
+        self._run("silent", None)
+        with self.assertRaises(records.Refusal) as cm:
+            records._run_record_check("silent", 200)
+        self.assertEqual(cm.exception.key,
+                         "a_named_run_records_no_replica_count")
+
+    def test_a_single_replica_run_passes_the_replica_check(self):
+        self._run("one", 1)
+        records._run_record_check("one", 200)
+
+    def test_an_interleaved_series_is_refused_by_the_reader(self):
+        """The second half of the discrepancy: the recorder writes one row per
+        pod per round, so a multi-pod run's series is A,B,A,B and every
+        adjacent pair is two pods at one instant."""
+        self._run("multi", 2, pods=("p-a", "p-b"))
+        with self.assertRaises(records.Refusal) as cm:
+            records._comparable_series("multi")
+        self.assertEqual(cm.exception.key,
+                         "a_run_interleaves_more_than_one_pod")
+        self.assertIn("between-pod dispersion", cm.exception.detail)
+
+    def test_a_single_pod_series_still_reads(self):
+        self._run("solo", 1, pods=("p-a",))
+        self.assertEqual(len(records._comparable_series("solo")), 10)
+
+    def test_the_discrepancy_is_recorded_with_all_three_defects(self):
+        """Documented in the artifact, not only in a commit message."""
+        ds = committed()["experimental_discrepancies"]
+        self.assertTrue(ds)
+        d = [x for x in ds if x["run_count"] == 16][0]
+        self.assertIn("RETAINED", d["status"])
+        self.assertIn("PERMANENTLY EXCLUDED", d["status"])
+        joined = " ".join(d["defects"])
+        self.assertIn("TWO replicas", joined)
+        self.assertIn("3,063 of 3,063", joined)
+        self.assertIn("REUSED", joined)
+        self.assertIn("a5a5e96", d["root_cause"])
+        self.assertIn("RE-EVALUATED", d["what_was_withdrawn_with_them"])
+        # Pairwise agreement is recorded as explored and NOT adopted, with
+        # both reasons the researcher gave.
+        self.assertIn("NOT adopted", d["pairwise_mean_agreement"])
+        self.assertIn("DEPENDENT", d["pairwise_mean_agreement"])
+        # The exclusion holds by classification, so a future valid tuning run
+        # is still found. A list of ids would eventually be wrong.
+        self.assertIn("CLASSIFICATION", d["how_the_exclusion_is_enforced"])
+        self.assertIn("FUTURE", d["how_the_exclusion_is_enforced"])
+
+    def test_the_aborted_directory_is_recorded_as_excluded(self):
+        ds = committed()["experimental_discrepancies"]
+        d = [x for x in ds if "non-citable" in x["runs"]][0]
+        self.assertIn("RETAINED for auditability", d["status"])
+        self.assertIn("EXCLUDED", d["status"])
+        self.assertIn("NO run record", " ".join(d["defects"]))
+
+    def test_the_three_run_kinds_are_distinguished(self):
+        """Attempted, recorded and valid measurement are three things. A
+        pinned count of "recordings" was really a count of directories."""
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
+        census = records.run_census()
+        # The sixteen exploratory runs recorded perfectly and are still not
+        # valid measurements of the registered single-pod condition.
+        self.assertEqual(len(census["recorded"]), 16)
+        for run_id in census["recorded"]:
+            self.assertIn("-tuning-r", run_id)
+            self.assertIn("2 replicas", census["reasons"][run_id])
+        # The 2026-10-27 bootstrap runs predate the replica-default change
+        # and are valid.
+        # Asserted on the RECORD's own mode, not on the run id's spelling:
+        # the corrected pilot is a bootstrap-mode run named "-pilot-".
+        self.assertTrue(census["measurement"])
+        for run_id in census["measurement"]:
+            with open(os.path.join(records.RUNS, run_id, "run.json")) as fh:
+                self.assertEqual(json.load(fh)["mode"], "bootstrap", run_id)
+
+    def test_a_scale_run_is_not_reported_as_defective(self):
+        """Two pods are what a scale run is FOR. Reporting it beside a real
+        defect would put a true finding next to a false one."""
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
+        census = records.run_census()
+        self.assertTrue(census["scale"])
+        for run_id in census["scale"]:
+            self.assertNotIn(run_id, census["reasons"])
+
+    def test_discovery_excludes_the_sixteen_but_not_by_name(self):
+        """The exclusion must not block a future valid tuning run. Proved by
+        planting one that is valid and one that is not, and checking which is
+        found -- neither is in any list the tool holds."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        real = records.RUNS
+        records.RUNS = d
+        self.addCleanup(setattr, records, "RUNS", real)
+
+        def plant(run_id, replicas, pods):
+            os.makedirs(os.path.join(d, run_id))
+            with open(os.path.join(d, run_id, "run.json"), "w") as fh:
+                json.dump({"offered_rate": 200, "mode": "bootstrap",
+                           "replicas_from": replicas, "replicas_to": replicas,
+                           "conditions": "runtime-go,tuning-run"}, fh)
+            with open(os.path.join(d, run_id,
+                                   "scaleout-samples-x.jsonl"), "w") as fh:
+                for pod in pods:
+                    fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                         "p95_latency_ms": 1.0,
+                                         "pod": pod}) + "\n")
+
+        plant("future-good", 1, ["solo"])
+        plant("legacy-bad", 2, ["a", "b"])
+        found, skipped = records.discover_tuning_runs()
+        self.assertEqual(found.get("go"), ["future-good"],
+                         "a future valid tuning run must still be discovered")
+        self.assertEqual([r for r, _ in skipped], ["legacy-bad"])
+        # The exclusions must NOT share a namespace with the runtimes: that is
+        # how register_band came to iterate them as a phantom runtime.
+        self.assertNotIn("_excluded", found)
+
+    def test_the_two_populations_of_tuning_run_are_told_apart(self):
+        """Two sets of declared tuning runs are committed: the sixteen
+        exploratory ones taken on two replicas, which must be unreachable to
+        the fitting path, and the eight corrected single-pod ones, which must
+        read cleanly. Enforced by the tool rather than by a note -- and
+        asserted in BOTH directions, because a reader that refused everything
+        would pass a one-sided check while barring the valid corpus too."""
+        records.RUNS = os.path.join(
+            os.path.dirname(os.path.abspath(records.__file__)), "runs")
+        found = sorted(
+            d for d in os.listdir(records.RUNS) if "-tuning-r" in d)
+        exploratory, corrected = [], []
+        for run_id in found:
+            kind, _ = records.classify_run(run_id)
+            (corrected if kind == "measurement" else exploratory).append(run_id)
+        self.assertEqual(len(exploratory), 16,
+                         "the exploratory runs must be kept on disk")
+        self.assertEqual(len(corrected), 8,
+                         "the corrected campaign's eight runs must be present "
+                         "and classified as measurements")
+        for run_id in exploratory:
+            with self.assertRaises(records.Refusal, msg=run_id) as cm:
+                records._comparable_series(run_id)
+            self.assertEqual(cm.exception.key,
+                             "a_run_interleaves_more_than_one_pod", run_id)
+        for run_id in corrected:
+            series = records._comparable_series(run_id)
+            self.assertEqual(len(series), 240, run_id)
+
+class DerivingABaseline(unittest.TestCase):
+    """The derivation refuses before it computes, and a run that fails the
+    gate stops it rather than being worked around."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, runtime, series, kind="baseline-run"):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "conditions": "runtime-%s,rate-200,%s"
+                                     % (runtime, kind)}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in series:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v,
+                                     "pod": "p-" + run_id}) + "\n")
+
+    def _resolved(self, step=0.5):
+        reg = copy.deepcopy(self.reg)
+        gate = reg["steady_state_selection"]["gate"]
+        gate["band"].update({"resolved": True, "value": step,
+                             "fitted_values_per_runtime": {"go": step},
+                             "fitted_from": ["t1", "t2"]})
+        gate["band_fitting_procedure"]["margin"].update(
+            {"resolved": True, "value": 1.5})
+        return reg
+
+    def test_no_baseline_while_the_band_is_provisional(self):
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self.reg, "go")
+        self.assertEqual(
+            cm.exception.key,
+            "no_baseline_can_be_derived_while_the_band_is_provisional")
+
+    def test_a_runtime_without_exactly_two_baseline_runs_is_refused(self):
+        self._run("b1", "go", [1.0] * 10)
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(cm.exception.key,
+                         "a_runtime_does_not_have_its_two_baseline_runs")
+
+    def test_an_unsteady_baseline_run_stops_the_derivation(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 6 + [1.0, 3.0, 1.0, 3.0])
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(step=0.05), "go")
+        self.assertEqual(
+            cm.exception.key,
+            "a_baseline_run_is_not_steady_over_its_selected_window")
+
+    def test_a_steady_pair_derives_both_figures(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 10)
+        d = records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(sorted(d["runs"]), ["b1", "b2"])
+        self.assertEqual(d["sample_count"], 8)
+        self.assertAlmostEqual(d["p95_latency_ms"], 1.0)
+
+    def test_tuning_runs_are_never_used_as_baseline_runs(self):
+        self._run("t1", "go", [1.0] * 10, kind="tuning-run")
+        self._run("t2", "go", [1.0] * 10, kind="tuning-run")
+        with self.assertRaises(records.Refusal) as cm:
+            records.derive_baseline(self._resolved(), "go")
+        self.assertEqual(cm.exception.key,
+                         "a_runtime_does_not_have_its_two_baseline_runs")
+
+    def test_a_half_written_thresholds_file_is_refused(self):
+        self._run("b1", "go", [1.0] * 10)
+        self._run("b2", "go", [1.0] * 10)
+        d = records.derive_baseline(self._resolved(), "go")
+        path = os.path.join(self.dir, "partial.yaml")
+        with open(path, "w") as fh:
+            fh.write("warmBaseline:\n  p95LatencyMs: 1.0\n")
+        with self.assertRaises(records.Refusal) as cm:
+            records.apply_baseline(path, d, self._resolved())
+        self.assertEqual(cm.exception.key,
+                         "the_thresholds_file_was_not_fully_updated")
+
 class TheBoundaryBinding(unittest.TestCase):
     def test_the_canonical_form_is_whole_microseconds(self):
         self.assertEqual(records.canonical_boundaries([0.00005, 0.001, 10]),
@@ -337,7 +614,9 @@ class VerifyingABaselineReadsTheRecords(unittest.TestCase):
             os.makedirs(d)
             with open(os.path.join(d, "run.json"), "w") as fh:
                 json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                            "mode": "bootstrap",
+                           "conditions": "runtime-go,rate-200,cpu-limit-250m",
                            "image_digest": "sha256:abc"}, fh)
             with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
                 # Ten comparable samples, so the rule selects four. Three
@@ -364,6 +643,13 @@ class VerifyingABaselineReadsTheRecords(unittest.TestCase):
         gate = reg["steady_state_selection"]["gate"]
         gate["band"]["resolved"] = True
         gate["band"]["value"] = band
+        # Per runtime, which is how a real resolved band is carried. The
+        # fixture runs declare `runtime-go`, so a band registered for another
+        # runtime must NOT judge them.
+        gate["band"]["fitted_values_per_runtime"] = {"go": band}
+        gate["band"]["fitted_from"] = ["tuning-go"]
+        gate["band_fitting_procedure"]["margin"]["resolved"] = True
+        gate["band_fitting_procedure"]["margin"]["value"] = 2.0
         return reg
 
     def baseline(self):
@@ -508,6 +794,7 @@ class VerifyingABaselineReadsTheRecords(unittest.TestCase):
     def test_a_run_taken_at_another_rate_is_refused(self):
         with open(os.path.join(self.dir, "r3", "run.json"), "w") as fh:
             json.dump({"offered_rate": 350, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                        "mode": "bootstrap", "image_digest": "sha256:abc"}, fh)
         with self.assertRaises(records.Refusal) as cm:
             records.verify_baseline(self.baseline(),
@@ -565,10 +852,6 @@ class TheShippedThresholdFilesStillDeclareThemselvesInvalid(unittest.TestCase):
                 "provisional, so no file may claim it yet" % name)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class EveryRecordLevelDisagreementIsRefused(unittest.TestCase):
     """One case per condition the verifier checks against a RUN RECORD.
 
@@ -588,7 +871,9 @@ class EveryRecordLevelDisagreementIsRefused(unittest.TestCase):
             os.makedirs(d)
             with open(os.path.join(d, "run.json"), "w") as fh:
                 json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
                            "mode": "bootstrap",
+                           "conditions": "runtime-go,rate-200,cpu-limit-250m",
                            "image_digest": "sha256:abc"}, fh)
             with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
                 for _ in range(10):
@@ -600,8 +885,12 @@ class EveryRecordLevelDisagreementIsRefused(unittest.TestCase):
 
     def resolved(self, band=0.1):
         reg = copy.deepcopy(self.reg)
-        reg["steady_state_selection"]["gate"]["band"].update(
-            {"resolved": True, "value": band})
+        gate = reg["steady_state_selection"]["gate"]
+        gate["band"].update({"resolved": True, "value": band,
+                             "fitted_values_per_runtime": {"go": band},
+                             "fitted_from": ["tuning-go"]})
+        gate["band_fitting_procedure"]["margin"].update(
+            {"resolved": True, "value": 2.0})
         return reg
 
     def baseline(self):
@@ -738,6 +1027,500 @@ class TheArtifactsOwnStructuralRefusals(unittest.TestCase):
         self.assertEqual(cm.exception.key,
                          "the_exported_boundaries_cannot_be_read")
 
+class TheBandFittingProcedure(unittest.TestCase):
+    """The procedure is declared BEFORE any tuning run exists, which is what
+    makes the band identified rather than chosen."""
+
+    def test_the_declared_statistic_is_the_one_the_gate_enforces(self):
+        """A percentile fit under a maximum gate would admit a band the very
+        run it was fitted from violates. The record must declare the max."""
+        proc = (committed()["steady_state_selection"]["gate"]
+                ["band_fitting_procedure"])
+        self.assertEqual(proc["statistic"], "max_absolute_relative_change")
+
+    def test_the_margin_is_ratified_before_any_tuning_run(self):
+        """Ratified 2026-12-22, before any tuning run existed. A margin
+        ratified after the maxima were known could have been picked to clear
+        them, which is the retrofit the ordering prevents."""
+        proc = (committed()["steady_state_selection"]["gate"]
+                ["band_fitting_procedure"])
+        self.assertTrue(proc["margin"]["resolved"])
+        self.assertEqual(proc["margin"]["value"], 1.5)
+        self.assertIn("BEFORE any", proc["margin"]["ratified"])
+        self.assertEqual(proc["tuning_runs_per_runtime"], 2)
+
+    def test_two_runs_are_combined_by_maximum_not_mean(self):
+        """Which alternative wins. Combining by mean would admit a band that
+        one of the two runs it was fitted from violates."""
+        f = records.fit_band_across(
+            {"a": [1.0] * 6 + [1.0, 1.1, 1.1, 1.1],
+             "b": [1.0] * 6 + [1.0, 1.2, 1.2, 1.2]}, 1.5)
+        self.assertAlmostEqual(f["combined_max"], 0.2)
+        self.assertAlmostEqual(f["band"], 0.3)
+        self.assertNotAlmostEqual(f["combined_max"], 0.15,
+                                  msg="the two maxima were averaged")
+
+    def test_a_runtime_without_both_tuning_runs_is_refused(self):
+        for n in (1, 3):
+            series = {"r%d" % i: [1.0] * 6 + [1.0, 1.1, 1.1, 1.1]
+                      for i in range(n)}
+            with self.assertRaises(records.Refusal) as cm:
+                records.fit_band_across(series, 1.5)
+            self.assertEqual(cm.exception.key,
+                             "a_runtime_does_not_have_its_two_tuning_runs")
+
+    def test_the_spread_between_the_two_runs_is_reported(self):
+        """The measured justification for a margin of 1.5 rather than ~2. A
+        wide spread is evidence AGAINST this margin and must be visible."""
+        f = records.fit_band_across(
+            {"a": [1.0] * 6 + [1.0, 1.1, 1.1, 1.1],
+             "b": [1.0] * 6 + [1.0, 1.2, 1.2, 1.2]}, 1.5)
+        self.assertAlmostEqual(f["spread_absolute"], 0.1)
+        self.assertIsNotNone(f["spread_relative"])
+
+    def test_no_band_can_be_fitted_from_a_provisional_margin(self):
+        """The margin is ratified now, but the refusal stays reachable and
+        stays tested: it is what stopped a band being fitted before the
+        ratification, and what would stop one if the value were ever cleared."""
+        with self.assertRaises(records.Refusal) as cm:
+            records.fit_band([1.0] * 10, margin=None)
+        self.assertEqual(cm.exception.key, "the_band_margin_is_provisional")
+
+    def test_a_margin_below_one_is_refused(self):
+        """It would fit a band tighter than the tuning run's own maximum, so
+        the run the band came from would violate it."""
+        with self.assertRaises(records.Refusal) as cm:
+            records.fit_band([1.0] * 6 + [1.5] + [1.0] * 3, margin=0.5)
+        self.assertEqual(cm.exception.key, "the_band_margin_is_below_one")
+
+    def test_the_band_is_fitted_from_the_selected_window_not_the_series(self):
+        """The discriminating case: a spike OUTSIDE the selected window must
+        not set the band. A fit measured over the whole series would return
+        the spike's change instead of the window's."""
+        samples = [1.0, 9.0] + [1.0] * 8          # spike at index 1, window = last 3
+        fit = records.fit_band(samples, margin=2.0)
+        self.assertEqual(fit["selected_window_samples"], 4)
+        self.assertEqual(fit["observed_max_relative_change"], 0.0,
+                         "the band was fitted from outside the selected "
+                         "window")
+
+    def test_the_fit_is_the_maximum_times_the_margin(self):
+        samples = [1.0] * 6 + [1.0, 1.2, 1.2, 1.2]
+        fit = records.fit_band(samples, margin=2.0)
+        self.assertAlmostEqual(fit["observed_max_relative_change"], 0.2)
+        self.assertAlmostEqual(fit["band"], 0.4)
+
+    def test_a_zero_reference_is_excluded_and_counted_when_fitting(self):
+        """Same convention as the gate. The two must agree, or a band could
+        be fitted under one rule and enforced under another."""
+        changes, zeros = records.relative_changes([1.0, 0.0, 5.0, 5.0])
+        self.assertEqual(zeros, 1)
+        self.assertEqual(len(changes), 2)
+
+    def test_a_window_with_no_defined_transition_is_refused(self):
+        """Every transition the fit measures -- the window's AND the one into
+        it -- must be out of a zero reference for this to fire. `[1.0]*6 +
+        [0.0]*4` no longer qualifies: since the fit counts the entry
+        transition, 1.0 -> 0.0 is a defined 100% change."""
+        with self.assertRaises(records.Refusal) as cm:
+            records.fit_band([1.0, 1.0] + [0.0] * 7 + [5.0], margin=2.0)
+        self.assertEqual(cm.exception.key,
+                         "the_tuning_window_has_no_defined_transition")
+
+    def test_the_entry_transition_alone_can_define_the_fit(self):
+        """The counterpart: a window of pure zeros entered from a nonzero
+        sample HAS one defined transition, and is fitted rather than
+        refused."""
+        fit = records.fit_band([1.0] * 6 + [0.0] * 4, margin=2.0)
+        self.assertEqual(fit["transitions_measured"], 1)
+        self.assertEqual(fit["zero_reference_transitions"], 3)
+        self.assertAlmostEqual(fit["observed_max_relative_change"], 1.0)
+
+    def test_a_tuning_window_admitting_no_transition_is_refused(self):
+        """Two samples select one, and one sample admits no transition -- so
+        there is nothing to fit a band from. Refused rather than returning a
+        band of zero, which would be the tightest possible band and would
+        fail every baseline run forever."""
+        with self.assertRaises(records.Refusal) as cm:
+            records.fit_band([1.0, 2.0], margin=2.0)
+        self.assertEqual(cm.exception.key,
+                         "the_tuning_window_admits_no_transition")
+
+    def test_the_default_is_per_runtime_and_sharing_needs_justification(self):
+        proc = (committed()["steady_state_selection"]["gate"]
+                ["band_fitting_procedure"]["per_runtime_not_shared"])
+        self.assertIn("per runtime", proc["default"])
+        self.assertIn("measurement", proc["a_shared_band_requires_justification"])
+
+
+class TheAntiRetrofitGuard(unittest.TestCase):
+    """A band is RECOMPUTED from the tuning runs it names. Widening it to make
+    a failing baseline run pass is refused, not merely discouraged."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _tuning_pair(self, runtime, spikes=(1.1, 1.2)):
+        """A runtime's two tuning runs, as the ratified procedure requires."""
+        runs, series = [], {}
+        for i, spike in enumerate(spikes, start=1):
+            rid = "tuning-%s-r%d" % (runtime, i)
+            self._tuning_run(rid, runtime, spike)
+            runs.append(rid)
+            series[rid] = [1.0] * 6 + [1.0, spike, spike, spike]
+        return runs, records.fit_band_across(series, 1.5)["band"]
+
+    def _tuning_run(self, run_id, runtime, spike=1.2):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-%s,rate-200" % runtime}, fh)
+        series = [1.0] * 6 + [1.0, spike, spike, spike]
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in series:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v}) + "\n")
+        return records.fit_band(series, margin=2.0)["band"]
+
+    def _resolved(self, per_runtime, fitted_from, margin=1.5):
+        reg = copy.deepcopy(self.reg)
+        gate = reg["steady_state_selection"]["gate"]
+        gate["band"].update({"resolved": True,
+                             "value": min(per_runtime.values()),
+                             "fitted_values_per_runtime": per_runtime,
+                             "fitted_from": fitted_from})
+        gate["band_fitting_procedure"]["margin"].update(
+            {"resolved": True, "value": margin})
+        return reg
+
+    def test_a_band_that_recomputes_is_accepted(self):
+        runs, b = self._tuning_pair("go")
+        checks = records.verify_band_provenance(
+            self._resolved({"go": b}, runs))
+        self.assertTrue(any(lvl == "ok" for lvl, _ in checks))
+
+    def test_a_widened_band_is_refused(self):
+        """THE case. The band is widened by hand -- as it would be to make a
+        failing baseline run pass -- and the tuning run it names no longer
+        recomputes to it."""
+        runs, b = self._tuning_pair("go")
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": b * 3}, runs))
+        self.assertEqual(cm.exception.key,
+                         "a_registered_band_does_not_recompute")
+        self.assertIn("made", cm.exception.detail)
+
+    def test_a_narrowed_band_is_refused_too(self):
+        """Both directions. A band edited in either direction no longer
+        describes the run it claims to come from."""
+        runs, b = self._tuning_pair("go")
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": b / 2}, runs))
+        self.assertEqual(cm.exception.key,
+                         "a_registered_band_does_not_recompute")
+
+    def test_widening_the_margin_is_refused_unless_the_band_follows(self):
+        """A margin bump is the other way to widen a band. It only passes if
+        every band recomputes under the NEW margin -- which is a visible,
+        wholesale change to the procedure, not a quiet edit to one number."""
+        runs, b = self._tuning_pair("go")
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": b}, runs, margin=4.0))
+        self.assertEqual(cm.exception.key,
+                         "a_registered_band_does_not_recompute")
+
+    def test_a_resolved_band_on_a_provisional_margin_is_refused(self):
+        runs, b = self._tuning_pair("go")
+        reg = self._resolved({"go": b}, runs)
+        reg["steady_state_selection"]["gate"]["band_fitting_procedure"][
+            "margin"].update({"resolved": False, "value": None})
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(reg)
+        self.assertEqual(cm.exception.key,
+                         "a_resolved_band_rests_on_a_provisional_margin")
+
+    def test_a_resolved_band_naming_no_tuning_run_is_refused(self):
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(self._resolved({"go": 0.4}, []))
+        self.assertEqual(cm.exception.key,
+                         "a_resolved_band_names_no_tuning_runs")
+
+    def test_a_band_for_a_runtime_with_no_tuning_run_is_refused(self):
+        """A figure that recomputes from nothing is exactly what this guard
+        exists to catch -- including one copied from another runtime."""
+        runs, b = self._tuning_pair("go")
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": b, "java": b}, runs))
+        self.assertEqual(cm.exception.key, "a_carried_band_names_no_tuning_run",
+                         "java's band recomputes from nothing and was not "
+                         "refused -- a figure copied from another runtime is "
+                         "exactly what this guard exists to catch")
+
+    def test_a_tuning_run_whose_runtime_has_no_band_is_refused(self):
+        go_runs, b = self._tuning_pair("go")
+        java_runs, _ = self._tuning_pair("java")
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": b}, go_runs + java_runs))
+        self.assertEqual(cm.exception.key, "a_fitted_runtime_carries_no_band",
+                         "java has two tuning runs and no band, and the "
+                         "record was accepted anyway")
+
+    def test_a_runtime_with_only_one_tuning_run_is_refused(self):
+        """Two is the ratified count. One would need a larger margin and a
+        weaker justification, so a band fitted from one is refused rather
+        than quietly accepted at the smaller margin."""
+        self._tuning_run("tuning-go-r1", "go", 1.1)
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_band_provenance(
+                self._resolved({"go": 0.4}, ["tuning-go-r1"]))
+        self.assertEqual(cm.exception.key,
+                         "a_runtime_does_not_have_its_two_tuning_runs")
+
+    def test_an_unresolved_band_may_carry_nothing(self):
+        for field, value in (("value", 0.4), ("fitted_from", ["x"]),
+                            ("fitted_values_per_runtime", {"go": 0.4})):
+            reg = copy.deepcopy(self.reg)
+            reg["steady_state_selection"]["gate"]["band"][field] = value
+            with self.assertRaises(records.Refusal) as cm:
+                records.verify_band_provenance(reg)
+            self.assertIn("unresolved_band", cm.exception.key,
+                          "%s was carried on an unresolved band" % field)
+
+    def test_the_committed_band_is_provisional_and_empty(self):
+        checks = records.verify_band_provenance(self.reg)
+        self.assertTrue(any("provisional" in d for _, d in checks))
+
+    def test_a_run_declaring_no_runtime_is_refused(self):
+        d = os.path.join(self.dir, "nameless")
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "replicas_from": 1,
+                       "replicas_to": 1, "conditions": "rate-200"}, fh)
+        with self.assertRaises(records.Refusal) as cm:
+            records.run_runtime("nameless")
+        self.assertEqual(cm.exception.key, "a_named_run_declares_no_runtime")
+
+
+class TheBandIsPerRuntime(unittest.TestCase):
+    """No figure crosses runtimes. Story 10.4 verifies each independently."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+        for rid, runtime in (("r2", "go"), ("r3", "go")):
+            d = os.path.join(self.dir, rid)
+            os.makedirs(d)
+            with open(os.path.join(d, "run.json"), "w") as fh:
+                json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                           "mode": "bootstrap", "image_digest": "sha256:abc",
+                           "conditions": "runtime-%s,rate-200" % runtime}, fh)
+            with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+                for _ in range(10):
+                    fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                         "p95_latency_ms": 1}) + "\n")
+
+    def baseline(self):
+        h = self.reg["registration"]["content_sha256"]
+        return {"warmBaseline": {
+            "p95LatencyMsValid": True, "recordedAtPerPodRate": 200,
+            "validity": {
+                "evidence": {"runs": ["r2", "r3"], "sampleCount": 8,
+                             "selectionRuleSha256": h,
+                             "steadinessState": "PASS"},
+                "measuredUnder": {
+                    "histogramBucketsSha256":
+                        self.reg["monitoring_configuration"]
+                        ["histogram_boundaries_sha256"],
+                    "cpuLimit": "250m", "memoryLimit": "256Mi",
+                    "perPodRate": 200, "imageDigest": "sha256:abc",
+                    "referenceLoadSha256": h}}}}
+
+    def _reg(self, per_runtime):
+        reg = copy.deepcopy(self.reg)
+        gate = reg["steady_state_selection"]["gate"]
+        gate["band"].update({"resolved": True, "value": 0.1,
+                             "fitted_values_per_runtime": per_runtime,
+                             "fitted_from": ["tuning-x"]})
+        gate["band_fitting_procedure"]["margin"].update(
+            {"resolved": True, "value": 2.0})
+        return reg
+
+    def test_another_runtimes_band_does_not_judge_this_one(self):
+        """The case that makes 'no figure is inferred from another runtime'
+        checkable: a java band registered, go runs named, and the baseline is
+        refused rather than judged by java's number."""
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_baseline(self.baseline(), self._reg({"java": 0.1}))
+        self.assertEqual(cm.exception.key,
+                         "no_band_is_registered_for_this_runtime")
+        self.assertIn("NOT a substitute", cm.exception.detail)
+
+    def test_the_runtimes_own_band_judges_it(self):
+        checks = records.verify_baseline(self.baseline(),
+                                         self._reg({"go": 0.1}))
+        self.assertTrue(any("runtime 'go'" in d for _, d in checks))
+
+    def test_a_baseline_pooling_two_runtimes_is_refused(self):
+        with open(os.path.join(self.dir, "r3", "run.json")) as fh:
+            rec = json.load(fh)
+        rec["conditions"] = "runtime-java,rate-200"
+        with open(os.path.join(self.dir, "r3", "run.json"), "w") as fh:
+            json.dump(rec, fh)
+        with self.assertRaises(records.Refusal) as cm:
+            records.verify_baseline(self.baseline(),
+                                    self._reg({"go": 0.1, "java": 0.1}))
+        self.assertEqual(cm.exception.key,
+                         "the_named_runs_are_not_all_one_runtime")
+
+class TheDerivationReproducesTheCommittedConvention(unittest.TestCase):
+    """The strongest check available on the aggregation rule: run the
+    derivation's own pooling over the REAL 2026-10-27 runs and require it to
+    reproduce the figure `thresholds/go.yaml` publishes.
+
+    This is not a self-consistency test. The expected value was published by
+    a different process, months earlier, and is read here out of the
+    committed threshold file rather than restated -- so a derivation that
+    pooled the wrong window, averaged the wrong field, or used a median
+    where the convention is a mean would fail it."""
+
+    RUNS = ["20261027T181147Z-go-bootstrap-r2",
+            "20261027T184045Z-go-bootstrap-r3"]
+
+    def test_the_pooled_window_is_192_samples(self):
+        """The figure calibration/runs/README.md states for these two runs."""
+        pooled = records._pooled_window(self.RUNS, "p95_latency_ms")
+        self.assertEqual(len(pooled), 192)
+
+    def test_the_pooled_mean_reproduces_the_published_served_rate(self):
+        pooled = records._pooled_window(self.RUNS, "served_rate_per_cpu")
+        got = round(sum(pooled) / len(pooled), 1)
+        path = os.path.join(HERE, "thresholds", "go.yaml")
+        published = None
+        with open(path) as fh:
+            lines = fh.readlines()
+        for line in lines:
+            if "servedRatePerCPU:" in line:
+                published = float(line.split(":", 1)[1].strip())
+                break
+        self.assertIsNotNone(published,
+                             "go.yaml publishes no servedRatePerCPU to grade "
+                             "the derivation against")
+        self.assertEqual(got, published,
+                         "the derivation pools to %r and go.yaml publishes "
+                         "%r" % (got, published))
+
+    def test_both_fields_read_the_same_window(self):
+        """Comparability is defined by both signals, so one baseline's two
+        figures cannot come from two different windows."""
+        a = records._comparable_series(self.RUNS[0], "p95_latency_ms")
+        b = records._comparable_series(self.RUNS[0], "served_rate_per_cpu")
+        self.assertEqual(len(a), len(b))
+
+class RegisteringTheBand(unittest.TestCase):
+    """The band reaches the record by computation, never by hand."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, runtime, spike, tuning=True):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        conds = "runtime-%s,rate-200" % runtime
+        if tuning:
+            conds += ",tuning-run,band-fitting-only"
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": conds}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in [1.0] * 6 + [1.0, spike, spike, spike]:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v}) + "\n")
+
+    def test_only_runs_declaring_themselves_tuning_runs_are_used(self):
+        """Read from the runs' own records, so a run cannot be quietly
+        included or excluded by whoever types the command."""
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        self._run("baseline-go", "go", 1.9, tuning=False)
+        found, skipped = records.discover_tuning_runs()
+        self.assertEqual(found, {"go": ["t-go-1", "t-go-2"]})
+        self.assertEqual(skipped, [])
+
+    def test_the_fit_is_computed_and_the_runs_are_barred_in_one_write(self):
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        fit = records.register_band(self.reg)
+        self.assertTrue(fit["resolved"])
+        self.assertAlmostEqual(fit["fitted_values_per_runtime"]["go"], 0.3)
+        self.assertEqual(fit["fitted_from"], ["t-go-1", "t-go-2"])
+        # Barred in the SAME write that registers the band, not a later step
+        # somebody could forget.
+        self.assertEqual(fit["barred_run_ids"], ["t-go-1", "t-go-2"])
+
+    def test_the_spread_is_recorded_per_runtime(self):
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        d = records.register_band(self.reg)["fit_detail"]["go"]
+        self.assertAlmostEqual(d["spread_absolute"], 0.1)
+        self.assertEqual(sorted(d["observed_maxima"]), ["t-go-1", "t-go-2"])
+
+    def test_refitting_an_already_registered_band_is_refused(self):
+        """THE retrofit vector. Re-running the fit after a baseline run fails
+        the gate would widen the band if a tuning run were added; refusing
+        here makes any genuine change visible as a deletion in a commit."""
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        reg = copy.deepcopy(self.reg)
+        reg["steady_state_selection"]["gate"]["band"]["resolved"] = True
+        with self.assertRaises(records.Refusal) as cm:
+            records.register_band(reg)
+        self.assertEqual(cm.exception.key, "the_band_is_already_registered")
+        self.assertIn("widened", cm.exception.detail)
+
+    def test_no_tuning_run_is_refused(self):
+        self._run("baseline-go", "go", 1.2, tuning=False)
+        with self.assertRaises(records.Refusal) as cm:
+            records.register_band(self.reg)
+        self.assertEqual(cm.exception.key, "no_tuning_run_declares_itself")
+
+    def test_the_single_value_is_the_tightest_and_does_not_govern(self):
+        """A reader of one number must not be misled: the gate reads the
+        per-runtime map and nothing else, and `value` is the tightest of the
+        four so it can never be mistaken for a permissive fallback."""
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.1)
+        self._run("t-java-1", "java", 1.5)
+        self._run("t-java-2", "java", 1.5)
+        fit = records.register_band(self.reg)
+        self.assertEqual(fit["value"],
+                         min(fit["fitted_values_per_runtime"].values()))
+        self.assertLess(fit["value"], fit["fitted_values_per_runtime"]["java"])
+
 # ---------------------------------------------------------------------------
 # Every declared refusal key must be raised by some case in this file.
 #
@@ -769,3 +1552,253 @@ def tearDownModule():
         raise AssertionError(
             "these declared refusal keys are raised by no case in this "
             "suite, so nobody has seen them fire: " + ", ".join(missing))
+    # THE OTHER DIRECTION. Only `declared - raised` was checked, so a key
+    # the module raises and never declares was invisible to the very gate
+    # that exists to catch it -- which is how
+    # `every_declared_tuning_run_is_an_invalid_measurement` shipped
+    # undeclared while a test asserted it by name.
+    undeclared = sorted(_RAISED - declared)
+    if undeclared:
+        raise AssertionError(
+            "these refusal keys are RAISED but appear in no REFUSAL_KEYS "
+            "entry, so no consumer can enumerate them: "
+            + ", ".join(undeclared))
+
+
+class TheThreeRunClassesAreMutuallyExclusive(unittest.TestCase):
+    """A run that both fits the band and carries a baseline makes the band
+    circular -- the one failure the tuning-run bar exists to prevent. Refused
+    by the tool, because naming discipline is not a control."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _plant(self, run_id, conds):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": 1, "replicas_to": 1,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-go,rate-200," + conds}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for _ in range(10):
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": 1.0,
+                                     "pod": "solo"}) + "\n")
+
+    def test_one_class_is_read_and_two_are_refused(self):
+        self.assertEqual(
+            records.run_classes({"conditions": "runtime-go,tuning-run"}),
+            ["tuning-run"])
+        self.assertEqual(
+            records.run_classes(
+                {"conditions": "tuning-run,baseline-run"}),
+            ["tuning-run", "baseline-run"])
+
+    def test_a_run_serving_two_purposes_cannot_support_a_baseline(self):
+        self._plant("t-go-two", "tuning-run,baseline-run")
+        with self.assertRaises(records.Refusal) as caught:
+            records._run_record_check("t-go-two", 200)
+        self.assertEqual(caught.exception.key,
+                         "a_run_declares_more_than_one_class")
+        self.assertIn("circular", str(caught.exception))
+
+    def test_a_run_declaring_one_class_passes_the_check(self):
+        self._plant("t-go-one", "baseline-run")
+        records._run_record_check("t-go-one", 200)
+
+    def test_no_class_at_all_is_not_refused_by_this_rule(self):
+        """The rule is about serving two purposes, not about declaring one.
+        A run with no class marker is refused elsewhere if it is cited, and
+        refusing it here would conflate two different faults."""
+        self._plant("t-go-none", "image-cached")
+        records._run_record_check("t-go-none", 200)
+
+
+class TheFitMeasuresTheStatisticTheGateEnforces(unittest.TestCase):
+    """Regression. fit_band measured the selected window ALONE -- 95
+    transitions where the gate reads 96 -- so the band was fitted on a
+    strictly smaller statistic than the one it is checked against. A run whose
+    largest step is its ENTRY step was therefore handed a band it then
+    violated. Not hypothetical: java tuning r2's maximum is its entry
+    transition, and the window-only fit put its band 1.43x too tight
+    (0.282869 against 0.404643).
+    """
+
+    def test_the_entry_transition_is_counted_in_the_fit(self):
+        # The window is the last 4 of 10. Every in-window transition is zero;
+        # the whole signal is the 100% step INTO the window.
+        samples = [1.0] * 6 + [2.0, 2.0, 2.0, 2.0]
+        fit = records.fit_band(samples, 1.5)
+        self.assertEqual(fit["selected_window_samples"], 4)
+        self.assertEqual(fit["transitions_measured"], 4,
+                         "a 4-sample window has 4 transitions once the one "
+                         "into it is counted, not 3")
+        self.assertTrue(fit["entry_transition_counted"])
+        self.assertAlmostEqual(fit["observed_max_relative_change"], 1.0,
+                               msg="the entry step IS the maximum here; "
+                                   "measuring the window alone reports 0.0")
+        self.assertAlmostEqual(fit["band"], 1.5)
+
+    def test_the_fitted_band_is_never_one_its_own_tuning_run_violates(self):
+        """The non-vacuity check: under the window-only fit this series got
+        band 0.0 and the gate FAILED it, so the band was refused by the very
+        run it was fitted from."""
+        samples = [1.0] * 6 + [2.0, 2.0, 2.0, 2.0]
+        fit = records.fit_band(samples, 1.5)
+        verdict = records.steadiness(samples, band=fit["band"])
+        self.assertEqual(verdict["state"], "PASS",
+                         "a band fitted from a run must admit that run")
+
+    def test_the_fit_equals_the_gates_own_reading_at_margin_one(self):
+        """At a margin of exactly 1 the band IS the observed maximum, so the
+        gate must sit exactly on its boundary and pass. If the fit measured
+        fewer transitions than the gate, some series would fail here."""
+        for samples in ([1.0] * 6 + [2.0, 2.0, 2.0, 2.0],
+                        [1.0] * 6 + [1.0, 1.1, 1.0, 1.2],
+                        [5.0, 5.0, 5.0, 4.0, 4.4, 4.0, 4.0, 4.0, 4.0, 4.0],
+                        [0.24, 0.24, 0.25, 0.24, 0.24, 0.26, 0.24, 0.24,
+                         0.24, 0.25]):
+            fit = records.fit_band(samples, 1.0)
+            verdict = records.steadiness(samples, band=fit["band"])
+            self.assertEqual(
+                verdict["state"], "PASS",
+                "series %r fits band %r and the gate reads it as %s"
+                % (samples, fit["band"], verdict["state"]))
+
+    def test_every_selected_window_has_a_transition_into_it(self):
+        """Why fit_band's `start >= 1` guard is defensive rather than dead:
+        under the DECLARED fraction the window never starts at index 0, so the
+        entry transition always exists. The guard exists for a future
+        fraction, and this pins the present one."""
+        for n in range(records.MIN_WINDOW_SAMPLES, 500):
+            start, window = records.select_window([1.0] * n)
+            self.assertGreaterEqual(
+                start, 1,
+                "a %d-sample run selected a window starting at index %d, so "
+                "there is no transition into it" % (n, start))
+
+
+class TheExclusionsAreNotFittedAsARuntime(unittest.TestCase):
+    """Regression. discover_tuning_runs put its exclusions under a
+    `_excluded` key in the SAME dict as the runtimes, and register_band
+    iterated it as though it were a runtime whose run ids were (run_id, why)
+    tuples. Live result was `TypeError: join() argument must be str, bytes or
+    os.PathLike object, not 'tuple'` -- and with exactly two exclusions it
+    would instead have fitted a band for a phantom runtime, let it win the
+    published single `value` through min(), and written tuples into
+    barred_run_ids.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.reg = committed()
+        self._real = records.RUNS
+        records.RUNS = self.dir
+        self.addCleanup(setattr, records, "RUNS", self._real)
+
+    def _run(self, run_id, runtime, spike, replicas=1):
+        d = os.path.join(self.dir, run_id)
+        os.makedirs(d)
+        with open(os.path.join(d, "run.json"), "w") as fh:
+            json.dump({"offered_rate": 200, "cpu_limit": "250m",
+                       "replicas_from": replicas, "replicas_to": replicas,
+                       "mode": "bootstrap", "image_digest": "sha256:abc",
+                       "conditions": "runtime-%s,rate-200,tuning-run,"
+                                     "band-fitting-only" % runtime}, fh)
+        with open(os.path.join(d, "scaleout-samples-x.jsonl"), "w") as fh:
+            for v in [1.0] * 6 + [1.0, spike, spike, spike]:
+                fh.write(json.dumps({"served_rate_per_cpu": 10,
+                                     "p95_latency_ms": v}) + "\n")
+
+    def test_two_exclusions_do_not_become_a_phantom_runtime(self):
+        """TWO is the dangerous count: it satisfies the per-runtime run-count
+        check, so the phantom runtime would have reached a real fit."""
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        self._run("t-bad-2", "java", 9.0, replicas=2)
+        fit = records.register_band(self.reg)
+        self.assertEqual(sorted(fit["fitted_values_per_runtime"]), ["go"])
+        self.assertNotIn("_excluded", fit["fitted_values_per_runtime"])
+        self.assertEqual(fit["fitted_from"], ["t-go-1", "t-go-2"])
+        self.assertEqual(fit["barred_run_ids"], ["t-go-1", "t-go-2"])
+        for run_id in fit["barred_run_ids"]:
+            self.assertIsInstance(run_id, str,
+                                  "a (run_id, why) tuple reached the barred "
+                                  "list")
+        # The published single value must come from a real runtime.
+        self.assertAlmostEqual(fit["value"],
+                               fit["fitted_values_per_runtime"]["go"])
+
+    def test_the_exclusions_are_published_with_their_reason(self):
+        self._run("t-go-1", "go", 1.1)
+        self._run("t-go-2", "go", 1.2)
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        fit = records.register_band(self.reg)
+        got = fit["excluded_from_fitting"]
+        self.assertEqual([e["run_id"] for e in got], ["t-bad-1"])
+        self.assertIn("2 replicas", got[0]["why"])
+
+    def test_a_corpus_of_only_invalid_tuning_runs_refuses_rather_than_crashes(
+            self):
+        """All invalid is NOT the same as none declared, and the researcher
+        must be told which it is. This raised TypeError before."""
+        self._run("t-bad-1", "java", 9.0, replicas=2)
+        self._run("t-bad-2", "java", 9.0, replicas=2)
+        with self.assertRaises(records.Refusal) as caught:
+            records.register_band(self.reg)
+        self.assertEqual(caught.exception.key,
+                         "every_declared_tuning_run_is_an_invalid_measurement")
+        self.assertIn("t-bad-1", str(caught.exception))
+
+    def test_no_tuning_run_at_all_still_refuses_distinguishably(self):
+        with self.assertRaises(records.Refusal) as caught:
+            records.register_band(self.reg)
+        self.assertEqual(caught.exception.key, "no_tuning_run_declares_itself")
+
+
+class TheSuiteItselfIsWiredCorrectly(unittest.TestCase):
+    """The Makefile runs this file as a SCRIPT, so a class defined after the
+    main guard never exists during a gate run."""
+
+    def test_the_main_guard_is_the_last_statement_in_this_file(self):
+        with open(os.path.abspath(__file__)) as fh:
+            src = fh.read()
+        guard = src.index('if __name__ == "__main__":')
+        after = src[guard:]
+        for offender in ("\nclass ", "\ndef "):
+            self.assertNotIn(
+                offender, after,
+                "a class or function is defined AFTER the main guard, so "
+                "`python3 test_records.py` -- how the Makefile runs this "
+                "suite -- will not define it and its cases will not run")
+
+    def test_every_test_class_is_reachable_as_a_script(self):
+        """Counts the classes in the source and compares to the classes the
+        module actually defines, which differ exactly when something sits
+        below the guard."""
+        with open(os.path.abspath(__file__)) as fh:
+            src = fh.read()
+        declared = src.count("\nclass ")
+        defined = sum(1 for v in list(globals().values())
+                      if isinstance(v, type) and issubclass(v, unittest.TestCase))
+        self.assertEqual(declared, defined,
+                         "%d test classes are written in this file and %d are "
+                         "defined at run time" % (declared, defined))
+
+
+# The main guard goes LAST, after every class and after tearDownModule.
+# It sat mid-file for one commit, and `python3 test_records.py` -- which is
+# how the Makefile runs this suite -- then defined only the classes above it:
+# 42 of 94 cases ran under the gate while `unittest discover` ran all 94, so
+# the gate was green on half the suite. A test that does not run proves
+# nothing, and the two invocations must agree.
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

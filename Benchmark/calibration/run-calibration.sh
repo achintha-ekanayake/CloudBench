@@ -95,7 +95,7 @@ shift 2 2>/dev/null || true
 RATE=""
 DURATION=""
 INTERVAL=""
-FROM=2
+FROM=""        # per-mode default: bootstrap 1, scale 2 (set below)
 TO=3
 SETTLE=30
 REPEAT=1
@@ -129,14 +129,48 @@ done
 
 die() { echo "run-calibration: $*" >&2; exit 1; }
 
+# Every external tool this script needs, checked BEFORE the cluster is
+# touched. The recorder is invoked as `go run ./cmd/scaleout-recorder` at
+# the very end, so a missing Go toolchain used to surface only after the
+# 2m45s warm-up ladder had already been driven: `go: command not found`,
+# exit 127, no series, and a retained run directory holding a run.json
+# with nothing measured in it. Under `systemd-run --user` that is not
+# hypothetical -- the unit gets a minimal PATH with no /usr/local/go/bin,
+# which is how 13 consecutive attempts burned 1.5 hours and recorded
+# nothing. Fail here instead, naming the tool and the PATH it was sought
+# on, so the fault is legible from the first line of the log.
+for tool in go kubectl curl; do
+        command -v "$tool" >/dev/null 2>&1 \
+            || die "\"$tool\" is not on PATH, and this script cannot record without it. PATH=$PATH"
+done
+
 case "$RUNTIME" in
 go) IMAGE="cloudbench/catalog:dev" ;;
 java | node | python) IMAGE="cloudbench/catalog-$RUNTIME:dev" ;;
 *) die "runtime must be go|java|node|python (got \"$RUNTIME\")" ;;
 esac
 case "$MODE" in
-bootstrap) [ -n "$DURATION" ] || DURATION=4m ;;
+bootstrap)
+        [ -n "$DURATION" ] || DURATION=4m
+        # ONE pod carrying the whole offered rate: the registered reference
+        # condition is 200 req/s PER POD (calibration/records.json), and a
+        # bootstrap run is what measures a single pod's baseline.
+        #
+        # The default is per MODE because commit a5a5e96 raised the GLOBAL
+        # default from 1 to 2 to settle Finding 5 -- correct for a scale run,
+        # where two warm pods are what gives `warmjudge` AuthorityMedian --
+        # and every bootstrap run after it silently split its rate in two.
+        # Measured on the 2026-12-22 tuning runs: per-pod load was 99.0 and
+        # 102.5 req/s against a registered 200, and since the recorder writes
+        # one row per pod per round, 3,063 of 3,063 selected-window
+        # transitions compared two pods at one instant instead of one pod
+        # across time. Refused rather than warned about: such a run looks
+        # ordinary in every field a reader checks.
+        [ -n "$FROM" ] || FROM=1
+        [ "$FROM" = "1" ] || die "a bootstrap run must be --from 1 (got $FROM): the registered reference condition is ONE pod carrying the whole offered rate, so at $FROM replicas each pod receives only a share of --rate, and the recorder's one-row-per-pod-per-round series would interleave $FROM pods so that every adjacent pair is two pods at one instant rather than one pod across time"
+        ;;
 scale)
+        [ -n "$FROM" ] || FROM=2
         # Per-runtime default, because the window is now per runtime
         # (Finding 13) and a scale run has to outlast window + the
         # newcomer's warm-up + the 30s sustained confirmation, with
@@ -186,6 +220,13 @@ THRESHOLDS="$HERE/thresholds/$RUNTIME.yaml"
 [ -n "$RUN_ID" ] || RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$RUNTIME-$MODE-r$REPEAT"
 OUT="$HERE/runs/$RUN_ID"
 mkdir -p "$OUT" || die "cannot create $OUT"
+# IN FLIGHT. Removed when run.json lands. A directory carrying this marker is
+# a run happening right now; a directory with neither the marker nor a record
+# is one whose harness died before writing a record, and belongs in
+# diagnostics/non-citable/. Without the marker the two are indistinguishable,
+# so `make verify` could not tell a campaign in progress from an abandoned
+# directory -- and a 172-run campaign would redden the gate for days.
+: > "$OUT/.in-progress"
 
 # The ladder is a list inside a comma-separated list, so its own commas
 # have to go: `warm-ladder-50,100,150` would split into three bogus
@@ -196,7 +237,12 @@ LADDER_TAG="$(printf '%s' "${WARM_LADDER:-none}" | tr ',' '+')"
 # (its own --conditions doc says so). image-cached is true by construction:
 # every image is loaded into the node before the first run and never
 # pulled during one.
-CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE,liveness-initial-${LIVENESS_DELAY}s,liveness-failures-$LIVENESS_FAILURES,warm-ladder-${LADDER_TAG}@${LADDER_STEP}s"
+# `env-sampler-5s` is a CONDITION, not a note. The sampler runs on the
+# measured host for the whole recording, so a run that carries it was not
+# taken under the same conditions as the 32 runs recorded before Story 10.4b
+# -- and records.py's validity path compares condition sets. Without the tag
+# the two populations compare as identical when they are not.
+CONDITIONS="runtime-$RUNTIME,rate-$RATE,cpu-limit-250m,image-cached,single-node,serialised-runs,mode-$MODE,liveness-initial-${LIVENESS_DELAY}s,liveness-failures-$LIVENESS_FAILURES,warm-ladder-${LADDER_TAG}@${LADDER_STEP}s,env-sampler-5s"
 [ -n "$EXTRA_CONDITIONS" ] && CONDITIONS="$CONDITIONS,$EXTRA_CONDITIONS"
 
 api() { # api <method> <path> [body]
@@ -209,6 +255,9 @@ api() { # api <method> <path> [body]
 
 stop_load() { api POST /api/workload/stop >/dev/null 2>&1; }
 cleanup() {
+        # The sampler first: it writes into this run's directory, and a
+        # stranded one would keep appending after the run is judged.
+        [ -n "${ENV_SAMPLER_PID:-}" ] && kill "$ENV_SAMPLER_PID" 2>/dev/null
         stop_load
         echo "run-calibration: load stopped"
 }
@@ -228,6 +277,14 @@ kubectl -n "$NS" patch "deployment/$SERVICE" --type=strategic -p "$(cat <<PATCH
 {"spec":{"template":{"spec":{"containers":[{"name":"$SERVICE","image":"$IMAGE","livenessProbe":{"initialDelaySeconds":$LIVENESS_DELAY,"failureThreshold":$LIVENESS_FAILURES}}]}}}}
 PATCH
 )" >/dev/null || die "patch (image + liveness runway) failed"
+# A FRESH pod for every run. Without this, a repeat whose image and liveness
+# patch are unchanged is a no-op rollout: `rollout status` returns at once
+# with the SAME pods, so two "independent" repeats are repeated measures of
+# one process rather than two realisations. Measured on the 2026-12-22 tuning
+# runs: r1 and r2 shared one pod pair and r3 and r4 another, so four runs per
+# runtime were two pod instantiations, which is why a per-run spread could
+# not be read as run-to-run variation.
+kubectl -n "$NS" rollout restart "deployment/$SERVICE" >/dev/null || die "rollout restart failed"
 kubectl -n "$NS" rollout status "deployment/$SERVICE" --timeout=420s >/dev/null || die "rollout did not complete"
 READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyReplicas}')"
 [ "$READY" = "$FROM" ] || die "expected $FROM ready replicas, got ${READY:-0}"
@@ -239,8 +296,8 @@ READY="$(kubectl -n "$NS" get deployment "$SERVICE" -o jsonpath='{.status.readyR
 # this has to be the pod that actually served the load.
 PODS="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].imageID}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$2 == img')"
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].imageID}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$2 == img && $5 == ""')"
 [ -n "$PODS" ] || die "no Running pod carries $IMAGE -- refusing to record a run whose runtime cannot be identified"
 IMAGE_DIGEST="$(printf '%s\n' "$PODS" | awk -F'\t' 'NR==1 {print $3}')"
 DIGEST_COUNT="$(printf '%s\n' "$PODS" | awk -F'\t' '{print $3}' | sort -u | wc -l)"
@@ -248,6 +305,15 @@ DIGEST_COUNT="$(printf '%s\n' "$PODS" | awk -F'\t' '{print $3}' | sort -u | wc -
 # Restarts across every pod of the runtime under test. A restart mid-run
 # resets the counters the sampler reads, so a non-zero count is a reason to
 # discard the run rather than a detail.
+#
+# TERMINATING pods are excluded above ($5 == "", no deletionTimestamp).
+# `--field-selector=status.phase=Running` still matches a pod from the
+# PREVIOUS ReplicaSet while it drains, so the rollout restart this script
+# performs leaves the outgoing pod visible here for a few seconds and its
+# restart count was being summed into the fresh pod's. The first validation
+# run inherited `before=2` from a pod that had restarted 57 minutes earlier
+# and was judged INVALID for it. The same filter protects the image digest
+# and the digest-agreement check, which the outgoing pod could equally skew.
 RESTARTS="$(printf '%s\n' "$PODS" | awk -F'\t' '{t += $4} END {print t+0}')"
 CPU_LIMIT="$(kubectl -n "$NS" get deployment "$SERVICE" \
         -o jsonpath='{.spec.template.spec.containers[0].resources.limits.cpu}')"
@@ -298,8 +364,8 @@ awk -v a="$ACHIEVED" -v r="$RATE" 'BEGIN { exit (a >= 0.95 * r) ? 0 : 1 }' ||
 # its warm-up clock restarted under load. Refuse rather than record it.
 RESTARTS_AT_RECORD="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {t += $2} END {print t+0}')"
 [ "$RESTARTS_AT_RECORD" = "0" ] ||
         die "pod restarted $RESTARTS_AT_RECORD time(s) before the recording window -- it did not survive the climb to $RATE req/s, so this is not a measurement of a warm pod at $RATE"
 # run.json is assembled by the heredoc below, which interpolates these
@@ -329,8 +395,72 @@ RECORDER_ARGS=(
 # deliberately-inert stage column with false `warm`.
 [ "$MODE" = "scale" ] && RECORDER_ARGS+=(--scale-to "$TO" --seed-prewindow-warm true)
 
+# --- Story 10.4b Phase 1: timestamped environment series -------------------
+#
+# environment.txt is one snapshot, which cannot establish that a transient
+# host event coincided with anything: regime B's one-minute load lies inside
+# regime A's range in both runtimes, so no snapshot could have identified it.
+# Sampled every 5s instead. The monotonic counters (psi `total`,
+# `throttled_usec`) matter more than `avg10`, which is already smoothed over
+# twice the interval. Reads /proc and /sys plus one kubectl call, so the
+# measured condition is unperturbed.
+ENV_SERIES="$OUT/environment-series.jsonl"
+env_sampler() {
+    local uid cg="" started
+    uid="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
+        --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.metadata.uid}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {print $2; exit}' | tr -- '-' '_')"
+    if [ -n "$uid" ]; then
+        # The pod's cgroup, under the kind node container's scope. Resolved
+        # once; a restarted pod gets a new UID, which the restart counts
+        # already refuse.
+        cg="$(find /sys/fs/cgroup -maxdepth 6 -type d -name "*pod${uid}*" 2>/dev/null | head -1)"
+    fi
+    started="$(date +%s)"
+    # `null` where a source is absent, never 0 -- SampleRow's convention.
+    while :; do
+        local now psi_cpu psi_io psi_cpu_avg psi_cpu_tot la khz temp per thr thrus use
+        now="$(date +%s)"
+        # Split on '=': the fields are `avg10=0.14`, `total=142763923`, and
+        # printing them whole is not JSON.
+        psi_cpu="$(awk '/^some/{split($2,a,"=");split($5,b,"=");print a[2]" "b[2];exit}' /proc/pressure/cpu 2>/dev/null)"
+        psi_io="$(awk '/^some/{split($5,b,"=");print b[2];exit}' /proc/pressure/io 2>/dev/null)"
+        # Split here, not in the printf: `${x:+...}` expands to the EMPTY
+        # STRING when x is unset, which emits `"psi_cpu_some_avg10":,` -- not
+        # JSON. Every line of the series is lost on a host with no PSI.
+        psi_cpu_avg=""; psi_cpu_tot=""
+        if [ -n "$psi_cpu" ]; then
+            psi_cpu_avg="${psi_cpu%% *}"; psi_cpu_tot="${psi_cpu##* }"
+        fi
+        la="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)"
+        khz="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null)"
+        temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"
+        per=""; thr=""; thrus=""; use=""
+        if [ -n "$cg" ] && [ -f "$cg/cpu.stat" ]; then
+            # One awk, not four: the sampler's own footprint is part of the
+            # measured condition.
+            read -r per thr thrus use <<<"$(awk '
+                /^nr_periods/{a=$2} /^nr_throttled/{b=$2}
+                /^throttled_usec/{c=$2} /^usage_usec/{d=$2}
+                END{print a" "b" "c" "d}' "$cg/cpu.stat")"
+        fi
+        printf '{"t":%s,"ts":"%s","loadavg1":%s,"psi_cpu_some_avg10":%s,"psi_cpu_some_total":%s,"psi_io_some_total":%s,"cpu_khz":%s,"thermal_mc":%s,"pod_nr_periods":%s,"pod_nr_throttled":%s,"pod_throttled_usec":%s,"pod_usage_usec":%s,"pod_cgroup":%s}\n' \
+            "$(( now - started ))" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "${la:-null}" \
+            "${psi_cpu_avg:-null}" "${psi_cpu_tot:-null}" \
+            "${psi_io:-null}" "${khz:-null}" "${temp:-null}" \
+            "${per:-null}" "${thr:-null}" "${thrus:-null}" "${use:-null}" \
+            "$([ -n "$cg" ] && printf '"%s"' "$cg" || printf 'null')" \
+            >> "$ENV_SERIES"
+        sleep 5
+    done
+}
+env_sampler >/dev/null 2>&1 &
+ENV_SAMPLER_PID=$!
 ( cd "$BENCHMARK" && go run ./cmd/scaleout-recorder "${RECORDER_ARGS[@]}" ) 2>&1 | tee "$OUT/recorder.log"
 RECORDER_EXIT="${PIPESTATUS[0]}"
+kill "$ENV_SAMPLER_PID" 2>/dev/null; ENV_SAMPLER_PID=""
 ENDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 STATUS_AFTER="$(api GET /api/workload/status)"
@@ -341,8 +471,8 @@ STATUS_AFTER="$(api GET /api/workload/status)"
 # budget is the live case -- see the header on the liveness runway.
 RESTARTS_AFTER="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$SERVICE" \
         --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\n"}{end}' |
-        awk -F'\t' -v img="$IMAGE" '$1 == img {t += $2} END {print t+0}')"
+        -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\t"}{.status.containerStatuses[0].restartCount}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' |
+        awk -F'\t' -v img="$IMAGE" '$1 == img && $3 == "" {t += $2} END {print t+0}')"
 stop_load
 
 # --- provenance -------------------------------------------------------
@@ -374,6 +504,7 @@ cat > "$OUT/run.json" <<JSON
   "recorder_exit": $RECORDER_EXIT
 }
 JSON
+rm -f "$OUT/.in-progress"
 
 echo "   artifacts: $OUT"
 [ "$RECORDER_EXIT" -eq 0 ] || die "recorder exited $RECORDER_EXIT"

@@ -15,3 +15,6 @@
 # leaves them here. Ten were committed by accident once (Story 8.7).
 /scaleout-events-*.jsonl
 /scaleout-samples-*.jsonl
+
+# Story 10.4b Phase 2a working log; the evidence is under calibration/runs/.
+calibration/campaign-phase2a-*.log

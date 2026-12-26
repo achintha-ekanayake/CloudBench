@@ -1,0 +1,9 @@
+{"ts":"2026-12-25T20:25:32Z","loadavg1":1.43,"psi_cpu_some_avg10":0.01,"psi_cpu_some_total":281509397,"psi_io_some_total":75907983,"cpu_khz":2934434,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:25:37Z","loadavg1":1.32,"psi_cpu_some_avg10":0.00,"psi_cpu_some_total":281546492,"psi_io_some_total":75940963,"cpu_khz":2488969,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:25:42Z","loadavg1":1.29,"psi_cpu_some_avg10":0.00,"psi_cpu_some_total":281582895,"psi_io_some_total":75978307,"cpu_khz":2743311,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:25:47Z","loadavg1":1.51,"psi_cpu_some_avg10":0.00,"psi_cpu_some_total":281621479,"psi_io_some_total":76015288,"cpu_khz":2944174,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:25:52Z","loadavg1":1.39,"psi_cpu_some_avg10":0.00,"psi_cpu_some_total":281658106,"psi_io_some_total":76053060,"cpu_khz":2685987,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:25:57Z","loadavg1":1.28,"psi_cpu_some_avg10":0.00,"psi_cpu_some_total":281699651,"psi_io_some_total":76087750,"cpu_khz":2448810,"thermal_mc":46000,"co_tenants":[]}
+{"ts":"2026-12-25T20:26:02Z","loadavg1":1.17,"psi_cpu_some_avg10":0.14,"psi_cpu_some_total":281739511,"psi_io_some_total":76106921,"cpu_khz":2170519,"thermal_mc":67000,"co_tenants":[]}
+{"ts":"2026-12-25T20:26:07Z","loadavg1":1.16,"psi_cpu_some_avg10":0.08,"psi_cpu_some_total":281749891,"psi_io_some_total":76107255,"cpu_khz":4086278,"thermal_mc":87000,"co_tenants":[]}
+{"ts":"2026-12-25T20:26:12Z","loadavg1":1.15,"psi_cpu_some_avg10":0.05,"psi_cpu_some_total":281756622,"psi_io_some_total":76107447,"cpu_khz":4008042,"thermal_mc":89000,"co_tenants":[]}

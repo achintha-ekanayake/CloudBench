@@ -64,14 +64,19 @@ func agreeing(t *testing.T) (Thresholds, EvidenceContext, stubResolver) {
 		SteadinessBandResolved: true,
 		RatifiedCPULimit:       "250m",
 		RatifiedMemoryLimit:    "256Mi",
+		// Per runtime. The fixture runs are go runs, so a band registered
+		// for another runtime must NOT judge them.
+		BandsPerRuntime: map[string]float64{"go": 0.4},
 	}
 	// 240 comparable samples in the run, of which the registered rule selects
 	// the last 40% -- 96. The baseline states 192, the two runs' selected
 	// windows pooled, which is the figure calibration/runs/README.md records
 	// for the real 2026-10-27 runs. A verifier recomputing the RUN TOTAL
 	// would want 480 here and refuse the truthful baseline.
+	one := 1
 	rec := RunRecord{OfferedRate: 200, CPULimit: "250m", Mode: "bootstrap",
-		ImageDigest: "sha256:abc", ComparableSamples: 240}
+		ReplicasFrom: &one, ReplicasTo: &one, DistinctPods: 1,
+		ImageDigest: "sha256:abc", Runtime: "go", ComparableSamples: 240}
 	return th, ctx, stubResolver{recs: map[string]RunRecord{"r2": rec, "r3": rec}}
 }
 
@@ -409,5 +414,149 @@ func TestVerifyEvidence_RefusesTheRemainingDisagreements(t *testing.T) {
 				t.Errorf("refusal %q does not name %q", err, c.want)
 			}
 		})
+	}
+}
+
+// TestVerifyEvidence_TheBandIsPerRuntime pins "no figure is inferred from
+// another runtime" as a mechanical refusal rather than a convention.
+func TestVerifyEvidence_TheBandIsPerRuntime(t *testing.T) {
+	t.Run("another runtime's band does not judge this one", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		ctx.BandsPerRuntime = map[string]float64{"java": 0.4}
+		err := th.VerifyEvidence(ctx, res)
+		if err == nil {
+			t.Fatal("a go baseline was judged by java's band")
+		}
+		if !strings.Contains(err.Error(), "NOT a substitute") {
+			t.Errorf("refusal %q does not say why", err)
+		}
+	})
+	t.Run("a baseline pooling two runtimes is refused", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		other := res.recs["r3"]
+		other.Runtime = "java"
+		res.recs["r3"] = other
+		err := th.VerifyEvidence(ctx, res)
+		if err == nil {
+			t.Fatal("a baseline pooling a go and a java run was accepted")
+		}
+		if !strings.Contains(err.Error(), "ONE runtime") {
+			t.Errorf("refusal %q does not name the rule", err)
+		}
+	})
+	t.Run("a run declaring no runtime is refused", func(t *testing.T) {
+		th, ctx, res := agreeing(t)
+		r := res.recs["r2"]
+		r.Runtime = ""
+		res.recs["r2"] = r
+		if err := th.VerifyEvidence(ctx, res); err == nil {
+			t.Fatal("a run with no runtime was accepted")
+		}
+	})
+}
+
+func TestRuntimeFromConditions(t *testing.T) {
+	// Graded against the real records' own condition strings, so the Go and
+	// Python readers cannot drift on the format they parse.
+	for in, want := range map[string]string{
+		"runtime-go,rate-200,cpu-limit-250m": "go",
+		"rate-200,runtime-java,single-node":  "java",
+		" runtime-python , rate-200 ":        "python",
+		"rate-200,cpu-limit-250m":            "",
+		"":                                   "",
+	} {
+		if got := runtimeFromConditions(in); got != want {
+			t.Errorf("runtimeFromConditions(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The 2026-12-22 experimental discrepancy, as a regression on the Go side.
+// Sixteen runs were taken at two replicas sharing the offered rate, so per-pod
+// load was ~100 req/s against a registered 200 while every field a reader
+// checks still said 200.
+func TestVerifyEvidence_RefusesARunDeclaringTwoClasses(t *testing.T) {
+	// A run that both fits the band and carries a baseline makes the band
+	// circular, which is the one failure the tuning-run bar exists to
+	// prevent. Naming discipline is not a control, so it is refused here.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.RunClasses = []string{"tuning-run", "baseline-run"}
+		stub.recs[id] = rec
+	}
+	err := th.VerifyEvidence(ctx, stub)
+	if err == nil {
+		t.Fatalf("a run serving two purposes must not support a baseline")
+	}
+	if !strings.Contains(err.Error(), "circular") {
+		t.Errorf("the refusal must say why two classes matter, got: %v", err)
+	}
+}
+
+func TestRunClassesFromConditions(t *testing.T) {
+	// Read out of the run's own conditions, and tolerant of the spacing a
+	// hand-written condition set carries.
+	got := runClassesFromConditions("runtime-go, tuning-run ,rate-200")
+	if len(got) != 1 || got[0] != "tuning-run" {
+		t.Errorf("want [tuning-run], got %v", got)
+	}
+	if n := len(runClassesFromConditions("tuning-run,baseline-run")); n != 2 {
+		t.Errorf("want 2 classes, got %d", n)
+	}
+	if n := len(runClassesFromConditions("runtime-go,image-cached")); n != 0 {
+		t.Errorf("want no classes, got %d", n)
+	}
+}
+
+func TestVerifyEvidence_RefusesARunTakenOnMoreThanOnePod(t *testing.T) {
+	th, ctx, res := agreeing(t)
+	two := 2
+	stub := res
+	for id, rec := range stub.recs {
+		rec.ReplicasFrom, rec.ReplicasTo = &two, &two
+		stub.recs[id] = rec
+	}
+	err := th.VerifyEvidence(ctx, stub)
+	if err == nil {
+		t.Fatal("a two-replica run was accepted as a single-pod baseline")
+	}
+	if !strings.Contains(err.Error(), "two pods at one instant") {
+		t.Errorf("refusal %q does not explain the interleaving", err)
+	}
+	if !strings.Contains(err.Error(), "100") {
+		t.Errorf("refusal %q does not state the actual per-pod rate", err)
+	}
+}
+
+func TestVerifyEvidence_RefusesAnAbsentReplicaCount(t *testing.T) {
+	// Required with no default: the offered rate equals the per-pod rate only
+	// at one replica, so an absent count must not read as one pod.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.ReplicasFrom, rec.ReplicasTo = nil, nil
+		stub.recs[id] = rec
+	}
+	if err := th.VerifyEvidence(ctx, stub); err == nil {
+		t.Fatal("a run with no replica count was accepted")
+	} else if !strings.Contains(err.Error(), "refuses rather than being assumed") {
+		t.Errorf("refusal %q does not say an absent count refuses", err)
+	}
+}
+
+func TestVerifyEvidence_RefusesAnInterleavedSeries(t *testing.T) {
+	// Belt and braces: even at a declared single replica, a series carrying
+	// more than one pod is between-pod dispersion.
+	th, ctx, res := agreeing(t)
+	stub := res
+	for id, rec := range stub.recs {
+		rec.DistinctPods = 2
+		stub.recs[id] = rec
+	}
+	if err := th.VerifyEvidence(ctx, stub); err == nil {
+		t.Fatal("an interleaved series was accepted")
+	} else if !strings.Contains(err.Error(), "between-pod dispersion") {
+		t.Errorf("refusal %q does not name the defect", err)
 	}
 }

@@ -4,7 +4,7 @@
 
 Two declarations, registered under **one** content hash: the reference load every calibration measurement is taken at, and the rule that decides which samples a baseline is computed from. They register together because neither means anything alone.
 
-    content_sha256: c124c0e26cc85ef925d8d305eb79e185721ece75760b16c31c2b59dd27858b74
+    content_sha256: 5aaa0e1dbf0fa41de191522d57dc373e83646e64dfb4addc7f28ab4cdc92def3
 
 Fixed before any baseline is measured. The rule, the gate and the tuning-run bar all predate Story 10.4's measurements, which is the property that makes the rule a RULE: a selection rule written after the numbers arrive can be chosen to suit them
 
@@ -81,6 +81,100 @@ The longest suffix of comparable samples over which the per-sample |relative cha
 *How it resolves:* from a DECLARED TUNING RUN per runtime, fixed before the measurements and permanently barred from contributing to any published baseline -- the same separation the load-profiles epic uses to keep a fitted range out of its held-out set. A band fitted on a run that also feeds a baseline is circular and is refused.
 
 **Consequence, published rather than engineered around.** a gate whose threshold carries no value cannot be satisfied. A baseline whose steadiness is UNDECIDABLE may NOT declare itself valid, so today no baseline can -- and therefore CAP-4's episode reset stays refused for every runtime. That consequence is published rather than engineered around: the researcher's ordering is that the reset returns only after valid baselines exist, and this is that ordering reaching one step further back than expected
+
+### The second gate: window amplitude
+
+`selected_window_amplitude_is_bounded` gates **baseline validity, independently of the first gate**.
+
+(max - min) / mean over the SELECTED WINDOW, against the tolerance below.
+
+*Why a second gate:* the maximum-transition gate is blind to amplitude by construction. Every step can sit inside the band while the window oscillates across a wide range, and a monotone walk of exactly the band per step passes all 96 transitions. Measured, not hypothetical: java's tuning windows range 39.52% and 48.56% of their own mean and pass the band.
+
+**Both gates are mandatory.** A window must pass BOTH, independently. Neither may move the selected window.
+
+*Drift is diagnostic only:* net drift and monotone fraction are REPORTED and carry no claim. An earlier draft argued that a monotone fraction near 0.5 rules out drift; it does not, and java tuning r1 refutes it directly -- it drifts -12.78% net at a monotone fraction of 0.42. Step-sign balance says nothing about net displacement.
+
+*Zero-mean windows:* UNDECIDABLE and refused, never 0 and never a pass.
+
+| | |
+| --- | --- |
+| tolerance | **provisional -- no value** |
+| state while unresolved | **UNDECIDABLE** |
+| awaiting | researcher ratification after the independent validation campaign accepts. A candidate value is FROZEN in validation-plan.json for that campaign and is deliberately NOT registered here: writing it here would resolve the gate and unblock the baselines and CAP-4 that the researcher blocked pending validation |
+| not fitted from runs | it is a fixed researcher selection, so there is nothing to recompute from runs. A gate run VERIFIES it against the frozen plan rather than fitting it from tuning data |
+
+### How the band is fitted
+
+Declared before any tuning run exists, which is the property that makes the band IDENTIFIED rather than chosen. A procedure written after the series arrive can be picked to suit them, and a band picked to suit the baseline runs it will later judge is circular twice over.
+
+| | |
+| --- | --- |
+| statistic | `max_absolute_relative_change` |
+| measured over | the tuning run's own SELECTED WINDOW by the registered rule above, AND THE TRANSITION INTO IT -- not the whole series. The band must describe the part of a run a baseline is computed from, measured as the gate measures it: the gate requires the steady region to have begun before the window opened, so a fit over the window alone reads one transition fewer than the gate and can yield a band the tuning run itself violates |
+| margin | 1.5 |
+| tuning runs per runtime | 2 |
+| scope | per runtime -- four bands, one each |
+
+*Why the maximum and not a percentile:* the gate enforces a MAXIMUM -- every transition in the selected window must be within band -- so the band must be fitted from the same statistic it is enforced as. Fitting on a p99 and enforcing a max is a statistic mismatch: it would admit a band that the very run it was fitted from violates.
+
+*Why a margin is needed:* a single tuning run's maximum UNDERESTIMATES the population maximum it stands for. With no margin, roughly half of otherwise sound baseline runs would exceed the band by chance alone -- and a gate that fails good runs at that rate is precisely the pressure that produces a retrofitted band later. The margin exists to absorb run-to-run variation, not to make any particular run pass.
+
+*Ratified:* 2026-12-22, by the researcher, BEFORE any tuning run existed -- which is the property that makes the band identified rather than chosen. A margin ratified after the maxima were known could have been picked to clear them.
+
+*Why it is a researcher decision and not a derived one:* like the reference load itself. AD-29 makes the reference load the researcher's decision and this is the same class: a number that cannot be derived from the data it will govern without becoming circular. It was ratified, not defaulted, and the tool refuses to fit a band from a margin that carries no value.
+
+*Why two tuning runs per runtime:* one run's maximum is a weak estimator of the population maximum it stands for, and two runs make it a less weak one. The spread between a runtime's runs is reported beside the band as evidence about the runtime -- but it is NOT a statistical validation of the margin and must not be cited as one: n=2 per runtime supports no confidence statement, and two runs agreeing closely is consistent both with a stable process and with a pair of correlated draws from a variable one. The margin of 1.5 is a RATIFIED ENGINEERING ALLOWANCE -- chosen by the researcher before any run existed and defensible as a decision, not as an estimate.
+
+*Combined across the two runs:* the MAXIMUM across both runs, not the mean of their maxima. The gate enforces a maximum, so combining by mean would admit a band that one of the two runs it was fitted from violates.
+
+**Per runtime, not shared.** the four runtimes are four different programs with four different sources of latency variation (JIT warm-up, garbage collection, interpreter overhead, goroutine scheduling), and Story 10.4 verifies each runtime independently with no figure copied from or inferred from another. A single shared band pools four variability profiles into one number and would let the most variable runtime set a bound the steadiest is then judged by -- or the reverse.
+
+*A shared band is not forbidden:* it is not forbidden, but it must be EARNED by measurement and the measurement must be reported. The comparison is made after the four tuning runs exist and never before: whether one band is defensible is a property of the four measured distributions, not something decidable now.
+
+*What would justify one:* the four fitted maxima agreeing closely enough that one band is not materially looser than any runtime's own -- a comparison this record reports rather than assumes. Pooling would otherwise hide exactly the per-runtime difference the four separate baselines exist to expose.
+
+## Experimental discrepancies
+
+Runs that were taken, are kept, and may never contribute to a figure.
+
+### 20261222T200804Z-go-bootstrap-r1, moved to calibration/diagnostics/non-citable/ (discovered 2026-12-23)
+
+**RETAINED for auditability, EXCLUDED from the measurement corpus.**
+
+- The directory holds a sample series and NO run record. It was produced by a harness refusal test -- a bootstrap run invoked with --from 2 to check that the new single-pod refusal fires -- and the process was killed before run.json was written, so nothing about it can be attributed: not its rate, its replica count, its image digest or its conditions
+- It is an ATTEMPTED run and not a recording. It is counted as such rather than as a recording, which is the distinction the run-count checks had been conflating
+
+*Root cause:* A CLI validation attempt run against the live cluster rather than against a dry run. The harness writes its sample series as it goes and its run record at the end, so an interrupted invocation always leaves this shape
+
+*Why they are not deleted:* It is held outside runs/ so it cannot reach the measurement corpus, and kept so that the session that produced it can be audited. A directory removed leaves no trace that anything was ever there
+
+*Withdrawn with them:* Nothing. It never contributed to a figure, and it carries no run record from which a figure could have been derived
+
+*On pairwise mean agreement:* Not applicable to this entry
+
+### the sixteen 20261222T*-{go,java,node,python}-tuning-r{1,2,3,4} runs (discovered 2026-12-23)
+
+**RETAINED as exploratory evidence, PERMANENTLY EXCLUDED from calibration fitting and from every published baseline.**
+
+- The runs were taken at TWO replicas sharing the offered rate, so per-pod load was 99.0 and 102.5 req/s against the registered reference load of 200 req/s PER POD. The offered rate equals the per-pod rate only at one replica, and every field a reader checks still said 200
+- The recorder writes one row per pod per round, so the series interleaves the two pods: 3,063 of 3,063 selected-window transitions compared two different pods at one instant rather than one pod across time. The steadiness figures measured over them are BETWEEN-POD DISPERSION, not within-run steadiness, so the registered criterion was never actually exercised
+- Pods were REUSED between repeats: r1 and r2 shared one pod pair and r3 and r4 another, because a repeat whose image and liveness patch are unchanged is a no-op rollout. Four runs per runtime were therefore two pod instantiations each measured twice, so a spread across them could not be read as run-to-run variation
+
+*How the exclusion is enforced:* By CLASSIFICATION, not by a list of run ids. discover_tuning_runs() asks classify_run() whether each declared tuning run is a valid measurement of the registered single-pod condition and skips the ones that are not, naming why. A hardcoded exclusion list would eventually be wrong; classifying by validity means these sixteen stay excluded while a FUTURE valid tuning run is still discovered
+
+*Root cause:* Commit a5a5e96 raised run-calibration.sh's GLOBAL replica default from 1 to 2 to settle Finding 5 -- correct for a scale run, where two warm pods are what gives warmjudge AuthorityMedian -- and bootstrap mode silently inherited it. The 2026-10-27 bootstrap runs predate that commit and are all one replica, so the defect reaches only runs taken after it
+
+*Why they are not deleted:* They are evidence about the harness and about what the three defects do to a measurement, and a corpus that drops inconvenient runs cannot be audited. They are unreachable to the fitting path by REFUSAL rather than by convention: the series reader refuses any multi-pod run, so no later tool can quietly read one
+
+*Withdrawn with them:* Two criterion amendments derived from these runs -- a window range bound and a four-runs-per-runtime fit -- were reverted with them. The registered criterion, selection window and margin stand unchanged, to be RE-EVALUATED under corrected conditions before any replacement is proposed
+
+*On pairwise mean agreement:* A pairwise agreement check between runs was explored and is NOT adopted. It may be useful as an ADDITIONAL reproducibility check, but it cannot establish within-run steadiness, which is what the gate is for; and six pairs drawn from four runs are statistically DEPENDENT, so the six figures are not six observations
+
+### The anti-retrofit guard
+
+A registered band is RECOMPUTED from the runs named in `fitted_from` and refused when it does not match, the same way a baseline's sample count is recomputed rather than trusted. This is the anti-retrofit guard and it is mechanical: a band cannot be widened to make a failing baseline run pass without either changing the tuning runs it names -- which is visible in the record and in the diff -- or being refused by the gate. Widening is not forbidden by politeness; it is refused by recomputation.
+
+No band is fitted, so there is nothing to recompute. `fitted_from` is empty, every per-runtime figure is absent, and the gate refuses every validity claim.
 
 ## The tuning-run bar
 

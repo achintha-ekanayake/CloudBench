@@ -1,0 +1,6 @@
+{
+  "monitoring_began_utc": "2026-12-25T20:25:59Z",
+  "interval_seconds": 5,
+  "co_tenants":,
+  "note": "Attempts recorded before monitoring_began_utc carry no co-tenant measurement. Absent is absent: do not impute."
+}

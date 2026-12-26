@@ -34,9 +34,51 @@ type RunRecord struct {
 	CPULimit    string
 	Mode        string
 	ImageDigest string
+	// Runtime is read out of the run record's own declared conditions
+	// (`runtime-<name>`), never taken from a baseline's word for itself: the
+	// runtime decides which band judges the run, so a claimed runtime would
+	// let a run be judged by another runtime's band.
+	Runtime string
 	// ComparableSamples is recomputed from the run's own sample series by
 	// the resolver, never read from a field someone wrote down.
 	ComparableSamples int
+	// ReplicasFrom and ReplicasTo are the run's own replica counts. They are
+	// pointers because the field is REQUIRED with no default: the offered
+	// rate equals the per-pod rate only at one replica, so a record that
+	// omits the count must refuse rather than read as a single-pod run.
+	// Sixteen runs on 2026-12-22 were taken at two replicas sharing the
+	// offered rate -- per-pod load ~100 req/s against a registered 200 --
+	// and every field a reader checks still said 200.
+	ReplicasFrom *int
+	ReplicasTo   *int
+	// DistinctPods is recomputed from the run's own sample series. The
+	// recorder writes one row per pod per round, so a multi-pod run's series
+	// is A,B,A,B and every adjacent pair is two pods at one instant rather
+	// than one pod across time: a steadiness figure over it is between-pod
+	// dispersion. 3,063 of 3,063 selected-window transitions in those
+	// sixteen runs were cross-pod.
+	DistinctPods int
+	// RunClasses are the mutually exclusive class markers the run declares
+	// (`tuning-run`, `validation-run`, `baseline-run`), read out of its own
+	// conditions. A run that declares more than one has fed two purposes at
+	// once: a run that both fits the band and carries a baseline makes the
+	// band circular, and naming discipline is not a control.
+	RunClasses []string
+}
+
+// runClassesFromConditions reads the mutually exclusive run-class markers out
+// of a run record's own declared conditions.
+func runClassesFromConditions(conditions string) []string {
+	var got []string
+	for _, class := range []string{"tuning-run", "validation-run", "baseline-run"} {
+		for _, c := range strings.Split(conditions, ",") {
+			if strings.TrimSpace(c) == class {
+				got = append(got, class)
+				break
+			}
+		}
+	}
+	return got
 }
 
 // RunResolver turns a run id into the record it names, or reports that it
@@ -67,6 +109,11 @@ type EvidenceContext struct {
 	// total: the committed Go bootstrap runs carry 240 comparable samples
 	// each and the baselines they produced were pooled from 192.
 	SelectionFraction float64
+	// BandsPerRuntime is the registered band for each runtime that has one.
+	// A runtime absent from this map has no band and its baseline cannot be
+	// judged -- another runtime's band is NOT a substitute, which is what
+	// "no figure is inferred from another runtime" means mechanically.
+	BandsPerRuntime map[string]float64
 	// SteadinessBandResolved reports whether the registered steadiness band
 	// carries a value. While it does not, the gate cannot be satisfied by
 	// anyone and every validity claim is refused -- whatever the baseline's
@@ -153,6 +200,7 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	// time rather than whichever the map happened to yield first.
 	runs := append([]string(nil), e.Runs...)
 	sort.Strings(runs)
+	runtime := ""
 	seen := make(map[string]bool, len(runs))
 	total := 0
 	for _, id := range runs {
@@ -170,6 +218,25 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		if rec.OfferedRate != ctx.RatifiedPerPodRate {
 			return fmt.Errorf("run %q records an offered rate of %v and the ratified reference load is %v, so this baseline was not measured at the load it claims", id, rec.OfferedRate, ctx.RatifiedPerPodRate)
 		}
+		// ONE pod carrying the whole rate. The offered rate equals the
+		// PER-POD rate only at one replica, so the check above passes
+		// unchanged for a run that split that rate in two. Required with no
+		// default: an absent count refuses rather than reading as one pod.
+		if rec.ReplicasFrom == nil || rec.ReplicasTo == nil {
+			return fmt.Errorf("run %q records no replica count, so it cannot be shown to have carried the registered reference load on ONE pod; the offered rate equals the per-pod rate only at one replica, so an absent count refuses rather than being assumed", id)
+		}
+		if *rec.ReplicasFrom != 1 || *rec.ReplicasTo != 1 {
+			return fmt.Errorf("run %q was taken on %d replicas, so each pod carried about %.6g req/s against a registered %.6g req/s PER POD, and the recorder's one-row-per-pod-per-round series interleaves them so that every adjacent pair is two pods at one instant rather than one pod across time", id, *rec.ReplicasFrom, rec.OfferedRate/float64(*rec.ReplicasFrom), ctx.RatifiedPerPodRate)
+		}
+		if rec.DistinctPods > 1 {
+			return fmt.Errorf("run %q carries samples from %d pods, so its series is between-pod dispersion rather than one pod across time and cannot support a baseline", id, rec.DistinctPods)
+		}
+		// The three run classes are mutually exclusive. A run that both fits
+		// the band and carries a baseline makes the band circular, which is
+		// the one failure the whole tuning-run bar exists to prevent.
+		if len(rec.RunClasses) > 1 {
+			return fmt.Errorf("run %q declares %d mutually exclusive run classes (%s), so it has served more than one purpose: a run that both fits the band and feeds a baseline makes the band circular", id, len(rec.RunClasses), strings.Join(rec.RunClasses, ", "))
+		}
 		if rec.Mode != "bootstrap" {
 			return fmt.Errorf("run %q is a %q run, and a baseline comes from bootstrap runs", id, rec.Mode)
 		}
@@ -184,6 +251,14 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 		}
 		if rec.ImageDigest != m.ImageDigest {
 			return fmt.Errorf("run %q was taken on image %q and the baseline claims %q", id, rec.ImageDigest, m.ImageDigest)
+		}
+		if rec.Runtime == "" {
+			return fmt.Errorf("run %q declares no runtime among its conditions, so the band that judges it cannot be identified", id)
+		}
+		if runtime == "" {
+			runtime = rec.Runtime
+		} else if rec.Runtime != runtime {
+			return fmt.Errorf("run %q is a %q run and an earlier named run is a %q run: a baseline pools two runs of ONE runtime, and pooling across runtimes is the inference between runtimes this epic forbids", id, rec.Runtime, runtime)
 		}
 		// The SELECTED window's count, not the run total.
 		total += selectedSampleCount(rec.ComparableSamples, ctx.SelectionFraction)
@@ -200,12 +275,29 @@ func (t Thresholds) VerifyEvidence(ctx EvidenceContext, resolve RunResolver) err
 	if !ctx.SteadinessBandResolved {
 		return fmt.Errorf("the registered steadiness band carries no value, so the gate is UNDECIDABLE and no baseline can satisfy it; this baseline claims %q. The band resolves only from a declared tuning run, barred from every published baseline (Story 10.4 of spec-calibration-records)", e.SteadinessState)
 	}
+	// Per runtime. Another runtime's band is not a substitute.
+	if _, ok := ctx.BandsPerRuntime[runtime]; !ok {
+		return fmt.Errorf("the steadiness band is resolved but carries no value for runtime %q, so this runtime's baseline cannot be judged; a band fitted for another runtime is NOT a substitute", runtime)
+	}
 	return nil
 }
 
 // DirRunResolver resolves run ids against a calibration runs directory. This
 // is the shipped resolver; tests use their own.
 type DirRunResolver struct{ Root string }
+
+// runtimeFromConditions reads `runtime-<name>` out of a run record's own
+// declared conditions. The Python half is records.run_runtime and the two
+// must agree.
+func runtimeFromConditions(conditions string) string {
+	for _, c := range strings.Split(conditions, ",") {
+		c = strings.TrimSpace(c)
+		if rest, ok := strings.CutPrefix(c, "runtime-"); ok {
+			return rest
+		}
+	}
+	return ""
+}
 
 func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 	// A run id is a directory name, never a path: a resolver that accepted
@@ -223,11 +315,17 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		CPULimit    string  `json:"cpu_limit"`
 		Mode        string  `json:"mode"`
 		ImageDigest string  `json:"image_digest"`
+		Conditions  string  `json:"conditions"`
+		// Pointers: the field is required with no default, so a record that
+		// omits it must refuse rather than decode to zero and read as a
+		// count somebody wrote down.
+		ReplicasFrom *int `json:"replicas_from"`
+		ReplicasTo   *int `json:"replicas_to"`
 	}
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return RunRecord{}, fmt.Errorf("unreadable run record: %w", err)
 	}
-	n, err := countComparableSamples(dir)
+	n, pods, err := countComparableSamplesAndPods(dir)
 	if err != nil {
 		return RunRecord{}, err
 	}
@@ -236,7 +334,12 @@ func (d DirRunResolver) Resolve(runID string) (RunRecord, error) {
 		CPULimit:          rec.CPULimit,
 		Mode:              rec.Mode,
 		ImageDigest:       rec.ImageDigest,
+		Runtime:           runtimeFromConditions(rec.Conditions),
 		ComparableSamples: n,
+		ReplicasFrom:      rec.ReplicasFrom,
+		ReplicasTo:        rec.ReplicasTo,
+		DistinctPods:      pods,
+		RunClasses:        runClassesFromConditions(rec.Conditions),
 	}, nil
 }
 
@@ -265,9 +368,19 @@ func selectedSampleCount(total int, fraction float64) int {
 }
 
 func countComparableSamples(dir string) (int, error) {
+	n, _, err := countComparableSamplesAndPods(dir)
+	return n, err
+}
+
+// countComparableSamplesAndPods also reports how many distinct pods the
+// series carries. The recorder writes one row per pod per round, so a
+// multi-pod run's series interleaves them and every adjacent pair is two pods
+// at one instant rather than one pod across time.
+func countComparableSamplesAndPods(dir string) (int, int, error) {
+	pods := map[string]bool{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, fmt.Errorf("unreadable run directory: %w", err)
+		return 0, 0, fmt.Errorf("unreadable run directory: %w", err)
 	}
 	n, found := 0, false
 	for _, ent := range entries {
@@ -278,7 +391,7 @@ func countComparableSamples(dir string) (int, error) {
 		found = true
 		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
-			return 0, fmt.Errorf("unreadable sample series %s: %w", name, err)
+			return 0, 0, fmt.Errorf("unreadable sample series %s: %w", name, err)
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
 			line = strings.TrimSpace(line)
@@ -288,6 +401,7 @@ func countComparableSamples(dir string) (int, error) {
 			var row struct {
 				ServedRatePerCPU *float64 `json:"served_rate_per_cpu"`
 				P95LatencyMs     *float64 `json:"p95_latency_ms"`
+				Pod              string   `json:"pod"`
 			}
 			if err := json.Unmarshal([]byte(line), &row); err != nil {
 				continue
@@ -297,11 +411,14 @@ func countComparableSamples(dir string) (int, error) {
 			}
 			if *row.ServedRatePerCPU > 0 && *row.P95LatencyMs >= 0 {
 				n++
+				if row.Pod != "" {
+					pods[row.Pod] = true
+				}
 			}
 		}
 	}
 	if !found {
-		return 0, fmt.Errorf("no sample series, so the stated count cannot be recomputed and must not be trusted")
+		return 0, 0, fmt.Errorf("no sample series, so the stated count cannot be recomputed and must not be trusted")
 	}
-	return n, nil
+	return n, len(pods), nil
 }

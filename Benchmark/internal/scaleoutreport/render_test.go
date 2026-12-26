@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -337,9 +338,59 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	dirs := committedRuns(t)
 	// The guard counts runs RENDERED, not directories globbed: a test that
 	// can pass while rendering nothing is not a test.
-	const wantRuns = 46
-	if len(dirs) != wantRuns {
-		t.Fatalf("found %d recordings under calibration/runs/, want %d -- update this count deliberately, so it cannot drift to zero unnoticed", len(dirs), wantRuns)
+	//
+	// Three things a directory can be, conflated until 2026-12-23 when a
+	// pinned count of "recordings" was really a count of directories:
+	//
+	//   attempted   -- a directory exists, perhaps holding only a partial
+	//                  series. An interrupted run leaves samples and no
+	//                  run.json, and such a directory is held outside
+	//                  calibration/runs/ (diagnostics/non-citable/).
+	//   recording   -- it has a run record AND a series, so it rendered.
+	//                  That is what this count is of.
+	//   measurement -- it is additionally a valid measurement of the
+	//                  registered single-pod reference condition. Fewer
+	//                  than the recordings: the 16 exploratory tuning runs
+	//                  of 2026-12-22 recorded perfectly and measured two
+	//                  pods sharing the rate. calibration/records.py's
+	//                  classify_run is the authority on that distinction;
+	//                  this test deliberately renders every RECORDING,
+	//                  valid or not, because a defective recording is
+	//                  exactly the shape a renderer must not crash on.
+	//
+	// 46 historical + 16 exploratory tuning + 1 corrected pilot
+	// + 8 corrected tuning runs (2026-12-22 campaign) = 71.
+	//
+	// A FLOOR rather than an exact count, since 2026-12-23. The purpose this
+	// check was written for is that the corpus "cannot drift to zero
+	// unnoticed", and a floor serves that exactly. An exact pin additionally
+	// catches unexpected ADDITIONS, which was worth having while the corpus
+	// was static -- but the validation campaign adds 172 runs across many
+	// sessions, so an exact pin would fail on every run of the gate for days
+	// and would be bumped reflexively, which is worse than no pin at all.
+	// Raise the floor when a campaign's evidence is committed.
+	const fewestRecordings = 71
+	if len(dirs) < fewestRecordings {
+		t.Fatalf("found %d recordings under calibration/runs/, want at least %d -- this floor exists so the corpus cannot drift to zero unnoticed. A recording is a directory with BOTH a run record and a series; an attempted run with neither belongs in diagnostics/non-citable/, and a recording that is not a valid single-pod measurement still renders", len(dirs), fewestRecordings)
+	}
+	// Every directory here is a recording, not merely attempted: the
+	// distinction is enforced, not just documented.
+	var inFlight int
+	for _, dir := range dirs {
+		// A run happening RIGHT NOW carries .in-progress and has no record
+		// yet. That is not an abandoned directory, and conflating the two
+		// would either redden the gate for the length of a campaign or stop
+		// it catching a harness that died before writing a record.
+		if _, err := os.Stat(filepath.Join(dir, ".in-progress")); err == nil {
+			inFlight++
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "run.json")); err != nil {
+			t.Errorf("%s is an attempted run, not a recording: it has no run record and no .in-progress marker, so its harness died before writing one. It cannot be attributed and does not belong under calibration/runs/", filepath.Base(dir))
+		}
+	}
+	if inFlight > 0 {
+		t.Logf("%d run(s) in flight, skipped", inFlight)
 	}
 
 	var rendered atomic.Int64
@@ -367,8 +418,20 @@ func TestRender_EveryCommittedRun(t *testing.T) {
 	}
 	// Runs after every parallel subtest has finished.
 	t.Cleanup(func() {
-		if got := rendered.Load(); got != int64(wantRuns) {
-			t.Errorf("rendered %d runs, want %d", got, wantRuns)
+		// Against the number DISCOVERED, not against a constant: every
+		// recording found must render, which is the real invariant and the
+		// one that survives the corpus growing.
+		//
+		// A RANGE, because a run can finish DURING the test: its record lands
+		// after the discovery loop skipped it as in-flight but before its
+		// subtest runs, so it renders and the count comes out one high. An
+		// equality here failed exactly that way against a live campaign. The
+		// floor still catches a recording that silently failed to render and
+		// the ceiling still catches one rendered twice.
+		lo := int64(len(dirs) - inFlight)
+		hi := int64(len(dirs))
+		if got := rendered.Load(); got < lo || got > hi {
+			t.Errorf("rendered %d recordings, want between %d and %d (%d discovered, %d in flight)", got, lo, hi, len(dirs), inFlight)
 		}
 	})
 }

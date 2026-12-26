@@ -161,13 +161,17 @@ type SampleRow struct {
 	// would make a pod that served nothing indistinguishable from a pod
 	// that could not be read, and both re-derive to "not warm" for
 	// different reasons.
-	ServedRate       float64  `json:"served_rate"`
-	CPUCores         float64  `json:"cpu_cores"`
-	ServedRatePerCPU float64  `json:"served_rate_per_cpu"`
-	P95LatencyMs     float64  `json:"p95_latency_ms"`
-	Stage            string   `json:"stage"`
-	Source           string   `json:"source"`
-	Conditions       []string `json:"conditions,omitempty"`
+	ServedRate       float64 `json:"served_rate"`
+	CPUCores         float64 `json:"cpu_cores"`
+	ServedRatePerCPU float64 `json:"served_rate_per_cpu"`
+	P95LatencyMs     float64 `json:"p95_latency_ms"`
+	// P95Trace is the quantile's own inputs (Story 10.4b). Omitted when
+	// absent, which keeps older sample files readable: they carry no
+	// `p95_trace` key and a reader sees nil, not a zero.
+	P95Trace   *QuantileTrace `json:"p95_trace,omitempty"`
+	Stage      string         `json:"stage"`
+	Source     string         `json:"source"`
+	Conditions []string       `json:"conditions,omitempty"`
 	// Error is set when this pod could not be scraped at this tick. The row
 	// is still written: a gap is evidence, and an offline reader must be
 	// able to see that a verdict had no sample to stand on rather than

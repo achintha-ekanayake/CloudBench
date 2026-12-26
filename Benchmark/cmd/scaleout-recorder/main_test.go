@@ -254,6 +254,16 @@ func TestVerifyBaselineEvidence_ReadsTheRealRegisteredRecord(t *testing.T) {
 			Gate struct {
 				Band struct {
 					Resolved bool `json:"resolved"`
+					// Decoded here because main.go reads this key into
+					// EvidenceContext.BandsPerRuntime and nothing else
+					// grades the tag against the real record. While the
+					// band is provisional the map is empty, so a misspelt
+					// tag decodes identically -- the divergence only
+					// appears once a band resolves, and then presents as
+					// every runtime's baseline refused for "carries no
+					// value", which is the misleading blanket refusal this
+					// test exists to prevent.
+					PerRun map[string]float64 `json:"fitted_values_per_runtime"`
 				} `json:"band"`
 			} `json:"gate"`
 		} `json:"steady_state_selection"`
@@ -280,5 +290,14 @@ func TestVerifyBaselineEvidence_ReadsTheRealRegisteredRecord(t *testing.T) {
 	if rec.Selection.Gate.Band.Resolved {
 		t.Error("the committed steadiness band is resolved; every published " +
 			"consequence of it being provisional needs re-reading")
+	}
+	// Present, not merely false: a nil map means the reader found no such
+	// key, which is a Python/Go contract break rather than a provisional
+	// band. Empty is correct today.
+	if rec.Selection.Gate.Band.PerRun == nil {
+		t.Error("records.json carries no fitted_values_per_runtime under " +
+			"steady_state_selection.gate.band; the Go reader decodes it " +
+			"into BandsPerRuntime and would refuse every runtime once a " +
+			"band resolves")
 	}
 }

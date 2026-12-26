@@ -1,0 +1,5 @@
+loadavg=0.51 1.63 5.19
+nproc=16
+time_wait=6
+conntrack=57
+control_plane_restarts=10

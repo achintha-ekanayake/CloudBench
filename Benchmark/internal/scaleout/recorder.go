@@ -350,6 +350,18 @@ func (r *Recorder) Tick(ctx context.Context) error {
 		}
 
 		derived, ok := r.derive(pod.Name, scrape)
+		// The trace rides on the recorded row, not the judged sample:
+		// warmjudge decides from the figure, not its provenance.
+		//
+		// Attached whenever one was COMPUTED, including on a window with no
+		// derivable p95 -- an underivable window is exactly the one whose
+		// counts explain why, and `derive` returns ok=false for it while
+		// still carrying them. Method is empty only when derive returned
+		// before computing a trace at all (no history, gap, restart).
+		if derived.P95Trace.Method != "" {
+			trace := derived.P95Trace
+			row.P95Trace = &trace
+		}
 		if ok {
 			row.ServedRate = derived.ServedRate
 			row.CPUCores = derived.CPUCores
@@ -480,6 +492,9 @@ type derived struct {
 	CPUCores         float64
 	ServedRatePerCPU float64
 	P95LatencyMs     float64
+	// P95Trace is what P95LatencyMs was computed from (Story 10.4b), kept
+	// beside the figure so no existing reader changes.
+	P95Trace QuantileTrace
 }
 
 // derive computes the windowed figures for pod from its scrape history,
@@ -531,10 +546,12 @@ func (r *Recorder) derive(pod string, latest Scrape) (derived, bool) {
 		return derived{}, false
 	}
 
+	trace := quantileTraceFromBucketDeltas(earliest.Buckets, latest.Buckets, 0.95)
 	d := derived{
 		ServedRate:   (latest.ServedTotal - earliest.ServedTotal) / elapsed,
 		CPUCores:     (latest.CPUSeconds - earliest.CPUSeconds) / elapsed,
-		P95LatencyMs: quantileFromBucketDeltas(earliest.Buckets, latest.Buckets, 0.95),
+		P95LatencyMs: trace.Value,
+		P95Trace:     trace,
 	}
 	if d.CPUCores > 0 {
 		d.ServedRatePerCPU = d.ServedRate / d.CPUCores
