@@ -828,6 +828,74 @@ it requires 2b's prospective confirmation, which is separately gated. The most
 Phase 2a can return is CANDIDATE ONLY. `regime.declared_outcome()` derives
 which row obtains from the data rather than leaving it to prose.
 
+## 4a. Phase 2a result — executed 2026-12-25T16:19Z to 2026-12-26T03:53Z
+
+24 attempts, 24 clean exits, 0 skipped, 0 without a run directory
+(`campaign-ledger.json`). With the pre-campaign run and the two aborted
+starts, 27 run directories are committed; every attempt is preserved.
+
+**The derived outcome is `NOT ESTABLISHED`** — 0 counted host events against
+the 3 the pre-declared stopping rule requires. The label is derived by
+`regime.declared_outcome`, not asserted.
+
+### 4a.1 The substantive finding: regime B was never reached
+
+| runtime | A | INTERMEDIATE | UNSEEN | **B** |
+|---|---|---|---|---|
+| go | 10 | 3 | 0 | **0** |
+| python | 5 | 6 | 1 | **0** |
+
+Not one run in either runtime reached regime B in 12 hours. Ten transitions
+were recorded; none is a counted host event. The historical A→B shift —
+the whole object of the investigation — did not recur once.
+
+### 4a.2 The predictor search returns nothing, structurally
+
+All **18** candidate fields report `needs both A and B`. Not one is
+*evidence against* a predictor: with no B-classified run, no field can be
+tested at all. **Phase 2a cannot answer the prospective-identifier question
+even in principle**, which is a finding about this design rather than about
+the host. Any later story that reads "0 separating fields" as a negative
+result has misread it.
+
+### 4a.3 Two claims this campaign killed
+
+**The co-tenant separation did not survive.** At 3 vs 6 runs python's two
+halves were completely separated (medians 0.864606 present, 0.908390
+absent). At the full 3 vs 9 they **overlap** — present reaches 0.880134,
+absent starts at 0.874427. It was published as provisional with an exact
+chance of 0.10; at 3 vs 9 that chance is 0.0091, and the separation still
+failed to hold. Both runtimes now overlap. Nothing survives here.
+
+**The instrumentation is not inflating the spread**, confirming §3.9's
+withdrawal from the other direction. Like for like within regime A:
+
+| runtime | historical σ̂ (n=22) | Phase 2a σ̂ | ratio |
+|---|---|---|---|
+| go | 0.000079 | 0.000069 (n=10) | **0.88×** |
+| python | 0.004589 | 0.006676 (n=5) | **1.45×** |
+
+Both offsets are ≈ +1.2σ. The mixture figures (0.000175, 0.021021) are
+reported as **NOT comparable** by `dispersion_check` and must not be quoted
+against a historical σ̂: the historical group is selected within one regime,
+so a mixture's extra width is the signal, not added noise.
+
+### 4a.4 What this does and does not license
+
+It does **not** establish that the host is stable, that the two-level model
+is wrong, or that the earlier regimes were artefacts. Ten runs sit off both
+declared levels, and `env-sampler-5s` is declared by every Phase 2a run and
+no historical one, so that confound cannot be separated from this campaign.
+The off-regime verdicts are **reported, not interpreted**.
+
+It does establish that **a 24-attempt, 12-hour campaign at 30-minute spacing
+is not a design that captures this phenomenon.** Three counted events were
+needed and zero arrived. §3.3's budget model put P(N≥3) at 0.334 with an
+exact 95% CI of [0.002, 0.977] — the observed zero sits comfortably inside
+it, so the budget was never likely to suffice and the result is consistent
+with the model rather than a surprise. A longer or differently-triggered
+campaign is Phase 2b's problem, and Phase 2b remains separately gated.
+
 ## 5. Acceptance criteria for Story 10.4b
 
 1. **Phase 1 (done):** `make verify` green; the persisted interpolation inputs
