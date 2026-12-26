@@ -68,12 +68,23 @@ happened:
    above a rate where it fell. The honest answer is likely that the ceiling
    is the *lowest* rate at which it fell, with the recovery published beside
    it, but that must be declared rather than decided after seeing the data.
-5. **Host isolation.** The co-tenant that shared the host during Phase 2a has
-   stopped (verified 2026-12-26: the cluster carries the `cloudbench`
-   namespace and nothing else). The researcher recorded host isolation as a
+5. **Host isolation.** The researcher recorded host isolation as a
    **prerequisite for future authoritative calibration measurements**, so
    this story must record the isolation evidence per rate, not once at the
-   start.
+   start. This paragraph previously read that the Phase 2a co-tenant "has
+   stopped (verified 2026-12-26: the cluster carries the `cloudbench`
+   namespace and nothing else)". **That verification did not hold out the
+   day, which is itself the argument for per-rate evidence.** Re-measured
+   2026-12-26T18:00Z: `drake-teastore-control-plane` was restarted at
+   08:18:02Z and is still running, `cloudbench-control-plane` was SIGKILLed
+   at 08:40:06Z (exit 137 with `OOMKilled: false`, no kernel OOM, no memory
+   limit and no restart attempt under an `on-failure` policy — the signature
+   of a deliberate `docker stop` that outran its grace period, not a crash
+   and not resource pressure), and the active kube context is
+   `kind-drake-teastore`. So the host is **not** isolated, the CloudBench
+   cluster is **down**, and a reading taken now would measure a co-tenanted
+   host — or, worse, the wrong cluster. A once-at-the-start isolation check
+   would have recorded "isolated" and been wrong by lunchtime.
 
 ## What blocks it
 
