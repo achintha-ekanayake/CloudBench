@@ -129,15 +129,32 @@ disk can distinguish a real latency change from the interpolation moving.
       three documents, a runtime-pooling defect in the predictor search, and
       two overclaims in O1/O2. All corrected in `1a127a1`; I4 fixed in
       `2d6b6ba` with its regression demonstrated.
-- [ ] Execute: one run per 30 min over 12 h, alternating go and python,
+- [x] Execute: one run per 30 min over 12 h, alternating go and python,
       stopping at 3 counted transitions or 24 attempts.
       **AC:** *Given* the campaign ends, *when* it is reported, *then* every
-      attempt is retained and the outcome is one of the four declared ones.
-      — **IN FLIGHT**, launched 2026-12-25T16:19:09Z.
-- [ ] Report the outcome and the candidate predictors.
+      attempt is retained and the outcome is one of the **five** declared
+      ones. *(Was "four" — MAGNITUDE UNINTERPRETABLE was added at §4 during
+      this story and the AC was not updated with it.)*
+      — **DONE.** Ran 2026-12-25T16:19:09Z to 2026-12-26T03:53Z. 24 attempts,
+      24 clean exits, 0 skipped, 0 without a run directory. 27 run
+      directories committed in `bab192b`, including the pre-campaign run and
+      the two aborted starts; every attempt retained. The stopping rule never
+      fired — 0 counted events against the 3 required — so the campaign ran
+      to its full budget.
+- [x] Report the outcome and the candidate predictors.
       **AC:** *Given* a separating field, *then* it is published as a
       CANDIDATE with the family-wise chance rate beside it, never as an
       identifier.
+      — **DONE**, and the AC is satisfied vacuously: **there is no separating
+      field.** Regime B was never reached in either runtime, so all 18
+      candidate fields report `needs both A and B` and none can be tested.
+      Derived outcome `NOT ESTABLISHED` (protocol §4a). The predictor search
+      returning nothing is STRUCTURAL, not a negative result — Phase 2a
+      cannot answer the prospective-identifier question even in principle,
+      which is a finding about the design. Two claims died here: python's
+      co-tenant separation did not survive 3-vs-9 (both runtimes now
+      overlap), and the like-for-like regime-A spread is 0.88x / 1.45x,
+      confirming the instrumentation inflates nothing.
 
 ## Design Notes
 
