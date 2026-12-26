@@ -204,24 +204,38 @@ development_status:
   # merged and AC-4 is still unmet, so the story is not complete and must not
   # be marked as though it were. It closes when the sweep has run and rung
   # separation is decidable.
-  # O1.1 RESOLVED 2026-12-26 (PR #63, 6ef340d): `calibration/estimator.py` plus
-  # its committed campaign under `calibration/interval-coverage/`. The estimator
-  # blocker is gone -- `rungs.VALIDATED_INTERVAL_ESTIMATORS` is no longer empty
-  # and ADMITTED is now REACHABLE and reached in the suite against real
-  # intervals. AC-4 IS STILL UNMET and 10-4d STILL DOES NOT CLOSE: separation
-  # remains UNDECIDABLE because no sweep has produced delivered-effect
-  # intervals, which is a DIFFERENT reason from the one above and must not be
-  # read as progress toward AC-4. Three findings bind later stories. The plain
-  # moving-block bootstrap was REJECTED ON MEASUREMENT (0.000-0.780 coverage
-  # against a nominal 0.95) because the dominant uncertainty is between-window
-  # drift, which is FLAT in segment length. What is validated is the
-  # drift-aware variant and it is CONSERVATIVE, NOT CALIBRATED -- at least
-  # nominal at during-segment lengths 60, 100 and 140 for both runtimes,
-  # calibrated at none -- so it licenses a DISJOINTNESS verdict only, and O1.2
-  # (the equivalence procedure) is NOT unblocked. Validity is per segment
-  # length and `rung_separation` enforces it: `during_samples` is required with
-  # no default, so a validated estimator's name cannot readmit the historical
-  # 15-sample segment.
+  # O1.1: RESOLVED FOR `go` AND NOT FOR `python`, as of 2026-12-27 (PR #64,
+  # cb2c56f). THIS SUPERSEDES WHAT PR #63 CONCLUDED, and the superseded text
+  # is not preserved here because it was wrong rather than dated: that
+  # campaign walked overlapping windows of the two instability controls and
+  # counted each window as a trial, so at a 140-sample during segment -- where
+  # a 240-sample run admits EXACTLY ONE distinct placement -- 200 "trials"
+  # were one comparison repeated and the binomial bound beside it described a
+  # sample size that did not exist. The tool recorded `placements_wrapped:
+  # true` and nothing refused on it. Its records are deleted and
+  # `estimator.json` carries what was wrong with them. It wrongly concluded
+  # the estimator was CONSERVATIVE at lengths 60/100/140 for BOTH runtimes,
+  # and that a conservative interval is automatically safe for a disjointness
+  # verdict; both halves were wrong.
+  # What independent replication says, over 29 clean runs per runtime with one
+  # non-overlapping placement each: a validated length means FOUR measured
+  # criteria, not one -- calibrated coverage at every magnitude including
+  # zero, a false-separation rate whose exact UPPER bound is within the
+  # ceiling, detection power at one rung gap above its LOWER-bound floor, and
+  # an interval NARROWER THAN THE RUNG GAP. `go` meets all four; `python` does
+  # not, and LENGTHENING THE SEGMENT MAKES IT WORSE rather than better.
+  # `rungs.rung_separation` now requires `runtime` as well as `during_samples`,
+  # both without defaults, and derives its registry per runtime, so `python`
+  # cannot inherit `go`'s validation through a shared estimator name. ADMITTED
+  # is reachable for `go` only.
+  # AC-4 IS STILL UNMET AND 10-4d STILL DOES NOT CLOSE: separation remains
+  # UNDECIDABLE because no sweep has produced delivered-effect intervals,
+  # which is a DIFFERENT reason from the one above and must not be read as
+  # progress toward AC-4. O1.2 is NOT unblocked.
+  # OPEN AGAINST THIS STORY: `python`'s rung spacing. The ladder's adjacent
+  # rungs are 2 MME apart and that runtime's interval is not reliably narrower
+  # than the gap, so the question belongs to the LADDER's design rather than
+  # to the estimator -- see 10-4e.
   10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
   10-6-end-to-end-load-path-verification: drafted
