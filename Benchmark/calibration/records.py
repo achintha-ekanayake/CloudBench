@@ -49,6 +49,7 @@ REFUSAL_KEYS = (
     "a_carried_band_names_no_tuning_run",
     "a_declared_binding_condition_is_missing",
     "a_run_declares_more_than_one_class",
+    "every_declared_tuning_run_is_an_invalid_measurement",
     "a_fitted_runtime_carries_no_band",
     "a_named_run_carries_no_record",
     "a_named_run_carries_no_sample_series",

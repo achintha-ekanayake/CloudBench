@@ -1552,6 +1552,17 @@ def tearDownModule():
         raise AssertionError(
             "these declared refusal keys are raised by no case in this "
             "suite, so nobody has seen them fire: " + ", ".join(missing))
+    # THE OTHER DIRECTION. Only `declared - raised` was checked, so a key
+    # the module raises and never declares was invisible to the very gate
+    # that exists to catch it -- which is how
+    # `every_declared_tuning_run_is_an_invalid_measurement` shipped
+    # undeclared while a test asserted it by name.
+    undeclared = sorted(_RAISED - declared)
+    if undeclared:
+        raise AssertionError(
+            "these refusal keys are RAISED but appear in no REFUSAL_KEYS "
+            "entry, so no consumer can enumerate them: "
+            + ", ".join(undeclared))
 
 
 class TheThreeRunClassesAreMutuallyExclusive(unittest.TestCase):

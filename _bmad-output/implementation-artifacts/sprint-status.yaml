@@ -140,6 +140,14 @@ development_status:
   # question even in principle. That is a finding about the design, not a
   # negative result; do not read "0 separating fields" as evidence.
   # go A=9 INTERMEDIATE=3; python A=5 INTERMEDIATE=6 UNSEEN=1; 9 transitions.
+  # Those figures are now PINNED against the committed records: widening the
+  # counted rule by one token flipped the result to CANDIDATE ONLY with the
+  # whole suite green, so the published numbers were asserted nowhere.
+  # Review also found the driver's stopping rule never evaluated: it unpacked
+  # three values from a two-value return inside try/except: print(0), so
+  # every "counted host transitions so far: 0" line, and the ledger's
+  # counted_transitions_after, were a masked crash. The outcome stands on the
+  # independent analysis; what was lost is the option to stop early.
   # Done means 10-4b's own scope. Four items stay open IN its subject matter
   # and are named in the story: O1's coverage check, the unregistered
   # `regime-diagnostic` marker (10-4d), 2.4's /F ratios (10-4c), and 3.2's

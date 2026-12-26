@@ -117,11 +117,22 @@ def _log_binom_cdf(p, k, n):
 
 
 def exact_interval(k, n, alpha=0.05):
-    """Clopper-Pearson exact two-sided interval for k successes of n.
+    """Clopper-Pearson exact TWO-SIDED interval for k successes of n.
 
-    Validated against the project's own zero-event formula
-    `1 - alpha**(1/n)`: n=29 gives 0.09814 and n=37 gives 0.07777, the
-    figures the validation report publishes.
+    Arithmetic cross-check, with its alpha stated: the project's zero-event
+    figures (n=29 -> 0.09814, n=37 -> 0.07777) are ONE-SIDED 95% bounds,
+    `1 - 0.05**(1/n)`. A two-sided interval splits alpha, so they are
+    reproduced here at `alpha=0.10`, NOT at this function's default 0.05 --
+    at the default the upper bounds are 0.11944 and 0.09489. An earlier
+    docstring claimed the agreement without naming the alpha, which would
+    have let the figures be quoted at the wrong confidence.
+
+    `crossing_margin` calls this at the DEFAULT, so its interval is the
+    two-sided 95% one and is wider than those published bounds by
+    construction.
+
+    This is arithmetic, not coverage: see `coverage.py` for what the
+    interval's nominal 95% is actually worth under dependence (O1).
     """
     if n <= 0:
         raise ValueError("no observations")
@@ -821,9 +832,10 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
                 if a and b:
                     fw = family_wise_separation_rate(a, b, len(ENV_LEVEL_FIELDS)
                                                      + len(ENV_RATE_FIELDS))
-                    print("   %s/%s: with n=%d v %d over 9 fields, the chance "
-                          "of SOME field separating is %.0f%%"
-                          % (c["runtime"], c["field"], a, b, 100 * fw),
+                    nf = len(ENV_LEVEL_FIELDS) + len(ENV_RATE_FIELDS)
+                    print("   %s/%s: with n=%d v %d over %d fields, the "
+                          "chance of SOME field separating is %.0f%%"
+                          % (c["runtime"], c["field"], a, b, nf, 100 * fw),
                           file=out)
     # Derived from the data, not asserted in prose.
     verdict = declared_outcome(classified)

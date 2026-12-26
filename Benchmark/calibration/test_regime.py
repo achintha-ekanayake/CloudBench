@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Grades regime.py and the shared admissible-corpus selector (Story 10.4b)."""
 
+import contextlib
 import datetime
+import io
 import os
 import sys
 import unittest
@@ -559,7 +561,7 @@ class TheGapBetweenRunsIsMeasured(unittest.TestCase):
             self.assertNotIn(f, regime.GAP_COUNTERS)
 
     def test_a_real_pair_yields_a_positive_span_and_rate(self):
-        ids = records.admissible_runs(records.CORPUS_DIAGNOSTIC, "go")
+        ids = records.campaign_runs(runtime="go")
         if len(ids) < 2:
             self.skipTest("fewer than two diagnostic go runs on disk")
         got = [regime.gap_rates(a, b) for a, b in zip(ids, ids[1:])]
@@ -598,7 +600,7 @@ class TheGapBetweenRunsIsMeasured(unittest.TestCase):
         self.assertIn("psi_io_some_total", g)
 
     def test_a_reversed_pair_is_refused(self):
-        ids = records.admissible_runs(records.CORPUS_DIAGNOSTIC, "go")
+        ids = records.campaign_runs(runtime="go")
         if len(ids) < 2:
             self.skipTest("fewer than two diagnostic go runs on disk")
         self.assertIsNone(regime.gap_rates(ids[1], ids[0]),
@@ -1043,6 +1045,20 @@ class TheRoutingIsCentralised(unittest.TestCase):
         self.assertEqual(regime.corpus_runs(records.CORPUS_CLEAN, "go"),
                          records.admissible_runs(records.CORPUS_CLEAN, "go"))
 
+    def test_no_test_fixture_reaches_past_the_router_either(self):
+        """The suite forbade this in regime.py and did it twice itself, so
+        two fixtures still had the smoke test in their input."""
+        p = os.path.abspath(__file__)
+        with open(p) as fh:
+            lines = fh.readlines()
+        needle = "admissible_runs(records.CORPUS_DIAGNOSTIC"
+        bad = [n for n, l in enumerate(lines, 1)
+               if needle in l and not l.lstrip().startswith("#")
+               and "needle" not in l]
+        self.assertEqual(bad, [],
+                         "test fixture(s) select the diagnostic corpus "
+                         "directly instead of campaign_runs: lines %s" % bad)
+
     def test_every_campaign_figure_comes_through_the_router(self):
         """A call site reaching past corpus_runs is how this broke: three did
         and all three inherited the smoke test."""
@@ -1052,6 +1068,211 @@ class TheRoutingIsCentralised(unittest.TestCase):
         self.assertNotIn("records.admissible_runs(corpus", body,
                          "a consumer takes `corpus` straight to "
                          "admissible_runs, bypassing the campaign narrowing")
+
+
+class TheDriverAndTheSelectorAgreeOnTheTokens(unittest.TestCase):
+    """The driver writes the campaign tokens; records.campaign_attempt reads
+    them. They are two hand-written copies of the same two strings and
+    nothing held them together.
+
+    Change `phase-2a` to `phase2a` in the driver, or drop `attempt-N`, and
+    every future run declares `regime-diagnostic` without the campaign
+    tokens: campaign_runs returns an empty set and campaign_excluded lists
+    them all as off-schedule. No existing test notices, because they all
+    read the 24 ALREADY COMMITTED records, which keep their correct tokens
+    forever.
+    """
+
+    def _conds_literal(self):
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "run-regime-campaign.sh")
+        with open(p) as fh:
+            for line in fh:
+                t = line.strip()
+                if t.startswith("conds=") and "attempt-" in t:
+                    return t.split("=", 1)[1].strip('"')
+        self.fail("the driver declares no conds line carrying an attempt")
+
+    def test_the_driver_emits_what_the_selector_accepts(self):
+        raw = self._conds_literal()
+        # Substitute the shell expansions the driver fills in at runtime.
+        conds = (raw.replace("${PLAN_HASH:0:12}", "b080e05fda96")
+                    .replace("${SESSION}", "2")
+                    .replace("${attempt}", "7"))
+        self.assertEqual(
+            records.campaign_attempt({"conditions": conds}), 7,
+            "the driver's condition string is NOT accepted as a scheduled "
+            "attempt by the selector that reads it: %r" % conds)
+
+    def test_the_driver_declares_the_corpus_marker_too(self):
+        """Without it the run is not even in the diagnostic corpus, so the
+        campaign selector never sees it."""
+        conds = self._conds_literal()
+        self.assertIn("regime-diagnostic", conds)
+
+    def test_the_substitution_is_what_makes_the_case_meaningful(self):
+        """Guards the test above: if the expansions stopped being
+        substituted, `attempt-${attempt}` would not parse as a number and
+        the case would fail for the wrong reason rather than passing
+        vacuously."""
+        raw = self._conds_literal()
+        self.assertIn("${attempt}", raw)
+        self.assertIsNone(records.campaign_attempt({"conditions": raw}),
+                          "an unsubstituted literal must NOT resolve")
+
+
+class ThePublishedCampaignFiguresArePinned(unittest.TestCase):
+    """The figures two committed documents state, read out of the committed
+    records rather than recomputed in prose.
+
+    Why this exists: every other case graded transition counting and outcome
+    derivation on hand-built fixtures, so the CAMPAIGN's own numbers were
+    asserted nowhere. Widening the counted rule by one token -- treating
+    INTERMEDIATE as a known regime, which the three go INTERMEDIATE runs
+    invite -- moves the published result from
+    "9 recorded, 0 counted / NOT ESTABLISHED" to
+    "9 recorded, 6 counted / CANDIDATE ONLY" with the whole suite green.
+    That is the accepted outcome of the story flipping silently.
+
+    RAISING ANY FIGURE HERE IS A DELIBERATE ACT: it contradicts
+    `stories/4b-...md` section "Phase 2a result" and `sprint-status.yaml`,
+    and both must change with it.
+    """
+
+    def setUp(self):
+        self.classified = regime.collect(corpus=records.CORPUS_DIAGNOSTIC)
+
+    def test_the_scheduled_set_is_twelve_per_runtime(self):
+        self.assertEqual(
+            {rt: len(rows) for rt, rows in self.classified.items()},
+            {"go": 12, "python": 12})
+
+    def test_nine_transitions_are_recorded_and_none_is_counted(self):
+        found, events = regime.transitions(self.classified)
+        self.assertEqual(len(found), 9, "the published count is 9 recorded")
+        self.assertEqual(
+            len(events), 0,
+            "the published count is 0 counted host events; a non-zero value "
+            "here contradicts the story and the sprint tracker")
+
+    def test_the_derived_outcome_is_not_established(self):
+        got = regime.declared_outcome(self.classified)
+        self.assertEqual(got["outcome"], regime.OUTCOME_NOT_ESTABLISHED)
+        self.assertEqual(got["counted_events"], 0)
+        self.assertEqual(got["attempts"], 24)
+
+    def test_no_run_reached_regime_b(self):
+        """The substantive finding. If any run ever classifies B, the
+        story's central claim is false and must be rewritten."""
+        regs = [reg for rows in self.classified.values()
+                for _, _, reg in rows]
+        self.assertNotIn(regime.REGIME_B, regs,
+                         "a Phase 2a run now classifies as regime B; the "
+                         "story claims none does")
+
+    def test_the_verdict_tally_is_what_both_documents_state(self):
+        tally = {}
+        for rt, rows in self.classified.items():
+            for _, _, reg in rows:
+                tally[(rt, reg)] = tally.get((rt, reg), 0) + 1
+        self.assertEqual(tally.get(("go", regime.REGIME_A)), 9)
+        self.assertEqual(tally.get(("go", regime.INTERMEDIATE)), 3)
+        self.assertEqual(tally.get(("python", regime.REGIME_A)), 5)
+        self.assertEqual(tally.get(("python", regime.INTERMEDIATE)), 6)
+        self.assertEqual(tally.get(("python", regime.UNSEEN)), 1)
+
+    def test_an_intermediate_transition_is_recorded_and_not_counted(self):
+        """The exact widening that flips the outcome, asserted directly on
+        the committed data rather than on a fixture: every one of the nine
+        recorded transitions touches an off-regime verdict, which is why the
+        counted total is zero."""
+        found, _ = regime.transitions(self.classified)
+        self.assertTrue(found)
+        for t in found:
+            self.assertFalse(
+                t["counted"],
+                "transition %s->%s is counted; only A<->B may be"
+                % (t["from"], t["to"]))
+            self.assertTrue(
+                t["from"] in regime.NOT_A_KNOWN_REGIME
+                or t["to"] in regime.NOT_A_KNOWN_REGIME,
+                "a transition between two known regimes exists and is not "
+                "counted -- that is a different defect")
+
+
+class TheStoppingRuleIsEvaluatedNotImputed(unittest.TestCase):
+    """The driver's stopping rule wrapped its evaluation in
+    `try/except: print(0)` AND `2>/dev/null || echo 0`. The snippet unpacked
+    three values from a two-value return, so every evaluation of the
+    2026-12-25 campaign raised ValueError and logged
+    "counted host transitions so far: 0" as if it were a reading. The rule
+    could not fire for 24 attempts.
+
+    The outcome is unaffected -- the independent final analysis computes a
+    genuine 0, because regime B was never reached -- but a masked crash is
+    not a measurement, and this is the imputation the rest of the story
+    forbids outright.
+    """
+
+    def _driver(self):
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "run-regime-campaign.sh")
+        with open(p) as fh:
+            return fh.read()
+
+    def _stopping_block(self):
+        """The stopping rule's own lines, comments stripped.
+
+        Comments are stripped because this test's OWN explanatory comment in
+        the driver names the masks it forbids, and the first version matched
+        that comment and failed on a correct driver.
+        """
+        src = self._driver()
+        start = src.index("transitions=$(python3 -c '")
+        # Searched FROM start: the explanatory comment above the rule also
+        # contains this phrase, and searching from 0 found the comment,
+        # giving an empty block that silently matched nothing.
+        end = src.index("counted host transitions so far", start)
+        block = src[start:end]
+        assert block.strip(), "the stopping-rule block came out empty"
+        return "\n".join(l for l in block.split("\n")
+                          if not l.strip().startswith("#"))
+
+    def test_the_driver_does_not_swallow_the_evaluation(self):
+        block = self._stopping_block()
+        for bad in ("except Exception:", "2>/dev" + "/null", "|| echo 0"):
+            self.assertNotIn(
+                bad, block,
+                "the stopping rule's evaluation is masked by %r, which "
+                "turns a crash into a count" % bad)
+
+    def test_the_snippet_the_driver_runs_actually_runs(self):
+        """The defect was an arity mismatch invisible behind the mask, so
+        the snippet is EXECUTED here rather than pattern-matched.
+
+        Anchored on the stopping rule's own assignment: the driver has an
+        earlier `python3 -c` for the plan hash, and taking the first match
+        ran that one instead.
+        """
+        block = self._stopping_block()
+        snippet = block.split("python3 -c '", 1)[1].split("'", 1)[0]
+        self.assertIn("regime.transitions", snippet)
+        ns = {}
+        # The snippet's whole job is to print a count, so its stdout is
+        # captured rather than leaked into the suite's output.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            exec(compile(snippet, "<driver-snippet>", "exec"), ns)
+        self.assertRegex(
+            buf.getvalue().strip(), r"^\d+$",
+            "the driver's snippet must print a bare count; it printed %r"
+            % buf.getvalue())
+
+    def test_transitions_returns_exactly_two_values(self):
+        """What the arity mismatch was about. Pinned so a future change to
+        the return shape fails here rather than in a masked subprocess."""
+        got = regime.transitions({"go": []})
+        self.assertEqual(len(got), 2)
 
 
 class TheToolsLeakNoHandles(unittest.TestCase):

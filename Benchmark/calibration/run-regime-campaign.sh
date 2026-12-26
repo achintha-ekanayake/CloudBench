@@ -114,15 +114,28 @@ while [ "$attempt" -lt "$MAX" ]; do
     if [ "$DRY" != "1" ]; then
         # Over THIS campaign's own runs. The historical clean corpus already
         # holds one counted transition and is not the thing being collected.
-        transitions=$(python3 -c '
+        # NO try/except and NO 2>/dev/null. Both were here, and together
+        # they turned a crash into the string "0": transitions() returns two
+        # values and this snippet unpacked three, so every evaluation during
+        # the 2026-12-25 campaign raised ValueError, printed 0, and logged
+        # "counted host transitions so far: 0" as though it were a reading.
+        # The stopping rule could not fire for the whole run. A failure here
+        # must stop the campaign, because a stopping rule that cannot be
+        # evaluated is not a stopping rule.
+        if ! transitions=$(python3 -c '
 import records, regime
-try:
-    _, _, events = regime.transitions(
-        regime.collect(("go", "python"), records.CORPUS_DIAGNOSTIC))
-    print(len(events))
-except Exception:
-    print(0)
-' 2>/dev/null || echo 0)
+found, events = regime.transitions(
+    regime.collect(("go", "python"), records.CORPUS_DIAGNOSTIC))
+print(len(events))
+'); then
+            echo "ABORTING: the stopping rule could not be evaluated at attempt $attempt" | tee -a "$LOG"
+            exit 1
+        fi
+        case "$transitions" in
+            ''|*[!0-9]*)
+                echo "ABORTING: the stopping rule returned a non-count: $transitions" | tee -a "$LOG"
+                exit 1 ;;
+        esac
         echo "  counted host transitions so far: $transitions" | tee -a "$LOG"
         if [ "$transitions" -ge "$STOP_TRANSITIONS" ]; then
             echo "STOPPING: $transitions counted transitions reached at attempt $attempt" | tee -a "$LOG"

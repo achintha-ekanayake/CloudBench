@@ -868,6 +868,30 @@ Not one run in either runtime reached regime B in 12 hours. **Nine**
 transitions were recorded; none is a counted host event. The historical A→B
 shift — the whole object of the investigation — did not recur once.
 
+### 4a.1a The stopping rule never evaluated — found in review, after the fact
+
+The driver's stopping-rule snippet unpacked **three** values from
+`regime.transitions`, which returns **two**, inside `try/except: print(0)`
+and `2>/dev/null || echo 0`. Every evaluation during the campaign raised
+`ValueError`, printed `0`, and logged `counted host transitions so far: 0`
+as though it were a reading. **The rule could not fire for all 24 attempts**,
+and `campaign-ledger.json`'s `counted_transitions_after: 0` on every row is
+that masked crash, not a measurement.
+
+**The outcome is unaffected and is not being defended here.** The published
+count comes from the independent final analysis, which computes a genuine
+zero because regime B was never reached — now pinned by
+`ThePublishedCampaignFiguresArePinned` against the committed records. What
+was lost is the *option* to stop early: the budget was "24 attempts **or** 3
+counted transitions" and only the first was ever operative. Had three
+transitions occurred, the campaign would have run to 24 regardless.
+
+This is exactly the imputation the rest of the story forbids — `monitor-host.sh`
+carries "Absent sources are null, never 0" — and it shipped in the same story.
+The masks are removed, a failed evaluation now **aborts** the campaign, and
+the test executes the snippet rather than pattern-matching it, because the
+defect was an arity mismatch that no pattern match would have seen.
+
 ### 4a.2 The predictor search returns nothing, structurally
 
 All **18** candidate fields report `needs both A and B`. Not one is

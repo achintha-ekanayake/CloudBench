@@ -25,10 +25,12 @@ SKIP = re.compile(r"^\s*SKIPPED[: ]*(.*)")
 STOP = re.compile(r"counted host transitions so far: (\d+)")
 
 
-def build(log_path):
+def build(*log_paths):
     attempts, cur = [], None
-    with open(log_path, errors="replace") as fh:
-        lines = fh.readlines()
+    lines = []
+    for log_path in log_paths:
+        with open(log_path, errors="replace") as fh:
+            lines.extend(fh.readlines())
     for line in lines:
         m = ATTEMPT.match(line)
         if m:
@@ -77,11 +79,22 @@ def build(log_path):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    logs = sorted(glob.glob(os.path.join(HERE, "campaign-phase2a-*.log")))
+    named = [a for a in argv if not a.startswith("-")]
+    if named:
+        logs = named
+    else:
+        logs = sorted(glob.glob(os.path.join(HERE, "campaign-phase2a-*.log")))
     if not logs:
         print("no driver log found", file=sys.stderr)
         return 1
-    led = build(logs[-1])
+    # Every log, not just the last. A campaign interrupted and resumed writes
+    # more than one, and reading only the newest silently dropped the earlier
+    # attempts from every count -- including `missing_run_directory`, whose
+    # whole job is to notice something absent.
+    if len(logs) > 1:
+        print("reading %d driver log(s): %s"
+              % (len(logs), ", ".join(os.path.basename(p) for p in logs)))
+    led = build(*logs)
     with open(OUT, "w") as fh:
         json.dump(led, fh, indent=2, sort_keys=True)
         fh.write("\n")
