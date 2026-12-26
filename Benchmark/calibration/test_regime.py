@@ -474,10 +474,18 @@ class ASeparationIsTestedWithinRuntime(unittest.TestCase):
                "python": {"pod_usage_usec": 141000.0}}
         classified = {"go":     [("g1", 0.242262, "A"), ("g2", 0.242262, "A")],
                       "python": [("p1", 0.979196, "B"), ("p2", 0.979196, "B")]}
+        calls = []
         def fake(rid):
+            calls.append(rid)
             return env["go" if rid.startswith("g") else "python"]
         with mock.patch.object(regime, "env_summary", fake):
             got = regime.candidate_predictors(classified)
+        # A stand-in that is never reached makes this test pass whatever it
+        # asserts. Prove it was reached.
+        self.assertEqual(len(calls), 4,
+                         "the stand-in was called %d time(s); if it is not "
+                         "reached the assertion below means nothing"
+                         % len(calls))
         for c in got:
             self.assertFalse(
                 c["separates"],
@@ -566,11 +574,18 @@ class TheGapBetweenRunsIsMeasured(unittest.TestCase):
         b = [{"t": 0, "psi_cpu_some_total": 100, "psi_io_some_total": 20}]
         def fake(rid):
             return a if rid.startswith("2026") and rid.endswith("a") else b
-        with mock.patch.object(regime, "environment_series", fake):
+        seen = []
+        def tracked(rid):
+            seen.append(rid)
+            return fake(rid)
+        with mock.patch.object(regime, "environment_series", tracked):
             with mock.patch.object(regime, "run_time",
                                    lambda r: "20261225T160000Z" if r.endswith("a")
                                    else "20261225T163000Z"):
                 g = regime.gap_rates("20261225T160000Z-go-a", "20261225T163000Z-go-b")
+        self.assertEqual(len(seen), 2,
+                         "the stand-in was called %d time(s), so the refusal "
+                         "below is not being exercised" % len(seen))
         self.assertIsNotNone(g)
         self.assertNotIn("psi_cpu_some_total", g,
                          "a counter that decreased must be omitted, not "
