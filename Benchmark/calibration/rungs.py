@@ -45,6 +45,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import classify_instability  # noqa: E402
+import estimator  # noqa: E402  -- O1.1's artifact, which fills the registry
 import records  # noqa: E402
 import regime  # noqa: E402
 import validation_plan  # noqa: E402
@@ -75,6 +76,7 @@ REFUSAL_KEYS = (
     "adjacent_rungs_deliver_overlapping_effects",
     "an_interval_is_not_ordered",
     "an_unvalidated_interval_estimator_may_not_be_used",
+    "an_interval_is_from_an_unvalidated_segment_length",
 )
 
 # What each declared refusal refuses, in one clause. This exists because the
@@ -116,6 +118,11 @@ REFUSAL_GLOSSES = {
         "disjoint from everything",
     "an_unvalidated_interval_estimator_may_not_be_used":
         "an interval whose coverage is unverified is not evidence (O1)",
+    "an_interval_is_from_an_unvalidated_segment_length":
+        "the estimator's coverage was validated PER during-segment length, "
+        "so a name alone does not license an interval. This refuses one "
+        "measured at a length no fold checked -- which is what the twelve "
+        "withdrawn historical intervals were",
 }
 
 if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
@@ -162,9 +169,49 @@ USABLE_VERDICTS = classify_instability.USABLE_VERDICTS
 
 # Interval estimators whose dependence assumptions have been validated AND
 # whose nominal coverage has been checked against a known injected shift.
-# EMPTY, and emptiable only by O1. The moving-block bootstrap at L = 2W is
-# deliberately NOT in here: on the historical segments it was degenerate.
-VALIDATED_INTERVAL_ESTIMATORS = ()
+#
+# DERIVED from `estimator.json`, never typed here. O1.1 is what fills this
+# set, and the artifact that resolves it is the artifact that must say so:
+# a name written in by hand would be a claim about coverage made in a file
+# that measures none.
+#
+# The plain moving-block bootstrap at L = 2W is deliberately NOT a member and
+# never becomes one. It was degenerate on the historical segments, and the
+# campaign that resolved O1.1 measured it under-covering at every segment
+# length on the ladder (0.000 to 0.780 against a nominal 0.95), because the
+# dominant uncertainty in a delivered effect is BETWEEN-window drift and a
+# within-placement resample cannot see any of it. What is validated is the
+# DRIFT-AWARE variant, which convolves the measured between-window term.
+ESTIMATOR_NAME = "drift-aware moving-block bootstrap"
+
+# The during-segment lengths at which that estimator's coverage was measured
+# to be at least nominal in EVERY leave-one-control-out fold of EVERY runtime
+# with a magnitude axis. Membership is a condition of use, not a note: an
+# interval from a shorter segment is refused, which is what stops the
+# historical 15-sample segment -- the one O1 withdrew twelve intervals over
+# -- from being readmitted through a validated estimator's name.
+VALIDATED_SEGMENT_LENGTHS = tuple(
+    estimator.committed()["validated_for_both_runtimes"])
+
+VALIDATED_INTERVAL_ESTIMATORS = (
+    (ESTIMATOR_NAME,) if VALIDATED_SEGMENT_LENGTHS else ())
+
+# WHAT A VALIDATED ESTIMATOR HERE DOES AND DOES NOT LICENSE. Its coverage is
+# CONSERVATIVE, not calibrated: it covers at least the nominal rate at every
+# validated length and is calibrated at none of them. That is sufficient for
+# this module's only question -- whether two adjacent rungs' intervals are
+# DISJOINT -- because a too-wide interval can only fail to separate two rungs
+# and never separate two that overlap, so the error it bounds is the error
+# that would corrupt a separation verdict. It is NOT sufficient for O1.2's
+# equivalence procedure, which places an effect wholly inside a bound and
+# needs a calibrated width rather than a wide one.
+SEPARATION_USES_A_CONSERVATIVE_INTERVAL = (
+    "the validated estimator's coverage is CONSERVATIVE (at least nominal at "
+    "every validated length) and CALIBRATED at none of them. A disjointness "
+    "verdict is sound on a conservative interval, because a too-wide "
+    "interval can only fail to show two rungs apart. No statement of the "
+    "form `the delivered effect is X plus or minus Y at 95%` follows from "
+    "it, and O1.2's equivalence procedure still has no estimator")
 
 # The house vocabulary, in the same precedence order `profiles/criteria.py`
 # declares. Stated here rather than imported across components -- `calibration`
@@ -181,6 +228,7 @@ REFUSAL_STATES = {
     "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
     "an_interval_is_not_ordered": "INVALID",
     "an_unvalidated_interval_estimator_may_not_be_used": "INVALID",
+    "an_interval_is_from_an_unvalidated_segment_length": "INVALID",
     "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
 }
 
@@ -361,12 +409,16 @@ def adjacent_overlaps(intervals):
     return out
 
 
-def rung_separation(intervals, estimator=None):
+def rung_separation(intervals, estimator=None, during_samples=None):
     """Whether this ladder's rungs are separated in delivered effect.
 
     `intervals` are per-rung delivered-effect intervals on the magnitude
     axis, in rung order. `estimator` names the interval estimator they came
     from and MUST be a member of `VALIDATED_INTERVAL_ESTIMATORS`.
+    `during_samples` is the during-segment length they were measured at and
+    MUST be a member of `VALIDATED_SEGMENT_LENGTHS`: the estimator's coverage
+    was validated per segment length, not once, and a name alone would let an
+    interval from a segment too short to resample back in.
 
     Returns a verdict for `UNDECIDABLE` and `ADMITTED`; RAISES for the two
     definitive states, because an unanswerable question and an ungraded
@@ -423,6 +475,18 @@ def rung_separation(intervals, estimator=None):
             "moving-block bootstrap at L = 2W was degenerate on the "
             "historical segments and every interval resting on it is "
             "withdrawn" % (estimator, list(VALIDATED_INTERVAL_ESTIMATORS)))
+    # Ordered after the name and before the arithmetic, for the same reason:
+    # the name says the ESTIMATOR was validated, this says it was validated
+    # AT THIS LENGTH, and only the pair of them licenses reading an interval.
+    if during_samples not in VALIDATED_SEGMENT_LENGTHS:
+        raise Refusal(
+            "an_interval_is_from_an_unvalidated_segment_length",
+            "%r is not one of the during-segment lengths %r at which %s was "
+            "measured to cover at least nominally in every fold of every "
+            "runtime. Coverage was validated per length, so a verdict at an "
+            "unmeasured length rests on an interval nothing has checked -- "
+            "which is what the twelve historical intervals were"
+            % (during_samples, list(VALIDATED_SEGMENT_LENGTHS), estimator))
     pairs = adjacent_overlaps(intervals)
     bad = [p for p in pairs if not p["separates"]]
     if bad:
@@ -444,14 +508,14 @@ def rung_separation(intervals, estimator=None):
     }
 
 
-def separation_state(intervals, estimator=None):
+def separation_state(intervals, estimator=None, during_samples=None):
     """`rung_separation` with its refusals mapped onto the precedence order.
 
     One decision, two surfaces -- the refusal path is `rung_separation`'s, so
     there is no second implementation of the overlap test to drift.
     """
     try:
-        return rung_separation(intervals, estimator)
+        return rung_separation(intervals, estimator, during_samples)
     except Refusal as exc:
         state = REFUSAL_STATES.get(exc.key)
         if state is None:
@@ -627,19 +691,49 @@ def separation_rule():
         "state_precedence": list(STATE_PRECEDENCE),
         "refusal_states": dict(REFUSAL_STATES),
         "validated_interval_estimators": list(VALIDATED_INTERVAL_ESTIMATORS),
+        "validated_segment_lengths": list(VALIDATED_SEGMENT_LENGTHS),
+        "separation_uses_a_conservative_interval":
+            SEPARATION_USES_A_CONSERVATIVE_INTERVAL,
+        "the_registry_is_derived":
+            "both lists above are read from `estimator.json`, the artifact "
+            "that measured the coverage, and are not typed here. A name "
+            "written in by hand would be a claim about coverage made in a "
+            "file that measures none",
         "today": {
             "state": undecided["state"],
             "acceptance": acceptance(undecided)["acceptance"],
             "why": undecided["why"],
             "never_admitted_by_default":
                 undecided["never_admitted_by_default"],
-            "admitted_is_unreachable":
-                "the validated-estimator set is EMPTY, so no call can reach "
-                "ADMITTED. The success path ships and is exercised against a "
-                "stand-in registry, which is what makes it a path rather than "
-                "a promise",
+            "admitted_is_reachable_but_unreached":
+                "O1.1 is resolved, so a validated estimator now exists and "
+                "ADMITTED is reachable -- it is reached in the suite against "
+                "real intervals rather than a stand-in registry. It is NOT "
+                "reached by anything on disk, because no calibration sweep "
+                "has run and therefore no delivered-effect interval exists. "
+                "The verdict below is UNDECIDABLE for that reason now, and "
+                "no longer for the absence of an estimator",
+            "why_it_is_still_undecidable":
+                "no calibration sweep has been run, so the ladder has no "
+                "delivered-effect intervals to compare. An estimator without "
+                "measurements grades nothing, exactly as measurements "
+                "without an estimator did",
         },
-        "what_resolves_it":
+        "what_resolved_the_estimator_half":
+            "O1.1, by measurement. `estimator.py` derives the block length "
+            "from the measured decorrelation of each runtime's own controls "
+            "and checks coverage against a known injected shift of one MME, "
+            "leave-one-control-out so no fold's block length or drift sample "
+            "comes from the series it is graded on. The plain within-"
+            "placement bootstrap under-covered at every length (0.000 to "
+            "0.780 against a nominal 0.95); the drift-aware variant covers "
+            "at least nominally at during-segment lengths %s for both "
+            "runtimes, and is calibrated at none of them"
+            % (list(VALIDATED_SEGMENT_LENGTHS),),
+        "what_resolves_the_remaining_half":
+            "a calibration sweep. Until one runs there are no "
+            "delivered-effect intervals, and AC-4 stays UNMET",
+        "superseded_what_resolves_it":
             "O1. A justified estimator for the prospective segments, its block "
             "length derived from the measured decorrelation of that runtime's "
             "own controls, AND a coverage check: a simulation on control data "
@@ -879,8 +973,20 @@ def render(reg):
     w("*Never admitted by default:* %s.\n"
       % records.sentence(today["never_admitted_by_default"]))
     w("*`ADMITTED` is unreachable:* %s.\n"
-      % records.sentence(today["admitted_is_unreachable"]))
-    w("*What resolves it:* %s.\n" % records.sentence(sep["what_resolves_it"]))
+      % records.sentence(today["admitted_is_reachable_but_unreached"]))
+    w("*Why it is still undecidable:* %s.\n"
+      % records.sentence(today["why_it_is_still_undecidable"]))
+    w("*Validated estimator:* %s, at during-segment lengths %s.\n"
+      % (", ".join("`%s`" % e for e in sep["validated_interval_estimators"])
+         or "**none**",
+         ", ".join(str(n) for n in sep["validated_segment_lengths"])
+         or "**none**"))
+    w("*What that estimator does not license:* %s.\n"
+      % records.sentence(sep["separation_uses_a_conservative_interval"]))
+    w("*What resolved the estimator half:* %s.\n"
+      % records.sentence(sep["what_resolved_the_estimator_half"]))
+    w("*What resolves the remaining half:* %s.\n"
+      % records.sentence(sep["what_resolves_the_remaining_half"]))
 
     w("## Refusals\n")
     w("Every refusal this module declares, and -- for the four that decide a "

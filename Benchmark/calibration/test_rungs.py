@@ -21,6 +21,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import records
 import regime
+import estimator  # noqa: E402
 import rungs
 import validation_plan
 import witness
@@ -327,8 +328,56 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
                         "the fixture must be separable, or this case does "
                         "not discriminate")
 
-    def test_the_validated_estimator_set_is_empty_today(self):
-        self.assertEqual(rungs.VALIDATED_INTERVAL_ESTIMATORS, ())
+    def test_the_validated_estimator_set_is_derived_from_o1s_artifact(self):
+        """Not typed here and not typed in `rungs.py`: read from
+        `estimator.json`, the artifact that measured the coverage. A hand-
+        written name would be a coverage claim made in a file measuring
+        none."""
+        want = tuple(estimator.committed()["validated_for_both_runtimes"])
+        self.assertEqual(rungs.VALIDATED_SEGMENT_LENGTHS, want)
+        self.assertEqual(rungs.VALIDATED_INTERVAL_ESTIMATORS,
+                         (rungs.ESTIMATOR_NAME,) if want else ())
+
+    def test_an_interval_from_an_unvalidated_segment_length_is_refused(self):
+        """The condition that stops a validated NAME from readmitting the
+        historical segment. Proved on the real registry, with intervals that
+        would otherwise be ADMITTED, so a missing check shows up as a pass
+        rather than as a different refusal."""
+        self.assertNotIn(witness.DURING_SAMPLES,
+                         rungs.VALIDATED_SEGMENT_LENGTHS)
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
+                                  witness.DURING_SAMPLES)
+        self.assertEqual(c.exception.key,
+                         "an_interval_is_from_an_unvalidated_segment_length")
+
+    def test_an_omitted_segment_length_is_refused_rather_than_defaulted(self):
+        """`during_samples=None` must not pass. A default would make the
+        condition advisory."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME)
+        self.assertEqual(c.exception.key,
+                         "an_interval_is_from_an_unvalidated_segment_length")
+
+    def test_a_validated_length_reaches_admitted_on_the_real_registry(self):
+        """The discriminating half, and the point of the whole change: with
+        O1.1 resolved, ADMITTED is reachable without any stand-in."""
+        self.assertTrue(rungs.VALIDATED_SEGMENT_LENGTHS)
+        v = rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
+                                  rungs.VALIDATED_SEGMENT_LENGTHS[0])
+        self.assertEqual(v["state"], "ADMITTED")
+
+    def test_the_conservative_caveat_travels_into_the_artifact(self):
+        """A conservative interval licenses disjointness and not a width, and
+        a reader of the artifact must be able to find that out."""
+        reg = rungs.committed()
+        sep = reg["separation"]
+        self.assertIn("CONSERVATIVE",
+                      sep["separation_uses_a_conservative_interval"])
+        self.assertIn("CALIBRATED at none",
+                      sep["separation_uses_a_conservative_interval"])
+        with open(rungs.DOCUMENT) as fh:
+            self.assertIn("CONSERVATIVE", fh.read())
 
     def test_an_unvalidated_estimator_is_refused_before_any_interval_is_read(self):
         """Ordered before the arithmetic: a reader who sees a separation
@@ -411,9 +460,11 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
     STANDIN = ("synthetic-validated",)
 
     def test_disjoint_rungs_under_a_validated_estimator_are_admitted(self):
-        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN)):
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
             v = rungs.rung_separation([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)],
-                                      estimator="synthetic-validated")
+                                      estimator="synthetic-validated",
+                                      during_samples=60)
         self.assertEqual(v["state"], "ADMITTED")
         self.assertFalse(v["acceptance_blocked"])
         self.assertEqual(rungs.acceptance(v)["acceptance"], "NOT BLOCKED")
@@ -422,10 +473,12 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
         """The boundary. `regime.separates` admits only a strict gap, so two
         intervals sharing an endpoint overlap -- which is the conservative
         side for a ladder whose rungs must be told apart."""
-        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN)):
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
             with self.assertRaises(rungs.Refusal) as c:
                 rungs.rung_separation([(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)],
-                                      estimator="synthetic-validated")
+                                      estimator="synthetic-validated",
+                                      during_samples=60)
         self.assertEqual(c.exception.key,
                          "adjacent_rungs_deliver_overlapping_effects")
         self.assertIn("1/2", c.exception.detail)
@@ -439,10 +492,12 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
         self.assertTrue(pairs[1]["separates"])
 
     def test_the_refusal_names_which_pair_overlapped(self):
-        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN)):
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
             with self.assertRaises(rungs.Refusal) as c:
                 rungs.rung_separation([(1.0, 1.2), (2.9, 3.1), (3.0, 9.2)],
-                                      estimator="synthetic-validated")
+                                      estimator="synthetic-validated",
+                                      during_samples=60)
         self.assertIn("2/3", c.exception.detail)
         self.assertNotIn("1/2", c.exception.detail)
 
@@ -461,10 +516,12 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
                         "rungs did not call regime.separates")
 
     def test_the_state_surface_maps_the_refusals_onto_the_precedence(self):
-        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN)):
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
             refused = rungs.separation_state(
                 [(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)],
-                estimator="synthetic-validated")
+                estimator="synthetic-validated",
+                                      during_samples=60)
         self.assertEqual(refused["state"], "REFUSED")
         self.assertTrue(refused["acceptance_blocked"])
         invalid = rungs.separation_state([(1.0, 1.2)])
@@ -504,8 +561,17 @@ class TheArtifactReportsWhatDidNotShip(unittest.TestCase):
                          "UNDECIDABLE")
         self.assertEqual(self.reg["separation"]["today"]["acceptance"],
                          "BLOCKED")
+        # NOT that the registry is empty: O1.1 resolved, so an estimator is
+        # now registered. What must still hold is that no SEPARATED RUNG is
+        # claimed, because no sweep has produced an interval to separate.
         self.assertEqual(
-            self.reg["separation"]["validated_interval_estimators"], [])
+            self.reg["separation"]["validated_interval_estimators"],
+            [rungs.ESTIMATOR_NAME])
+        self.assertEqual(self.reg["separation"]["today"]["state"],
+                         "UNDECIDABLE")
+        self.assertIn("no calibration sweep has been run",
+                      self.reg["separation"]["today"]
+                      ["why_it_is_still_undecidable"])
         self.assertIn("no rung is separated", text)
         self.assertIn("no detection floor has a value", text)
 
