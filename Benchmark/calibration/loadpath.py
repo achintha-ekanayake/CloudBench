@@ -80,6 +80,7 @@ REFUSAL_KEYS = (
     "an_existing_hpa_was_found",
     "a_provisional_quantity_has_no_value",
     "the_served_share_rule_admits_no_tolerance",
+    "the_asynchronous_consumer_fell_behind",
 )
 
 
@@ -90,9 +91,25 @@ REFUSAL_KEYS = (
 # assert that no tolerance exists rather than hoping none was added.
 SERVED_SHARE_FOR_A_SUSTAINED_RATE = 1.0
 
-# The hops the figure is about. Named, because "the load path" is otherwise
-# whatever the person running the sweep had deployed.
-THE_FOUR_SERVICES = ("gateway", "catalog", "pricing", "inventory")
+# The services the figure is about, named because "the load path" is
+# otherwise whatever the person running the sweep had deployed.
+#
+# CORRECTED 2026-12-27. The first version of this file named `gateway`,
+# `catalog`, `pricing` and `inventory`. Three of those four do not exist in
+# this benchmark. The real services are below, and the error mattered more
+# than a misspelling would: a declaration whose whole job is to pin what gets
+# measured had pinned services nothing would measure.
+#
+# THE SPLIT IS THE POINT. `orders` is NOT on the synchronous request path.
+# `checkout` publishes an order-placed event to a durable subject and
+# `orders` consumes it in queue-group mode (AD-9, AD-19), so a request
+# returns once the event is PUBLISHED, not once the order is processed.
+# Served share therefore cannot speak for `orders` at all: the synchronous
+# path can serve every request while orders falls permanently behind, and a
+# sweep that measured served share alone would call that rate sustained.
+SYNCHRONOUS_REQUEST_PATH = ("frontend", "catalog", "checkout")
+ASYNCHRONOUS_CONSUMERS = ("orders",)
+THE_SERVICES = SYNCHRONOUS_REQUEST_PATH + ASYNCHRONOUS_CONSUMERS
 
 
 def served_share(offered, served):
@@ -113,6 +130,41 @@ def served_share(offered, served):
             "offered is a counting defect in the harness, not a ceiling"
             % (served, offered))
     return served / offered
+
+
+# What a sustained rate requires of the ASYNCHRONOUS half. Served share is
+# silent about it, so a second condition is declared rather than assumed:
+# the consumer's backlog at the end of the rate's window must be no larger
+# than at the start. A backlog that grows is unprocessed demand, which is the
+# same thing an unserved request is -- just deferred, and invisible to the
+# generator.
+#
+# EQUALITY IS ADMITTED and growth is not. A steady non-zero backlog is a
+# consumer keeping pace with a queue it never empties, which is sustainable;
+# a growing one is not, however small the growth, because the figure sought
+# is the rate below which there is no unmet demand.
+BACKLOG_MUST_NOT_GROW = True
+
+
+def async_backlog_is_bounded(start_backlog, end_backlog):
+    """Whether the asynchronous consumer kept pace across the window.
+
+    Refuses an absent reading rather than treating it as zero: a rate with no
+    backlog observation has not been shown to have drained, and this story's
+    acceptance says a row with no positive evidence is UNPROVEN.
+    """
+    for name, value in (("start", start_backlog), ("end", end_backlog)):
+        if value is None:
+            raise Refusal(
+                "a_rate_carries_no_positive_evidence",
+                "the rate carries no %s-of-window backlog reading for the "
+                "asynchronous consumer. Served share is silent about "
+                "`orders`, so an absent backlog reading leaves the "
+                "asynchronous half unmeasured rather than fine" % name)
+        if value < 0:
+            raise Refusal("a_served_share_is_not_a_share",
+                          "a backlog of %r is not a count" % value)
+    return end_backlog <= start_backlog
 
 
 def rate_is_sustained(offered, served, tolerance=None):
@@ -272,6 +324,16 @@ RATE_REFUSALS = {
                "aggregate the rate was derived from while it is being "
                "offered",
     },
+    "the_asynchronous_consumer_fell_behind": {
+        "what": "the asynchronous consumer's backlog was larger at the end "
+                "of the rate's window than at its start",
+        "why": "`orders` consumes order-placed events from a durable "
+               "subject, so a request returns once the event is published "
+               "and served share is silent about whether the order was ever "
+               "processed. The synchronous path can serve every request "
+               "while the consumer falls permanently behind, and a growing "
+               "backlog is unmet demand the generator cannot see",
+    },
     "a_co_tenant_was_present_at_this_rate": {
         "what": "another cluster or workload was running on the host during "
                 "this rate's window",
@@ -326,6 +388,17 @@ def check_rate_admissible(evidence):
         raise Refusal("a_co_tenant_was_present_at_this_rate",
                       "co-tenant(s) %r during this rate's window"
                       % (iso["co_tenants"],))
+    # The asynchronous half, which served share cannot see.
+    if not async_backlog_is_bounded(evidence.get("backlog_at_window_start"),
+                                    evidence.get("backlog_at_window_end")):
+        raise Refusal(
+            "the_asynchronous_consumer_fell_behind",
+            "the consumer backlog grew from %r to %r across this rate's "
+            "window. The synchronous path may have served every request "
+            "while `orders` fell permanently behind, and a growing backlog "
+            "is unmet demand that the generator cannot see"
+            % (evidence.get("backlog_at_window_start"),
+               evidence.get("backlog_at_window_end")))
     return True
 
 
@@ -463,8 +536,10 @@ def build():
                  "spec-calibration-records",
         "what_is_sought":
             "the highest offered rate at which served share remains exactly "
-            "%s across all four services, under a named connection-lifetime "
-            "configuration" % ("%.4f" % SERVED_SHARE_FOR_A_SUSTAINED_RATE),
+            "%s across the synchronous request path AND the asynchronous "
+            "consumer's backlog does not grow, under a named "
+            "connection-lifetime configuration"
+            % ("%.4f" % SERVED_SHARE_FOR_A_SUSTAINED_RATE),
         "served_share": {
             "value_for_a_sustained_rate":
                 SERVED_SHARE_FOR_A_SUSTAINED_RATE,
@@ -480,7 +555,25 @@ def build():
                 "more served than offered is a counting defect in the "
                 "harness, not a ceiling, and clamping it would publish a "
                 "sustained rate on the strength of a miscount",
-            "the_path_is_all_four_services": list(THE_FOUR_SERVICES),
+            "synchronous_request_path": list(SYNCHRONOUS_REQUEST_PATH),
+            "asynchronous_consumers": list(ASYNCHRONOUS_CONSUMERS),
+            "served_share_is_silent_about_the_asynchronous_half":
+                "`checkout` publishes an order-placed event to a durable "
+                "subject and `orders` consumes it in queue-group mode, so a "
+                "request returns once the event is PUBLISHED and not once "
+                "the order is processed. A sustained rate therefore requires "
+                "a second thing served share cannot express: the consumer's "
+                "backlog must be no larger at the end of the window than at "
+                "its start. Equality is admitted -- a steady non-zero "
+                "backlog is a consumer keeping pace -- and any growth is "
+                "not, however small",
+            "corrected_service_names":
+                "the first version of this declaration named `gateway`, "
+                "`catalog`, `pricing` and `inventory`; three of those four "
+                "do not exist in this benchmark. A declaration whose job is "
+                "to pin what gets measured had pinned services nothing would "
+                "measure, so the correction is recorded rather than quietly "
+                "applied",
             "why_not_per_service":
                 "the ceiling is set by whichever hop binds first, and which "
                 "hop that is cannot be known in advance",
@@ -606,9 +699,16 @@ def render(reg):
     ss = reg["served_share"]
     w("*No tolerance:* %s.\n"
       % records.sentence(ss["no_tolerance_and_it_is_enforced"]))
-    w("*The path:* %s. %s.\n"
-      % (", ".join("`%s`" % s for s in ss["the_path_is_all_four_services"]),
-         records.sentence(ss["why_not_per_service"])))
+    w("*Synchronous request path:* %s. *Asynchronous consumer:* %s.\n"
+      % (", ".join("`%s`" % x for x in ss["synchronous_request_path"]),
+         ", ".join("`%s`" % x for x in ss["asynchronous_consumers"])))
+    w("*Served share is silent about the asynchronous half:* %s.\n"
+      % records.sentence(
+          ss["served_share_is_silent_about_the_asynchronous_half"]))
+    w("*Corrected service names:* %s.\n"
+      % records.sentence(ss["corrected_service_names"]))
+    w("*Why not per service:* %s.\n"
+      % records.sentence(ss["why_not_per_service"]))
     w("*Connection lifetime:* %s.\n"
       % records.sentence(ss["connection_lifetime_is_a_condition"]))
 

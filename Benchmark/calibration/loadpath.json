@@ -73,6 +73,10 @@
       "an_existing_hpa_was_found": {
         "what": "an HPA exists against any of the four services",
         "why": "the replica count can change mid-rate, which changes the aggregate the rate was derived from while it is being offered"
+      },
+      "the_asynchronous_consumer_fell_behind": {
+        "what": "the asynchronous consumer's backlog was larger at the end of the rate's window than at its start",
+        "why": "`orders` consumes order-placed events from a durable subject, so a request returns once the event is published and served share is silent about whether the order was ever processed. The synchronous path can serve every request while the consumer falls permanently behind, and a growing backlog is unmet demand the generator cannot see"
       }
     },
     "each_refuses_the_rate": "not annotates it. Story 10.4b's campaign is the argument: a masked failure reads as a measurement, and a rate carrying a note nobody reads is a rate that will be quoted"
@@ -96,25 +100,29 @@
     "why_per_rate": "a start-of-day verification on 2026-12-26 recorded the host isolated and was false by 08:40Z the same morning, when the CloudBench cluster was stopped and a co-tenant started. A once-at-the-start check would have carried `isolated` through every rate in the sweep"
   },
   "registration": {
-    "content_sha256": "cb85fc80373a46af23c0b5836efd0e7f64be736ecd5395578a9c0a9e6317d7ac",
+    "content_sha256": "acb173da56b54a1c01e49851c489021cfc7afb46f5510190cd3c6c7dc8178df0",
     "fixed_before": "any rate is offered. Every rule here was fixed before the sweep, which is what makes the sweep graded rather than described -- and the three quantities that are not fixed carry no value rather than a default, so no rule was set by omission",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the five declarations register together because the sweep is graded against all five at once. A ladder without its refusals admits a rate taken beside a co-tenant, and refusals without the non-monotonicity rule leave the ceiling to be chosen after the data is in"
   },
   "served_share": {
     "a_share_above_one_refuses": "more served than offered is a counting defect in the harness, not a ceiling, and clamping it would publish a sustained rate on the strength of a miscount",
+    "asynchronous_consumers": [
+      "orders"
+    ],
     "connection_lifetime_is_a_condition": "the figure is meaningful only attached to the configuration it was taken under. A later change invalidates it rather than scaling it",
+    "corrected_service_names": "the first version of this declaration named `gateway`, `catalog`, `pricing` and `inventory`; three of those four do not exist in this benchmark. A declaration whose job is to pin what gets measured had pinned services nothing would measure, so the correction is recorded rather than quietly applied",
     "no_tolerance_and_it_is_enforced": "exact, and `rate_is_sustained` REFUSES a tolerance argument rather than only going without one, so the rule fails at the call site of anyone who reaches for one. Any unserved request is unmet demand, and the figure's purpose is the rate below which there is none. A tolerance would make the ceiling a function of the tolerance",
-    "the_path_is_all_four_services": [
-      "gateway",
+    "served_share_is_silent_about_the_asynchronous_half": "`checkout` publishes an order-placed event to a durable subject and `orders` consumes it in queue-group mode, so a request returns once the event is PUBLISHED and not once the order is processed. A sustained rate therefore requires a second thing served share cannot express: the consumer's backlog must be no larger at the end of the window than at its start. Equality is admitted -- a steady non-zero backlog is a consumer keeping pace -- and any growth is not, however small",
+    "synchronous_request_path": [
+      "frontend",
       "catalog",
-      "pricing",
-      "inventory"
+      "checkout"
     ],
     "value_for_a_sustained_rate": 1.0,
     "why_not_per_service": "the ceiling is set by whichever hop binds first, and which hop that is cannot be known in advance"
   },
   "story": "10.6 -- end-to-end load-path verification, spec-calibration-records",
-  "what_is_sought": "the highest offered rate at which served share remains exactly 1.0000 across all four services, under a named connection-lifetime configuration",
+  "what_is_sought": "the highest offered rate at which served share remains exactly 1.0000 across the synchronous request path AND the asynchronous consumer's backlog does not grow, under a named connection-lifetime configuration",
   "what_this_does_not_close": "the replica ceiling (10.7), the capacity ladder (10.8), and any baseline validity claim -- `p95LatencyMsValid` stays false, because the steadiness band is still provisional. Story 10.4c's MME provisionality rests on 10.4b's NOT ESTABLISHED and not on anything this story measures"
 }

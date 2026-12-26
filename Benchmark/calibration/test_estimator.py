@@ -10,6 +10,7 @@ split is `profiles/characterize.py`'s, for the same reason.
 """
 
 import json
+import re
 import math
 import os
 import statistics
@@ -823,22 +824,68 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
             self.assertEqual(
                 self.reg["per_runtime"][rt]["validated_during_lengths"], want)
 
-    def test_width_alone_can_fail_a_length_that_covers(self):
-        """The criterion coverage cannot see, proved to bite on real data:
-        at least one length must have calibrated coverage AND fail on
-        width, or the four-criteria model is untested."""
-        found = False
-        for rt in estimator.RUNTIMES:
-            for c in self.reg["per_runtime"][rt]["per_length"]:
-                if not c.get("decidable"):
-                    continue
-                if (c["coverage_calibrated_at_every_magnitude"]
-                        and not c["width_below_the_rung_gap"]):
-                    found = True
+    def test_the_width_criterion_bites_on_real_data(self):
+        """It must fail somewhere, or the four-criteria model is decorative."""
+        failed = [(rt, c["during_n"])
+                  for rt in estimator.RUNTIMES
+                  for c in self.reg["per_runtime"][rt]["per_length"]
+                  if c.get("decidable") and not c["width_below_the_rung_gap"]]
         self.assertTrue(
-            found,
-            "no length covers while failing on width, so the width criterion "
-            "is not exercised by the committed evidence")
+            failed,
+            "no length fails on width, so the criterion is not exercised by "
+            "the committed evidence")
+
+    def test_no_committed_length_covers_while_failing_width(self):
+        """Recorded rather than asserted away.
+
+        An earlier version of this suite required a length that covered AND
+        failed on width, to prove the criterion independent of coverage. That
+        held while width was read from the coverage phase. Once width is read
+        from the separation phase -- the decision it actually constrains --
+        no committed length does both: `python` at 60 covers and clears the
+        gap (it fails on POWER), and at 100 and 140 it fails coverage too.
+        So the independence claim cannot be carried by this corpus, and is
+        proved against the decision function below instead of being quietly
+        dropped."""
+        both = [(rt, c["during_n"])
+                for rt in estimator.RUNTIMES
+                for c in self.reg["per_runtime"][rt]["per_length"]
+                if c.get("decidable")
+                and c["coverage_calibrated_at_every_magnitude"]
+                and not c["width_below_the_rung_gap"]]
+        self.assertEqual(
+            both, [],
+            "a committed length now covers while failing width, so "
+            "test_width_alone_can_fail_a_length_that_covers can be restored "
+            "and this placeholder removed")
+
+    def test_width_alone_can_fail_a_length_that_covers(self):
+        """Independence of the width criterion, proved against the decision
+        rule since the corpus cannot carry it: a record that passes the other
+        three and fails only on width must not be validated."""
+        passing = None
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            for n in estimator.DURING_LADDER:
+                c = estimator._criteria_at(rec, n)
+                if c.get("all_four_met"):
+                    passing = (rec, n)
+        self.assertIsNotNone(passing, "no length passes, so nothing to widen")
+        rec, n = passing
+        widened = json.loads(json.dumps(rec))
+        for row in widened["separation_decisions"]:
+            if row.get("refused") is None and row["during_n"] == n:
+                row["median_width_in_mme"] = (
+                    widened["rung_gap_in_mme"] * 1.5)
+        c = estimator._criteria_at(widened, n)
+        self.assertTrue(c["coverage_calibrated_at_every_magnitude"])
+        self.assertTrue(c["false_separation_within_ceiling"])
+        self.assertTrue(c["detection_power_above_floor"])
+        self.assertFalse(c["width_below_the_rung_gap"])
+        self.assertFalse(
+            c["all_four_met"],
+            "a length passing the other three and failing only on width was "
+            "validated, so width is not load-bearing")
 
     def test_the_runtimes_do_not_agree(self):
         """The whole reason the artifact reports per runtime."""
@@ -901,6 +948,136 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
         self.assertIn(
             "NOT registered",
             cr["these_are_measurement_design_levels_not_registered_thresholds"])
+
+    def test_the_two_width_phases_are_distinguished(self):
+        """The reporting defect this fixes: the table came from the coverage
+        phase and the prose from the separation phase, and the two use
+        different block lengths. Both must be published, each labelled."""
+        for rt in estimator.RUNTIMES:
+            for c in self.reg["per_runtime"][rt]["per_length"]:
+                if not c.get("decidable"):
+                    continue
+                self.assertIn("whole corpus",
+                              c["width_is_from_the_separation_phase"])
+                self.assertIn("max_width_in_mme_coverage_phase", c)
+                self.assertTrue(c["block_length_separation_phase"])
+                self.assertTrue(c["block_length_coverage_phase"])
+
+    def test_the_width_criterion_uses_the_separation_phase(self):
+        """Which alternative wins, asserted: the criterion constrains the
+        separation decision, so it must be judged on that decision's own
+        width. At least one length must have the two phases disagreeing
+        about whether the gap is cleared, or this is untested."""
+        disagreed = False
+        for rt in estimator.RUNTIMES:
+            for c in self.reg["per_runtime"][rt]["per_length"]:
+                if not c.get("decidable"):
+                    continue
+                gap = c["rung_gap_in_mme"]
+                if ((c["max_width_in_mme"] < gap)
+                        != (c["max_width_in_mme_coverage_phase"] < gap)):
+                    disagreed = True
+                self.assertEqual(c["width_below_the_rung_gap"],
+                                 c["max_width_in_mme"] < gap)
+        self.assertTrue(
+            disagreed,
+            "the two phases never disagree about the gap, so which one the "
+            "criterion reads is not exercised by the committed evidence")
+
+    def test_the_block_lengths_really_do_differ_between_phases(self):
+        """The cause of the discrepancy, read out of the records rather than
+        asserted in prose."""
+        found = False
+        for rt in estimator.RUNTIMES:
+            for c in self.reg["per_runtime"][rt]["per_length"]:
+                if c.get("decidable") and (
+                        set(c["block_length_coverage_phase"])
+                        != set(c["block_length_separation_phase"])):
+                    found = True
+        self.assertTrue(found)
+
+    def test_the_a13_sentence_agrees_with_the_table(self):
+        """The reporting defect, guarded.
+
+        The sentence used to carry hardcoded widths from one phase while the
+        table beside it showed another phase's. Every number in it must now
+        be findable in the committed records."""
+        sentence = self.reg["a13_effective_sample_size"][
+            "the_measurement_that_bears_on_it"]
+        quoted = [float(x) for x in re.findall(r"\d+\.\d+", sentence)]
+        self.assertTrue(quoted, "the sentence carries no figures")
+        table = set()
+        for rt in estimator.RUNTIMES:
+            for c in self.reg["per_runtime"][rt]["per_length"]:
+                if not c.get("decidable"):
+                    continue
+                table.add(round(c["max_width_in_mme"], 2))
+            for d in self.reg["per_runtime"][rt]["separation_decisions"]:
+                if d.get("refused") is None:
+                    table.add(round(d["rate"], 2))
+        for value in quoted:
+            self.assertIn(
+                round(value, 2), table,
+                "%r appears in the A13 sentence but in no committed width or "
+                "rate, which is how the table and the prose came apart"
+                % value)
+
+    def test_pooling_is_measured_and_published(self):
+        """Computing it is not publishing it."""
+        with open(estimator.DOCUMENT) as fh:
+            doc = fh.read()
+        self.assertIn("How many runs per rung", doc)
+        for rt in estimator.RUNTIMES:
+            rows = self.reg["per_runtime"][rt]["pooled_repeats"]
+            self.assertTrue(rows)
+            self.assertEqual(
+                sorted({r["runs_per_rung"] for r in rows}),
+                list(estimator.POOLING_LADDER))
+
+    def test_pooling_raises_the_power_point_estimate(self):
+        """The finding, recomputed from the records by an independent walk."""
+        for rt in estimator.RUNTIMES:
+            rows = [r for r in self.reg["per_runtime"][rt]["pooled_repeats"]
+                    if r.get("refused") is None
+                    and r["question"] == "detection power, 1 vs 3 MME"]
+            by_k = {r["runs_per_rung"]: r["rate"] for r in rows}
+            self.assertGreaterEqual(by_k[2], by_k[1],
+                                    "pooling did not help %s" % rt)
+
+    def test_pooling_does_not_claim_the_floor_is_cleared(self):
+        """The honest half: with 29 runs k=2 leaves seven groups, so the
+        exact lower bound is under the floor however perfect the result."""
+        claim = self.reg["how_many_runs_per_rung"]
+        self.assertIn("floor", claim["what_it_does_not_establish"].lower())
+        for rt in estimator.RUNTIMES:
+            for r in self.reg["per_runtime"][rt]["pooled_repeats"]:
+                if r.get("refused") or r["runs_per_rung"] == 1:
+                    continue
+                if r["question"] == "detection power, 1 vs 3 MME":
+                    self.assertLess(r["rate_lower"],
+                                    estimator.DETECTION_POWER_FLOOR)
+
+    def test_a_pooled_interval_averages_draws_not_series(self):
+        """Concatenating two runs would invent a transition between them.
+        Proved by shape: pooling k runs must not change the segment length
+        the statistic sees."""
+        runs = [ar1(0.5, 400, seed=200 + i, scale=0.001) for i in range(3)]
+        one = estimator.pooled_interval(runs[:1], 60, 0.05, 4, 1, None,
+                                        pre_n=100, replicates=40)
+        three = estimator.pooled_interval(runs, 60, 0.05, 4, 1, None,
+                                          pre_n=100, replicates=40)
+        self.assertEqual(one["runs_pooled"], 1)
+        self.assertEqual(three["runs_pooled"], 3)
+        self.assertLess(three["upper"] - three["lower"],
+                        one["upper"] - one["lower"])
+
+    def test_too_few_groups_refuses_a_pooled_rate(self):
+        runs = [ar1(0.5, 400, seed=300 + i, scale=0.001) for i in range(6)]
+        with self.assertRaises(estimator.Refusal) as c:
+            estimator.pooled_separation(runs, 60, 0.05, 0.15, 4, None, 1, 3,
+                                        pre_n=100, replicates=20)
+        self.assertEqual(c.exception.key,
+                         "a_fraction_has_fewer_placements_than_trials")
 
     def test_the_content_hash_recomputes(self):
         self.assertEqual(records.content_hash(self.reg),

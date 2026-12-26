@@ -24,7 +24,7 @@
       }
     },
     "requirement": "n_eff >= 20",
-    "the_measurement_that_bears_on_it": "lengthening the during segment to reach the requirement makes the inference WORSE, not better. For `python` the interval's width grows from 1.5 to 6.9 MME between a 60- and a 140-sample during segment and detection power at one rung gap falls from 0.79 to 0.00, because a longer pre-against-during contrast spans more of the run's own slow drift. A segment long enough to satisfy n_eff >= 20 would be longer still",
+    "the_measurement_that_bears_on_it": "lengthening the during segment to reach the requirement makes the inference WORSE, not better. For `python` the interval's width grows from 1.66 to 6.99 MME between a 60- and a 140-sample during segment and detection power at one rung gap falls from 0.79 to 0.00, because a longer pre-against-during contrast spans more of the run's own slow drift. Both figures are from the separation phase, the decision they constrain. A segment long enough to satisfy n_eff >= 20 would be longer still",
     "what_this_does_not_do": "amend the requirement. A13 stands as registered; this is the evidence a decision about it would rest on, and the decision is the researcher's"
   },
   "criteria": {
@@ -78,6 +78,18 @@
       }
     },
     "why_not_the_instability_controls": "`witness._control_ids` selects the instability campaign's own two declared controls, and rightly: F(R) and S(R) describe the wobble of the ladder's own undisturbed arm, and pooling other runs into them would make MME a figure about a different population than the ladder it bounds. Those two runs are untouched. Validating an interval ESTIMATOR is a different question with a different population, and every admissible clean run is undisturbed data of the right kind"
+  },
+  "how_many_runs_per_rung": {
+    "how_a_pooled_interval_is_built": "each replicate averages one bootstrap draw from EACH run, so the pooled statistic is the mean per-run shift. The draws are averaged rather than the series concatenated: splicing two runs into one segment would invent a transition between them",
+    "pooling_ladder": [
+      1,
+      2,
+      3
+    ],
+    "runs_needed_to_confirm_the_floor": "a one-sided exact lower bound of 0.70 on an all-successes result needs 11 groups, which at k=2 is 44 runs per runtime against the 29 on disk",
+    "what_it_does_not_establish": "that the power FLOOR is cleared. Disjoint groups of 2k runs come out of a 29-run corpus, so k=2 leaves seven groups and k=3 leaves four, and the exact lower bound on a perfect result is 0.590 and 0.398 respectively -- both under the floor. Pooling moves the point estimate to where it needs to be and the corpus is too small to confirm it. The direction is measured; the confirmation needs more runs",
+    "what_it_found": "pooling raises detection power at one rung gap for both runtimes and narrows the interval. For `python` at a 60-sample during segment the power POINT ESTIMATE rises from 0.714 at k=1 to 1.000 at k=2 and the single false separation disappears",
+    "why_it_was_measured": "the width and power criteria fail for `python`, and lengthening the segment makes both worse. The remaining lever is REPEATS: a rung estimated from k runs averages k independent per-run shifts, so its interval should narrow with k while the segment -- and the slow within-run drift that widens it -- stays fixed. That was a prediction, and this phase measured it instead of asserting it"
   },
   "magnitudes_tested_in_mme": [
     0.0,
@@ -241,6 +253,13 @@
         },
         {
           "all_four_met": true,
+          "block_length_coverage_phase": [
+            15,
+            32
+          ],
+          "block_length_separation_phase": [
+            32
+          ],
           "coverage_calibrated_at_every_magnitude": true,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -258,12 +277,22 @@
             0.2316357616501165
           ],
           "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.6488888427114861,
+          "max_width_in_mme": 0.5568695424015225,
+          "max_width_in_mme_coverage_phase": 0.6488888427114861,
           "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": true
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": true,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
         },
         {
           "all_four_met": true,
+          "block_length_coverage_phase": [
+            15,
+            32
+          ],
+          "block_length_separation_phase": [
+            32
+          ],
           "coverage_calibrated_at_every_magnitude": true,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -281,12 +310,22 @@
             0.2316357616501165
           ],
           "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.4860355632676377,
+          "max_width_in_mme": 0.43642082076907396,
+          "max_width_in_mme_coverage_phase": 0.4860355632676377,
           "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": true
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": true,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
         },
         {
           "all_four_met": true,
+          "block_length_coverage_phase": [
+            15,
+            32
+          ],
+          "block_length_separation_phase": [
+            32
+          ],
           "coverage_calibrated_at_every_magnitude": true,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -304,11 +343,107 @@
             0.2316357616501165
           ],
           "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.36850808444098804,
+          "max_width_in_mme": 0.4519698860339704,
+          "max_width_in_mme_coverage_phase": 0.36850808444098804,
           "rung_gap_in_mme": 2.0,
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": true,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
+        }
+      ],
+      "pooled_repeats": [
+        {
+          "during_n": 60,
+          "groups": 14,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.5579851423484796,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.2316357616501165,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 14,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.5788277378261998,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.7683642383498834,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 14,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 7,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.3793265063044033,
+          "question": "false separation at 1 MME",
+          "rate": 0.14285714285714285,
+          "rate_lower": 0.0036102968619005638,
+          "rate_upper": 0.5787231970431952,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 1,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 7,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.361215963869293,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.5903836027749965,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 7,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.2929588364901611,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.6023646356164745,
+          "refused": null,
+          "runs_per_rung": 3,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.29704860662289484,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.3976353643835252,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 3,
+          "separated": 4,
           "width_below_the_rung_gap": true
         }
       ],
+      "pooling_note": "the corpus is cut into disjoint groups of 2k runs, so the group count falls as k rises and every bound widens with it. With 29 runs k = 3 leaves four groups, which bounds a rate loosely. The direction is what this phase measures; the precision is what a larger corpus would buy",
       "runs": 29,
       "separation_decisions": [
         {
@@ -699,6 +834,13 @@
         },
         {
           "all_four_met": false,
+          "block_length_coverage_phase": [
+            28,
+            50
+          ],
+          "block_length_separation_phase": [
+            50
+          ],
           "coverage_calibrated_at_every_magnitude": true,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -716,12 +858,22 @@
             0.2316357616501165
           ],
           "false_separation_within_ceiling": true,
-          "max_width_in_mme": 2.4454840108988605,
+          "max_width_in_mme": 1.6596111285410489,
+          "max_width_in_mme_coverage_phase": 2.4454840108988605,
           "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": true,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
         },
         {
           "all_four_met": false,
+          "block_length_coverage_phase": [
+            28,
+            50
+          ],
+          "block_length_separation_phase": [
+            50
+          ],
           "coverage_calibrated_at_every_magnitude": false,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -739,12 +891,22 @@
             0.3386844899318212
           ],
           "false_separation_within_ceiling": false,
-          "max_width_in_mme": 3.32896291657082,
+          "max_width_in_mme": 2.2085003392125446,
+          "max_width_in_mme_coverage_phase": 3.32896291657082,
           "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": false,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
         },
         {
           "all_four_met": false,
+          "block_length_coverage_phase": [
+            28,
+            50
+          ],
+          "block_length_separation_phase": [
+            50
+          ],
           "coverage_calibrated_at_every_magnitude": false,
           "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
           "coverage_range": [
@@ -762,11 +924,107 @@
             0.2316357616501165
           ],
           "false_separation_within_ceiling": true,
-          "max_width_in_mme": 5.832867322207976,
+          "max_width_in_mme": 6.98971387649978,
+          "max_width_in_mme_coverage_phase": 5.832867322207976,
           "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why_the_two_differ": "the coverage phase derives its block length per fold, from that fold's derivation third, because it must not grade the estimator on the runs its block length came from. The separation phase derives it from the whole corpus, because its pairs come from the whole corpus. The gap between the two widths is the cost of that block length",
+          "width_below_the_rung_gap": false,
+          "width_is_from_the_separation_phase": "the phase whose decision the criterion constrains. Its block length is derived from the whole corpus"
         }
       ],
+      "pooled_repeats": [
+        {
+          "during_n": 60,
+          "groups": 14,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 1.4911069942445812,
+          "question": "false separation at 1 MME",
+          "rate": 0.07142857142857142,
+          "rate_lower": 0.0018067806591253732,
+          "rate_upper": 0.3386844899318212,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 1,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 14,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 1.4922383608197813,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 0.7142857142857143,
+          "rate_lower": 0.41896474281633844,
+          "rate_upper": 0.9161106816928724,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 10,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 7,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 1.3392852716781938,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.4096163972250034,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 7,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 1.3780384296640216,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.5903836027749965,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 7,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 1.053645165610999,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.6023646356164745,
+          "refused": null,
+          "runs_per_rung": 3,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "during_n": 60,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 1.0621111527163665,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.3976353643835252,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 3,
+          "separated": 4,
+          "width_below_the_rung_gap": true
+        }
+      ],
+      "pooling_note": "the corpus is cut into disjoint groups of 2k runs, so the group count falls as k rises and every bound widens with it. With 29 runs k = 3 leaves four groups, which bounds a rate loosely. The direction is what this phase measures; the precision is what a larger corpus would buy",
       "runs": 29,
       "separation_decisions": [
         {
@@ -1022,7 +1280,7 @@
   },
   "regenerate_when": "a clean run is added or the corpus changes. The decorrelation, the drift sample and every fraction are measured from the committed runs, so this artifact's content hash moves with them",
   "registration": {
-    "content_sha256": "829e1ecec4848161ec2b3369dd8650a9845365d6940ea04fa0de9a45b610e46c",
+    "content_sha256": "6f205b57fc7fa3a33951452bd00aff6df76a8e882bf0752027d0a66a41028e92",
     "fixed_before": "any prospective segment is recorded. The truncation rule, the block rule, the minimum block count, the replicate and trial counts and the during ladder were all fixed before the first coverage figure was computed, which is what makes a failing point evidence rather than a tuning signal",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the estimator, its block length and the coverage that validates it register together. A block length means nothing without the coverage check that says whether it works, and a coverage figure means nothing without the block length it was measured at, so no consumer can pair one version of the rule with another version of its evidence"

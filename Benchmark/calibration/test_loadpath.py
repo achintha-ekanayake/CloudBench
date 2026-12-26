@@ -46,6 +46,8 @@ def good_evidence(**over):
     ev = {"restarts_on_the_request_path": 0,
           "autoscaler_owned_marker_set": False,
           "hpas_found": [],
+          "backlog_at_window_start": 0,
+          "backlog_at_window_end": 0,
           "isolation": {"observed_at_utc": "2026-12-26T13:16:41Z",
                         "active_kube_context": "kind-cloudbench",
                         "co_tenants": [],
@@ -249,6 +251,73 @@ class EveryRefusalRefusesTheRate(unittest.TestCase):
     def test_every_declared_condition_is_a_declared_refusal_key(self):
         for key in loadpath.RATE_REFUSALS:
             self.assertIn(key, loadpath.REFUSAL_KEYS)
+
+
+class TheAsynchronousHalfIsMeasuredSeparately(unittest.TestCase):
+    """Served share cannot speak for `orders`, which consumes order-placed
+    events from a durable subject. A request returns once the event is
+    published."""
+
+    def test_the_service_names_are_the_real_ones(self):
+        """The first version of this declaration named three services that do
+        not exist. A declaration whose job is to pin what gets measured must
+        name what is there."""
+        self.assertEqual(loadpath.SYNCHRONOUS_REQUEST_PATH,
+                         ("frontend", "catalog", "checkout"))
+        self.assertEqual(loadpath.ASYNCHRONOUS_CONSUMERS, ("orders",))
+        for invented in ("gateway", "pricing", "inventory"):
+            self.assertNotIn(invented, loadpath.THE_SERVICES)
+
+    def test_orders_is_not_on_the_synchronous_path(self):
+        """The distinction the second condition exists for."""
+        self.assertNotIn("orders", loadpath.SYNCHRONOUS_REQUEST_PATH)
+        self.assertIn("orders", loadpath.ASYNCHRONOUS_CONSUMERS)
+
+    def test_a_steady_backlog_is_sustainable(self):
+        """Equality is admitted: a consumer keeping pace with a queue it
+        never empties is keeping pace."""
+        self.assertTrue(loadpath.async_backlog_is_bounded(12, 12))
+        self.assertTrue(loadpath.async_backlog_is_bounded(12, 3))
+
+    def test_any_growth_is_not_sustainable(self):
+        """However small: the figure sought is the rate below which there is
+        no unmet demand, and deferred demand is unmet demand."""
+        self.assertFalse(loadpath.async_backlog_is_bounded(12, 13))
+
+    def test_a_growing_backlog_refuses_the_rate(self):
+        with self.assertRaises(loadpath.Refusal) as c:
+            loadpath.check_rate_admissible(
+                good_evidence(backlog_at_window_end=7))
+        self.assertEqual(c.exception.key,
+                         "the_asynchronous_consumer_fell_behind")
+
+    def test_a_missing_backlog_reading_refuses(self):
+        """A rate with no backlog observation has not been shown to drain."""
+        for field in ("backlog_at_window_start", "backlog_at_window_end"):
+            with self.assertRaises(loadpath.Refusal) as c:
+                loadpath.check_rate_admissible(good_evidence(**{field: None}))
+            self.assertEqual(c.exception.key,
+                             "a_rate_carries_no_positive_evidence")
+
+    def test_a_negative_backlog_is_refused(self):
+        with self.assertRaises(loadpath.Refusal) as c:
+            loadpath.async_backlog_is_bounded(0, -1)
+        self.assertEqual(c.exception.key, "a_served_share_is_not_a_share")
+
+    def test_a_fully_served_rate_can_still_be_refused(self):
+        """The whole point: served share 1.0000 and a growing backlog is a
+        rate the synchronous half calls sustained and the asynchronous half
+        does not."""
+        self.assertTrue(loadpath.rate_is_sustained(1000, 1000))
+        with self.assertRaises(loadpath.Refusal):
+            loadpath.check_rate_admissible(
+                good_evidence(backlog_at_window_end=1))
+
+    def test_the_document_names_the_asynchronous_half(self):
+        with open(loadpath.DOCUMENT) as fh:
+            doc = fh.read()
+        self.assertIn("`orders`", doc)
+        self.assertIn("Asynchronous consumer", doc)
 
 
 class TheIsolationRecordIsPerRateAndComplete(unittest.TestCase):
