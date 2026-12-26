@@ -3,7 +3,7 @@ story_id: '4b'
 spec: spec-calibration-records
 title: Persist the histogram buckets and run the regime diagnostic
 created: '2026-12-25'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 ---
 
@@ -148,12 +148,14 @@ disk can distinguish a real latency change from the interpolation moving.
       — **DONE**, and the AC is satisfied vacuously: **there is no separating
       field.** Regime B was never reached in either runtime, so all 18
       candidate fields report `needs both A and B` and none can be tested.
+      Computed over the 24 SCHEDULED attempts (12 go, 12 python); the smoke
+      test is excluded by a declared-token rule, not a run-id blacklist.
       Derived outcome `NOT ESTABLISHED` (protocol §4a). The predictor search
       returning nothing is STRUCTURAL, not a negative result — Phase 2a
       cannot answer the prospective-identifier question even in principle,
       which is a finding about the design. Two claims died here: python's
       co-tenant separation did not survive 3-vs-9 (both runtimes now
-      overlap), and the like-for-like regime-A spread is 0.88x / 1.45x,
+      overlap), and the like-for-like regime-A spread is 0.91x / 1.45x,
       confirming the instrumentation inflates nothing.
 
 ## Design Notes
@@ -176,3 +178,22 @@ Phase 2b, the effect witness (10.4c), the magnitude axis (10.4d), the ladder
 (10.4e), threshold registration, the latency baseline, CAP-4's episode reset,
 and the java/node clean-arm failures (I5). `metricsmw.go:51` still claims the
 histogram resolution is sufficient.
+
+Four items are open **within this story's own subject matter** and are named
+here so "done" is not read as "nothing outstanding":
+
+- **O1's empirical coverage check.** The exact interval is arithmetically
+  cross-checked against the project's own zero-event figures; its *coverage*
+  under the real dependence structure is not checked. Stated, not closed.
+- **The `regime-diagnostic` marker is in no registered declaration.** It is a
+  marker this story relies on and `records.json` does not carry it. Carried to
+  **10.4d**, which must move that content hash anyway.
+- **§2.4's `/F` ratios are not interpretable** until a like-for-level control
+  set exists (**10.4c**). The MME-based ordering is unaffected and verified.
+- **§3.2's three transition-counting biases** are recorded and were *not*
+  changed mid-campaign, because the counting rule was pre-declared. Revisiting
+  the rule belongs to Phase 2b's design, not to a campaign already run.
+
+Phase 2a's own finding bounds what any of the above can inherit: **no run
+reached regime B**, so this story produced no candidate predictor and no
+prospective identifier, and 2b cannot build on one from here.

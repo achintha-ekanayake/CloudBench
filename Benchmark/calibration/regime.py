@@ -529,17 +529,32 @@ def family_wise_separation_rate(m, n, fields):
     return 1.0 - (1.0 - p1) ** fields
 
 
+def corpus_runs(corpus, runtime):
+    """The runs an analysis of `corpus` is entitled to read.
+
+    THE DIAGNOSTIC CORPUS IS NOT THE DIAGNOSTIC CAMPAIGN. A smoke test
+    declares `regime-diagnostic` and so belongs to the corpus, but it is not
+    a scheduled attempt and must not reach a campaign figure. Routing happens
+    HERE, once, because three call sites previously each called
+    `admissible_runs` directly and all three inherited the smoke test.
+    """
+    if corpus == records.CORPUS_DIAGNOSTIC:
+        return records.campaign_runs(runtime=runtime)
+    return records.admissible_runs(corpus, runtime)
+
+
 def collect(runtimes=("go", "python"), corpus=records.CORPUS_CLEAN):
     """Every admissible run of `corpus`, classified.
 
     Phase 2a's own runs are CORPUS_DIAGNOSTIC, not clean: they declare a
     class to be admissible at all, and reading them as clean would be the
-    contamination this story closed.
+    contamination this story closed. Selection goes through `corpus_runs`,
+    which narrows the diagnostic corpus to the SCHEDULED attempts.
     """
     out = {}
     for rt in runtimes:
         rows = []
-        for rid in records.admissible_runs(corpus, rt):
+        for rid in corpus_runs(corpus, rt):
             v = window_mean(rid)
             rows.append((rid, v, classify(v, rt)))
         out[rt] = rows
@@ -624,7 +639,7 @@ def dispersion_check(runtime, corpus=CORPUS_DIAGNOSTIC_DEFAULT):
     if len(hist) < 23:
         return None
     a = hist[:22]
-    diag = [window_mean(r) for r in records.admissible_runs(corpus, runtime)]
+    diag = [window_mean(r) for r in corpus_runs(corpus, runtime)]
     if len(diag) < 2:
         return None
     lvl = LEVELS[runtime]["A"]
@@ -670,6 +685,20 @@ def report(out=sys.stdout, corpus=records.CORPUS_CLEAN):
     print("  %d run(s) excluded as inadmissible: %s"
           % (len(dropped), ", ".join(d["run_id"] for d in dropped) or "none"),
           file=out)
+    # Off-schedule runs are a SECOND exclusion, on a different ground, and
+    # must be visible: a smoke test is perfectly admissible and still is not
+    # campaign data. Reporting only inadmissibility hid it for a whole report.
+    if corpus == records.CORPUS_DIAGNOSTIC:
+        off = records.campaign_excluded()
+        n = sum(len(v) for v in off.values())
+        print("  %d admissible run(s) excluded as NOT a scheduled attempt:"
+              % n, file=out)
+        if not n:
+            print("     none", file=out)
+        for rt, rows in sorted(off.items()):
+            for rid, why in rows:
+                print("     %-8s %s\n              %s" % (rt, rid, why),
+                      file=out)
     for rt, rows in sorted(classified.items()):
         tally = {}
         for _, _, reg in rows:

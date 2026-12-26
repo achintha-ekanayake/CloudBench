@@ -919,5 +919,135 @@ class TheUncertaintyProcedureIsExactAndValidated(unittest.TestCase):
                          "boundary, so nothing needs to cross")
 
 
+class ASmokeTestIsNotCampaignData(unittest.TestCase):
+    """Story 10.4b. A smoke test run before the campaign declares
+    `regime-diagnostic`, so it is in the diagnostic CORPUS. It is not a
+    scheduled attempt and contaminated every campaign figure: 25 runs for 24,
+    a 13th go run where 12 were scheduled, and a 10th transition."""
+
+    def test_the_committed_smoke_test_is_excluded(self):
+        ids = {rt: set(v) for rt, v in records.campaign_runs().items()}
+        self.assertNotIn("20261225T160146Z-go-validation-r100",
+                         ids.get("go", set()))
+
+    def test_the_scheduled_counts_are_twelve_and_twelve(self):
+        c = records.campaign_runs()
+        self.assertEqual(len(c.get("go", [])), 12)
+        self.assertEqual(len(c.get("python", [])), 12)
+
+    def test_the_exclusion_carries_its_reason(self):
+        """An exclusion no document records is the contamination from the
+        other side."""
+        off = records.campaign_excluded()
+        rows = [r for rows in off.values() for r in rows]
+        self.assertTrue(any("160146Z" in rid for rid, _ in rows))
+        why = [w for rid, w in rows if "160146Z" in rid][0]
+        self.assertIn("phase-2a", why)
+
+    def test_the_real_smoke_record_contains_the_campaign_substring(self):
+        """Context for the discriminating case below: `phase-2a-smoke`
+        really does contain `phase-2a`, so the trap is reachable.
+
+        This alone does NOT prove token matching is what excludes it -- the
+        committed smoke record carries no `attempt-N` either, so it is
+        excluded twice over. The next test isolates the token rule."""
+        rec = records.read_run("20261225T160146Z-go-validation-r100")
+        self.assertIsNotNone(rec)
+        self.assertIn("phase-2a", str(rec.get("conditions", "")))
+        self.assertIsNone(records.campaign_attempt(rec))
+
+    def test_the_token_rule_is_what_excludes_a_smoke_test(self):
+        """The discriminating case. A record carrying BOTH the smoke token
+        and an attempt number is excluded ONLY by exact-token matching: a
+        substring test sees `phase-2a` inside `phase-2a-smoke` and admits it.
+
+        Written this way because the first version of this test asserted the
+        real record and passed with substring matching restored -- that
+        record has no `attempt-N`, so the missing number excluded it and the
+        token rule was never exercised."""
+        smoke = {"conditions": "regime-diagnostic,phase-2a-smoke,attempt-1"}
+        self.assertIsNone(
+            records.campaign_attempt(smoke),
+            "a substring test admits this; only whole-token matching "
+            "rejects it")
+        # And the rule is not merely rejecting everything that mentions
+        # smoke: the genuine token still resolves.
+        real = {"conditions": "regime-diagnostic,phase-2a,attempt-1"}
+        self.assertEqual(records.campaign_attempt(real), 1)
+
+    def test_an_attempt_without_the_campaign_token_is_not_scheduled(self):
+        self.assertIsNone(records.campaign_attempt(
+            {"conditions": "regime-diagnostic,attempt-3"}))
+
+    def test_the_campaign_token_without_an_attempt_is_not_scheduled(self):
+        self.assertIsNone(records.campaign_attempt(
+            {"conditions": "regime-diagnostic,phase-2a"}))
+
+    def test_a_scheduled_attempt_resolves_to_its_number(self):
+        self.assertEqual(records.campaign_attempt(
+            {"conditions": "phase-2a,attempt-17"}), 17)
+
+    def test_a_non_numeric_attempt_is_refused(self):
+        self.assertIsNone(records.campaign_attempt(
+            {"conditions": "phase-2a,attempt-final"}))
+
+    def test_the_campaign_is_ordered_by_attempt_not_by_id(self):
+        """Attempt order and lexical id order agree today. They would not if
+        a run were re-recorded, so the sort key is asserted directly."""
+        ids = records.campaign_runs(runtime="go")
+        nums = [records.campaign_attempt(records.read_run(r)) for r in ids]
+        self.assertEqual(nums, sorted(nums))
+
+
+class TheCampaignDriverReportsItsOwnCampaign(unittest.TestCase):
+    """The driver ended by running `regime.py` with no --diagnostic, so its
+    final report analysed the historical CLEAN corpus -- a different set of
+    runs than the campaign it had just produced."""
+
+    def _driver(self):
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "run-regime-campaign.sh")
+        with open(p) as fh:
+            return fh.read()
+
+    def test_the_final_report_selects_the_diagnostic_corpus(self):
+        lines = [l for l in self._driver().splitlines()
+                 if "regime.py" in l and not l.strip().startswith("#")]
+        self.assertTrue(lines, "the driver no longer calls regime.py")
+        for l in lines:
+            self.assertIn("--diagnostic", l,
+                          "the driver's final report would analyse the "
+                          "historical clean corpus: %s" % l.strip())
+
+    def test_the_two_corpora_actually_differ(self):
+        """Guards against the flag becoming a no-op: if clean and diagnostic
+        ever selected the same runs, the assertion above would pass while
+        meaning nothing."""
+        clean = records.admissible_runs(records.CORPUS_CLEAN, "go")
+        diag = records.campaign_runs(runtime="go")
+        self.assertNotEqual(set(clean), set(diag))
+
+
+class TheRoutingIsCentralised(unittest.TestCase):
+
+    def test_the_diagnostic_corpus_routes_to_the_campaign(self):
+        self.assertEqual(regime.corpus_runs(records.CORPUS_DIAGNOSTIC, "go"),
+                         records.campaign_runs(runtime="go"))
+
+    def test_a_non_diagnostic_corpus_is_untouched(self):
+        self.assertEqual(regime.corpus_runs(records.CORPUS_CLEAN, "go"),
+                         records.admissible_runs(records.CORPUS_CLEAN, "go"))
+
+    def test_every_campaign_figure_comes_through_the_router(self):
+        """A call site reaching past corpus_runs is how this broke: three did
+        and all three inherited the smoke test."""
+        import inspect
+        src = inspect.getsource(regime)
+        body = src.split("def corpus_runs", 1)[1].split("\ndef ", 1)[1]
+        self.assertNotIn("records.admissible_runs(corpus", body,
+                         "a consumer takes `corpus` straight to "
+                         "admissible_runs, bypassing the campaign narrowing")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

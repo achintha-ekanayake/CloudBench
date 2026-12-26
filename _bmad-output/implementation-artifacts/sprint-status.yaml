@@ -125,15 +125,25 @@ development_status:
   # staged prerequisites the instability ladder needs before any band may be
   # registered; 10-4 itself stays in-progress until 10-4e reports.
   10-4a-correct-run-class-classification-and-audit-consumers: done
-  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: in-progress
+  10-4b-persist-histogram-buckets-and-run-the-regime-diagnostic: done
   # Phase 1 instrumentation done (8fd6e01, a9e0611). Phase 2a executing from
   # 2026-12-25T16:19Z to 2026-12-26T03:53Z: 24 attempts, 24 clean, 0 skipped,
-  # evidence in bab192b. Derived outcome NOT ESTABLISHED (0 counted events of
-  # the 3 required). REGIME B WAS NEVER REACHED in either runtime, so all 18
-  # candidate predictor fields report `needs both A and B` and the search is
+  # evidence in bab192b. Analysed over the 24 SCHEDULED attempts, 12 go and 12
+  # python: the smoke test 20261225T160146Z declares `regime-diagnostic` and so
+  # is in the diagnostic CORPUS but is not a scheduled attempt. Membership is a
+  # declared-token rule (`phase-2a` AND `attempt-N`, matched whole, since
+  # `phase-2a-smoke` contains `phase-2a`), not a run-id blacklist.
+  # Derived outcome NOT ESTABLISHED (0 counted events of the 3 required).
+  # REGIME B WAS NEVER REACHED in either runtime, so all 18 candidate
+  # predictor fields report `needs both A and B` and the search is
   # structurally empty -- Phase 2a cannot answer the prospective-identifier
   # question even in principle. That is a finding about the design, not a
   # negative result; do not read "0 separating fields" as evidence.
+  # go A=9 INTERMEDIATE=3; python A=5 INTERMEDIATE=6 UNSEEN=1; 9 transitions.
+  # Done means 10-4b's own scope. Four items stay open IN its subject matter
+  # and are named in the story: O1's coverage check, the unregistered
+  # `regime-diagnostic` marker (10-4d), 2.4's /F ratios (10-4c), and 3.2's
+  # counting biases (Phase 2b's design).
   # Three claims of this story's own were WITHDRAWN after checking: the
   # calibrated 5% test (sprint-change-proposal 7.1), the elevated-spread
   # finding (protocol 3.9, a selected-vs-unselected comparison) and the

@@ -1836,6 +1836,121 @@ def admissible_runs(corpus=CORPUS_CLEAN, runtime=None):
     return list(sel.get(runtime, []))
 
 
+# --- the scheduled-campaign selector --------------------------------------
+#
+# Story 10.4b. The diagnostic CORPUS and the diagnostic CAMPAIGN are not the
+# same set. A smoke test run before the campaign declares `regime-diagnostic`
+# too, so it lands in CORPUS_DIAGNOSTIC and was analysed as attempt data: it
+# added a 25th run, a 10th transition, and a go count of 13 where 12 were
+# scheduled.
+#
+# Membership is decided by what a run DECLARES, not by a run-id blacklist: a
+# scheduled attempt carries the campaign token AND an `attempt-N`. A smoke
+# test carries neither, so it is excluded structurally and so is any future
+# off-schedule run.
+#
+# The tokens are matched EXACTLY. `phase-2a-smoke` CONTAINS `phase-2a`, so a
+# substring test admits the very run this exists to exclude -- which is why
+# conditions are split on commas and compared as whole tokens.
+
+CAMPAIGN_PHASE_2A = "phase-2a"
+ATTEMPT_PREFIX = "attempt-"
+
+
+def read_run(run_id):
+    """A run's own record, or None if it cannot be read.
+
+    None rather than an exception: an unreadable record is EXCLUDED and
+    reported by `campaign_excluded`, never treated as a scheduled attempt.
+    """
+    path = os.path.join(RUNS, run_id, "run.json")
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (ValueError, OSError):
+        return None
+
+
+def run_conditions(rec):
+    """A run's declared conditions as whole tokens."""
+    return [c.strip() for c in str(rec.get("conditions", "")).split(",")
+            if c.strip()]
+
+
+def campaign_attempt(rec, campaign=CAMPAIGN_PHASE_2A):
+    """The scheduled attempt number this run declares, or None.
+
+    None means "not a scheduled attempt of `campaign`" -- a smoke test, an
+    off-schedule run, or a run of some other campaign. Requires BOTH the
+    campaign token and an attempt number, each matched as a whole token.
+    """
+    conds = run_conditions(rec)
+    if campaign not in conds:
+        return None
+    for c in conds:
+        if c.startswith(ATTEMPT_PREFIX):
+            n = c[len(ATTEMPT_PREFIX):]
+            if n.isdigit():
+                return int(n)
+    return None
+
+
+def campaign_runs(campaign=CAMPAIGN_PHASE_2A, runtime=None):
+    """Admissible scheduled attempts of `campaign`, in attempt order.
+
+    Built on `admissible_runs(CORPUS_DIAGNOSTIC)`, so admissibility is still
+    `accept_run.judge`'s verdict; this narrows that set to the schedule.
+    Returns {runtime: [run_id, ...]} when `runtime` is None, else a list.
+    """
+    sel = admissible_runs(CORPUS_DIAGNOSTIC)
+    out = {}
+    for rt, ids in sel.items():
+        keep = []
+        for rid in ids:
+            rec = read_run(rid)
+            if rec is None:
+                continue
+            n = campaign_attempt(rec, campaign)
+            if n is not None:
+                keep.append((n, rid))
+        out[rt] = [rid for _, rid in sorted(keep)]
+    if runtime is None:
+        return out
+    return out.get(runtime, [])
+
+
+def campaign_excluded(campaign=CAMPAIGN_PHASE_2A):
+    """Diagnostic-corpus runs that are NOT scheduled attempts, with why.
+
+    An exclusion that no document records is the contamination again from
+    the other side, so the reason is carried rather than inferred.
+    """
+    out = {}
+    for rt, ids in admissible_runs(CORPUS_DIAGNOSTIC).items():
+        rows = []
+        for rid in ids:
+            rec = read_run(rid)
+            if rec is None:
+                rows.append((rid, "record unreadable"))
+                continue
+            if campaign_attempt(rec, campaign) is not None:
+                continue
+            conds = run_conditions(rec)
+            why = ("declares no `%s` token" % campaign
+                   if campaign not in conds
+                   else "declares `%s` but no `attempt-N`" % campaign)
+            marker = [c for c in conds if c.startswith(campaign)]
+            if marker and campaign not in conds:
+                why += " (carries %s, which is NOT %s)" % (
+                    ", ".join("`%s`" % m for m in marker), campaign)
+            rows.append((rid, why))
+        if rows:
+            out[rt] = rows
+    return out
+
+
 def admissible_runs_report(corpus=CORPUS_CLEAN):
     """Why each run of `corpus` was kept or dropped -- so an exclusion is
     auditable rather than invisible."""

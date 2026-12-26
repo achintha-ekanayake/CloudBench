@@ -145,4 +145,8 @@ done
 
 echo | tee -a "$LOG"
 echo "Phase 2a finished: $attempt attempt(s), $transitions counted transition(s)" | tee -a "$LOG"
-[ "$DRY" = "1" ] || python3 regime.py 2>&1 | tee -a "$LOG"
+# --diagnostic is REQUIRED here. Without it regime.py reports the historical
+# CLEAN corpus -- the campaign driver would end by analysing a different set
+# of runs than the one it just produced, and say nothing about either.
+# test_regime.py holds this line to carrying the flag.
+[ "$DRY" = "1" ] || python3 regime.py --diagnostic 2>&1 | tee -a "$LOG"

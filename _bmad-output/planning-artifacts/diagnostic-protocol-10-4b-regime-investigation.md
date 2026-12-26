@@ -767,6 +767,14 @@ same regime, and would have failed on the original figures.
 
 ## 3.10 One observation at the co-tenant boundary, reported with its chance rate
 
+> **SUPERSEDED by §4a.3 — kept as the record of what was published mid-campaign
+> and why it did not survive.** This snapshot was taken at attempt 13 of 24.
+> On the full set python's separation **breaks** (present max 0.880134 exceeds
+> absent min 0.874427) and both runtimes overlap. The go row below is also
+> contaminated: its n=5 includes the smoke test, which is not a scheduled
+> attempt — corrected, go's present half is n=4, median 0.242281. Quote §4a.3,
+> not this table.
+
 python's three post-exit attempts sit **entirely above** its three pre-exit
 attempts, with no overlap:
 
@@ -831,8 +839,17 @@ which row obtains from the data rather than leaving it to prose.
 ## 4a. Phase 2a result — executed 2026-12-25T16:19Z to 2026-12-26T03:53Z
 
 24 attempts, 24 clean exits, 0 skipped, 0 without a run directory
-(`campaign-ledger.json`). With the pre-campaign run and the two aborted
-starts, 27 run directories are committed; every attempt is preserved.
+(`campaign-ledger.json`). With the smoke test and the two aborted starts, 27
+run directories are committed; every attempt is preserved.
+
+**The analysed set is the 24 SCHEDULED attempts — 12 go, 12 python.** The
+smoke test `20261225T160146Z-go-validation-r100` declares
+`regime-diagnostic`, so it is in the diagnostic *corpus*, but it is not a
+scheduled attempt and is excluded. Membership is decided by what a run
+declares — the `phase-2a` token **and** an `attempt-N` — not by a run-id
+blacklist, so any future off-schedule run is excluded structurally. Note
+`phase-2a-smoke` *contains* `phase-2a`, so the tokens are compared whole;
+a substring test admits the very run the rule exists to exclude.
 
 **The derived outcome is `NOT ESTABLISHED`** — 0 counted host events against
 the 3 the pre-declared stopping rule requires. The label is derived by
@@ -842,12 +859,14 @@ the 3 the pre-declared stopping rule requires. The label is derived by
 
 | runtime | A | INTERMEDIATE | UNSEEN | **B** |
 |---|---|---|---|---|
-| go | 10 | 3 | 0 | **0** |
+| go | 9 | 3 | 0 | **0** |
 | python | 5 | 6 | 1 | **0** |
 
-Not one run in either runtime reached regime B in 12 hours. Ten transitions
-were recorded; none is a counted host event. The historical A→B shift —
-the whole object of the investigation — did not recur once.
+(12 scheduled attempts per runtime.)
+
+Not one run in either runtime reached regime B in 12 hours. **Nine**
+transitions were recorded; none is a counted host event. The historical A→B
+shift — the whole object of the investigation — did not recur once.
 
 ### 4a.2 The predictor search returns nothing, structurally
 
@@ -867,15 +886,20 @@ absent starts at 0.874427. It was published as provisional with an exact
 chance of 0.10; at 3 vs 9 that chance is 0.0091, and the separation still
 failed to hold. Both runtimes now overlap. Nothing survives here.
 
+On the corrected 24-attempt set go's present half is n=4 (median 0.242281,
+range [0.242229, 0.242777]) and its absent half n=8 (median 0.242418, range
+[0.242278, 0.242813]); python's halves are unchanged at 3 and 9.
+
 **The instrumentation is not inflating the spread**, confirming §3.9's
 withdrawal from the other direction. Like for like within regime A:
 
 | runtime | historical σ̂ (n=22) | Phase 2a σ̂ | ratio |
 |---|---|---|---|
-| go | 0.000079 | 0.000069 (n=10) | **0.88×** |
+| go | 0.000079 | 0.000072 (n=9) | **0.91×** |
 | python | 0.004589 | 0.006676 (n=5) | **1.45×** |
 
-Both offsets are ≈ +1.2σ. The mixture figures (0.000175, 0.021021) are
+Offsets are +1.04σ (go) and +1.19σ (python). The mixture figures (0.000179,
+0.021021) are
 reported as **NOT comparable** by `dispersion_check` and must not be quoted
 against a historical σ̂: the historical group is selected within one regime,
 so a mixture's extra width is the signal, not added noise.
