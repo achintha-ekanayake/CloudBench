@@ -170,7 +170,13 @@ development_status:
   10-4d-calibration-sweep-and-rung-separation-evidence: backlog
   10-4e-detection-ladder-execution-and-reporting: backlog
   10-5-the-slo-threshold-bounds-and-sensitivity-curve: backlog
-  10-6-end-to-end-load-path-verification: backlog
+  10-6-end-to-end-load-path-verification: drafted
+  # Protocol drafted 2026-12-26; dependency (10.1) is done and the host is
+  # isolated again (the Phase 2a co-tenant has stopped). BLOCKED ON AN
+  # EXPERIMENTAL BUDGET: the sweep's rate count, per-rate duration and
+  # repeat count are undeclared, and the researcher reserves experimental
+  # budgets for escalation. The five declarations the story owes can be
+  # written and tested without one; the sweep cannot start without one.
   10-7-the-replica-ceiling-on-one-machine: backlog
   10-8-the-capacity-ladder: backlog
   10-9-g3-as-a-per-condition-delay-distribution: backlog
