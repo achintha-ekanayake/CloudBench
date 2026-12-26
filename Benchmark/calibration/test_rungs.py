@@ -328,15 +328,44 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
                         "the fixture must be separable, or this case does "
                         "not discriminate")
 
-    def test_the_validated_estimator_set_is_derived_from_o1s_artifact(self):
+    def test_the_validated_lengths_are_derived_per_runtime(self):
         """Not typed here and not typed in `rungs.py`: read from
-        `estimator.json`, the artifact that measured the coverage. A hand-
-        written name would be a coverage claim made in a file measuring
-        none."""
-        want = tuple(estimator.committed()["validated_for_both_runtimes"])
-        self.assertEqual(rungs.VALIDATED_SEGMENT_LENGTHS, want)
-        self.assertEqual(rungs.VALIDATED_INTERVAL_ESTIMATORS,
-                         (rungs.ESTIMATOR_NAME,) if want else ())
+        `estimator.json`, the artifact that measured them. PER RUNTIME,
+        because the answer differs by runtime -- a global list would be a
+        claim about `python` the campaign does not support."""
+        want = {rt: tuple(ns) for rt, ns
+                in estimator.committed()["validated_by_runtime"].items()}
+        self.assertEqual(rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME, want)
+        self.assertEqual(
+            rungs.VALIDATED_SEGMENT_LENGTHS,
+            tuple(estimator.committed()["validated_for_both_runtimes"]))
+        self.assertEqual(
+            rungs.VALIDATED_INTERVAL_ESTIMATORS,
+            (rungs.ESTIMATOR_NAME,) if any(want.values()) else ())
+
+    def test_the_runtimes_do_not_all_validate(self):
+        """The fact the per-runtime model exists for. If every runtime
+        validated at the same lengths, a global list would be harmless and
+        this whole distinction would be untestable -- so the case says so
+        rather than silently passing."""
+        by_rt = rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME
+        self.assertTrue(any(by_rt.values()), "no runtime validates at all")
+        self.assertFalse(all(by_rt.values()),
+                         "every runtime now validates, so regenerate the "
+                         "artifact and revisit the per-runtime claims")
+
+    def test_an_unnamed_runtime_cannot_be_answered_affirmatively(self):
+        """Asking whether an interval is admissible without saying whose
+        interval it is must not come back yes."""
+        self.assertEqual(rungs.validated_segment_lengths(None),
+                         rungs.VALIDATED_SEGMENT_LENGTHS)
+        self.assertEqual(rungs.VALIDATED_SEGMENT_LENGTHS, ())
+
+    def test_an_unmeasured_runtime_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.validated_segment_lengths("rust")
+        self.assertEqual(c.exception.key,
+                         "an_unvalidated_interval_estimator_may_not_be_used")
 
     def test_an_interval_from_an_unvalidated_segment_length_is_refused(self):
         """The condition that stops a validated NAME from readmitting the
@@ -361,23 +390,56 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
 
     def test_a_validated_length_reaches_admitted_on_the_real_registry(self):
         """The discriminating half, and the point of the whole change: with
-        O1.1 resolved, ADMITTED is reachable without any stand-in."""
-        self.assertTrue(rungs.VALIDATED_SEGMENT_LENGTHS)
+        O1.1 resolved for at least one runtime, ADMITTED is reachable
+        without any stand-in."""
+        rt, lengths = next(
+            (k, v) for k, v
+            in sorted(rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items())
+            if v)
         v = rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
-                                  rungs.VALIDATED_SEGMENT_LENGTHS[0])
+                                  lengths[0], rt)
         self.assertEqual(v["state"], "ADMITTED")
 
-    def test_the_conservative_caveat_travels_into_the_artifact(self):
-        """A conservative interval licenses disjointness and not a width, and
-        a reader of the artifact must be able to find that out."""
-        reg = rungs.committed()
-        sep = reg["separation"]
-        self.assertIn("CONSERVATIVE",
-                      sep["separation_uses_a_conservative_interval"])
-        self.assertIn("CALIBRATED at none",
-                      sep["separation_uses_a_conservative_interval"])
+    def test_a_runtime_with_no_validated_length_cannot_reach_admitted(self):
+        """The other half: a runtime the procedure does not work for must not
+        inherit another runtime's validation through a shared estimator
+        name."""
+        rt = next(k for k, v
+                  in sorted(rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items())
+                  if not v)
+        for n in rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME[
+                next(k for k, v in sorted(
+                    rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items()) if v)]:
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME, n, rt)
+            self.assertEqual(
+                c.exception.key,
+                "an_interval_is_from_an_unvalidated_segment_length")
+
+    def test_the_four_criteria_travel_into_the_artifact(self):
+        """A reader must be able to find out that a validated length means
+        four measured things and not one, and that the width criterion is
+        the one that fails first."""
+        sep = rungs.committed()["separation"]
+        text = sep["separation_rests_on_four_measured_criteria"]
+        self.assertIn("NARROWER THAN THE RUNG GAP", text)
+        self.assertIn("CALIBRATED", text)
         with open(rungs.DOCUMENT) as fh:
-            self.assertIn("CONSERVATIVE", fh.read())
+            doc = fh.read()
+        self.assertIn("NARROWER THAN THE RUNG GAP", doc)
+
+    def test_the_per_runtime_breakdown_is_published(self):
+        """Computing it is not publishing it: the runtime that does NOT
+        validate has to be visible in the rendered document."""
+        sep = rungs.committed()["separation"]
+        by_rt = sep["validated_segment_lengths_by_runtime"]
+        self.assertEqual(
+            by_rt, {k: list(v) for k, v
+                    in rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items()})
+        with open(rungs.DOCUMENT) as fh:
+            doc = fh.read()
+        for rt in by_rt:
+            self.assertIn("`%s`" % rt, doc)
 
     def test_an_unvalidated_estimator_is_refused_before_any_interval_is_read(self):
         """Ordered before the arithmetic: a reader who sees a separation

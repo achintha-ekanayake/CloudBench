@@ -1,0 +1,120 @@
+{
+  "binding_condition_this_serves": {
+    "id": "harness_saturation_ruled_out",
+    "requirement": "the generator, the request path and the node are each shown not to be the binding constraint in the measurement window: achieved against offered, error counts, and the saturation signals this project has measured -- TIME_WAIT climbing toward the port range, conntrack, host load",
+    "state_today": "UNMET BY EVIDENCE for every figure the epic has published, because nothing has measured the load path's ceiling",
+    "the_specs_own_name_for_it_resolves_to_nothing": "Story 10.6's spec calls this condition `harness_saturation_ruled_out_by_evidence`. The registered id carries no `_by_evidence` suffix, so that name resolves in no record. Cited here by the id the record actually carries",
+    "why": "folding a harness limit into the application's normal range propagates silently into AD-25's threshold and from there into every violation verdict the benchmark ever reports. This is the one error here that is invisible downstream"
+  },
+  "declaration_1_sweep_schedule": {
+    "ladder_is_derived_not_invented": "the rates are multiples of the ratified reference load, read from `records.reference_load()`, so the sweep is anchored to the load the baselines were taken at. No new rate threshold is registered here",
+    "ladder_multipliers_of_the_reference_load": [
+      0.25,
+      0.5,
+      0.75,
+      1.0,
+      1.5,
+      2.0
+    ],
+    "monotonicity_is_assumed": false,
+    "rates_at_one_pod": [
+      50.0,
+      100.0,
+      150.0,
+      200.0,
+      300.0,
+      400.0
+    ],
+    "walked": true,
+    "why": "bisection assumes served share is monotone in offered rate, which is exactly what a saturating path can violate. Walking assumes nothing and costs more, and the extra cost is the price of not assuming the answer",
+    "why_a_multiplier_below_one": "the question `does the path sustain the reference load` has a NO answer, and it must be measurable. A ladder starting at the reference load could only ever confirm it"
+  },
+  "declaration_2_duration_and_repeats": {
+    "budget_is_set": false,
+    "provisional": {
+      "ladder_extent_above_the_reference_load": {
+        "awaits": "the experimental budget for the sweep",
+        "has_a_value": false,
+        "name": "ladder_extent_above_the_reference_load",
+        "why_it_cannot_be_defaulted": "the multipliers above stop at 2.0, which is enough to show whether the reference load has headroom but not where the ceiling is if it lies higher. Extending the ladder is pure added cost and buys a figure the epic may not need"
+      },
+      "per_rate_duration_seconds": {
+        "awaits": "the experimental budget for the sweep",
+        "constraint_it_must_satisfy": "the selected window must hold at least two comparable samples, below which `records.py`'s own gate is UNDECIDABLE rather than steady -- so a duration is not merely small, it is unjudgeable",
+        "has_a_value": false,
+        "name": "per_rate_duration_seconds",
+        "why_it_cannot_be_defaulted": "the duration must be long enough for the steady-state selection rule to select a window at all, and the rule selects the last 40% of a run's comparable samples. Too short a run selects too few samples to judge; too long a one multiplies the whole sweep. Which trade is acceptable is a budget decision"
+      },
+      "repeats_per_rate": {
+        "awaits": "the experimental budget for the sweep",
+        "has_a_value": false,
+        "name": "repeats_per_rate",
+        "why_it_cannot_be_defaulted": "one repeat cannot distinguish a ceiling from a bad run, and the number needed depends on how often a rate is expected to refuse for an environmental reason. This epic's instability ladder needed 29 clean runs per runtime for a one-sided exact bound; whether this sweep needs a bound at all, or only a repeated observation, is a design decision with a cost attached"
+      }
+    },
+    "steady_state_selection_rule_is_imported": "the last 40% of each run's comparable samples, from `records.steady_state_selection()`. No new selection rule is introduced here and none may be",
+    "what_that_blocks": "the sweep, and only the sweep. Every rule on this page ships, is tested and is in `make verify` without a budget, which is what makes the sweep graded rather than described when it eventually runs"
+  },
+  "declaration_3_refusals": {
+    "absent_evidence_refuses_too": "a missing restart count, marker reading, HPA listing or isolation record refuses as loudly as a bad one. A rate with no positive evidence is UNPROVEN, and this story's acceptance says an unproven row is not a pass",
+    "conditions": {
+      "a_co_tenant_was_present_at_this_rate": {
+        "what": "another cluster or workload was running on the host during this rate's window",
+        "why": "a co-tenant competes for the same CPU and the same port range, so a ceiling measured beside one is the host's ceiling under competition and not the path's"
+      },
+      "a_restart_occurred_on_the_request_path": {
+        "what": "any container on any of the four services restarted during the rate's window",
+        "why": "a restart drops in-flight requests, so served share below one measures the restart and not the ceiling -- and a restart that happened to fall between requests makes a share of exactly one meaningless too"
+      },
+      "an_autoscaler_owned_marker_is_set": {
+        "what": "the autoscaler-owned marker is set on the deployment",
+        "why": "the replica count is then not the one the sweep believes it is offering load to, so the per-pod rate is unknown"
+      },
+      "an_existing_hpa_was_found": {
+        "what": "an HPA exists against any of the four services",
+        "why": "the replica count can change mid-rate, which changes the aggregate the rate was derived from while it is being offered"
+      }
+    },
+    "each_refuses_the_rate": "not annotates it. Story 10.4b's campaign is the argument: a masked failure reads as a measurement, and a rate carrying a note nobody reads is a rate that will be quoted"
+  },
+  "declaration_4_non_monotonicity": {
+    "an_all_sustaining_ladder_is_a_lower_bound": "if every rate sustains, the ceiling is at or above the ladder's top and the figure is a LOWER BOUND, not the ceiling",
+    "ceiling_is_the_lowest_failing_rate": true,
+    "rule": "the ceiling is the highest sustained rate BELOW the lowest failing one. Recoveries above it are PUBLISHED BESIDE it, never folded into it",
+    "why_declared_in_advance": "after seeing a recovery the tempting reading is that the fall was noise and the higher rate is the real ceiling, and that reading cannot be told apart from wishful thinking once the data is in front of you",
+    "why_the_recovery_is_kept": "a path that fails at one rate and succeeds above it has told you something real about itself that a single number cannot carry"
+  },
+  "declaration_5_host_isolation": {
+    "recorded_per_rate": true,
+    "required_fields": [
+      "observed_at_utc",
+      "active_kube_context",
+      "co_tenants",
+      "namespaces"
+    ],
+    "timestamps_are_utc_and_must_say_so": "this host runs at UTC+0530 and a local wall-clock time labelled Z has already been recorded once in this epic, in this story's own spec. A non-UTC instant refuses",
+    "why_per_rate": "a start-of-day verification on 2026-12-26 recorded the host isolated and was false by 08:40Z the same morning, when the CloudBench cluster was stopped and a co-tenant started. A once-at-the-start check would have carried `isolated` through every rate in the sweep"
+  },
+  "registration": {
+    "content_sha256": "cb85fc80373a46af23c0b5836efd0e7f64be736ecd5395578a9c0a9e6317d7ac",
+    "fixed_before": "any rate is offered. Every rule here was fixed before the sweep, which is what makes the sweep graded rather than described -- and the three quantities that are not fixed carry no value rather than a default, so no rule was set by omission",
+    "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
+    "why_one_hash": "the five declarations register together because the sweep is graded against all five at once. A ladder without its refusals admits a rate taken beside a co-tenant, and refusals without the non-monotonicity rule leave the ceiling to be chosen after the data is in"
+  },
+  "served_share": {
+    "a_share_above_one_refuses": "more served than offered is a counting defect in the harness, not a ceiling, and clamping it would publish a sustained rate on the strength of a miscount",
+    "connection_lifetime_is_a_condition": "the figure is meaningful only attached to the configuration it was taken under. A later change invalidates it rather than scaling it",
+    "no_tolerance_and_it_is_enforced": "exact, and `rate_is_sustained` REFUSES a tolerance argument rather than only going without one, so the rule fails at the call site of anyone who reaches for one. Any unserved request is unmet demand, and the figure's purpose is the rate below which there is none. A tolerance would make the ceiling a function of the tolerance",
+    "the_path_is_all_four_services": [
+      "gateway",
+      "catalog",
+      "pricing",
+      "inventory"
+    ],
+    "value_for_a_sustained_rate": 1.0,
+    "why_not_per_service": "the ceiling is set by whichever hop binds first, and which hop that is cannot be known in advance"
+  },
+  "story": "10.6 -- end-to-end load-path verification, spec-calibration-records",
+  "what_is_sought": "the highest offered rate at which served share remains exactly 1.0000 across all four services, under a named connection-lifetime configuration",
+  "what_this_does_not_close": "the replica ceiling (10.7), the capacity ladder (10.8), and any baseline validity claim -- `p95LatencyMsValid` stays false, because the steadiness band is still provisional. Story 10.4c's MME provisionality rests on 10.4b's NOT ESTABLISHED and not on anything this story measures"
+}

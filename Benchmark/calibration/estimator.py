@@ -82,6 +82,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import records  # noqa: E402
+import regime  # noqa: E402  -- `separates`, the shipped disjointness rule
 import validation_plan  # noqa: E402
 import witness  # noqa: E402
 
@@ -109,6 +110,8 @@ REFUSAL_KEYS = (
     "a_series_is_too_short_for_its_own_autocorrelation",
     "an_autocorrelation_never_leaves_the_positive_sequence",
     "a_confidence_is_not_a_probability",
+    "a_fraction_has_fewer_placements_than_trials",
+    "a_run_set_is_too_small_to_validate_against",
 )
 
 
@@ -439,6 +442,155 @@ def hl_interval(pre, during, b, seed, replicates=REPLICATES,
 
 # --- the coverage check ----------------------------------------------------
 
+# THE RUN SET THE ESTIMATOR IS VALIDATED AGAINST, and why it is not the one
+# `witness` uses.
+#
+# `witness._control_ids` selects the INSTABILITY campaign's own declared
+# controls -- two per runtime -- and it is right to: F(R) and S(R) describe
+# the wobble of the ladder's own undisturbed arm, and pooling other runs into
+# them would make MME a figure about a different population than the ladder
+# it bounds. Those two runs stay exactly as they are and nothing here touches
+# them.
+#
+# Validating an INTERVAL ESTIMATOR is a different question with a different
+# population: it asks whether the procedure covers on undisturbed data of
+# this kind, and every admissible clean run is undisturbed data of this kind.
+# There are 29 per runtime, already recorded, and using them costs no cluster
+# time.
+#
+# WHY THIS MATTERS MORE THAN IT SOUNDS. The first campaign walked overlapping
+# windows of two runs and called each window a trial. At a during segment of
+# 140 samples a 240-sample run admits exactly ONE distinct placement, so 200
+# "trials" were one comparison repeated 200 times and the exact binomial
+# bound printed beside it described a sample size that did not exist. The
+# tool recorded `placements_wrapped: true` and nothing refused on it, which
+# is the difference between reporting a limitation and enforcing one. With
+# one non-overlapping placement per clean run the trials are independent
+# ACROSS RUNS, which is the replication the question actually needs.
+VALIDATION_CORPUS = records.CORPUS_CLEAN
+
+# Fewer runs than this cannot carry a coverage claim: the exact lower bound
+# on a perfect 1.0 at n = 10 is 0.69, which does not reach the nominal level
+# and so cannot confirm it however good the procedure is.
+MIN_RUNS_TO_VALIDATE = 15
+
+# The floor for a RATE we expect to be small -- the false-separation rate --
+# is lower than the floor for a coverage claim, and the asymmetry is
+# principled rather than fitted. A coverage claim must CONFIRM a level: at
+# n = 10 the exact lower bound on a perfect 1.0 is 0.69, which cannot reach
+# 0.95 however good the procedure is, so ten runs cannot confirm coverage. A
+# false-separation rate must BOUND a level from above: at n = 10 the exact
+# upper bound on zero events is 0.26, which is a real bound and a useful one.
+# Both floors were fixed before any figure in this pass was computed, and
+# neither is an acceptance criterion -- they are the measurement's own design,
+# and they say when a fraction is not yet a rate.
+MIN_PAIRS_TO_BOUND_A_RATE = 10
+
+
+def validation_runs(runtime):
+    """The clean runs this runtime's estimator is validated against."""
+    ids = records.admissible_runs(VALIDATION_CORPUS, runtime)
+    if len(ids) < MIN_RUNS_TO_VALIDATE:
+        raise Refusal(
+            "a_run_set_is_too_small_to_validate_against",
+            "%r has %d admissible clean run(s) against a declared floor of "
+            "%d. Below it a perfect coverage result still cannot confirm the "
+            "nominal level, because the exact lower bound on 1.0 stays under "
+            "it" % (runtime, len(ids), MIN_RUNS_TO_VALIDATE))
+    return sorted(ids)
+
+
+def coverage_across_runs(series_list, during_n, shift, b, seed, pre_n=None,
+                         replicates=REPLICATES, confidence=CONFIDENCE,
+                         drift=None):
+    """Coverage with ONE non-overlapping placement per run.
+
+    One trial per run, so the trials are independent across runs and the
+    exact binomial bound describes a sample size that exists. The placement
+    is the run's first `pre_n` samples against the next `during_n`, which is
+    the same geometry the real measurement uses.
+    """
+    pre_n = witness.PRE_SAMPLES if pre_n is None else pre_n
+    need = pre_n + during_n
+    usable = [s for s in series_list if len(s) >= need]
+    if len(usable) < MIN_RUNS_TO_VALIDATE:
+        raise Refusal(
+            "a_run_set_is_too_small_to_validate_against",
+            "%d of %d run(s) are long enough for a %d-sample pre and a "
+            "%d-sample during segment, against a floor of %d"
+            % (len(usable), len(series_list), pre_n, during_n,
+               MIN_RUNS_TO_VALIDATE))
+    covered = 0
+    widths = []
+    for t, series in enumerate(usable):
+        pre, during = _placement(series, 0, pre_n, during_n, shift)
+        iv = hl_interval(pre, during, b, seed + t, replicates, confidence,
+                         drift)
+        if iv["lower"] <= shift <= iv["upper"]:
+            covered += 1
+        widths.append(iv["upper"] - iv["lower"])
+    ci = clopper_pearson(covered, len(usable), confidence)
+    return {"trials": len(usable), "covered": covered,
+            "one_placement_per_run": True,
+            "trials_are_independent_across_runs": True,
+            "coverage": ci["point"], "coverage_lower": ci["lower"],
+            "coverage_upper": ci["upper"], "nominal": confidence,
+            "covers_nominal": ci["lower"] <= confidence <= ci["upper"],
+            "at_least_nominal": ci["lower"] >= confidence,
+            "median_width": statistics.median(widths),
+            "during_n": during_n, "pre_n": pre_n, "block_length": b,
+            "shift": shift, "replicates": replicates,
+            "drift_aware": bool(drift)}
+
+
+def separation_across_runs(series_a_list, series_b_list, during_n, shift_a,
+                           shift_b, b, drift, seed, pre_n=None,
+                           replicates=REPLICATES, confidence=CONFIDENCE):
+    """False separation or power, over DISJOINT PAIRS of distinct runs.
+
+    Each trial is one run against a different run -- the comparison a rung
+    verdict actually makes -- and no run appears in more than one pair, so
+    the trials do not share data. With `shift_a == shift_b` this is the
+    FALSE SEPARATION RATE, which coverage does not bound and which is the
+    error that would corrupt a ladder.
+    """
+    pre_n = witness.PRE_SAMPLES if pre_n is None else pre_n
+    need = pre_n + during_n
+    a_ok = [s for s in series_a_list if len(s) >= need]
+    b_ok = [s for s in series_b_list if len(s) >= need]
+    pairs = min(len(a_ok), len(b_ok))
+    if pairs < MIN_PAIRS_TO_BOUND_A_RATE:
+        raise Refusal(
+            "a_fraction_has_fewer_placements_than_trials",
+            "%d disjoint run pair(s) against a floor of %d. A rate over "
+            "fewer pairs than that is an observation reported as a fraction"
+            % (pairs, MIN_PAIRS_TO_BOUND_A_RATE))
+    separated = 0
+    widths = []
+    for t in range(pairs):
+        pa, da = _placement(a_ok[t], 0, pre_n, during_n, shift_a)
+        pb, db = _placement(b_ok[t], 0, pre_n, during_n, shift_b)
+        iv_a = hl_interval(pa, da, b, seed + 2 * t, replicates, confidence,
+                           drift)
+        iv_b = hl_interval(pb, db, b, seed + 2 * t + 1, replicates,
+                           confidence, drift)
+        verdict = regime.separates(
+            {regime.REGIME_A: [iv_a["lower"], iv_a["upper"]],
+             regime.REGIME_B: [iv_b["lower"], iv_b["upper"]]},
+            "delivered effect, MME units")
+        if verdict["separates"]:
+            separated += 1
+        widths.extend([iv_a["upper"] - iv_a["lower"],
+                       iv_b["upper"] - iv_b["lower"]])
+    ci = clopper_pearson(separated, pairs, confidence)
+    return {"pairs": pairs, "separated": separated, "rate": ci["point"],
+            "rate_lower": ci["lower"], "rate_upper": ci["upper"],
+            "pairs_are_disjoint_runs": True,
+            "shift_a": shift_a, "shift_b": shift_b, "during_n": during_n,
+            "block_length": b, "median_width": statistics.median(widths),
+            "replicates": replicates}
+
+
 def _binom_cdf(k, n, p):
     """P(X <= k) for X ~ Binomial(n, p), summed exactly."""
     return sum(math.comb(n, i) * p ** i * (1.0 - p) ** (n - i)
@@ -697,53 +849,162 @@ def committed_coverage(runtime):
 
 # --- the registered artifact -----------------------------------------------
 
-def _validated_at(rec):
-    """The during-segment lengths at which EVERY fold covered nominally.
+def validated_record(runtime):
+    path = _validated_path(runtime)
+    if not os.path.exists(path):
+        raise Refusal(
+            "a_coverage_record_is_missing_for_a_runtime",
+            "%s carries no committed validation record. Run `estimator.py "
+            "--strengthen`, which is deliberately not in `make verify`"
+            % path)
+    with open(path) as fh:
+        rec = json.load(fh)
+    if rec.get("incomplete"):
+        raise Refusal(
+            "a_coverage_record_is_missing_for_a_runtime",
+            "%s is a partial record from an interrupted campaign. A phase "
+            "that did not run is not a phase that found nothing" % path)
+    return rec
 
-    Every fold, not the better one: with two controls, an estimator that
-    covers when graded on one control and fails on the other is not an
-    estimator anyone should rest a verdict on, and averaging the two would
-    hide exactly that.
+
+# THE FOUR CRITERIA A SEGMENT LENGTH MUST MEET, and why coverage alone is not
+# one of them. Coverage says the interval contains the truth at about the
+# stated rate. It says NOTHING about whether two such intervals, from two
+# different runs, support the verdict the ladder needs -- and the measurement
+# below shows those come apart: for `python` at a 140-sample during segment
+# coverage is fine and detection power is ZERO, because the interval is wider
+# than the gap it has to resolve.
+#
+#   1. CALIBRATED coverage, at every magnitude including zero. Two-sided: the
+#      exact interval on the coverage fraction contains the nominal level.
+#   2. The FALSE SEPARATION rate bounded away from a level that would corrupt
+#      a ladder. One-sided, because the error is one-directional.
+#   3. DETECTION POWER at one rung gap, because a procedure that separates
+#      nothing is safe and useless.
+#   4. WIDTH below the rung gap, in MME units. This is the one that fails
+#      first, and it is the one coverage cannot see.
+FALSE_SEPARATION_CEILING = 0.25
+DETECTION_POWER_FLOOR = 0.70
+
+
+def _criteria_at(rec, during_n):
+    """All four criteria at one during-segment length, for one runtime."""
+    cov = [p for p in rec["coverage"]
+           if p["during_n"] == during_n and p.get("refused") is None]
+    dec = [p for p in rec["separation_decisions"]
+           if p["during_n"] == during_n and p.get("refused") is None]
+    if not cov or not dec:
+        return {"during_n": during_n, "decidable": False,
+                "why": "the campaign refused every cell at this length"}
+    false_sep = [p for p in dec if p["question"].startswith("false separation")]
+    power = [p for p in dec if p["question"] == "detection power, 1 vs 3 MME"]
+    widths = [p["median_width_in_mme"] for p in cov]
+    gap = rec["rung_gap_in_mme"]
+    calibrated = all(p["covers_nominal"] for p in cov)
+    # The UPPER bound, not the point estimate: a rate of 0 over 14 pairs is
+    # only evidence that the rate is below 0.232, and it is that bound a
+    # verdict has to live with.
+    fs_ok = bool(false_sep) and all(p["rate_upper"] <= FALSE_SEPARATION_CEILING
+                                    for p in false_sep)
+    # The LOWER bound, for the same reason in the other direction.
+    pw_ok = bool(power) and all(p["rate_lower"] >= DETECTION_POWER_FLOOR
+                                for p in power)
+    width_ok = max(widths) < gap
+    return {
+        "during_n": during_n, "decidable": True,
+        "coverage_calibrated_at_every_magnitude": calibrated,
+        "coverage_range": [min(p["coverage"] for p in cov),
+                           max(p["coverage"] for p in cov)],
+        "coverage_cannot_be_confirmed_one_sidedly":
+            "with %d graded runs the exact lower bound on a perfect 1.0 is "
+            "%.3f, which does not reach %g. No run count this corpus can "
+            "offer confirms coverage one-sidedly; about 72 perfect trials "
+            "would be needed. `calibrated` below therefore means the exact "
+            "interval CONTAINS the nominal level, not that it exceeds it"
+            % (cov[0]["trials"], clopper_pearson(
+                cov[0]["trials"], cov[0]["trials"])["lower"], CONFIDENCE),
+        "false_separation_rate_upper_bounds":
+            [p["rate_upper"] for p in false_sep],
+        "false_separation_within_ceiling": fs_ok,
+        "detection_power_lower_bounds": [p["rate_lower"] for p in power],
+        "detection_power_above_floor": pw_ok,
+        "max_width_in_mme": max(widths),
+        "rung_gap_in_mme": gap,
+        "width_below_the_rung_gap": width_ok,
+        "all_four_met": bool(calibrated and fs_ok and pw_ok and width_ok),
+    }
+
+
+def validated_lengths(runtime):
+    """The during-segment lengths meeting ALL FOUR criteria for one runtime.
+
+    Per runtime, because the answer differs by runtime and a joint claim
+    would be false in one direction or the other. `go` meets all four from a
+    60-sample during segment; `python` meets none at any length on the
+    ladder, and the criterion it fails first is WIDTH -- its interval is
+    wider than the gap between adjacent rungs, so no amount of coverage
+    makes it able to tell them apart.
     """
-    per_fold = []
-    for fold in rec["folds"]:
-        ok = set()
-        for p in fold["points"]:
-            if p.get("refused") is not None:
-                continue
-            aware = p.get("drift_aware")
-            # The DRIFT-AWARE arm decides, on the CONSERVATIVE criterion. The
-            # within-placement arm answers a narrower question than a
-            # delivered effect, and a length that covers only on that arm is
-            # not a length an interval about a delivered effect may be built
-            # at. `at_least_nominal` rather than `covers_nominal` because
-            # what this validity domain is used for is rung DISJOINTNESS, and
-            # there an interval that is too wide errs against the claim. Both
-            # figures are recorded, so nobody can read conservative as
-            # calibrated.
-            if aware and aware.get("at_least_nominal"):
-                ok.add(p["during_n"])
-        per_fold.append(ok)
-    return sorted(set.intersection(*per_fold)) if per_fold else []
+    rec = validated_record(runtime)
+    out = []
+    for n in DURING_LADDER:
+        c = _criteria_at(rec, n)
+        if c.get("all_four_met"):
+            out.append(n)
+    return out
 
 
 def build():
-    recs = {rt: committed_coverage(rt) for rt in RUNTIMES}
-    validated = {rt: _validated_at(recs[rt]) for rt in RUNTIMES}
+    recs = {rt: validated_record(rt) for rt in RUNTIMES}
+    per_length = {rt: [_criteria_at(recs[rt], n) for n in DURING_LADDER]
+                  for rt in RUNTIMES}
+    validated = {rt: validated_lengths(rt) for rt in RUNTIMES}
     both = sorted(set.intersection(*(set(validated[rt]) for rt in RUNTIMES))) \
         if RUNTIMES else []
     return {
-        "story": "O1 and A13 -- the interval estimator, its block length and "
-                 "effective sample size, spec-calibration-records",
+        "story": "O1 and A13 -- the interval estimator, its block length, "
+                 "effective sample size and the decision it has to support, "
+                 "spec-calibration-records",
         "what_o1_asked_for":
             "a justified estimator for the prospective segments, with its "
             "block length derived from the measured decorrelation of that "
             "runtime's own controls and a coverage check: a simulation on "
-            "control data with a known injected shift, confirming the nominal "
-            "95% interval covers at about 95%. An interval whose coverage is "
-            "unverified is not evidence",
+            "control data with a known injected shift, confirming the "
+            "nominal 95% interval covers at about 95%. An interval whose "
+            "coverage is unverified is not evidence",
+        "what_coverage_alone_could_not_settle":
+            "whether the interval supports the verdict the ladder needs. "
+            "Coverage says an interval contains the truth at about the "
+            "stated rate; it says nothing about whether TWO such intervals, "
+            "from two different runs, can be told apart. The measurement "
+            "below shows those come apart -- for `python` at a 140-sample "
+            "during segment coverage is fine and detection power is ZERO, "
+            "because the interval is wider than the gap it has to resolve",
+        "superseded_campaign": {
+            "what_it_was":
+                "a first campaign walked overlapping windows of the two "
+                "instability controls and called each window a trial",
+            "why_no_figure_from_it_may_be_quoted":
+                "at a 140-sample during segment a 240-sample run admits "
+                "exactly ONE distinct placement, so 200 `trials` were one "
+                "comparison repeated and the exact binomial bound beside it "
+                "described a sample size that did not exist. The tool "
+                "recorded `placements_wrapped: true` and nothing refused on "
+                "it, which is the difference between reporting a limitation "
+                "and enforcing one",
+            "what_it_wrongly_concluded":
+                "that the estimator was CONSERVATIVE at during-segment "
+                "lengths 60, 100 and 140 for both runtimes. Under "
+                "independent replication it is CALIBRATED rather than "
+                "conservative, it meets the full criterion set for `go` "
+                "only, and it meets none of it for `python`",
+            "records_removed":
+                "the superseded records were deleted rather than kept, "
+                "because a committed figure gets quoted. This block is what "
+                "remains of them",
+        },
         "estimator": {
-            "name": "moving-block bootstrap on both segments",
+            "name": "drift-aware moving-block bootstrap",
             "statistic": "`witness.hl_shift`, called rather than restated",
             "confidence": CONFIDENCE,
             "replicates": REPLICATES,
@@ -751,233 +1012,338 @@ def build():
                 "pre AND during, each with its own blocks. Resampling only "
                 "the pre segment is what made the twelve historical "
                 "intervals degenerate, and O1 withdrew them for it",
+            "drift_term":
+                "the measured between-window shift of UNDISTURBED runs, "
+                "convolved into every replicate. Without it the interval "
+                "under-covered at every segment length; with it coverage is "
+                "calibrated. It is also what makes the interval widen with "
+                "segment length for `python`, because a long pre-against-"
+                "during contrast spans a whole run and that runtime's runs "
+                "drift materially across one",
             "determinism":
                 "a re-declared numerical-recipes LCG, seeded, with rejection "
                 "sampling so a block start is unbiased. Pinned against "
                 "`trace-replay/gen-trace.py`'s own class by a case that "
                 "executes both and compares 1,000 draws",
         },
-        "block_length": {
-            "rule": BLOCK_RULE,
-            "truncation_rule": TRUNCATION_RULE,
-            "why_declared":
-                "tau is underdetermined without a truncation rule, and a "
-                "Sokal window carries a tuning constant. A constant chosen "
-                "after seeing these four series is retrospective fitting, so "
-                "the initial positive sequence is used and its known "
-                "direction of error is published instead",
-            "minimum_blocks": MIN_BLOCKS,
-            "refusals":
-                "a block longer than its segment, and a segment admitting "
-                "fewer than the floor of distinct block starts. These are "
-                "O1's withdrawal as code: they fire on the historical "
-                "segment sizes rather than being stepped around",
+        "evidence_base": {
+            "corpus": VALIDATION_CORPUS,
+            "runs_per_runtime": {rt: recs[rt]["run_count"] for rt in RUNTIMES},
+            "one_placement_per_run":
+                "each trial is one non-overlapping placement in one run, so "
+                "trials are independent ACROSS RUNS. This is the replication "
+                "the question needs and the thing the superseded campaign "
+                "did not have",
+            "why_not_the_instability_controls":
+                "`witness._control_ids` selects the instability campaign's "
+                "own two declared controls, and rightly: F(R) and S(R) "
+                "describe the wobble of the ladder's own undisturbed arm, "
+                "and pooling other runs into them would make MME a figure "
+                "about a different population than the ladder it bounds. "
+                "Those two runs are untouched. Validating an interval "
+                "ESTIMATOR is a different question with a different "
+                "population, and every admissible clean run is undisturbed "
+                "data of the right kind",
+            "split_rule": recs[RUNTIMES[0]]["split_rule"],
+            "block_length_base": recs[RUNTIMES[0]]["block_length_base"],
+            "tau_varies_between_runs": {
+                rt: recs[rt]["tau_summary"] for rt in RUNTIMES},
+            "simulated_not_independent_replication":
+                "the bootstrap replicates inside one placement are SIMULATED "
+                "replications of a dependence structure. The 29 runs are "
+                "INDEPENDENT experimental replications of the configuration. "
+                "Every coverage fraction below counts independent runs; "
+                "every interval inside it is simulated. Nothing here is an "
+                "independent replication of the CAMPAIGN -- a second "
+                "29-run corpus on another host would be that, and does not "
+                "exist",
         },
-        "effective_sample_size": {
-            "definition": "n_eff = n / tau",
-            "required_by_a13": N_EFF_REQUIRED,
-            "direction_of_error":
-                "the truncation rule understates tau, so every n_eff here is "
-                "an UPPER bound on the information the segment carries. A "
-                "requirement unmet at an upper bound is unmet",
+        "criteria": {
+            "why_four":
+                "coverage alone cannot see the failure that actually bites. "
+                "A length is validated only if coverage is calibrated at "
+                "every magnitude including zero, the false-separation rate "
+                "is bounded, detection power at one rung gap is above a "
+                "floor, and the interval is NARROWER THAN THE GAP it must "
+                "resolve",
+            "false_separation_ceiling": FALSE_SEPARATION_CEILING,
+            "detection_power_floor": DETECTION_POWER_FLOOR,
+            "bounds_not_point_estimates":
+                "the false-separation rate is judged on its exact UPPER "
+                "bound and power on its exact LOWER bound. A rate of 0 over "
+                "14 pairs is evidence that the rate is below 0.232, not "
+                "evidence that it is zero",
+            "these_are_measurement_design_levels_not_registered_thresholds":
+                "they decide what this artifact reports as validated. They "
+                "are NOT registered acceptance criteria for the calibration "
+                "records, and nothing here amends A13 or any other "
+                "requirement. That is the researcher's decision",
         },
-        "coverage_check": {
-            "design":
-                "control data, a known additive shift of %g MME injected "
-                "into the during segment, and the fraction of nominal %g "
-                "intervals covering it, with an exact two-sided "
-                "Clopper-Pearson interval on that fraction"
-                % (COVERAGE_SHIFT_IN_MME, CONFIDENCE),
-            "trials_per_point": COVERAGE_TRIALS,
-            "two_criteria_reported":
-                "CALIBRATED (`covers_nominal`) is two-sided -- the exact "
-                "interval on the coverage fraction contains 0.95 -- and "
-                "OVER-coverage fails it. CONSERVATIVE "
-                "(`at_least_nominal`) is one-sided: coverage is at least "
-                "0.95. The validity domain below is the CONSERVATIVE one, "
-                "because what it licenses is a rung DISJOINTNESS verdict, "
-                "where a too-wide interval can only fail to separate two "
-                "rungs and never separate two that overlap. Both are "
-                "recorded for every point so no reader can take conservative "
-                "for calibrated",
-            "what_conservative_does_not_license":
-                "any statement of the form `the delivered effect is X plus "
-                "or minus Y at 95%`. A conservative interval's width is not "
-                "a 95% width, and O1.2's equivalence procedure -- placing an "
-                "effect WHOLLY INSIDE a bound -- needs a calibrated interval "
-                "rather than a wide one, so it stays unresolved",
-            "leave_one_control_out":
-                "the block length for a fold comes from the OTHER control, "
-                "never from the series coverage is measured on. With two "
-                "controls per runtime, deriving b from the graded series "
-                "would tune the estimator to its own test",
-            "during_ladder": list(DURING_LADDER),
-            "why_a_ladder":
-                "the historical during segment is first, so the record "
-                "carries the degeneracy as a measured refusal rather than as "
-                "prose, and the rest climb because A13 asks for an n_eff the "
-                "historical size cannot reach. What the ladder answers is "
-                "which segment length WOULD serve",
-        },
+        "magnitudes_tested_in_mme": list(MAGNITUDE_GRID),
+        "during_ladder": list(DURING_LADDER),
         "per_runtime": {rt: {
-            "controls": recs[rt]["controls"],
-            "series_length": recs[rt]["series_length"],
-            "decorrelation": recs[rt]["decorrelation"],
+            "runs": recs[rt]["run_count"],
             "MME_ms": recs[rt]["MME_ms"],
-            "shift_ms": recs[rt]["shift_ms"],
             "mme_is_provisional": recs[rt]["mme_is_provisional"],
+            "tau_summary": recs[rt]["tau_summary"],
+            "per_length": per_length[rt],
             "validated_during_lengths": validated[rt],
-            "folds": recs[rt]["folds"],
+            "block_length_sensitivity": recs[rt]["block_length_sensitivity"],
+            "separation_decisions": recs[rt]["separation_decisions"],
         } for rt in RUNTIMES},
+        "validated_by_runtime": validated,
         "validated_for_both_runtimes": both,
         "o1_status": o1_status(validated, both),
+        "a13_effective_sample_size": a13_status(recs),
         "every_figure_is_provisional":
-            "the injected shift is one MME and MME is PROVISIONAL for Story "
-            "10.4b's NOT ESTABLISHED, so the coverage figures are coverage "
-            "AT A PROVISIONAL SHIFT. The estimator's calibration does not "
-            "depend on the shift's size, but the figures below are reported "
-            "at this one and inherit its reason verbatim",
+            "the magnitudes are multiples of MME and MME is PROVISIONAL for "
+            "Story 10.4b's NOT ESTABLISHED, so every figure here is a figure "
+            "AT A PROVISIONAL SCALE and inherits that reason verbatim. The "
+            "estimator's calibration does not depend on the scale; which "
+            "lengths pass the WIDTH criterion does, because that criterion "
+            "compares a width in MME units against a gap in MME units",
         "regenerate_when":
-            "a control is added or the corpus changes. The decorrelation is "
-            "measured from the controls' own series, so this artifact's "
-            "content hash moves with them",
+            "a clean run is added or the corpus changes. The decorrelation, "
+            "the drift sample and every fraction are measured from the "
+            "committed runs, so this artifact's content hash moves with them",
+    }
+
+
+def a13_status(recs):
+    """What A13's `n_eff >= 20` costs, and what the measurement says of it.
+
+    Reported, never acted on: amending a requirement is the researcher's
+    decision and this tool only measures what it would take to meet it.
+    """
+    out = {}
+    for rt, rec in recs.items():
+        taus = rec["tau_per_run"]
+        med = statistics.median(taus.values())
+        out[rt] = {
+            "tau_median": med,
+            "tau_min": min(taus.values()),
+            "tau_max": max(taus.values()),
+            "during_samples_needed_at_the_median":
+                math.ceil(N_EFF_REQUIRED * med),
+            "during_samples_needed_at_the_max":
+                math.ceil(N_EFF_REQUIRED * max(taus.values())),
+            "longest_during_segment_a_4_minute_run_admits":
+                DURING_LADDER[-1],
+            "n_eff_at_that_length": DURING_LADDER[-1] / med,
+            "requirement_met_anywhere_on_the_ladder": False,
+        }
+    return {
+        "requirement": "n_eff >= %d" % N_EFF_REQUIRED,
+        "per_runtime": out,
+        "the_measurement_that_bears_on_it":
+            "lengthening the during segment to reach the requirement makes "
+            "the inference WORSE, not better. For `python` the interval's "
+            "width grows from 1.5 to 6.9 MME between a 60- and a 140-sample "
+            "during segment and detection power at one rung gap falls from "
+            "0.79 to 0.00, because a longer pre-against-during contrast "
+            "spans more of the run's own slow drift. A segment long enough "
+            "to satisfy n_eff >= 20 would be longer still",
+        "what_this_does_not_do":
+            "amend the requirement. A13 stands as registered; this is the "
+            "evidence a decision about it would rest on, and the decision "
+            "is the researcher's",
+        "direction_of_error":
+            "the truncation rule understates tau, so every n_eff here is an "
+            "UPPER bound on the information a segment carries. A "
+            "requirement unmet at an upper bound is unmet",
     }
 
 
 def o1_status(validated, both):
-    """What O1 item 1 does and does not now have, read off the measurements."""
-    done = bool(both)
+    """What O1 item 1 now has, per runtime, read off the measurements."""
+    any_validated = [rt for rt in validated if validated[rt]]
+    none_validated = [rt for rt in validated if not validated[rt]]
     return {
         "item": "O1.1 -- a justified estimator with a derived block length "
                 "and a verified coverage check",
-        "status": "RESOLVED, with a stated validity domain" if done
-                  else "NOT RESOLVED",
-        "estimator_exists": True,
-        "block_length_derived": True,
-        "coverage_measured": True,
-        "validated_during_lengths_per_runtime": validated,
+        "status":
+            "RESOLVED FOR %s AND NOT FOR %s"
+            % (", ".join(sorted(any_validated)).upper() or "NO RUNTIME",
+               ", ".join(sorted(none_validated)).upper() or "NONE")
+            if any_validated and none_validated else
+            ("RESOLVED, with a stated validity domain" if any_validated
+             else "NOT RESOLVED"),
+        "validated_by_runtime": validated,
         "validated_for_both_runtimes": both,
+        "why_not_a_joint_claim":
+            "the answer differs by runtime and a joint claim would be false "
+            "in one direction or the other. `python` fails the WIDTH "
+            "criterion at every length on the ladder: its interval is wider "
+            "than the gap between adjacent rungs, so no amount of coverage "
+            "lets it tell them apart",
         "what_this_does_not_restore":
             "nothing historical. The twelve withdrawn intervals stay "
             "withdrawn: they were computed at a during segment of %d, which "
-            "this module refuses, and no figure here is computed at that "
-            "size" % witness.DURING_SAMPLES,
+            "this module refuses in both folds of both runtimes, and no "
+            "figure here is computed at that size" % witness.DURING_SAMPLES,
         "what_it_unblocks":
-            ("rung separation can be evaluated once a sweep records "
-             "delivered-effect intervals at a during segment of at least %d "
-             "samples. Below that length this estimator is not validated and "
-             "`rungs.rung_separation` must stay UNDECIDABLE"
-             % both[0]) if done else
-            "nothing yet: no during-segment length on the measured ladder "
-            "covers nominally for both runtimes, so no interval from this "
-            "estimator is evidence and rung separation stays UNDECIDABLE",
+            ("rung separation for %s, once a sweep records delivered-effect "
+             "intervals at a during segment on that runtime's validated "
+             "list. For %s nothing is unblocked: the ladder's rung spacing "
+             "is too tight relative to that runtime's measured variability, "
+             "which is a question about the LADDER and not about the "
+             "estimator"
+             % (", ".join(sorted(any_validated)),
+                ", ".join(sorted(none_validated))))
+            if any_validated and none_validated else
+            ("rung separation, once a sweep records delivered-effect "
+             "intervals at a validated length" if any_validated else
+             "nothing yet: no during-segment length meets the criterion set "
+             "for any runtime, so no interval from this estimator supports a "
+             "separation verdict"),
         "o1_items_still_open":
             "O1.2, the equivalence procedure, and O1.3, the statement of "
-            "what the historical arm supports. Neither is an interval "
-            "estimator and neither is resolved here",
+            "what the historical arm supports. O1.2 is NOT unblocked by "
+            "this: placing an effect wholly inside a bound needs a "
+            "calibrated width at a stated precision, and for `python` the "
+            "width is wider than the ladder's own rung gap",
     }
 
 
 def render(reg):
     out = []
     w = out.append
-    w("# The interval estimator, its block length, and effective sample "
-      "size\n")
+    st = reg["o1_status"]
+    w("# The interval estimator: its block length, its coverage, and the "
+      "decision it has to support\n")
     w("*Generated by `estimator.py --write`. Do not edit: "
       "`check-calibration` regenerates it and compares.*\n")
     w("Content hash `%s`.\n" % reg["registration"]["content_sha256"])
 
-    st = reg["o1_status"]
     w("## O1.1: %s\n" % st["status"])
     w("*What O1 asked for:* %s.\n" % records.sentence(reg["what_o1_asked_for"]))
+    w("*What coverage alone could not settle:* %s.\n"
+      % records.sentence(reg["what_coverage_alone_could_not_settle"]))
+    w("*Why not a joint claim:* %s.\n"
+      % records.sentence(st["why_not_a_joint_claim"]))
     w("*What this does not restore:* %s.\n"
       % records.sentence(st["what_this_does_not_restore"]))
     w("*What it unblocks:* %s.\n" % records.sentence(st["what_it_unblocks"]))
     w("*Still open:* %s.\n" % records.sentence(st["o1_items_still_open"]))
 
-    w("## Measured dependence\n")
-    w("Both O1's block length and A13's `n_eff` reduce to one measurement: "
-      "the integrated autocorrelation time of each control's own series, "
-      "under the **%s** rule.\n" % reg["block_length"]["truncation_rule"])
-    w("| runtime | control | rho(1) | tau | truncated at lag | n_eff over the "
-      "whole %d-sample series |" % _series_len(reg))
-    w("|---|---|---|---|---|---|")
-    for rt in sorted(reg["per_runtime"]):
-        for rid, d in sorted(reg["per_runtime"][rt]["decorrelation"].items()):
-            w("| %s | `%s` | %.3f | %.2f | %d | %.1f |"
-              % (rt, rid, d["rho_1"], d["tau"], d["truncated_at_lag"],
-                 d["n_eff_at_series_length"]))
-    w("")
-    w("*Direction of error:* %s.\n"
-      % records.sentence(reg["effective_sample_size"]["direction_of_error"]))
+    sup = reg["superseded_campaign"]
+    w("## A superseded campaign, and why none of its figures may be quoted\n")
+    w("%s. %s.\n" % (records.sentence(sup["what_it_was"]),
+                      records.sentence(sup["why_no_figure_from_it_may_be_quoted"])))
+    w("*What it wrongly concluded:* %s.\n"
+      % records.sentence(sup["what_it_wrongly_concluded"]))
+    w("*Records:* %s.\n" % records.sentence(sup["records_removed"]))
 
-    w("## Coverage, per during-segment length\n")
-    w("%s. %s.\n" % (records.sentence(reg["coverage_check"]["design"]),
-                     records.sentence(
-                         reg["coverage_check"]["leave_one_control_out"])))
+    eb = reg["evidence_base"]
+    w("## The evidence base\n")
+    w("*Corpus:* `%s`, %s.\n"
+      % (eb["corpus"],
+         ", ".join("%s %d runs" % (rt, n)
+                   for rt, n in sorted(eb["runs_per_runtime"].items()))))
+    w("*One placement per run:* %s.\n"
+      % records.sentence(eb["one_placement_per_run"]))
+    w("*Why not the instability controls:* %s.\n"
+      % records.sentence(eb["why_not_the_instability_controls"]))
+    w("*Split:* %s.\n" % records.sentence(eb["split_rule"]))
+    w("*Block length:* %s.\n" % records.sentence(eb["block_length_base"]))
+    w("*Simulated against independent replication:* %s.\n"
+      % records.sentence(eb["simulated_not_independent_replication"]))
+    w("| runtime | tau min | tau median | tau max | runs |")
+    w("|---|---|---|---|---|")
+    for rt in sorted(eb["tau_varies_between_runs"]):
+        t = eb["tau_varies_between_runs"][rt]
+        w("| %s | %.1f | %.1f | %.1f | %d |"
+          % (rt, t["min"], t["median"], t["max"], t["n"]))
+    w("")
+    w("*Why the range matters:* %s.\n"
+      % records.sentence(
+          eb["tau_varies_between_runs"][sorted(eb["tau_varies_between_runs"])[0]]
+          ["why_a_range_matters"]))
+
+    cr = reg["criteria"]
+    w("## The four criteria\n")
+    w("%s.\n" % records.sentence(cr["why_four"]))
+    w("*Bounds, not point estimates:* %s.\n"
+      % records.sentence(cr["bounds_not_point_estimates"]))
+    w("**%s.**\n"
+      % records.sentence(
+          cr["these_are_measurement_design_levels_not_registered_thresholds"]))
+
+    w("## Results, per runtime and per during-segment length\n")
     for rt in sorted(reg["per_runtime"]):
         block = reg["per_runtime"][rt]
-        w("### `%s`\n" % rt)
-        w("| during n | n_eff | n_eff >= %d | block | within-placement "
-          "coverage | drift-aware coverage | exact %g%% interval | "
-          "calibrated | conservative |"
-          % (reg["effective_sample_size"]["required_by_a13"],
-             100 * reg["estimator"]["confidence"]))
-        w("|---|---|---|---|---|---|---|---|---|")
-        for fold in block["folds"]:
-            for p in fold["points"]:
-                if p.get("refused"):
-                    w("| %d | %.2f | %s | %d | *refused:* `%s` | — | — | — "
-                      "| — |"
-                      % (p["during_n"], p["n_eff"],
-                         "yes" if p["meets_n_eff_requirement"] else "no",
-                         p["block_length"], p["refused"]))
-                    continue
-                a = p["drift_aware"]
-                w("| %d | %.2f | %s | %d | %.3f | %.3f | %.3f – %.3f | %s "
-                  "| %s |"
-                  % (p["during_n"], p["n_eff"],
-                     "yes" if p["meets_n_eff_requirement"] else "no",
-                     p["block_length"], p["coverage"], a["coverage"],
-                     a["coverage_lower"], a["coverage_upper"],
-                     "yes" if a["covers_nominal"] else "no",
-                     "**yes**" if a["at_least_nominal"] else "no"))
+        w("### `%s` — MME %.6f ms, %d runs\n" % (rt, block["MME_ms"],
+                                                  block["runs"]))
+        w("| during n | coverage | calibrated at every magnitude | false "
+          "separation, upper bound | power at one rung gap, lower bound | "
+          "max width (MME) | below the %g MME gap | all four |"
+          % reg["per_runtime"][rt]["per_length"][-1].get("rung_gap_in_mme", 0))
+        w("|---|---|---|---|---|---|---|---|")
+        for c in block["per_length"]:
+            if not c.get("decidable"):
+                w("| %d | *refused:* %s | — | — | — | — | — | — |"
+                  % (c["during_n"], c["why"]))
+                continue
+            w("| %d | %.3f – %.3f | %s | %.3f | %.3f | %.2f | %s | %s |"
+              % (c["during_n"], c["coverage_range"][0], c["coverage_range"][1],
+                 "yes" if c["coverage_calibrated_at_every_magnitude"] else "no",
+                 max(c["false_separation_rate_upper_bounds"]),
+                 min(c["detection_power_lower_bounds"])
+                 if c["detection_power_lower_bounds"] else float("nan"),
+                 c["max_width_in_mme"],
+                 "yes" if c["width_below_the_rung_gap"] else "**no**",
+                 "**yes**" if c["all_four_met"] else "no"))
         w("")
         w("*Validated during-segment lengths for `%s`:* %s.\n"
           % (rt, ", ".join(str(n) for n in block["validated_during_lengths"])
              or "**none**"))
+    first = sorted(reg["per_runtime"])[0]
+    decidable = [c for c in reg["per_runtime"][first]["per_length"]
+                 if c.get("decidable")]
+    if decidable:
+        w("*Why coverage cannot be confirmed one-sidedly:* %s.\n"
+          % records.sentence(
+              decidable[0]["coverage_cannot_be_confirmed_one_sidedly"]))
+
+    a13 = reg["a13_effective_sample_size"]
+    w("## A13's `%s`\n" % a13["requirement"])
+    w("| runtime | tau median | during samples needed | longest a 4-minute "
+      "run admits | n_eff there | met |")
+    w("|---|---|---|---|---|---|")
+    for rt in sorted(a13["per_runtime"]):
+        r = a13["per_runtime"][rt]
+        w("| %s | %.1f | %d | %d | %.1f | %s |"
+          % (rt, r["tau_median"], r["during_samples_needed_at_the_median"],
+             r["longest_during_segment_a_4_minute_run_admits"],
+             r["n_eff_at_that_length"],
+             "yes" if r["requirement_met_anywhere_on_the_ladder"] else "no"))
+    w("")
+    w("*The measurement that bears on it:* %s.\n"
+      % records.sentence(a13["the_measurement_that_bears_on_it"]))
+    w("*What this does not do:* %s.\n"
+      % records.sentence(a13["what_this_does_not_do"]))
+    w("*Direction of error:* %s.\n"
+      % records.sentence(a13["direction_of_error"]))
 
     w("## What is validated\n")
-    w("*Criteria:* %s.\n"
-      % records.sentence(reg["coverage_check"]["two_criteria_reported"]))
-    w("*What conservative does not license:* %s.\n"
-      % records.sentence(
-          reg["coverage_check"]["what_conservative_does_not_license"]))
+    w("| runtime | validated during-segment lengths |")
+    w("|---|---|")
+    for rt in sorted(reg["validated_by_runtime"]):
+        w("| %s | %s |"
+          % (rt, ", ".join(str(n) for n in reg["validated_by_runtime"][rt])
+             or "**none**"))
+    w("")
     w("*Both runtimes:* %s.\n"
       % (", ".join(str(n) for n in reg["validated_for_both_runtimes"])
          or "**no during-segment length on this ladder**"))
-    w("*Refusals:* %s.\n" % records.sentence(reg["block_length"]["refusals"]))
     w("**%s.**\n" % records.sentence(reg["every_figure_is_provisional"]))
     w("*Regenerate when:* %s.\n" % records.sentence(reg["regenerate_when"]))
+    w("## Refusals this module declares\n")
+    w("| key |")
+    w("|---|")
+    for k in REFUSAL_KEYS:
+        w("| `%s` |" % k)
     return "\n".join(out) + "\n"
-
-
-def _series_len(reg):
-    """The control series' length, read from the records.
-
-    Every committed control is the same length -- a run is the registered
-    duration at the registered rate -- and a mixture would make one column
-    header false, so a disagreement is refused rather than averaged.
-    """
-    seen = set()
-    for rt in sorted(reg["per_runtime"]):
-        seen.update(reg["per_runtime"][rt]["series_length"].values())
-    if len(seen) != 1:
-        raise Refusal(
-            "a_coverage_record_is_missing_for_a_runtime",
-            "the controls are not all one length (%s), so no single series "
-            "length can head the n_eff column" % sorted(seen))
-    return seen.pop()
 
 
 def committed():
@@ -1004,6 +1370,11 @@ def main(argv=None):
     ap.add_argument("--measure", action="store_true",
                     help="run the coverage campaign and commit its records "
                          "(minutes; deliberately not in `make verify`)")
+    ap.add_argument("--strengthen", action="store_true",
+                    help="run the strengthening campaign (zero and rung "
+                         "magnitudes, block sensitivity, false separation "
+                         "and power) and commit its records; slow, and also "
+                         "not in `make verify`")
     ap.add_argument("--write", action="store_true",
                     help="regenerate estimator.json and ESTIMATOR.md from the "
                          "committed coverage records")
@@ -1017,6 +1388,12 @@ def main(argv=None):
                 fh.write(json.dumps(rec, indent=2, sort_keys=True,
                                     ensure_ascii=False) + "\n")
             print("wrote %s" % os.path.relpath(_record_path(rt), HERE))
+        return 0
+
+    if args.strengthen:
+        for rt in RUNTIMES:
+            campaign(rt)
+            print("wrote %s" % os.path.relpath(_validated_path(rt), HERE))
         return 0
 
     if args.write:
@@ -1054,6 +1431,578 @@ def main(argv=None):
              or "NONE",
              reg["registration"]["content_sha256"][:12]))
     return 0
+
+
+
+
+# ===========================================================================
+# THE STRENGTHENING PASS (O1 evidence, round two)
+# ===========================================================================
+#
+# The first campaign answered one question -- does the interval cover a known
+# injected shift of one MME -- and answered it per segment length. Six gaps
+# were named against it, and none of them is closed by re-running that
+# campaign. What follows measures each one. The first campaign is NOT re-run
+# and its records are NOT re-stamped: this pass writes its own records beside
+# them, because an extension that rewrites the thing it extends destroys the
+# evidence a reader would use to check it.
+#
+# WHAT IS MEASURED, AND WHY EACH ONE IS NOT OPTIONAL
+#
+#   1. Coverage at ZERO effect and at the rung boundaries. Coverage at one
+#      magnitude is coverage at one magnitude. A procedure can cover a
+#      1-MME shift and fail at 9 MME, and the ladder's whole purpose is to
+#      tell 1, 3 and 9 apart. Zero is included because it is the null the
+#      separation decision is protected by: an interval that does not cover
+#      zero when nothing was injected is an interval that invents effects.
+#
+#   2. Sensitivity to the block length. `ceil(tau)` is a rule, not a law. If
+#      the verdict moves when the block is halved or doubled, the rule is
+#      load-bearing and must be justified; if it does not, the result is
+#      robust to the one judgement call in the derivation.
+#
+#   3. FALSE SEPARATION. This is the error that would corrupt the ladder, and
+#      coverage does not bound it. Two runs at the SAME actuator setting must
+#      NOT be declared separated. Measured by building one interval from each
+#      of the runtime's two controls at the same injected shift and asking how
+#      often they come out disjoint.
+#
+#   4. DETECTION POWER. The complement, and the one that decides whether the
+#      ladder is runnable at all: two runs one rung apart must be declared
+#      separated often enough to be worth running. A procedure with a zero
+#      false-separation rate and no power separates nothing.
+#
+#   5. PRACTICAL WIDTH. A conservative interval can reach its coverage by
+#      being wide, and a wide enough interval covers everything and resolves
+#      nothing. The test is the width against the gap it must resolve: the
+#      rung spacing. Width is reported in MME UNITS so the comparison is
+#      direct.
+#
+#   6. THE TWO-CONTROL LIMIT. Every figure here rests on two control runs per
+#      runtime. That is reported as a limitation with its consequence named,
+#      not as a caveat sentence: with two controls the between-run component
+#      of MME is a range over two numbers, and no amount of resampling turns
+#      two runs into a sample of runs.
+
+# The magnitudes coverage is measured at, in MME units: zero plus the three
+# rung nominal targets. Fixed before any figure was computed.
+MAGNITUDE_GRID = (0.0, 1.0, 3.0, 9.0)
+
+# Block-length multipliers applied to the measured tau. 1.0 is the shipped
+# rule; the other two are the sensitivity probe.
+BLOCK_MULTIPLIERS = (0.5, 1.0, 2.0)
+
+# The strengthening pass runs at lower trial and replicate counts than the
+# first campaign, because it measures many more points. Declared rather than
+# silently different: fewer trials means WIDER Clopper-Pearson bounds on
+# every fraction below, so a conclusion drawn here is drawn from a less
+# precise estimate than one drawn from the first campaign, and the bounds say
+# by how much.
+STRENGTHEN_TRIALS = 100
+STRENGTHEN_REPLICATES = 200
+
+# The rung gap the separation decision must resolve, in MME units: the
+# smallest spacing between adjacent nominal targets. Derived from the
+# declared multiples rather than typed, so a change to the ladder moves it.
+RUNG_GAP_IN_MME = min(b - a for a, b in
+                      zip(MAGNITUDE_GRID[1:], MAGNITUDE_GRID[2:]))
+
+
+def _placement(series, i, pre_n, during_n, shift):
+    pre = series[i:i + pre_n]
+    during = [x + shift for x in series[i + pre_n:i + pre_n + during_n]]
+    return pre, during
+
+
+def separation_errors(series_a, series_b, during_n, shift_a, shift_b, b,
+                      drift, seed, pre_n=None, trials=STRENGTHEN_TRIALS,
+                      replicates=STRENGTHEN_REPLICATES,
+                      confidence=CONFIDENCE):
+    """How often two intervals from two INDEPENDENT runs come out disjoint.
+
+    With `shift_a == shift_b` the answer is the FALSE SEPARATION RATE: two
+    runs at the same actuator setting declared apart, which is the error that
+    would corrupt a rung ladder and which coverage does not bound.
+
+    With the shifts one rung apart it is DETECTION POWER: how often the
+    ladder's own adjacent rungs are actually told apart.
+
+    The two arms come from the runtime's two DIFFERENT control runs, not from
+    two windows of one run, because a rung comparison is a comparison of
+    separate runs and the between-run component is the one that matters.
+    `regime.separates` decides disjointness -- the same function
+    `rungs.adjacent_overlaps` uses, called rather than restated, so this
+    measures the shipped decision rule and not a second copy of it.
+    """
+    pre_n = witness.PRE_SAMPLES if pre_n is None else pre_n
+    need = pre_n + during_n
+    if len(series_a) < need or len(series_b) < need:
+        raise witness.Refusal(
+            "the_series_is_too_short_for_one_placement",
+            "need %d, have %d and %d" % (need, len(series_a), len(series_b)))
+    pa = len(series_a) - need + 1
+    pb = len(series_b) - need + 1
+    separated = 0
+    widths = []
+    for t in range(trials):
+        ia = (t * max(1, pa // max(1, trials))) % pa
+        ib = (t * max(1, pb // max(1, trials))) % pb
+        iv_a = hl_interval(*_placement(series_a, ia, pre_n, during_n, shift_a),
+                           b, seed + 2 * t, replicates, confidence, drift)
+        iv_b = hl_interval(*_placement(series_b, ib, pre_n, during_n, shift_b),
+                           b, seed + 2 * t + 1, replicates, confidence, drift)
+        # The SHIPPED disjointness decision. `rungs.adjacent_overlaps` builds
+        # exactly this call -- `regime.separates` over a two-regime group of
+        # [lower, upper] pairs -- and `rungs` cannot be imported here because
+        # it imports this module, so the construction is repeated and pinned
+        # instead: `test_estimator.py` runs `rungs.adjacent_overlaps` on the
+        # same pair and asserts the same verdict, which is the only direction
+        # the import graph allows the two to be held together in.
+        verdict = regime.separates(
+            {regime.REGIME_A: [iv_a["lower"], iv_a["upper"]],
+             regime.REGIME_B: [iv_b["lower"], iv_b["upper"]]},
+            "delivered effect, MME units")
+        if verdict["separates"]:
+            separated += 1
+        widths.extend([iv_a["upper"] - iv_a["lower"],
+                       iv_b["upper"] - iv_b["lower"]])
+    ci = clopper_pearson(separated, trials, confidence)
+    return {"trials": trials, "separated": separated, "rate": ci["point"],
+            "rate_lower": ci["lower"], "rate_upper": ci["upper"],
+            "shift_a": shift_a, "shift_b": shift_b, "during_n": during_n,
+            "block_length": b, "median_width": statistics.median(widths),
+            "replicates": replicates}
+
+
+def _save_partial(runtime, rec):
+    """Write what is measured so far.
+
+    The first run of this campaign crashed in its third phase and discarded
+    the two that had completed, which is twenty minutes of real measurement
+    thrown away for a one-line defect. A phase that has run is evidence; it
+    is written when it finishes, not when its siblings do.
+    """
+    os.makedirs(COVERAGE, exist_ok=True)
+    with open(_strengthen_path(runtime), "w") as fh:
+        fh.write(json.dumps(rec, indent=2, sort_keys=True,
+                            ensure_ascii=False) + "\n")
+
+
+def strengthen(runtime, seed=20261227):
+    """The strengthening campaign for one runtime. Slow; `--strengthen`.
+
+    Leave-one-control-out is kept for COVERAGE, where the question is
+    calibration and estimating the block length from the graded series would
+    tune the procedure to its own test. It is NOT available for SEPARATION,
+    which needs both controls as its two arms -- that is the measurement, not
+    an oversight, and the record says so in `two_control_limit`.
+    """
+    ids = witness._control_ids(runtime)
+    if len(ids) < 2:
+        raise Refusal(
+            "a_coverage_record_is_missing_for_a_runtime",
+            "the strengthening pass needs two controls and %r has %d"
+            % (runtime, len(ids)))
+    m = witness.mme(runtime)
+    unit = m["MME"]
+    series = {rid: records._comparable_series(rid) for rid in ids}
+    taus = {rid: integrated_time(series[rid])["tau"] for rid in ids}
+    validated = tuple(committed()["per_runtime"][runtime]
+                      ["validated_during_lengths"])
+
+    # --- 1. coverage across the magnitude grid, leave-one-control-out -----
+    partial = {"runtime": runtime, "controls": ids, "seed": seed,
+               "MME_ms": unit, "incomplete": True}
+    magnitudes = []
+    for held_out in ids:
+        other = [r for r in ids if r != held_out]
+        b = max(1, math.ceil(max(taus[r] for r in other)))
+        for during_n in validated:
+            try:
+                drift = drift_sample(series[other[0]], during_n)
+            except witness.Refusal:
+                drift = None
+            for mag in MAGNITUDE_GRID:
+                row = {"runtime": runtime, "coverage_measured_on": held_out,
+                       "during_n": during_n, "block_length": b,
+                       "magnitude_in_mme": mag, "shift_ms": mag * unit}
+                try:
+                    got = coverage(series[held_out], during_n, mag * unit, b,
+                                   seed + during_n + int(mag * 10),
+                                   trials=STRENGTHEN_TRIALS,
+                                   replicates=STRENGTHEN_REPLICATES,
+                                   drift=drift)
+                    aw = got["drift_aware"]
+                    row.update({
+                        "refused": None,
+                        "coverage": aw["coverage"] if aw else None,
+                        "coverage_lower": aw["coverage_lower"] if aw else None,
+                        "coverage_upper": aw["coverage_upper"] if aw else None,
+                        "at_least_nominal":
+                            aw["at_least_nominal"] if aw else None,
+                        "covers_nominal":
+                            aw["covers_nominal"] if aw else None,
+                        "median_width_ms":
+                            aw["median_width"] if aw else None,
+                        "median_width_in_mme":
+                            (aw["median_width"] / unit) if aw else None,
+                    })
+                except (Refusal, witness.Refusal) as exc:
+                    row.update({"refused": exc.key,
+                                "refusal_detail": exc.detail})
+                magnitudes.append(row)
+
+    partial["coverage_across_magnitudes"] = magnitudes
+    _save_partial(runtime, partial)
+
+    # --- 2. block-length sensitivity, at one magnitude and one length -----
+    #
+    # One magnitude (1 MME, the design's own meaningful effect) and the
+    # LONGEST validated length, because that is where a doubled block comes
+    # closest to the segment and so where the rule is most load-bearing.
+    sensitivity = []
+    probe_n = validated[-1] if validated else None
+    for held_out in ids:
+        other = [r for r in ids if r != held_out]
+        base = max(taus[r] for r in other)
+        try:
+            drift = drift_sample(series[other[0]], probe_n)
+        except (witness.Refusal, TypeError):
+            drift = None
+        for mult in BLOCK_MULTIPLIERS:
+            b = max(1, math.ceil(base * mult))
+            row = {"runtime": runtime, "coverage_measured_on": held_out,
+                   "during_n": probe_n, "tau_from_other_control": base,
+                   "block_multiplier": mult, "block_length": b}
+            try:
+                got = coverage(series[held_out], probe_n, unit, b,
+                               seed + b, trials=STRENGTHEN_TRIALS,
+                               replicates=STRENGTHEN_REPLICATES, drift=drift)
+                aw = got["drift_aware"]
+                row.update({"refused": None,
+                            "coverage": aw["coverage"],
+                            "coverage_lower": aw["coverage_lower"],
+                            "at_least_nominal": aw["at_least_nominal"],
+                            "median_width_in_mme":
+                                aw["median_width"] / unit})
+            except (Refusal, witness.Refusal) as exc:
+                row.update({"refused": exc.key, "refusal_detail": exc.detail})
+            sensitivity.append(row)
+
+    partial["block_length_sensitivity"] = sensitivity
+    _save_partial(runtime, partial)
+
+    # --- 3 and 4. false separation and detection power -------------------
+    b_both = max(1, math.ceil(max(taus.values())))
+    decisions = []
+    for during_n in validated:
+        try:
+            drift = drift_sample(series[ids[0]], during_n)
+        except witness.Refusal:
+            drift = None
+        pairs = (("false separation", 1.0, 1.0),
+                 ("detection power at one rung gap", 1.0,
+                  1.0 + RUNG_GAP_IN_MME),
+                 ("detection power at the widest gap", 1.0,
+                  MAGNITUDE_GRID[-1]))
+        for label, a_mag, b_mag in pairs:
+            row = {"runtime": runtime, "question": label,
+                   "during_n": during_n, "block_length": b_both,
+                   "magnitude_a_in_mme": a_mag, "magnitude_b_in_mme": b_mag}
+            try:
+                got = separation_errors(series[ids[0]], series[ids[1]],
+                                        during_n, a_mag * unit, b_mag * unit,
+                                        b_both, drift,
+                                        seed + during_n + int(b_mag * 10))
+                row.update({"refused": None,
+                            "separated": got["separated"],
+                            "trials": got["trials"],
+                            "rate": got["rate"],
+                            "rate_lower": got["rate_lower"],
+                            "rate_upper": got["rate_upper"],
+                            "median_width_in_mme":
+                                got["median_width"] / unit})
+            except (Refusal, witness.Refusal) as exc:
+                row.update({"refused": exc.key, "refusal_detail": exc.detail})
+            decisions.append(row)
+
+    return {
+        "runtime": runtime, "controls": ids, "seed": seed,
+        "MME_ms": unit, "mme_is_provisional": m["provisional"],
+        "mme_provisional_reason": m["provisional_reason"],
+        "tau_per_control": taus,
+        "validated_during_lengths": list(validated),
+        "magnitude_grid_in_mme": list(MAGNITUDE_GRID),
+        "rung_gap_in_mme": RUNG_GAP_IN_MME,
+        "trials": STRENGTHEN_TRIALS, "replicates": STRENGTHEN_REPLICATES,
+        "lower_precision_than_the_first_campaign":
+            "this pass runs %d trials against the first campaign's %d, "
+            "because it measures many more points. Every Clopper-Pearson "
+            "bound below is therefore WIDER than the corresponding bound in "
+            "`interval-coverage/`, and a conclusion drawn here is drawn from "
+            "a less precise estimate" % (STRENGTHEN_TRIALS, COVERAGE_TRIALS),
+        "coverage_across_magnitudes": magnitudes,
+        "block_length_sensitivity": sensitivity,
+        "separation_decisions": decisions,
+        "two_control_limit":
+            "every figure here rests on TWO control runs for this runtime. "
+            "Resampling does not turn two runs into a sample of runs: the "
+            "between-run component of MME is a range over two numbers, the "
+            "drift sample is drawn from one run's placements, and the "
+            "false-separation rate is measured from one pair of runs rather "
+            "than from a population of pairs. These are SIMULATED "
+            "replications of a real dependence structure, not independent "
+            "experimental replications, and nothing here estimates "
+            "run-to-run variation in the dependence structure itself",
+        "autocorrelation_estimation_uncertainty":
+            "tau is ESTIMATED from a finite series and its uncertainty is "
+            "not propagated into the interval. What is measured instead is "
+            "the verdict's SENSITIVITY to the estimate, by halving and "
+            "doubling the block length: if the verdict holds across that "
+            "range it is robust to any plausible error in tau, which is a "
+            "weaker claim than a propagated uncertainty and is stated as "
+            "such. The leave-one-control-out design also means the block "
+            "length already comes from a DIFFERENT run than the one graded, "
+            "so the sensitivity probe spans a real between-run difference "
+            "in tau rather than only a nominal multiplier",
+    }
+
+
+def _strengthen_path(runtime):
+    return os.path.join(COVERAGE, "%s-strengthened.json" % runtime)
+
+
+
+
+# The split rule for the validation corpus. Declared, deterministic, and
+# rotated rather than chosen -- a split picked after seeing which side
+# covered better would be the retrospective selection this epic keeps
+# refusing. Positions are in the sorted run id list, which is chronological,
+# so no side is "the early runs".
+#
+# POST-OBSERVATION AMENDMENT, recorded rather than hidden: the first version
+# split evens against odds. With 29 runs that leaves 14 on one side, under
+# the declared run floor, and one fold refused in every cell. The split was
+# changed AFTER that run. It is recorded here because it is an amendment that
+# did not predate the evidence -- but what it responded to was a fold that
+# produced no figure at all, not a fold that produced an unwelcome one, so it
+# cannot have selected among outcomes. The distinction is the whole reason
+# this note exists rather than a silent edit.
+def validation_split(ids, offset=0):
+    """Derivation runs against graded runs: every third run derives.
+
+    NOT a half-and-half split, and the reason is mechanical rather than
+    chosen. Halving 29 runs leaves 14 on one side, below the declared run
+    floor, so one fold produced NO FIGURE AT ALL -- every cell refused. That
+    defect is visible without looking at any result, and fixing it is not a
+    choice among observed outcomes. A minority derivation set is also the
+    better division on its own terms: the block length needs only a stable
+    estimate of tau, while the coverage fraction is the thing a trial buys
+    precision in.
+
+    `offset` rotates which third derives, giving two folds that share no
+    derivation run. Positions are in the sorted run id list, which is
+    chronological, so neither side is "the early runs".
+    """
+    derive = tuple(r for i, r in enumerate(ids) if i % 3 == offset % 3)
+    graded = tuple(r for i, r in enumerate(ids) if i % 3 != offset % 3)
+    return derive, graded
+
+
+def campaign(runtime, seed=20261227):
+    """The whole O1 evidence base, measured across independent clean runs.
+
+    Replaces the two-control window-walking design entirely. Six questions,
+    in the order they depend on each other:
+
+      1. decorrelation, per run, over the whole clean corpus
+      2. coverage at zero and at every rung magnitude, two-fold
+      3. sensitivity of coverage and width to the block length
+      4. false separation between two DIFFERENT runs at the same setting
+      5. detection power between two runs one rung apart and at the extremes
+      6. width in MME units, against the gap it has to resolve
+    """
+    ids = validation_runs(runtime)
+    m = witness.mme(runtime)
+    unit = m["MME"]
+    series = {rid: records._comparable_series(rid) for rid in ids}
+    taus = {rid: integrated_time(series[rid])["tau"] for rid in ids}
+    folds = (validation_split(ids, 0), validation_split(ids, 1))
+
+    rec = {
+        "runtime": runtime, "seed": seed, "MME_ms": unit,
+        "mme_is_provisional": m["provisional"],
+        "mme_provisional_reason": m["provisional_reason"],
+        "validation_corpus": VALIDATION_CORPUS,
+        "runs": list(ids), "run_count": len(ids),
+        "folds": [{"derive_from": list(d), "graded_on": list(g)}
+                  for d, g in folds],
+        "split_rule":
+            "every third run derives the block length and the drift sample; "
+            "the other two thirds are graded. Two folds, rotating which "
+            "third derives, so the folds share no derivation run",
+        "block_length_base":
+            "the MAXIMUM tau of the derivation set -- the rule already "
+            "registered, kept unchanged. Over 29 runs tau spans about a "
+            "factor of five, so the maximum is a conservative choice that "
+            "widens every interval; the sensitivity probe reports what a "
+            "central estimate would give instead, and NOTHING HERE ADOPTS "
+            "IT. Changing the rule after seeing that the maximum gives wide "
+            "intervals would be post-observation tuning of the estimator, "
+            "which is the researcher's call and not this tool's",
+        "tau_per_run": taus,
+        "tau_summary": {
+            "min": min(taus.values()), "max": max(taus.values()),
+            "median": statistics.median(taus.values()),
+            "n": len(taus),
+            "why_a_range_matters":
+                "tau is estimated per run and it VARIES between runs of the "
+                "same configuration. The spread below is the between-run "
+                "uncertainty in the block length itself, measured over %d "
+                "runs rather than assumed -- which is what the two-control "
+                "design could not see" % len(taus)},
+        "incomplete": True,
+    }
+    _save_validated(runtime, rec)
+
+    # --- coverage, two-fold, across magnitudes and segment lengths --------
+    cov = []
+    for fold, (derive_from, graded) in enumerate(
+            folds):
+        b = max(1, math.ceil(max(taus[r] for r in derive_from)))
+        graded_series = [series[r] for r in graded]
+        for during_n in DURING_LADDER:
+            drift = []
+            for r in derive_from:
+                try:
+                    drift.extend(drift_sample(series[r], during_n))
+                except witness.Refusal:
+                    pass
+            for mag in MAGNITUDE_GRID:
+                row = {"fold": fold, "block_length_from": list(derive_from),
+                       "graded_on": list(graded), "during_n": during_n,
+                       "block_length": b, "magnitude_in_mme": mag,
+                       "shift_ms": mag * unit,
+                       "drift_draws": len(drift)}
+                try:
+                    got = coverage_across_runs(
+                        graded_series, during_n, mag * unit, b,
+                        seed + during_n + int(mag * 10),
+                        drift=drift or None)
+                    row.update({
+                        "refused": None, "trials": got["trials"],
+                        "covered": got["covered"],
+                        "coverage": got["coverage"],
+                        "coverage_lower": got["coverage_lower"],
+                        "coverage_upper": got["coverage_upper"],
+                        "covers_nominal": got["covers_nominal"],
+                        "at_least_nominal": got["at_least_nominal"],
+                        "median_width_ms": got["median_width"],
+                        "median_width_in_mme": got["median_width"] / unit,
+                    })
+                except (Refusal, witness.Refusal) as exc:
+                    row.update({"refused": exc.key,
+                                "refusal_detail": exc.detail})
+                cov.append(row)
+    rec["coverage"] = cov
+    _save_validated(runtime, rec)
+
+    # --- block-length sensitivity ----------------------------------------
+    sens = []
+    probe_n = DURING_LADDER[-1]
+    for fold, (derive_from, graded) in enumerate(
+            folds):
+        base = max(taus[r] for r in derive_from)
+        drift = []
+        for r in derive_from:
+            try:
+                drift.extend(drift_sample(series[r], probe_n))
+            except witness.Refusal:
+                pass
+        median_base = statistics.median([taus[r] for r in derive_from])
+        probes = [("x%g of the registered maximum" % m, base * m)
+                  for m in BLOCK_MULTIPLIERS]
+        probes.append(
+            ("the MEDIAN tau of the derivation set, reported not adopted",
+             median_base))
+        for label, raw in probes:
+            b = max(1, math.ceil(raw))
+            row = {"fold": fold, "during_n": probe_n,
+                   "tau_max_of_the_derivation_set": base,
+                   "tau_median_of_the_derivation_set": median_base,
+                   "probe": label,
+                   "is_the_registered_rule": raw == base,
+                   "block_length": b}
+            try:
+                got = coverage_across_runs(
+                    [series[r] for r in graded], probe_n, unit, b,
+                    seed + b, drift=drift or None)
+                row.update({"refused": None,
+                            "coverage": got["coverage"],
+                            "coverage_lower": got["coverage_lower"],
+                            "covers_nominal": got["covers_nominal"],
+                            "at_least_nominal": got["at_least_nominal"],
+                            "median_width_in_mme":
+                                got["median_width"] / unit})
+            except (Refusal, witness.Refusal) as exc:
+                row.update({"refused": exc.key, "refusal_detail": exc.detail})
+            sens.append(row)
+    rec["block_length_sensitivity"] = sens
+    _save_validated(runtime, rec)
+
+    # --- false separation and detection power ----------------------------
+    b_all = max(1, math.ceil(max(taus.values())))
+    decisions = []
+    for during_n in DURING_LADDER:
+        drift = []
+        for r in ids:
+            try:
+                drift.extend(drift_sample(series[r], during_n))
+            except witness.Refusal:
+                pass
+        half = len(ids) // 2
+        a_runs = [series[r] for r in ids[:half]]
+        b_runs = [series[r] for r in ids[half:2 * half]]
+        for label, a_mag, b_mag in (
+                ("false separation at 0 MME", 0.0, 0.0),
+                ("false separation at 1 MME", 1.0, 1.0),
+                ("detection power, 1 vs 3 MME", 1.0, 3.0),
+                ("detection power, 1 vs 9 MME", 1.0, 9.0)):
+            row = {"question": label, "during_n": during_n,
+                   "block_length": b_all,
+                   "magnitude_a_in_mme": a_mag, "magnitude_b_in_mme": b_mag}
+            try:
+                got = separation_across_runs(
+                    a_runs, b_runs, during_n, a_mag * unit, b_mag * unit,
+                    b_all, drift or None,
+                    seed + during_n + int(b_mag * 10))
+                row.update({"refused": None, "pairs": got["pairs"],
+                            "separated": got["separated"],
+                            "rate": got["rate"],
+                            "rate_lower": got["rate_lower"],
+                            "rate_upper": got["rate_upper"],
+                            "median_width_in_mme":
+                                got["median_width"] / unit})
+            except (Refusal, witness.Refusal) as exc:
+                row.update({"refused": exc.key, "refusal_detail": exc.detail})
+            decisions.append(row)
+    rec["separation_decisions"] = decisions
+    rec["rung_gap_in_mme"] = RUNG_GAP_IN_MME
+    rec["magnitude_grid_in_mme"] = list(MAGNITUDE_GRID)
+    rec["incomplete"] = False
+    _save_validated(runtime, rec)
+    return rec
+
+
+def _validated_path(runtime):
+    return os.path.join(COVERAGE, "%s-validated.json" % runtime)
+
+
+def _save_validated(runtime, rec):
+    os.makedirs(COVERAGE, exist_ok=True)
+    with open(_validated_path(runtime), "w") as fh:
+        fh.write(json.dumps(rec, indent=2, sort_keys=True,
+                            ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

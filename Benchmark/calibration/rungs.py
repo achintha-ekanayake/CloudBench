@@ -190,11 +190,45 @@ ESTIMATOR_NAME = "drift-aware moving-block bootstrap"
 # interval from a shorter segment is refused, which is what stops the
 # historical 15-sample segment -- the one O1 withdrew twelve intervals over
 # -- from being readmitted through a validated estimator's name.
+# PER RUNTIME. The first version of this read
+# `validated_for_both_runtimes` and registered one global list, which was a
+# claim about `python` that the independently replicated campaign does not
+# support: `python` fails the WIDTH criterion at every length on the ladder,
+# because its interval is wider than the gap between adjacent rungs. A global
+# registry would have licensed a separation verdict on a runtime where the
+# procedure cannot tell adjacent rungs apart at all.
+VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME = {
+    rt: tuple(ns) for rt, ns
+    in estimator.committed()["validated_by_runtime"].items()}
+
+# Kept for the callers that ask the question without naming a runtime: the
+# lengths validated for EVERY runtime with a magnitude axis. It is empty, and
+# it being empty is the correct conservative answer to a question asked
+# without a runtime.
 VALIDATED_SEGMENT_LENGTHS = tuple(
     estimator.committed()["validated_for_both_runtimes"])
 
 VALIDATED_INTERVAL_ESTIMATORS = (
-    (ESTIMATOR_NAME,) if VALIDATED_SEGMENT_LENGTHS else ())
+    (ESTIMATOR_NAME,)
+    if any(VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.values()) else ())
+
+
+def validated_segment_lengths(runtime=None):
+    """The validated lengths for one runtime, or the intersection if none.
+
+    A caller that does not name a runtime gets the intersection, which is
+    empty: asking whether an interval is admissible without saying whose
+    interval it is cannot be answered in the affirmative.
+    """
+    if runtime is None:
+        return VALIDATED_SEGMENT_LENGTHS
+    if runtime not in VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME:
+        raise Refusal(
+            "an_unvalidated_interval_estimator_may_not_be_used",
+            "%r has no validation record. The estimator is validated per "
+            "runtime and a runtime nothing measured is not a runtime it "
+            "works for" % (runtime,))
+    return VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME[runtime]
 
 # WHAT A VALIDATED ESTIMATOR HERE DOES AND DOES NOT LICENSE. Its coverage is
 # CONSERVATIVE, not calibrated: it covers at least the nominal rate at every
@@ -205,13 +239,25 @@ VALIDATED_INTERVAL_ESTIMATORS = (
 # that would corrupt a separation verdict. It is NOT sufficient for O1.2's
 # equivalence procedure, which places an effect wholly inside a bound and
 # needs a calibrated width rather than a wide one.
-SEPARATION_USES_A_CONSERVATIVE_INTERVAL = (
-    "the validated estimator's coverage is CONSERVATIVE (at least nominal at "
-    "every validated length) and CALIBRATED at none of them. A disjointness "
-    "verdict is sound on a conservative interval, because a too-wide "
-    "interval can only fail to show two rungs apart. No statement of the "
-    "form `the delivered effect is X plus or minus Y at 95%` follows from "
-    "it, and O1.2's equivalence procedure still has no estimator")
+# CORRECTED. The first version of this said the interval was conservative
+# rather than calibrated, and argued that a conservative interval is
+# automatically safe for a disjointness verdict because a too-wide interval
+# can only fail to separate. Both halves were wrong. The conservatism was an
+# artifact of pseudo-replication -- overlapping windows of two runs counted
+# as independent trials -- and under independent replication the coverage is
+# CALIBRATED. The safety argument was wrong in a more important way: a
+# too-wide interval does not merely fail to separate, it makes the ladder
+# UNRUNNABLE, which for `python` is exactly what happens.
+SEPARATION_RESTS_ON_FOUR_MEASURED_CRITERIA = (
+    "a validated length is one where coverage is CALIBRATED at every "
+    "magnitude including zero, the false-separation rate's exact upper bound "
+    "is within the declared ceiling, detection power at one rung gap clears "
+    "its floor, and the interval is NARROWER THAN THE RUNG GAP. The fourth "
+    "is the one coverage cannot see and the one that fails first: for "
+    "`python` the interval is wider than the gap between adjacent rungs at "
+    "every length on the ladder, so coverage is beside the point. O1.2's "
+    "equivalence procedure is still unserved, because placing an effect "
+    "wholly inside a bound needs a width this does not guarantee")
 
 # The house vocabulary, in the same precedence order `profiles/criteria.py`
 # declares. Stated here rather than imported across components -- `calibration`
@@ -409,7 +455,8 @@ def adjacent_overlaps(intervals):
     return out
 
 
-def rung_separation(intervals, estimator=None, during_samples=None):
+def rung_separation(intervals, estimator=None, during_samples=None,
+                    runtime=None):
     """Whether this ladder's rungs are separated in delivered effect.
 
     `intervals` are per-rung delivered-effect intervals on the magnitude
@@ -478,15 +525,18 @@ def rung_separation(intervals, estimator=None, during_samples=None):
     # Ordered after the name and before the arithmetic, for the same reason:
     # the name says the ESTIMATOR was validated, this says it was validated
     # AT THIS LENGTH, and only the pair of them licenses reading an interval.
-    if during_samples not in VALIDATED_SEGMENT_LENGTHS:
+    admissible = validated_segment_lengths(runtime)
+    if during_samples not in admissible:
         raise Refusal(
             "an_interval_is_from_an_unvalidated_segment_length",
-            "%r is not one of the during-segment lengths %r at which %s was "
-            "measured to cover at least nominally in every fold of every "
-            "runtime. Coverage was validated per length, so a verdict at an "
-            "unmeasured length rests on an interval nothing has checked -- "
-            "which is what the twelve historical intervals were"
-            % (during_samples, list(VALIDATED_SEGMENT_LENGTHS), estimator))
+            "%r is not one of the during-segment lengths %r at which %s met "
+            "all four criteria for runtime %r -- calibrated coverage at "
+            "every magnitude, a bounded false-separation rate, detection "
+            "power at one rung gap, and a width below the rung gap. "
+            "Validation is per runtime AND per length, so a verdict "
+            "elsewhere rests on an interval nothing has checked, which is "
+            "what the twelve historical intervals were"
+            % (during_samples, list(admissible), estimator, runtime))
     pairs = adjacent_overlaps(intervals)
     bad = [p for p in pairs if not p["separates"]]
     if bad:
@@ -508,14 +558,16 @@ def rung_separation(intervals, estimator=None, during_samples=None):
     }
 
 
-def separation_state(intervals, estimator=None, during_samples=None):
+def separation_state(intervals, estimator=None, during_samples=None,
+                     runtime=None):
     """`rung_separation` with its refusals mapped onto the precedence order.
 
     One decision, two surfaces -- the refusal path is `rung_separation`'s, so
     there is no second implementation of the overlap test to drift.
     """
     try:
-        return rung_separation(intervals, estimator, during_samples)
+        return rung_separation(intervals, estimator, during_samples,
+                               runtime)
     except Refusal as exc:
         state = REFUSAL_STATES.get(exc.key)
         if state is None:
@@ -692,8 +744,11 @@ def separation_rule():
         "refusal_states": dict(REFUSAL_STATES),
         "validated_interval_estimators": list(VALIDATED_INTERVAL_ESTIMATORS),
         "validated_segment_lengths": list(VALIDATED_SEGMENT_LENGTHS),
-        "separation_uses_a_conservative_interval":
-            SEPARATION_USES_A_CONSERVATIVE_INTERVAL,
+        "separation_rests_on_four_measured_criteria":
+            SEPARATION_RESTS_ON_FOUR_MEASURED_CRITERIA,
+        "validated_segment_lengths_by_runtime":
+            {k: list(v) for k, v in
+             sorted(VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items())},
         "the_registry_is_derived":
             "both lists above are read from `estimator.json`, the artifact "
             "that measured the coverage, and are not typed here. A name "
@@ -981,8 +1036,13 @@ def render(reg):
          or "**none**",
          ", ".join(str(n) for n in sep["validated_segment_lengths"])
          or "**none**"))
-    w("*What that estimator does not license:* %s.\n"
-      % records.sentence(sep["separation_uses_a_conservative_interval"]))
+    w("*What a validated length means:* %s.\n"
+      % records.sentence(sep["separation_rests_on_four_measured_criteria"]))
+    w("*Validated per runtime:* %s.\n"
+      % "; ".join("`%s` at %s" % (rt, ", ".join(str(n) for n in ns) or "**no "
+                                  "length**")
+                  for rt, ns in sorted(
+                      sep["validated_segment_lengths_by_runtime"].items())))
     w("*What resolved the estimator half:* %s.\n"
       % records.sentence(sep["what_resolved_the_estimator_half"]))
     w("*What resolves the remaining half:* %s.\n"

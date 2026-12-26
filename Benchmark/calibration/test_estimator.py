@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import estimator  # noqa: E402
 import records  # noqa: E402
+import regime  # noqa: E402
 import validation_plan  # noqa: E402
 import witness  # noqa: E402
 
@@ -517,6 +518,197 @@ class AMissingRecordIsRefused(unittest.TestCase):
             witness._control_ids = real
 
 
+class TheSeparationDecisionIsTheShippedOne(unittest.TestCase):
+    """`rungs` imports this module, so this module cannot import `rungs`.
+    The disjointness construction is therefore repeated rather than called,
+    and these cases are what hold the two copies together -- in the only
+    direction the import graph allows."""
+
+    PAIRS = (((1.0, 1.2), (2.9, 3.1)),      # clearly disjoint
+             ((1.0, 3.0), (2.0, 4.0)),      # overlapping
+             ((1.0, 3.0), (3.0, 5.0)),      # touching at an endpoint
+             ((1.0, 5.0), (2.0, 3.0)))      # one wholly inside the other
+
+    def test_the_construction_agrees_with_rungs_on_every_shape(self):
+        import rungs
+        for a, b in self.PAIRS:
+            mine = regime.separates(
+                {regime.REGIME_A: [a[0], a[1]],
+                 regime.REGIME_B: [b[0], b[1]]},
+                "delivered effect, MME units")["separates"]
+            theirs = rungs.adjacent_overlaps([a, b])[0]["separates"]
+            self.assertEqual(mine, theirs,
+                             "the two constructions disagree on %r vs %r"
+                             % (a, b))
+
+    def test_the_shapes_discriminate(self):
+        """A pin that answered the same way on every pair would hold nothing
+        together. At least one pair must separate and at least one must
+        not."""
+        verdicts = {regime.separates(
+            {regime.REGIME_A: [a[0], a[1]], regime.REGIME_B: [b[0], b[1]]},
+            "x")["separates"] for a, b in self.PAIRS}
+        self.assertEqual(verdicts, {True, False})
+
+    def test_a_containment_is_not_a_separation(self):
+        """The false positive `regime.separates` exists to prevent, asserted
+        here because this module now depends on it."""
+        self.assertFalse(regime.separates(
+            {regime.REGIME_A: [1.0, 5.0], regime.REGIME_B: [2.0, 3.0]},
+            "x")["separates"])
+
+
+class TheStrengtheningArithmeticIsGraded(unittest.TestCase):
+
+    def setUp(self):
+        self.a = ar1(0.5, 400, seed=81, scale=0.001)
+        self.b = ar1(0.5, 400, seed=82, scale=0.001)
+
+    def test_identical_effects_are_rarely_separated(self):
+        """The false-separation rate: two runs at the SAME setting must
+        mostly NOT be declared apart. On series with no injected difference
+        the rate must be low, or the decision rule invents rungs."""
+        got = estimator.separation_errors(
+            self.a, self.b, 60, 0.05, 0.05, 4, None, seed=5, pre_n=100,
+            trials=30, replicates=80)
+        self.assertLess(got["rate"], 0.5,
+                        "two identical effects were separated %.0f%% of the "
+                        "time" % (100 * got["rate"]))
+
+    def test_far_apart_effects_are_usually_separated(self):
+        """The discriminating half: a rule that never separates anything
+        would pass the case above and detect nothing."""
+        got = estimator.separation_errors(
+            self.a, self.b, 60, 0.05, 0.50, 4, None, seed=5, pre_n=100,
+            trials=30, replicates=80)
+        self.assertGreater(got["rate"], 0.5)
+
+    def test_the_rate_is_the_counted_fraction(self):
+        got = estimator.separation_errors(
+            self.a, self.b, 60, 0.05, 0.50, 4, None, seed=7, pre_n=100,
+            trials=20, replicates=60)
+        self.assertEqual(got["rate"], got["separated"] / got["trials"])
+
+    def test_the_second_arms_own_data_is_read(self):
+        """A rung comparison compares separate RUNS, so arm B's series must
+        actually enter the answer. Proved by scaling arm B's variability by
+        ten and requiring the interval widths to move: a function that built
+        both arms from `series_a` would return the same widths.
+
+        Asserted on WIDTH rather than on the separation count, because at
+        equal shifts both counts are legitimately zero and comparing them
+        proves nothing -- which is how the first version of this case passed
+        while asserting 0 == 0."""
+        wide_b = [x * 10.0 for x in self.b]
+        base = estimator.separation_errors(
+            self.a, self.b, 60, 0.05, 0.05, 4, None, seed=9, pre_n=100,
+            trials=20, replicates=60)
+        scaled = estimator.separation_errors(
+            self.a, wide_b, 60, 0.05, 0.05, 4, None, seed=9, pre_n=100,
+            trials=20, replicates=60)
+        self.assertGreater(scaled["median_width"], base["median_width"] * 2,
+                           "arm B's own variability did not reach the "
+                           "intervals, so its series is not being read")
+
+    def test_a_wider_second_arm_separates_less_often(self):
+        """The consequence, in the direction that matters: a noisier run is
+        HARDER to tell apart, never easier. A rule that got more confident as
+        the data got worse would be the one error a separation verdict must
+        not make."""
+        noisy = [x * 20.0 for x in self.b]
+        clean = estimator.separation_errors(
+            self.a, self.b, 60, 0.05, 0.50, 4, None, seed=11, pre_n=100,
+            trials=25, replicates=80)
+        loud = estimator.separation_errors(
+            self.a, noisy, 60, 0.05, 0.50, 4, None, seed=11, pre_n=100,
+            trials=25, replicates=80)
+        self.assertLessEqual(loud["rate"], clean["rate"])
+
+    def test_a_series_too_short_for_a_placement_is_refused(self):
+        with self.assertRaises(witness.Refusal) as c:
+            estimator.separation_errors([0.1] * 50, [0.1] * 50, 60, 0.0, 0.0,
+                                        4, None, seed=1, pre_n=100, trials=2,
+                                        replicates=2)
+        self.assertEqual(c.exception.key,
+                         "the_series_is_too_short_for_one_placement")
+
+    def test_the_magnitude_grid_includes_zero_and_the_rung_targets(self):
+        """Coverage at one magnitude is coverage at one magnitude. Zero is
+        the null the separation decision is protected by."""
+        self.assertIn(0.0, estimator.MAGNITUDE_GRID)
+        for target in (1.0, 3.0, 9.0):
+            self.assertIn(target, estimator.MAGNITUDE_GRID)
+
+    def test_the_rung_gap_is_derived_from_the_grid(self):
+        self.assertEqual(estimator.RUNG_GAP_IN_MME, 2.0)
+
+    def test_the_block_multipliers_bracket_the_shipped_rule(self):
+        """A sensitivity probe must go both ways: one that only halved the
+        block could not see a rule that is too short."""
+        self.assertIn(1.0, estimator.BLOCK_MULTIPLIERS)
+        self.assertTrue(any(m < 1.0 for m in estimator.BLOCK_MULTIPLIERS))
+        self.assertTrue(any(m > 1.0 for m in estimator.BLOCK_MULTIPLIERS))
+
+    def test_the_strengthening_pass_declares_its_lower_precision(self):
+        """Fewer trials means wider bounds, and a reader comparing a figure
+        here with one from the first campaign must be told."""
+        self.assertLess(estimator.STRENGTHEN_TRIALS, estimator.COVERAGE_TRIALS)
+
+
+class TheRunFloorsAreEnforcedNotNoted(unittest.TestCase):
+    """The defect that sank the superseded campaign was a recorded limitation
+    nothing refused on. These cases prove the two floors now bite."""
+
+    def test_too_few_runs_cannot_carry_a_coverage_claim(self):
+        series = [ar1(0.5, 400, seed=90 + i, scale=0.001) for i in range(5)]
+        with self.assertRaises(estimator.Refusal) as c:
+            estimator.coverage_across_runs(series, 60, 0.05, 4, seed=1,
+                                           pre_n=100, replicates=20)
+        self.assertEqual(c.exception.key,
+                         "a_run_set_is_too_small_to_validate_against")
+
+    def test_runs_too_short_for_the_segment_count_against_the_floor(self):
+        """A run that cannot hold the placement is not a run for this
+        purpose, so the floor is counted over USABLE runs."""
+        series = ([ar1(0.5, 400, seed=95 + i, scale=0.001) for i in range(3)]
+                  + [[0.1] * 50 for _ in range(40)])
+        with self.assertRaises(estimator.Refusal) as c:
+            estimator.coverage_across_runs(series, 60, 0.05, 4, seed=1,
+                                           pre_n=100, replicates=20)
+        self.assertEqual(c.exception.key,
+                         "a_run_set_is_too_small_to_validate_against")
+
+    def test_enough_runs_is_admitted(self):
+        """The discriminating half: a floor that refused everything would
+        pass both cases above."""
+        series = [ar1(0.5, 400, seed=100 + i, scale=0.001)
+                  for i in range(estimator.MIN_RUNS_TO_VALIDATE)]
+        got = estimator.coverage_across_runs(series, 60, 0.05, 4, seed=2,
+                                            pre_n=100, replicates=20)
+        self.assertEqual(got["trials"], estimator.MIN_RUNS_TO_VALIDATE)
+
+    def test_too_few_pairs_cannot_carry_a_rate(self):
+        few = [ar1(0.5, 400, seed=110 + i, scale=0.001) for i in range(4)]
+        with self.assertRaises(estimator.Refusal) as c:
+            estimator.separation_across_runs(few, few, 60, 0.0, 0.0, 4, None,
+                                             seed=1, pre_n=100, replicates=20)
+        self.assertEqual(c.exception.key,
+                         "a_fraction_has_fewer_placements_than_trials")
+
+    def test_the_pair_floor_is_lower_than_the_coverage_floor(self):
+        """The asymmetry, asserted rather than assumed: a rate bounded from
+        ABOVE needs fewer trials than a level confirmed from below."""
+        self.assertLess(estimator.MIN_PAIRS_TO_BOUND_A_RATE,
+                        estimator.MIN_RUNS_TO_VALIDATE)
+
+    def test_a_coverage_floor_below_its_own_arithmetic_would_be_useless(self):
+        """Why the coverage floor is where it is, checked against the exact
+        bound rather than taken on trust: at ten runs a perfect result still
+        cannot reach the nominal level."""
+        self.assertLess(estimator.clopper_pearson(10, 10)["lower"],
+                        estimator.CONFIDENCE)
+
+
 class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
 
     @classmethod
@@ -525,127 +717,190 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
             raise unittest.SkipTest("estimator.json not committed yet")
         cls.reg = estimator.committed()
 
-    def test_every_runtime_has_a_committed_coverage_record(self):
+    def test_every_runtime_has_a_complete_validation_record(self):
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
+            rec = estimator.validated_record(rt)
             self.assertEqual(rec["runtime"], rt)
-            self.assertGreaterEqual(len(rec["controls"]), 2)
+            self.assertFalse(rec.get("incomplete"))
+            self.assertGreaterEqual(rec["run_count"],
+                                    estimator.MIN_RUNS_TO_VALIDATE)
 
-    def test_every_fold_derives_its_block_from_the_other_control(self):
-        """Leave-one-control-out, read out of the committed records rather
-        than trusted: a fold whose block length came from the series it was
-        graded on would be tuned to its own test."""
+    def test_a_partial_record_is_refused_not_read(self):
+        """A phase that did not run is not a phase that found nothing."""
+        path = estimator._validated_path("go")
+        with open(path) as fh:
+            original = fh.read()
+        try:
+            rec = json.loads(original)
+            rec["incomplete"] = True
+            with open(path, "w") as fh:
+                fh.write(json.dumps(rec))
+            with self.assertRaises(estimator.Refusal) as c:
+                estimator.validated_record("go")
+            self.assertEqual(c.exception.key,
+                             "a_coverage_record_is_missing_for_a_runtime")
+        finally:
+            with open(path, "w") as fh:
+                fh.write(original)
+
+    def test_every_fold_derives_from_runs_it_is_not_graded_on(self):
+        """The circularity this design exists to prevent, read out of the
+        committed records rather than trusted."""
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
+            rec = estimator.validated_record(rt)
             for fold in rec["folds"]:
-                self.assertNotIn(fold["coverage_measured_on"],
-                                 fold["block_length_from"])
-                for p in fold["points"]:
-                    src = p.get("drift_sample_from")
-                    if src is not None:
-                        self.assertNotEqual(src,
-                                            fold["coverage_measured_on"])
+                self.assertTrue(fold["derive_from"])
+                self.assertTrue(fold["graded_on"])
+                self.assertEqual(
+                    set(fold["derive_from"]) & set(fold["graded_on"]), set())
 
-    def test_the_historical_during_length_is_on_the_ladder(self):
-        """The record must carry the degeneracy as a measurement, not as
-        prose, so the historical size has to be measured at."""
+    def test_the_two_folds_share_no_derivation_run(self):
+        for rt in estimator.RUNTIMES:
+            folds = estimator.validated_record(rt)["folds"]
+            self.assertEqual(
+                set(folds[0]["derive_from"]) & set(folds[1]["derive_from"]),
+                set())
+
+    def test_the_trials_are_runs_not_windows(self):
+        """The defect that sank the superseded campaign: a trial must be a
+        run, so the binomial bound describes a sample size that exists."""
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            graded = {len(f["graded_on"]) for f in rec["folds"]}
+            for p in rec["coverage"]:
+                if p.get("refused"):
+                    continue
+                self.assertIn(p["trials"], graded)
+
+    def test_the_historical_during_length_is_on_the_ladder_and_refuses(self):
+        """The record must carry the degeneracy as a measurement. It is
+        measured at, and it refuses, in every fold of every runtime."""
         self.assertIn(witness.DURING_SAMPLES, estimator.DURING_LADDER)
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
-            for fold in rec["folds"]:
-                lengths = [p["during_n"] for p in fold["points"]]
-                self.assertIn(witness.DURING_SAMPLES, lengths)
+            rows = [p for p in estimator.validated_record(rt)["coverage"]
+                    if p["during_n"] == witness.DURING_SAMPLES]
+            self.assertTrue(rows)
+            for p in rows:
+                self.assertIsNotNone(p["refused"])
 
-    def test_the_validated_lengths_follow_the_drift_aware_arm(self):
-        """Recomputed from the committed points by an independent walk, not
-        compared to the artifact's own summary of itself."""
+    def test_zero_effect_is_among_the_magnitudes_measured(self):
+        """The null the separation decision is protected by: an interval that
+        does not cover zero when nothing was injected invents effects."""
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
-            per_fold = []
-            for fold in rec["folds"]:
-                ok = set()
-                for p in fold["points"]:
-                    if p.get("refused") is not None:
-                        continue
-                    aware = p.get("drift_aware")
-                    # `at_least_nominal`, the CONSERVATIVE criterion, which
-                    # is the declared rule. Spelled out here rather than
-                    # taken from the tool, so a silent switch to the other
-                    # criterion fails this case.
-                    if aware and aware.get("at_least_nominal"):
-                        ok.add(p["during_n"])
-                per_fold.append(ok)
-            want = sorted(set.intersection(*per_fold)) if per_fold else []
+            mags = {p["magnitude_in_mme"]
+                    for p in estimator.validated_record(rt)["coverage"]}
+            self.assertIn(0.0, mags)
+
+    def test_the_validated_lengths_recompute_from_the_records(self):
+        """An independent walk over the committed criteria, not a comparison
+        with the artifact's own summary of itself."""
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            want = []
+            for n in estimator.DURING_LADDER:
+                cov = [p for p in rec["coverage"]
+                       if p["during_n"] == n and p.get("refused") is None]
+                dec = [p for p in rec["separation_decisions"]
+                       if p["during_n"] == n and p.get("refused") is None]
+                if not cov or not dec:
+                    continue
+                fs = [p for p in dec
+                      if p["question"].startswith("false separation")]
+                pw = [p for p in dec
+                      if p["question"] == "detection power, 1 vs 3 MME"]
+                ok = (all(p["covers_nominal"] for p in cov)
+                      and bool(fs)
+                      and all(p["rate_upper"]
+                              <= estimator.FALSE_SEPARATION_CEILING
+                              for p in fs)
+                      and bool(pw)
+                      and all(p["rate_lower"]
+                              >= estimator.DETECTION_POWER_FLOOR for p in pw)
+                      and max(p["median_width_in_mme"] for p in cov)
+                      < rec["rung_gap_in_mme"])
+                if ok:
+                    want.append(n)
             self.assertEqual(
                 self.reg["per_runtime"][rt]["validated_during_lengths"], want)
 
-    def test_the_two_criteria_disagree_on_this_data(self):
-        """Which criterion is load-bearing, proved rather than assumed: the
-        calibrated one admits nothing on the committed records, so a tool
-        using it would publish an empty validity domain. If the two ever
-        agreed, the distinction the artifact rests on would be untestable
-        here and this case says so."""
-        calibrated_any = False
-        conservative_any = False
+    def test_width_alone_can_fail_a_length_that_covers(self):
+        """The criterion coverage cannot see, proved to bite on real data:
+        at least one length must have calibrated coverage AND fail on
+        width, or the four-criteria model is untested."""
+        found = False
         for rt in estimator.RUNTIMES:
-            for fold in estimator.committed_coverage(rt)["folds"]:
-                for p in fold["points"]:
-                    a = p.get("drift_aware") or {}
-                    calibrated_any |= bool(a.get("covers_nominal"))
-                    conservative_any |= bool(a.get("at_least_nominal"))
-        self.assertFalse(
-            calibrated_any,
-            "a point is now calibrated, so the artifact's claim that no "
-            "length is calibrated is stale and must be regenerated")
-        self.assertTrue(conservative_any)
+            for c in self.reg["per_runtime"][rt]["per_length"]:
+                if not c.get("decidable"):
+                    continue
+                if (c["coverage_calibrated_at_every_magnitude"]
+                        and not c["width_below_the_rung_gap"]):
+                    found = True
+        self.assertTrue(
+            found,
+            "no length covers while failing on width, so the width criterion "
+            "is not exercised by the committed evidence")
 
-    def test_no_length_is_published_as_calibrated(self):
-        """The over-claim this whole distinction exists to prevent."""
-        self.assertIn("CONSERVATIVE",
-                      self.reg["coverage_check"]["two_criteria_reported"])
-        self.assertIn(
-            "not a 95% width",
-            self.reg["coverage_check"]["what_conservative_does_not_license"])
-
-    def test_a_length_validated_in_one_fold_only_is_not_validated(self):
-        """The rule that makes two controls honest, proved on a constructed
-        record rather than asserted: one fold covering and the other not must
-        yield nothing."""
-        rec = {"folds": [
-            {"points": [{"during_n": 60, "refused": None,
-                         "drift_aware": {"covers_nominal": True}}]},
-            {"points": [{"during_n": 60, "refused": None,
-                         "drift_aware": {"covers_nominal": False}}]},
-        ]}
-        self.assertEqual(estimator._validated_at(rec), [])
+    def test_the_runtimes_do_not_agree(self):
+        """The whole reason the artifact reports per runtime."""
+        by_rt = self.reg["validated_by_runtime"]
+        self.assertTrue(any(by_rt.values()))
+        self.assertFalse(all(by_rt.values()))
+        self.assertEqual(self.reg["validated_for_both_runtimes"], [])
 
     def test_mmes_provisionality_travels_into_every_record(self):
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
+            rec = estimator.validated_record(rt)
             self.assertTrue(rec["mme_is_provisional"])
             self.assertEqual(rec["mme_provisional_reason"],
                              witness.PROVISIONAL_REASON)
 
-    def test_the_shift_is_one_mme_recomputed_from_witness(self):
+    def test_the_mme_is_the_one_witness_measures(self):
         for rt in estimator.RUNTIMES:
-            rec = estimator.committed_coverage(rt)
             self.assertAlmostEqual(
-                rec["shift_ms"],
-                estimator.COVERAGE_SHIFT_IN_MME * witness.mme(rt)["MME"],
-                places=12)
+                estimator.validated_record(rt)["MME_ms"],
+                witness.mme(rt)["MME"], places=12)
 
     def test_the_o1_verdict_follows_the_measurements(self):
         st = self.reg["o1_status"]
-        both = self.reg["validated_for_both_runtimes"]
-        self.assertEqual(st["status"],
-                         "RESOLVED, with a stated validity domain" if both
-                         else "NOT RESOLVED")
+        by_rt = self.reg["validated_by_runtime"]
+        for rt, ns in by_rt.items():
+            self.assertEqual(bool(ns), rt.upper() in st["status"].split(
+                " AND NOT FOR ")[0])
 
     def test_nothing_historical_is_restored(self):
         st = self.reg["o1_status"]
         self.assertIn("withdrawn", st["what_this_does_not_restore"])
         self.assertIn(str(witness.DURING_SAMPLES),
                       st["what_this_does_not_restore"])
+
+    def test_the_superseded_campaign_is_reported_not_quoted(self):
+        """Its records were removed, and the artifact says what was wrong
+        with them. A reader must not be able to find a figure from it."""
+        sup = self.reg["superseded_campaign"]
+        self.assertIn("ONE distinct placement",
+                      sup["why_no_figure_from_it_may_be_quoted"])
+        self.assertIn("CONSERVATIVE", sup["what_it_wrongly_concluded"])
+        for stale in ("go.json", "python.json", "go-strengthened.json",
+                      "python-strengthened.json"):
+            self.assertFalse(
+                os.path.exists(os.path.join(estimator.COVERAGE, stale)),
+                "%s is still committed; a committed figure gets quoted"
+                % stale)
+
+    def test_a13_is_reported_and_not_amended(self):
+        a13 = self.reg["a13_effective_sample_size"]
+        self.assertIn(str(estimator.N_EFF_REQUIRED), a13["requirement"])
+        self.assertIn("amend", a13["what_this_does_not_do"])
+        for rt, r in a13["per_runtime"].items():
+            self.assertFalse(r["requirement_met_anywhere_on_the_ladder"])
+            self.assertGreater(r["during_samples_needed_at_the_median"],
+                               estimator.DURING_LADDER[-1])
+
+    def test_the_design_levels_are_not_called_registered_thresholds(self):
+        cr = self.reg["criteria"]
+        self.assertIn(
+            "NOT registered",
+            cr["these_are_measurement_design_levels_not_registered_thresholds"])
 
     def test_the_content_hash_recomputes(self):
         self.assertEqual(records.content_hash(self.reg),
@@ -654,6 +909,21 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
     def test_the_document_is_what_the_tool_renders(self):
         with open(estimator.DOCUMENT) as fh:
             self.assertEqual(fh.read(), estimator.render(self.reg))
+
+    def test_every_runtimes_verdict_appears_in_the_document(self):
+        """Computing a verdict is not publishing it -- including the negative
+        one."""
+        with open(estimator.DOCUMENT) as fh:
+            doc = fh.read()
+        for rt in estimator.RUNTIMES:
+            self.assertIn("`%s`" % rt, doc)
+        self.assertIn("**none**", doc)
+
+    def test_every_refusal_key_is_in_the_rendered_document(self):
+        with open(estimator.DOCUMENT) as fh:
+            doc = fh.read()
+        for k in estimator.REFUSAL_KEYS:
+            self.assertIn("`%s`" % k, doc)
 
     def test_the_bare_gate_refuses_a_stale_document(self):
         with open(estimator.DOCUMENT) as fh:
@@ -671,29 +941,11 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
                 fh.write(original)
 
     def test_the_bare_gate_passes_unfalsified(self):
-        """The discriminating half: a gate that always failed would pass the
-        case above."""
         proc = subprocess.run(
             [sys.executable, os.path.join(HERE, "estimator.py")],
             capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("ok  estimator", proc.stdout)
-
-    def test_every_published_figure_appears_in_the_document(self):
-        """Computing a figure is not publishing it: each runtime's tau and
-        the validated lengths must be readable in the rendered document."""
-        with open(estimator.DOCUMENT) as fh:
-            doc = fh.read()
-        for rt in estimator.RUNTIMES:
-            block = self.reg["per_runtime"][rt]
-            for rid, d in block["decorrelation"].items():
-                self.assertIn(rid, doc)
-                self.assertIn("%.2f" % d["tau"], doc)
-
-    def test_the_document_states_the_understatement_direction(self):
-        with open(estimator.DOCUMENT) as fh:
-            doc = fh.read()
-        self.assertIn("UPPER bound", doc)
 
 
 if __name__ == "__main__":

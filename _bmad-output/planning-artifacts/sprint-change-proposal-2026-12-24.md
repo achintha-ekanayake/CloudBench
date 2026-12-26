@@ -1063,10 +1063,21 @@ each sufficient to withhold it; see the 10.4b protocol §7.1.
    **a coverage check** — a simulation on control data with a known injected
    shift, confirming the nominal 95% interval covers at ~95%. An interval whose
    coverage is unverified is not evidence.
-   **RESOLVED 2026-12-26** by `Benchmark/calibration/estimator.py` and its
-   committed campaign under `calibration/interval-coverage/`. The original
-   text above is preserved as written; what follows is the outcome, not an
-   edit to the requirement.
+   **RESOLVED 2026-12-27 for `go` and NOT for `python`**, by
+   `Benchmark/calibration/estimator.py` and its committed campaign under
+   `calibration/interval-coverage/`. The original text above is preserved as
+   written; what follows is the outcome, not an edit to the requirement.
+
+   **A first attempt at this answer, recorded 2026-12-26, was superseded and
+   its records deleted.** It walked overlapping windows of the two
+   instability controls and called each window a trial. At a 140-sample
+   during segment a 240-sample run admits exactly ONE distinct placement, so
+   200 "trials" were one comparison repeated and the exact binomial bound
+   printed beside it described a sample size that did not exist. The tool
+   recorded `placements_wrapped: true` and nothing refused on it. It
+   concluded the estimator was *conservative* at during lengths 60, 100 and
+   140 for *both* runtimes; none of that survived independent replication,
+   and no figure from it may be quoted.
 
    The estimator this item anticipated — a plain moving-block bootstrap — was
    **rejected on measurement**: it under-covered at every during-segment
@@ -1076,23 +1087,44 @@ each sufficient to withhold it; see the 10.4b protocol §7.1.
    **flat in segment length**, so no affordable segment fixes it.
 
    What is validated instead is a **drift-aware** variant convolving the
-   measured between-window term, leave-one-control-out so no fold's block
-   length or drift sample comes from the series it is graded on. Its coverage
-   is **conservative, not calibrated**: at least nominal at during-segment
-   lengths **60, 100 and 140** for both runtimes, calibrated at none. That is
-   sufficient for a rung **disjointness** verdict and is enforced per segment
-   length by `rungs.rung_separation`, whose `during_samples` argument has no
-   default. `ADMITTED` is now reachable; separation stays `UNDECIDABLE`
-   because no sweep has produced intervals, not because no estimator exists.
+   measured between-window term, graded over **29 independent clean runs per
+   runtime** with one non-overlapping placement each, so a trial is a run.
+   The derivation set and the graded set share no run.
 
-   Two consequences for the items below. **O1.2 is not unblocked** — an
-   equivalence bound needs a calibrated width, and a conservative interval is
-   not one. **O2 item 1 is now quantified**: `n_eff` peaks at **19.80** over a
-   whole 240-sample control series and is 1.0–1.3 at the historical 15-sample
-   during segment, so A13's `n_eff ≥ 20` is unreachable at every segment
-   length the registered 4-minute run admits — for *both* runtimes, not only
-   python as the text below supposes. Reaching 20 needs a during segment of
-   roughly 235–300 samples.
+   **A validated length means four measured criteria, not one**: calibrated
+   coverage at every magnitude including zero; a false-separation rate whose
+   exact *upper* bound is within a declared ceiling; detection power at one
+   rung gap above its *lower*-bound floor; and an interval **narrower than
+   the rung gap**. The fourth is the one coverage cannot see, and it is the
+   one that fails.
+
+   | runtime | validated during lengths | binding failure |
+   |---|---|---|
+   | `go` | 60, 100, 140 | none |
+   | `python` | **none** | width 2.45–5.83 MME against a 2 MME rung gap |
+
+   For `python` the procedure cannot tell adjacent rungs apart at any length,
+   and **longer segments make it worse**: width grows 1.5 → 6.9 MME and power
+   at one rung gap falls 0.79 → 0.00 between a 60- and a 140-sample during
+   segment, because a long pre-against-during contrast spans more of the
+   run's own slow drift. That is a question about the **ladder's rung
+   spacing**, not about the estimator.
+
+   `rungs.rung_separation` now requires both `during_samples` **and**
+   `runtime`, each with no default, and derives its registry per runtime from
+   `estimator.json`. `ADMITTED` is reachable for `go`; separation stays
+   `UNDECIDABLE` because no sweep has produced intervals.
+
+   Three consequences for the items below. **O1.2 is not unblocked** — an
+   equivalence bound needs a width at a stated precision, and for `python`
+   the width exceeds the ladder's own rung gap. **Coverage is contained, not
+   confirmed**: with 19 graded runs the exact lower bound on a perfect 1.0 is
+   0.824, so no result this corpus can produce confirms ≥95% one-sidedly;
+   about 72 perfect trials would. **O2 item 1 is answered against extending
+   the duration**: at the median measured τ, A13's `n_eff ≥ 20` needs ~175–178
+   during samples against the 140 a 4-minute run admits — and reaching for it
+   would lengthen exactly the contrast that destroys `python`'s detection
+   power. Satisfying A13 would damage the inference A13 exists to protect.
 
 2. An explicit **equivalence procedure** (two one-sided tests, or an interval
    wholly inside ±MME under a validated estimator) before "no meaningful effect"
