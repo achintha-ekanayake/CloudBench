@@ -203,6 +203,7 @@ check-calibration: ## Test the calibration tools (which runs are measurements)
 	python3 test_regime.py && \
 	python3 test_campaign_ledger.py && \
 	python3 test_coverage.py && \
+	python3 test_witness.py && \
 	python3 records.py && \
 	python3 validation_plan.py && \
 	for f in thresholds/*.yaml; do python3 records.py --verify-baseline "$$f" >/dev/null || exit 1; done
