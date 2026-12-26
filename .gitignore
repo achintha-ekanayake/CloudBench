@@ -29,6 +29,23 @@ Benchmark/calibration/catalog-java/target/
 # must not carry them. Same convention as ~/github_projects/lit-review.
 paper/references/
 
+# Bulk literature retrieval (paper/lit/). The method carried over from
+# ~/github_projects/lit-review/Logs_csv/multifetch, which fetched 1,395 PDFs
+# there. Excluded whole, for three separate reasons, any one of which is
+# sufficient:
+#   - pdfs/ is third-party copyright, exactly as paper/references/ above is;
+#   - cookies/ holds Netscape cookie jars exported from a logged-in browser.
+#     Those are live institutional session credentials. A committed jar hands
+#     the reader the author's publisher access and names the institution;
+#   - manifests/, logs/ and seeds/ record which queries were run, from which
+#     machine, and what each attempt returned.
+# The scripts go with them rather than being kept separately: they are a
+# retrieval tool, not evidence about the benchmark, and splitting them from
+# the cookie jars they are useless without only invites a future
+# `git add paper/lit/`. paper/lit/README.md is the method, and it is
+# reconstructable from the lit-review copy it names.
+paper/lit/
+
 # The E1 conformance harness builds the control-plane CLI here to exercise
 # the Lifecycle interface (which is a CLI, not an HTTP route). Build output,
 # not evidence.
