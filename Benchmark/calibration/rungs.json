@@ -103,7 +103,7 @@
   ],
   "regenerate_when": "MME moves. The rung targets are multiples of a MEASURED MME, so a change to the clean or instability corpus moves this artifact's content hash and `check-calibration` fails until it is regenerated. That coupling is deliberate: a rung target that outlived the MME it was derived from is a target in no units",
   "registration": {
-    "content_sha256": "463c02ec9528a0ffd335aaa0d2cc75d9e3237c73d96083f9a3e01ef6201ccde6",
+    "content_sha256": "29864539918cd60d3e7752d34b9b555d71255f0f4ef02e8187811c3cbc32aa06",
     "fixed_before": "any calibration sweep -- which is the whole of what was fixed in advance here, and it is less than `records.json`'s default sentence claims. The assignment rule, the retry limit, the overlap refusal and the state precedence all predate every sweep run, because no sweep run exists. The TARGETS do not: they are multiples of an MME measured by Story 10.4c from runs already taken, and they move when it moves (see `regenerate_when`). The nominal multiples 1x/3x/9x predate the measurement; the millisecond figures they resolve to do not",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the magnitude axis and the rungs measured on it register together. A rung target means nothing without the axis its multiple is taken on, and the axis means nothing without the ladder it grades, so no consumer can pair one version of the axis with another version of the ladder. The separation rule joins them because it is the only thing that says whether the ladder those targets describe is gradeable at all"
@@ -227,7 +227,7 @@
     },
     "rule": "adjacent rungs' delivered-effect intervals must be disjoint. If any adjacent pair overlaps the ladder is REFUSED AS UNGRADED and re-calibrated before any detection run",
     "runs_are_not_re_binned": "if delivered effects still overlap during validation the ladder is reported as RUNGS NOT SEPARATED, the floor is NOT ESTABLISHED BY RUNG, and the response curve is published on measured effect as an EXPLORATORY result. The runs are not re-binned",
-    "separation_uses_a_conservative_interval": "the validated estimator's coverage is CONSERVATIVE (at least nominal at every validated length) and CALIBRATED at none of them. A disjointness verdict is sound on a conservative interval, because a too-wide interval can only fail to show two rungs apart. No statement of the form `the delivered effect is X plus or minus Y at 95%` follows from it, and O1.2's equivalence procedure still has no estimator",
+    "separation_rests_on_four_measured_criteria": "a validated length is one where coverage is CALIBRATED at every magnitude including zero, the false-separation rate's exact upper bound is within the declared ceiling, detection power at one rung gap clears its floor, and the interval is NARROWER THAN THE RUNG GAP. The fourth is the one coverage cannot see and the one that fails first: for `python` the interval is wider than the gap between adjacent rungs at every length on the ladder, so coverage is beside the point. O1.2's equivalence procedure is still unserved, because placing an effect wholly inside a bound needs a width this does not guarantee",
     "state_precedence": [
       "INVALID",
       "REFUSED",
@@ -247,12 +247,16 @@
     "validated_interval_estimators": [
       "drift-aware moving-block bootstrap"
     ],
-    "validated_segment_lengths": [
-      60,
-      100,
-      140
-    ],
-    "what_resolved_the_estimator_half": "O1.1, by measurement. `estimator.py` derives the block length from the measured decorrelation of each runtime's own controls and checks coverage against a known injected shift of one MME, leave-one-control-out so no fold's block length or drift sample comes from the series it is graded on. The plain within-placement bootstrap under-covered at every length (0.000 to 0.780 against a nominal 0.95); the drift-aware variant covers at least nominally at during-segment lengths [60, 100, 140] for both runtimes, and is calibrated at none of them",
+    "validated_segment_lengths": [],
+    "validated_segment_lengths_by_runtime": {
+      "go": [
+        60,
+        100,
+        140
+      ],
+      "python": []
+    },
+    "what_resolved_the_estimator_half": "O1.1, by measurement. `estimator.py` derives the block length from the measured decorrelation of each runtime's own controls and checks coverage against a known injected shift of one MME, leave-one-control-out so no fold's block length or drift sample comes from the series it is graded on. The plain within-placement bootstrap under-covered at every length (0.000 to 0.780 against a nominal 0.95); the drift-aware variant covers at least nominally at during-segment lengths [] for both runtimes, and is calibrated at none of them",
     "what_resolves_the_remaining_half": "a calibration sweep. Until one runs there are no delivered-effect intervals, and AC-4 stays UNMET"
   },
   "story": "Story 10.4d -- calibration sweep and rung separation evidence (I4, P1), spec-calibration-records",
