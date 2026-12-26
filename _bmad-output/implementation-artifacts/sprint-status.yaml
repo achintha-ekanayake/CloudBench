@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-16-2026 09:34
-last_updated: 12-26-2026 18:20
+last_updated: 12-26-2026 18:50
 project: CloudBench
 project_key: NOKEY
 tracking_system: file-system
@@ -206,13 +206,20 @@ development_status:
   10-6-end-to-end-load-path-verification: drafted
   # Protocol drafted 2026-12-26; dependency (10.1) is done. HOST ISOLATION HAS
   # LAPSED AGAIN -- the claim above it ("the host is isolated again") was true
-  # when written and was false by the end of the same day. Measured
-  # 2026-12-26T18:00Z: `drake-teastore-control-plane` was restarted at 08:18:02Z
-  # and is still up, and `cloudbench-control-plane` was SIGKILLed at 08:40:06Z
-  # (exit 137, `OOMKilled: false`, no kernel OOM, no memory limit, 0 restarts
-  # under an on-failure policy -- the signature of an explicit `docker stop`
-  # whose grace period elapsed, not a crash and not resource pressure; 14Gi was
-  # available). The active kube context is `kind-drake-teastore`. NO
+  # when written and was false by the end of the same day. Verified
+  # 2026-12-26T13:16:41Z, every instant below read from docker's own UTC
+  # fields (the host runs at UTC+0530, and an earlier draft of this note
+  # mislabelled a local wall-clock time as `Z`; these are the UTC instants):
+  #   2026-12-25T07:38:50Z  cloudbench-control-plane started
+  #   2026-12-25T19:40:02Z  drake-teastore-control-plane stopped
+  #   2026-12-26T08:18:02Z  drake-teastore-control-plane started again
+  #   2026-12-26T08:40:06Z  cloudbench-control-plane SIGKILLed, exit 137
+  # The two clusters ALTERNATE rather than overlap, which is what makes the
+  # 22 minutes between the last two lines read as a deliberate swap: exit 137
+  # with `OOMKilled: false`, no kernel OOM kill, no memory limit and 0
+  # restarts under an `on-failure` policy is the signature of a `docker stop`
+  # whose grace period elapsed, not a crash and not resource pressure (14Gi
+  # was available). The active kube context is `kind-drake-teastore`. NO
   # AUTHORITATIVE MEASUREMENT MAY BE TAKEN UNTIL THE CLOUDBENCH CLUSTER IS BACK
   # AND SOLE TENANT, and no CloudBench workload may be run against the TeaStore
   # cluster. ALSO BLOCKED ON AN EXPERIMENTAL BUDGET: the sweep's rate count, per-rate duration and

@@ -74,13 +74,25 @@ happened:
    start. This paragraph previously read that the Phase 2a co-tenant "has
    stopped (verified 2026-12-26: the cluster carries the `cloudbench`
    namespace and nothing else)". **That verification did not hold out the
-   day, which is itself the argument for per-rate evidence.** Re-measured
-   2026-12-26T18:00Z: `drake-teastore-control-plane` was restarted at
-   08:18:02Z and is still running, `cloudbench-control-plane` was SIGKILLed
-   at 08:40:06Z (exit 137 with `OOMKilled: false`, no kernel OOM, no memory
-   limit and no restart attempt under an `on-failure` policy — the signature
-   of a deliberate `docker stop` that outran its grace period, not a crash
-   and not resource pressure), and the active kube context is
+   day, which is itself the argument for per-rate evidence.** Verified
+   2026-12-26T13:16:41Z. Every instant here is read from docker's own UTC
+   fields; the host runs at **UTC+0530**, and an earlier draft of this
+   paragraph mislabelled a local wall-clock time as `Z`, which is exactly
+   the error a per-rate isolation record has to not make:
+
+   | instant (UTC) | event |
+   |---|---|
+   | 2026-12-25T07:38:50Z | `cloudbench-control-plane` started |
+   | 2026-12-25T19:40:02Z | `drake-teastore-control-plane` stopped |
+   | 2026-12-26T08:18:02Z | `drake-teastore-control-plane` started again |
+   | 2026-12-26T08:40:06Z | `cloudbench-control-plane` SIGKILLed, exit 137 |
+
+   The two clusters **alternate rather than overlap**, which is what makes
+   the 22 minutes between the last two rows read as a deliberate swap: exit
+   137 with `OOMKilled: false`, no kernel OOM kill, no memory limit and no
+   restart attempt under an `on-failure` policy is the signature of a
+   `docker stop` that outran its grace period — not a crash, and not
+   resource pressure (14 GiB was available). The active kube context is
    `kind-drake-teastore`. So the host is **not** isolated, the CloudBench
    cluster is **down**, and a reading taken now would measure a co-tenanted
    host — or, worse, the wrong cluster. A once-at-the-start isolation check
