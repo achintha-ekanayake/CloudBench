@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Judge one load-path sweep. Touches no cluster.
+
+Story 10.6's acceptance requires the Story 10.4b split: the driver records
+and judges nothing, this judges and reaches nothing. The split is what lets a
+sweep's outcome be recomputed after the fact, and what stops a verdict being
+reached by a process that could have steered the measurement toward it.
+
+Every rule it applies is imported from `loadpath.py` rather than restated.
+A second copy of a rule is a second thing to get wrong, and the declaration
+is the one the gate holds.
+
+    python3 analyse-loadpath.py --sweep runs/loadpath-<id>/
+
+Exit 0 when a ceiling is reported, 1 when the sweep cannot carry one.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+import loadpath
+import records
+
+
+def load_sweep(directory):
+    """Read a sweep's per-rate records.
+
+    Refuses a directory with no records rather than reporting a ceiling of
+    nothing: an empty sweep is UNPROVEN, which is this story's own rule for
+    absent evidence, and the most likely way to reach it is a driver that
+    failed before its first rate.
+    """
+    if not os.path.isdir(directory):
+        raise loadpath.Refusal(
+            "a_rate_carries_no_positive_evidence",
+            "%s is not a directory, so the sweep carries no evidence at all"
+            % directory)
+    rows = []
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json") or name == "sweep.json":
+            continue
+        with open(os.path.join(directory, name)) as handle:
+            rows.append(json.load(handle))
+    if not rows:
+        raise loadpath.Refusal(
+            "a_rate_carries_no_positive_evidence",
+            "%s holds no per-rate records. An empty sweep is UNPROVEN, not a "
+            "path that sustained everything" % directory)
+    return rows
+
+
+def judge_rate(row):
+    """One rate: admissible, and if so sustained or not.
+
+    Admissibility comes first and is not a quality score. A rate whose
+    evidence is incomplete is refused outright -- it does not become a
+    failing rate, because a failing rate is a MEASUREMENT and an unevidenced
+    one is not. Reporting the two the same way is how a ceiling gets set by a
+    broken run.
+    """
+    out = {"offered_requests_per_second": row.get("offered_requests_per_second"),
+           "served_requests_per_second": row.get("served_requests_per_second")}
+    try:
+        loadpath.check_rate_admissible(row)
+    except loadpath.Refusal as exc:
+        out.update({"admissible": False, "refused": exc.key,
+                    "refusal_detail": exc.detail, "sustained": None})
+        return out
+    out["admissible"] = True
+    out["refused"] = None
+    try:
+        out["sustained"] = loadpath.rate_is_sustained(
+            row["offered_requests_per_second"],
+            row["served_requests_per_second"])
+    except loadpath.Refusal as exc:
+        out.update({"admissible": False, "refused": exc.key,
+                    "refusal_detail": exc.detail, "sustained": None})
+    return out
+
+
+def analyse(directory):
+    rows = load_sweep(directory)
+    judged = [judge_rate(r) for r in rows]
+    admissible = [j for j in judged if j["admissible"]]
+    refused = [j for j in judged if not j["admissible"]]
+    result = {
+        "sweep": directory,
+        "rates_recorded": len(rows),
+        "rates_admissible": len(admissible),
+        "rates_refused": len(refused),
+        "per_rate": judged,
+        "refusals": sorted({j["refused"] for j in refused}),
+        "served_share_rule": loadpath.SERVED_SHARE_FOR_A_SUSTAINED_RATE,
+        "confidence_convention_note":
+            "this analyser reports a ceiling, not a confidence interval. The "
+            "sweep's repeats per rate are a declared quantity and the "
+            "budget for them is not set, so no rate here carries a bound",
+    }
+    if not admissible:
+        result["ceiling"] = None
+        result["state"] = "UNPROVEN"
+        result["why"] = (
+            "no rate carries admissible evidence, so there is nothing to "
+            "take a ceiling from. Every rate was refused: %s"
+            % ", ".join(result["refusals"]))
+        return result
+    # `sustained_ceiling` takes `rate` and `sustained`, which is the
+    # declaration's own vocabulary; the per-rate record calls the same number
+    # `offered_requests_per_second`. The translation happens here, once,
+    # rather than either side being bent to the other.
+    ceiling = loadpath.sustained_ceiling(
+        [{"rate": j["offered_requests_per_second"],
+          "sustained": j["sustained"]} for j in admissible])
+    result.update(ceiling)
+    result["state"] = "REPORTED" if ceiling.get("ceiling") is not None \
+        else "UNPROVEN"
+    return result
+
+
+def render(result):
+    lines = []
+    w = lines.append
+    w("# Load-path sweep verdict")
+    w("")
+    w("Generated by `analyse-loadpath.py`, which touches no cluster.")
+    w("")
+    w("*Sweep:* `%s`" % result["sweep"])
+    w("*Rates recorded:* %d — %d admissible, %d refused."
+      % (result["rates_recorded"], result["rates_admissible"],
+         result["rates_refused"]))
+    w("")
+    w("| offered (req/s) | served (req/s) | admissible | sustained | refusal |")
+    w("|---|---|---|---|---|")
+    for j in result["per_rate"]:
+        w("| %s | %s | %s | %s | %s |"
+          % (j["offered_requests_per_second"],
+             j["served_requests_per_second"],
+             "yes" if j["admissible"] else "**no**",
+             "—" if j["sustained"] is None
+             else ("yes" if j["sustained"] else "**no**"),
+             "`%s`" % j["refused"] if j["refused"] else "—"))
+    w("")
+    w("*State:* **%s**" % result["state"])
+    if result.get("ceiling") is None:
+        w("")
+        w("*Why no ceiling:* %s." % records.sentence(result["why"]))
+    else:
+        w("")
+        w("*Sustained ceiling:* %s req/s." % result["ceiling"])
+        if result.get("recoveries_above_the_ceiling"):
+            w("")
+            w("*Recoveries above the ceiling:* %s. %s."
+              % (", ".join(str(r)
+                           for r in result["recoveries_above_the_ceiling"]),
+                 records.sentence(
+                     "a recovery is published beside the ceiling rather "
+                     "than raising it, because after seeing one the "
+                     "tempting reading cannot be told from wishful "
+                     "thinking")))
+        if result.get("ceiling_is_a_lower_bound"):
+            w("")
+            w("*This is a LOWER BOUND:* %s."
+              % records.sentence(
+                  "every rate on the ladder sustained, so the ceiling is at "
+                  "least the highest rate offered and the sweep did not "
+                  "find it"))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sweep", required=True,
+                        help="a sweep directory of per-rate records")
+    parser.add_argument("--json", action="store_true",
+                        help="emit the verdict as json")
+    args = parser.parse_args(argv)
+    try:
+        result = analyse(args.sweep)
+    except loadpath.Refusal as exc:
+        print("REFUSED %s: %s" % (exc.key, exc.detail), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(render(result), end="")
+    return 0 if result["state"] == "REPORTED" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

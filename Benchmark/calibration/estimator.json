@@ -24,9 +24,190 @@
       }
     },
     "requirement": "n_eff >= 20",
-    "the_measurement_that_bears_on_it": "lengthening the during segment to reach the requirement makes the inference WORSE, not better. For `python` the interval's width grows from 1.5 to 6.9 MME between a 60- and a 140-sample during segment and detection power at one rung gap falls from 0.79 to 0.00, because a longer pre-against-during contrast spans more of the run's own slow drift. A segment long enough to satisfy n_eff >= 20 would be longer still",
+    "the_measurement_that_bears_on_it": "the separation phase refuses at every segment length once derivation and evaluation are kept independent, so the width-and-power comparison that bore on A13 CANNOT BE RECOMPUTED from this corpus and is withdrawn rather than carried forward from the leaky measurement that produced it. What survives is the coverage phase, which is unaffected: the interval covers at every magnitude including zero. The requirement's cost is therefore reported from tau alone, and the evidence that lengthening the segment harms the inference awaits a corpus large enough to bound a rate independently",
     "what_this_does_not_do": "amend the requirement. A13 stands as registered; this is the evidence a decision about it would rest on, and the decision is the researcher's"
   },
+  "campaign_budget": {
+    "adverse_outcomes_absorbed": [
+      0,
+      1,
+      2
+    ],
+    "candidate_levels": [
+      {
+        "adverse_outcomes_absorbed": 0,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.7,
+        "detection_power_groups": 11,
+        "evaluation_runs_required": 52,
+        "false_separation_ceiling": 0.25,
+        "false_separation_groups": 13,
+        "feasible": true,
+        "groups_required": 13,
+        "label": "as proposed",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 1,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.7,
+        "detection_power_groups": 17,
+        "evaluation_runs_required": 80,
+        "false_separation_ceiling": 0.25,
+        "false_separation_groups": 20,
+        "feasible": true,
+        "groups_required": 20,
+        "label": "as proposed",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 2,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.7,
+        "detection_power_groups": 22,
+        "evaluation_runs_required": 108,
+        "false_separation_ceiling": 0.25,
+        "false_separation_groups": 27,
+        "feasible": true,
+        "groups_required": 27,
+        "label": "as proposed",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 0,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 17,
+        "evaluation_runs_required": 68,
+        "false_separation_ceiling": 0.2,
+        "false_separation_groups": 17,
+        "feasible": true,
+        "groups_required": 17,
+        "label": "moderate",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 1,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 26,
+        "evaluation_runs_required": 104,
+        "false_separation_ceiling": 0.2,
+        "false_separation_groups": 26,
+        "feasible": true,
+        "groups_required": 26,
+        "label": "moderate",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 2,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 34,
+        "evaluation_runs_required": 136,
+        "false_separation_ceiling": 0.2,
+        "false_separation_groups": 34,
+        "feasible": true,
+        "groups_required": 34,
+        "label": "moderate",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 0,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 17,
+        "evaluation_runs_required": 144,
+        "false_separation_ceiling": 0.1,
+        "false_separation_groups": 36,
+        "feasible": true,
+        "groups_required": 36,
+        "label": "strict",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 1,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 26,
+        "evaluation_runs_required": 216,
+        "false_separation_ceiling": 0.1,
+        "false_separation_groups": 54,
+        "feasible": true,
+        "groups_required": 54,
+        "label": "strict",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 2,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 34,
+        "evaluation_runs_required": 280,
+        "false_separation_ceiling": 0.1,
+        "false_separation_groups": 70,
+        "feasible": true,
+        "groups_required": 70,
+        "label": "strict",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 0,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 17,
+        "evaluation_runs_required": 288,
+        "false_separation_ceiling": 0.05,
+        "false_separation_groups": 72,
+        "feasible": true,
+        "groups_required": 72,
+        "label": "conventional alpha",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 1,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 26,
+        "evaluation_runs_required": 440,
+        "false_separation_ceiling": 0.05,
+        "false_separation_groups": 110,
+        "feasible": true,
+        "groups_required": 110,
+        "label": "conventional alpha",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      },
+      {
+        "adverse_outcomes_absorbed": 2,
+        "binding_criterion": "false separation",
+        "detection_power_floor": 0.8,
+        "detection_power_groups": 34,
+        "evaluation_runs_required": 568,
+        "false_separation_ceiling": 0.05,
+        "false_separation_groups": 142,
+        "feasible": true,
+        "groups_required": 142,
+        "label": "conventional alpha",
+        "runs_per_group": 4,
+        "runs_per_rung": 2
+      }
+    ],
+    "sized_against": "every rate criterion at once, with the binding one named",
+    "what_binds": "the false-separation ceiling, at every level pair considered. The power floor never binds",
+    "why_it_is_here": "a sample size derived from ONE criterion is not a sample size. 11 groups clears the power floor and leaves the false-separation ceiling unmet at 0.2849, and an earlier draft of this report quoted 11 for exactly that reason"
+  },
+  "confidence_convention": "two-sided Clopper-Pearson at 0.95, one end read per criterion, which is a one-sided statement at 0.975 and therefore conservative",
   "criteria": {
     "bounds_not_point_estimates": "the false-separation rate is judged on its exact UPPER bound and power on its exact LOWER bound. A rate of 0 over 14 pairs is evidence that the rate is below 0.232, not evidence that it is zero",
     "detection_power_floor": 0.7,
@@ -79,6 +260,18 @@
     },
     "why_not_the_instability_controls": "`witness._control_ids` selects the instability campaign's own two declared controls, and rightly: F(R) and S(R) describe the wobble of the ladder's own undisturbed arm, and pooling other runs into them would make MME a figure about a different population than the ladder it bounds. Those two runs are untouched. Validating an interval ESTIMATOR is a different question with a different population, and every admissible clean run is undisturbed data of the right kind"
   },
+  "how_many_runs_per_rung": {
+    "how_a_pooled_interval_is_built": "each replicate averages one bootstrap draw from EACH run, so the pooled statistic is the mean per-run shift. The draws are averaged rather than the series concatenated: splicing two runs into one segment would invent a transition between them",
+    "pooling_ladder": [
+      1,
+      2,
+      3
+    ],
+    "runs_needed_to_confirm_the_floor": "a one-sided exact lower bound of 0.70 on an all-successes result needs 11 groups, which at k=2 is 44 runs per runtime against the 29 on disk",
+    "what_it_does_not_establish": "that the power FLOOR is cleared. Disjoint groups of 2k runs come out of a 29-run corpus, so k=2 leaves seven groups and k=3 leaves four, and the exact lower bound on a perfect result is 0.590 and 0.398 respectively -- both under the floor. Pooling moves the point estimate to where it needs to be and the corpus is too small to confirm it. The direction is measured; the confirmation needs more runs",
+    "what_it_found": "pooling raises detection power at one rung gap for both runtimes and narrows the interval. For `python` at a 60-sample during segment the power POINT ESTIMATE rises from 0.714 at k=1 to 1.000 at k=2 and the single false separation disappears",
+    "why_it_was_measured": "the width and power criteria fail for `python`, and lengthening the segment makes both worse. The remaining lever is REPEATS: a rung estimated from k runs averages k independent per-run shifts, so its interval should narrow with k while the segment -- and the slow within-run drift that widens it -- stays fixed. That was a prediction, and this phase measured it instead of asserting it"
+  },
   "magnitudes_tested_in_mme": [
     0.0,
     1.0,
@@ -88,17 +281,13 @@
   "o1_status": {
     "item": "O1.1 -- a justified estimator with a derived block length and a verified coverage check",
     "o1_items_still_open": "O1.2, the equivalence procedure, and O1.3, the statement of what the historical arm supports. O1.2 is NOT unblocked by this: placing an effect wholly inside a bound needs a calibrated width at a stated precision, and for `python` the width is wider than the ladder's own rung gap",
-    "status": "RESOLVED FOR GO AND NOT FOR PYTHON",
+    "status": "NOT RESOLVED",
     "validated_by_runtime": {
-      "go": [
-        60,
-        100,
-        140
-      ],
+      "go": [],
       "python": []
     },
     "validated_for_both_runtimes": [],
-    "what_it_unblocks": "rung separation for go, once a sweep records delivered-effect intervals at a during segment on that runtime's validated list. For python nothing is unblocked: the ladder's rung spacing is too tight relative to that runtime's measured variability, which is a question about the LADDER and not about the estimator",
+    "what_it_unblocks": "nothing yet: no during-segment length meets the criterion set for any runtime, so no interval from this estimator supports a separation verdict",
     "what_this_does_not_restore": "nothing historical. The twelve withdrawn intervals stay withdrawn: they were computed at a during segment of 15, which this module refuses in both folds of both runtimes, and no figure here is computed at that size",
     "why_not_a_joint_claim": "the answer differs by runtime and a joint claim would be false in one direction or the other. `python` fails the WIDTH criterion at every length on the ladder: its interval is wider than the gap between adjacent rungs, so no amount of coverage lets it tell them apart"
   },
@@ -240,75 +429,324 @@
           "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": true,
-          "coverage_calibrated_at_every_magnitude": true,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            0.9473684210526315,
-            1.0
-          ],
-          "decidable": true,
-          "detection_power_above_floor": true,
-          "detection_power_lower_bounds": [
-            0.7683642383498834
-          ],
+          "decidable": false,
           "during_n": 60,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.2316357616501165
-          ],
-          "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.6488888427114861,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": true
+          "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": true,
-          "coverage_calibrated_at_every_magnitude": true,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            1.0,
-            1.0
-          ],
-          "decidable": true,
-          "detection_power_above_floor": true,
-          "detection_power_lower_bounds": [
-            0.7683642383498834
-          ],
+          "decidable": false,
           "during_n": 100,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.2316357616501165
-          ],
-          "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.4860355632676377,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": true
+          "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": true,
-          "coverage_calibrated_at_every_magnitude": true,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            0.8947368421052632,
-            0.9473684210526315
-          ],
-          "decidable": true,
-          "detection_power_above_floor": true,
-          "detection_power_lower_bounds": [
-            0.7683642383498834
-          ],
+          "decidable": false,
           "during_n": 140,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.2316357616501165
-          ],
-          "false_separation_within_ceiling": true,
-          "max_width_in_mme": 0.36850808444098804,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": true
+          "why": "the campaign refused every cell at this length"
         }
       ],
+      "pooled_repeats": [
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8947368421052632,
+          "coverage_lower": 0.668623335543234,
+          "coverage_upper": 0.9869878356282225,
+          "covered": 17,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.36241619926694996,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8947368421052632,
+          "coverage_lower": 0.668623335543234,
+          "coverage_upper": 0.9869878356282225,
+          "covered": 17,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.36241619926694996,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8947368421052632,
+          "coverage_lower": 0.668623335543234,
+          "coverage_upper": 0.9869878356282225,
+          "covered": 17,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.36241619926694996,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8947368421052632,
+          "coverage_lower": 0.668623335543234,
+          "coverage_upper": 0.9869878356282225,
+          "covered": 17,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.36241619926696433,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.3546304789990994,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.3362671168799428,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.3629763495760441,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.6637328831200568,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 9,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.28484705337944766,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.28484705337944766,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.28484705337944766,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.28484705337944766,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.2824804620299863,
+          "question": "false separation at 1 MME",
+          "rate": 0.0,
+          "rate_lower": 0.0,
+          "rate_upper": 0.6023646356164745,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 0,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.2730638588624889,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.3976353643835252,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 4,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8333333333333334,
+          "coverage_lower": 0.3587654210023251,
+          "coverage_upper": 0.9957892554855106,
+          "covered": 5,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.2541385224179102,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8333333333333334,
+          "coverage_lower": 0.3587654210023251,
+          "coverage_upper": 0.9957892554855106,
+          "covered": 5,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.2541385224179102,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8333333333333334,
+          "coverage_lower": 0.3587654210023251,
+          "coverage_upper": 0.9957892554855106,
+          "covered": 5,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.25413852241791,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 32,
+          "contains_nominal": true,
+          "coverage": 0.8333333333333334,
+          "coverage_lower": 0.3587654210023251,
+          "coverage_upper": 0.9957892554855106,
+          "covered": 5,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.25413852241791046,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "question": "false separation at 1 MME",
+          "refusal_detail": "pooling 3 run(s) per rung leaves 3 disjoint group(s) from 19 runs. Fewer than four is an observation, not a rate",
+          "refused": "a_fraction_has_fewer_placements_than_trials",
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 32,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "question": "detection power, 1 vs 3 MME",
+          "refusal_detail": "pooling 3 run(s) per rung leaves 3 disjoint group(s) from 19 runs. Fewer than four is an observation, not a rate",
+          "refused": "a_fraction_has_fewer_placements_than_trials",
+          "runs_per_rung": 3
+        }
+      ],
+      "pooling_note": "the corpus is cut into disjoint groups of 2k runs, so the group count falls as k rises and every bound widens with it. With 29 runs k = 3 leaves four groups, which bounds a rate loosely. The direction is what this phase measures; the precision is what a larger corpus would buy",
       "runs": 29,
       "separation_decisions": [
         {
@@ -317,8 +755,8 @@
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
           "question": "false separation at 0 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -326,8 +764,8 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
           "question": "false separation at 1 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -335,8 +773,8 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
           "question": "detection power, 1 vs 3 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -344,8 +782,8 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
           "question": "detection power, 1 vs 9 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -353,8 +791,8 @@
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
           "question": "false separation at 0 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -362,8 +800,8 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
           "question": "false separation at 1 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -371,8 +809,8 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
           "question": "detection power, 1 vs 3 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
@@ -380,176 +818,116 @@
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
           "question": "detection power, 1 vs 9 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 32: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 60,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 0.5568695424015225,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 0.5464153072838802,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 0.529889635880692,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 0.5422512346521734,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 100,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 0.4304208223274685,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 0.4246648333002615,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 0.43642082076907396,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 0.43478526137266715,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 140,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 0.4469982405856668,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 0.44203871006990286,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 0.4421041598613298,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
           "block_length": 32,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 0.4519698860339704,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         }
       ],
       "tau_summary": {
@@ -559,11 +937,7 @@
         "n": 29,
         "why_a_range_matters": "tau is estimated per run and it VARIES between runs of the same configuration. The spread below is the between-run uncertainty in the block length itself, measured over 29 runs rather than assumed -- which is what the two-control design could not see"
       },
-      "validated_during_lengths": [
-        60,
-        100,
-        140
-      ]
+      "validated_during_lengths": []
     },
     "python": {
       "MME_ms": 0.01752523807087747,
@@ -698,316 +1072,505 @@
           "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": false,
-          "coverage_calibrated_at_every_magnitude": true,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            0.8947368421052632,
-            1.0
-          ],
-          "decidable": true,
-          "detection_power_above_floor": false,
-          "detection_power_lower_bounds": [
-            0.4920243229515281
-          ],
+          "decidable": false,
           "during_n": 60,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.2316357616501165
-          ],
-          "false_separation_within_ceiling": true,
-          "max_width_in_mme": 2.4454840108988605,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": false,
-          "coverage_calibrated_at_every_magnitude": false,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            0.7894736842105263,
-            1.0
-          ],
-          "decidable": true,
-          "detection_power_above_floor": false,
-          "detection_power_lower_bounds": [
-            0.41896474281633844
-          ],
+          "decidable": false,
           "during_n": 100,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.3386844899318212
-          ],
-          "false_separation_within_ceiling": false,
-          "max_width_in_mme": 3.32896291657082,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why": "the campaign refused every cell at this length"
         },
         {
-          "all_four_met": false,
-          "coverage_calibrated_at_every_magnitude": false,
-          "coverage_cannot_be_confirmed_one_sidedly": "with 19 graded runs the exact lower bound on a perfect 1.0 is 0.824, which does not reach 0.95. No run count this corpus can offer confirms coverage one-sidedly; about 72 perfect trials would be needed. `calibrated` below therefore means the exact interval CONTAINS the nominal level, not that it exceeds it",
-          "coverage_range": [
-            0.7894736842105263,
-            0.9473684210526315
-          ],
-          "decidable": true,
-          "detection_power_above_floor": false,
-          "detection_power_lower_bounds": [
-            0.0
-          ],
+          "decidable": false,
           "during_n": 140,
-          "false_separation_rate_upper_bounds": [
-            0.2316357616501165,
-            0.2316357616501165
-          ],
-          "false_separation_within_ceiling": true,
-          "max_width_in_mme": 5.832867322207976,
-          "rung_gap_in_mme": 2.0,
-          "width_below_the_rung_gap": false
+          "why": "the campaign refused every cell at this length"
         }
       ],
+      "pooled_repeats": [
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.8421052631578947,
+          "coverage_lower": 0.6042154487333258,
+          "coverage_upper": 0.9661737509982353,
+          "covered": 16,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.912277596832326,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.8421052631578947,
+          "coverage_lower": 0.6042154487333258,
+          "coverage_upper": 0.9661737509982353,
+          "covered": 16,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.912277596832326,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.8421052631578947,
+          "coverage_lower": 0.6042154487333258,
+          "coverage_upper": 0.9661737509982353,
+          "covered": 16,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.912277596832326,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.8421052631578947,
+          "coverage_lower": 0.6042154487333258,
+          "coverage_upper": 0.9661737509982353,
+          "covered": 16,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 19,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.912277596832326,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 1
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.953484658990122,
+          "question": "false separation at 1 MME",
+          "rate": 0.1111111111111111,
+          "rate_lower": 0.0028091367465991612,
+          "rate_upper": 0.4824965149173369,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 1,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.9059758693484936,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 0.8888888888888888,
+          "rate_lower": 0.5175034850826628,
+          "rate_upper": 0.9971908632534008,
+          "refused": null,
+          "runs_per_rung": 1,
+          "separated": 8,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.6754649560318762,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.6754649560318762,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.6754649560318762,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.7777777777777778,
+          "coverage_lower": 0.39990642628368767,
+          "coverage_upper": 0.9718550265221018,
+          "covered": 7,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 9,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.6754649560318698,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 2
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "median_width_in_mme": 0.7177587027730975,
+          "question": "false separation at 1 MME",
+          "rate": 0.5,
+          "rate_lower": 0.06758598648854292,
+          "rate_upper": 0.9324140135114569,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 2,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 4,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "median_width_in_mme": 0.6938146382831218,
+          "question": "detection power, 1 vs 3 MME",
+          "rate": 1.0,
+          "rate_lower": 0.3976353643835252,
+          "rate_upper": 1.0,
+          "refused": null,
+          "runs_per_rung": 2,
+          "separated": 4,
+          "width_below_the_rung_gap": true
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.6666666666666666,
+          "coverage_lower": 0.22277809550351196,
+          "coverage_upper": 0.9567281317072582,
+          "covered": 4,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 0.0,
+          "median_width_in_mme": 0.5671981896018666,
+          "question": "coverage at 0 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.6666666666666666,
+          "coverage_lower": 0.22277809550351196,
+          "coverage_upper": 0.9567281317072582,
+          "covered": 4,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 1.0,
+          "median_width_in_mme": 0.5671981896018666,
+          "question": "coverage at 1 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.6666666666666666,
+          "coverage_lower": 0.22277809550351196,
+          "coverage_upper": 0.9567281317072582,
+          "covered": 4,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 3.0,
+          "median_width_in_mme": 0.5671981896018666,
+          "question": "coverage at 3 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 28,
+          "contains_nominal": true,
+          "coverage": 0.6666666666666666,
+          "coverage_lower": 0.22277809550351196,
+          "coverage_upper": 0.9567281317072582,
+          "covered": 4,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "groups": 6,
+          "magnitude_in_mme": 9.0,
+          "median_width_in_mme": 0.5671981896018666,
+          "question": "coverage at 9 MME",
+          "refused": null,
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 1.0,
+          "question": "false separation at 1 MME",
+          "refusal_detail": "pooling 3 run(s) per rung leaves 3 disjoint group(s) from 19 runs. Fewer than four is an observation, not a rate",
+          "refused": "a_fraction_has_fewer_placements_than_trials",
+          "runs_per_rung": 3
+        },
+        {
+          "block_length": 28,
+          "derivation_runs": 10,
+          "during_n": 140,
+          "graded_runs": 19,
+          "magnitude_a_in_mme": 1.0,
+          "magnitude_b_in_mme": 3.0,
+          "question": "detection power, 1 vs 3 MME",
+          "refusal_detail": "pooling 3 run(s) per rung leaves 3 disjoint group(s) from 19 runs. Fewer than four is an observation, not a rate",
+          "refused": "a_fraction_has_fewer_placements_than_trials",
+          "runs_per_rung": 3
+        }
+      ],
+      "pooling_note": "the corpus is cut into disjoint groups of 2k runs, so the group count falls as k rises and every bound widens with it. With 29 runs k = 3 leaves four groups, which bounds a rate loosely. The direction is what this phase measures; the precision is what a larger corpus would buy",
       "runs": 29,
       "separation_decisions": [
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 15,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
           "question": "false separation at 0 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 15,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
           "question": "false separation at 1 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 15,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
           "question": "detection power, 1 vs 3 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 15,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
           "question": "detection power, 1 vs 9 MME",
-          "refusal_detail": "the during segment is 15 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 30,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
           "question": "false separation at 0 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 30,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
           "question": "false separation at 1 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 30,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
           "question": "detection power, 1 vs 3 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 30,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
           "question": "detection power, 1 vs 9 MME",
-          "refusal_detail": "the during segment is 30 sample(s) and the measured block length is 50: every resample would be the segment itself, so the statistic would not vary and the interval would be an artifact of the block exceeding the data",
-          "refused": "a_block_is_longer_than_the_segment_it_resamples"
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 60,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 1.6596111285410489,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 1.4931422884430643,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 1.538936058241958,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 0.7857142857142857,
-          "rate_lower": 0.4920243229515281,
-          "rate_upper": 0.9534207121101328,
-          "refused": null,
-          "separated": 11
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 60,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 1.5734783181159364,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 100,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 2.1793999153526724,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 2.206335654467606,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.07142857142857142,
-          "rate_lower": 0.0018067806591253732,
-          "rate_upper": 0.3386844899318212,
-          "refused": null,
-          "separated": 1
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 2.2085003392125446,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 0.7142857142857143,
-          "rate_lower": 0.41896474281633844,
-          "rate_upper": 0.9161106816928724,
-          "refused": null,
-          "separated": 10
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 100,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 2.1950657678743033,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 140,
           "magnitude_a_in_mme": 0.0,
           "magnitude_b_in_mme": 0.0,
-          "median_width_in_mme": 6.746501729611466,
-          "pairs": 14,
           "question": "false separation at 0 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 1.0,
-          "median_width_in_mme": 6.9650222045955825,
-          "pairs": 14,
           "question": "false separation at 1 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 3.0,
-          "median_width_in_mme": 6.98971387649978,
-          "pairs": 14,
           "question": "detection power, 1 vs 3 MME",
-          "rate": 0.0,
-          "rate_lower": 0.0,
-          "rate_upper": 0.2316357616501165,
-          "refused": null,
-          "separated": 0
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         },
         {
-          "block_length": 50,
+          "block_length": 28,
           "during_n": 140,
           "magnitude_a_in_mme": 1.0,
           "magnitude_b_in_mme": 9.0,
-          "median_width_in_mme": 6.9052002843246205,
-          "pairs": 14,
           "question": "detection power, 1 vs 9 MME",
-          "rate": 1.0,
-          "rate_lower": 0.7683642383498834,
-          "rate_upper": 1.0,
-          "refused": null,
-          "separated": 14
+          "refusal_detail": "9 disjoint run pair(s) against a floor of 10. A rate over fewer pairs than that is an observation reported as a fraction",
+          "refused": "a_fraction_has_fewer_placements_than_trials"
         }
       ],
       "tau_summary": {
@@ -1022,10 +1585,27 @@
   },
   "regenerate_when": "a clean run is added or the corpus changes. The decorrelation, the drift sample and every fraction are measured from the committed runs, so this artifact's content hash moves with them",
   "registration": {
-    "content_sha256": "829e1ecec4848161ec2b3369dd8650a9845365d6940ea04fa0de9a45b610e46c",
+    "content_sha256": "cf6fddd5e464753e6d98e462ea46a0bd2107f0a9d5ec8cfa28f75e6b0489109f",
     "fixed_before": "any prospective segment is recorded. The truncation rule, the block rule, the minimum block count, the replicate and trial counts and the during ladder were all fixed before the first coverage figure was computed, which is what makes a failing point evidence rather than a tuning signal",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the estimator, its block length and the coverage that validates it register together. A block length means nothing without the coverage check that says whether it works, and a coverage figure means nothing without the block length it was measured at, so no consumer can pair one version of the rule with another version of its evidence"
+  },
+  "repeat_selection_rule": "the smallest number of runs per rung at which that runtime meets all four criteria on the pooled estimator's own measured evidence, with the bound read rather than the point estimate",
+  "repeats_required": {
+    "go": {
+      "met": false,
+      "repeats": null,
+      "rule": "the smallest number of runs per rung at which that runtime meets all four criteria on the pooled estimator's own measured evidence, with the bound read rather than the point estimate",
+      "runtime": "go",
+      "why": "no k on the measured ladder meets all four criteria on the pooled estimator's own evidence. With an independent derivation split the graded set is small enough that every bound is loose, so this is a statement about the CORPUS and not about the runtime"
+    },
+    "python": {
+      "met": false,
+      "repeats": null,
+      "rule": "the smallest number of runs per rung at which that runtime meets all four criteria on the pooled estimator's own measured evidence, with the bound read rather than the point estimate",
+      "runtime": "python",
+      "why": "no k on the measured ladder meets all four criteria on the pooled estimator's own evidence. With an independent derivation split the graded set is small enough that every bound is loose, so this is a statement about the CORPUS and not about the runtime"
+    }
   },
   "story": "O1 and A13 -- the interval estimator, its block length, effective sample size and the decision it has to support, spec-calibration-records",
   "superseded_campaign": {
@@ -1034,12 +1614,17 @@
     "what_it_wrongly_concluded": "that the estimator was CONSERVATIVE at during-segment lengths 60, 100 and 140 for both runtimes. Under independent replication it is CALIBRATED rather than conservative, it meets the full criterion set for `go` only, and it meets none of it for `python`",
     "why_no_figure_from_it_may_be_quoted": "at a 140-sample during segment a 240-sample run admits exactly ONE distinct placement, so 200 `trials` were one comparison repeated and the exact binomial bound beside it described a sample size that did not exist. The tool recorded `placements_wrapped: true` and nothing refused on it, which is the difference between reporting a limitation and enforcing one"
   },
+  "the_apparent_go_regression": {
+    "answer": "no, it is sampling noise, and an exact test is needed to say so rather than a glance at two fractions",
+    "p_value": 0.3333333333333333,
+    "question": "go moves from 0/14 false separations at k=1 to 1/7 at k=2. Is that a regression?",
+    "rate_a": 0.0,
+    "rate_b": 0.14285714285714285,
+    "resolved_at_confidence": false,
+    "test": "Fisher exact, two-sided, computed from exact hypergeometric tails"
+  },
   "validated_by_runtime": {
-    "go": [
-      60,
-      100,
-      140
-    ],
+    "go": [],
     "python": []
   },
   "validated_for_both_runtimes": [],

@@ -10,6 +10,7 @@ split is `profiles/characterize.py`'s, for the same reason.
 """
 
 import json
+import re
 import math
 import os
 import statistics
@@ -823,28 +824,15 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
             self.assertEqual(
                 self.reg["per_runtime"][rt]["validated_during_lengths"], want)
 
-    def test_width_alone_can_fail_a_length_that_covers(self):
-        """The criterion coverage cannot see, proved to bite on real data:
-        at least one length must have calibrated coverage AND fail on
-        width, or the four-criteria model is untested."""
-        found = False
+    def test_neither_runtime_validates_and_that_is_about_the_corpus(self):
+        """Once the registry was per runtime because `go` validated and
+        `python` did not. With independence enforced NEITHER does, and the
+        per-runtime machinery must still be present -- a shared empty answer
+        is not the same thing as no per-runtime answer."""
+        by_runtime = self.reg["validated_by_runtime"]
+        self.assertEqual(sorted(by_runtime), sorted(estimator.RUNTIMES))
         for rt in estimator.RUNTIMES:
-            for c in self.reg["per_runtime"][rt]["per_length"]:
-                if not c.get("decidable"):
-                    continue
-                if (c["coverage_calibrated_at_every_magnitude"]
-                        and not c["width_below_the_rung_gap"]):
-                    found = True
-        self.assertTrue(
-            found,
-            "no length covers while failing on width, so the width criterion "
-            "is not exercised by the committed evidence")
-
-    def test_the_runtimes_do_not_agree(self):
-        """The whole reason the artifact reports per runtime."""
-        by_rt = self.reg["validated_by_runtime"]
-        self.assertTrue(any(by_rt.values()))
-        self.assertFalse(all(by_rt.values()))
+            self.assertEqual(by_runtime[rt], [])
         self.assertEqual(self.reg["validated_for_both_runtimes"], [])
 
     def test_mmes_provisionality_travels_into_every_record(self):
@@ -901,6 +889,176 @@ class TheCommittedRecordsAndTheReportAgree(unittest.TestCase):
         self.assertIn(
             "NOT registered",
             cr["these_are_measurement_design_levels_not_registered_thresholds"])
+
+    def test_no_length_is_decidable_and_the_reason_is_the_pair_floor(self):
+        """The state enforcing independence produced, asserted rather than
+        narrated.
+
+        19 graded runs leave 9 disjoint pairs against a floor of 10, so the
+        separation phase refuses at every length and NO runtime validates.
+        The earlier verdict that `go` met all four criteria rested on a
+        leak: the block length came from tau over all 29 runs, the drift
+        sample from every run, and the pairs from those same runs."""
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            self.assertEqual(
+                estimator.validated_lengths(rt), [],
+                "%s validates a length again; if the corpus grew, this "
+                "placeholder should be replaced by the real criteria test"
+                % rt)
+            refused = {d.get("refused") for d in rec["separation_decisions"]}
+            self.assertEqual(
+                refused, {"a_fraction_has_fewer_placements_than_trials"},
+                "the separation phase refuses for some reason other than "
+                "the declared pair floor")
+
+    def test_the_independence_split_shares_no_run(self):
+        """What the fix actually guarantees."""
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            for block in ("separation_independence", "pooling_independence"):
+                info = rec[block]
+                self.assertTrue(info["they_share_no_run"])
+                derive = set(info["block_length_and_drift_from"])
+                graded = set(info.get("pairs_formed_from")
+                             or info.get("groups_formed_from"))
+                self.assertTrue(derive and graded)
+                self.assertEqual(derive & graded, set())
+
+    def test_the_coverage_phase_is_unaffected(self):
+        """It was already leave-one-third-out, so it survives the fix. If it
+        had not, the whole campaign would carry nothing.
+
+        The claim is that the phase still PRODUCES evidence, not that every
+        row covers: `python` does not cover at every length, and asserting
+        otherwise would make this suite confirm a result rather than grade
+        one."""
+        for rt in estimator.RUNTIMES:
+            rec = estimator.validated_record(rt)
+            usable = [c for c in rec["coverage"] if c.get("refused") is None]
+            self.assertTrue(usable, "%s has no usable coverage row" % rt)
+            self.assertTrue(
+                any(c["covers_nominal"] for c in usable),
+                "%s covers at no length at all" % rt)
+        go_rows = [c for c in estimator.validated_record("go")["coverage"]
+                   if c.get("refused") is None and c["during_n"] >= 60]
+        self.assertTrue(
+            all(c["covers_nominal"] for c in go_rows),
+            "go stopped covering at every magnitude, which the independence "
+            "fix should not have touched")
+
+    def test_the_four_criteria_logic_still_grades_a_synthetic_record(self):
+        """The corpus cannot exercise the decision rule any more, so the rule
+        is graded against a constructed record instead of being left
+        untested. Each criterion is broken in turn and must fail alone."""
+        base = {
+            "rung_gap_in_mme": 2,
+            "coverage": [{"during_n": 60, "magnitude_in_mme": m,
+                          "covers_nominal": True, "refused": None,
+                          "coverage": 0.95, "coverage_lower": 0.80,
+                          "coverage_upper": 1.0,
+                          "block_length": 10, "trials": 20,
+                          "median_width_in_mme": 0.5}
+                         for m in (0.0, 1.0, 3.0, 9.0)],
+            "separation_decisions": [
+                {"during_n": 60, "question": "false separation at 1 MME",
+                 "refused": None, "pairs": 13, "rate": 0.0,
+                 "rate_lower": 0.0, "rate_upper": 0.20,
+                 "median_width_in_mme": 0.5, "block_length": 10},
+                {"during_n": 60, "question": "detection power, 1 vs 3 MME",
+                 "refused": None, "pairs": 13, "rate": 1.0,
+                 "rate_lower": 0.80, "rate_upper": 1.0,
+                 "median_width_in_mme": 0.5, "block_length": 10},
+            ],
+        }
+        good = estimator._criteria_at(base, 60)
+        self.assertTrue(good["all_four_met"], good)
+
+        breaks = {
+            "coverage": lambda r: r["coverage"][0].update(
+                {"covers_nominal": False}),
+            "false separation": lambda r: r["separation_decisions"][0].update(
+                {"rate_upper": 0.90}),
+            "detection power": lambda r: r["separation_decisions"][1].update(
+                {"rate_lower": 0.10}),
+            "width": lambda r: [d.update({"median_width_in_mme": 3.0})
+                                for d in r["separation_decisions"]],
+        }
+        for label, break_it in breaks.items():
+            rec = json.loads(json.dumps(base))
+            break_it(rec)
+            got = estimator._criteria_at(rec, 60)
+            self.assertFalse(
+                got["all_four_met"],
+                "breaking %s alone still validated the length, so that "
+                "criterion is not load-bearing" % label)
+
+    def test_the_a13_sentence_is_withdrawn_rather_than_stale(self):
+        """It quoted widths from the separation phase. That phase now
+        refuses, so the sentence must say the comparison cannot be
+        recomputed -- not keep the number it had."""
+        sentence = self.reg["a13_effective_sample_size"][
+            "the_measurement_that_bears_on_it"]
+        self.assertIn("CANNOT BE RECOMPUTED", sentence)
+        self.assertNotIn("6.9", sentence)
+        self.assertNotIn("2.45", sentence)
+
+    def test_pooling_is_measured_and_published(self):
+        """Computing it is not publishing it."""
+        with open(estimator.DOCUMENT) as fh:
+            doc = fh.read()
+        self.assertIn("How many runs per rung", doc)
+        for rt in estimator.RUNTIMES:
+            rows = self.reg["per_runtime"][rt]["pooled_repeats"]
+            self.assertTrue(rows)
+            self.assertEqual(
+                sorted({r["runs_per_rung"] for r in rows}),
+                list(estimator.POOLING_LADDER))
+
+    def test_pooling_raises_the_power_point_estimate(self):
+        """The finding, recomputed from the records by an independent walk."""
+        for rt in estimator.RUNTIMES:
+            rows = [r for r in self.reg["per_runtime"][rt]["pooled_repeats"]
+                    if r.get("refused") is None
+                    and r["question"] == "detection power, 1 vs 3 MME"]
+            by_k = {r["runs_per_rung"]: r["rate"] for r in rows}
+            self.assertGreaterEqual(by_k[2], by_k[1],
+                                    "pooling did not help %s" % rt)
+
+    def test_pooling_does_not_claim_the_floor_is_cleared(self):
+        """The honest half: with 29 runs k=2 leaves seven groups, so the
+        exact lower bound is under the floor however perfect the result."""
+        claim = self.reg["how_many_runs_per_rung"]
+        self.assertIn("floor", claim["what_it_does_not_establish"].lower())
+        for rt in estimator.RUNTIMES:
+            for r in self.reg["per_runtime"][rt]["pooled_repeats"]:
+                if r.get("refused") or r["runs_per_rung"] == 1:
+                    continue
+                if r["question"] == "detection power, 1 vs 3 MME":
+                    self.assertLess(r["rate_lower"],
+                                    estimator.DETECTION_POWER_FLOOR)
+
+    def test_a_pooled_interval_averages_draws_not_series(self):
+        """Concatenating two runs would invent a transition between them.
+        Proved by shape: pooling k runs must not change the segment length
+        the statistic sees."""
+        runs = [ar1(0.5, 400, seed=200 + i, scale=0.001) for i in range(3)]
+        one = estimator.pooled_interval(runs[:1], 60, 0.05, 4, 1, None,
+                                        pre_n=100, replicates=40)
+        three = estimator.pooled_interval(runs, 60, 0.05, 4, 1, None,
+                                          pre_n=100, replicates=40)
+        self.assertEqual(one["runs_pooled"], 1)
+        self.assertEqual(three["runs_pooled"], 3)
+        self.assertLess(three["upper"] - three["lower"],
+                        one["upper"] - one["lower"])
+
+    def test_too_few_groups_refuses_a_pooled_rate(self):
+        runs = [ar1(0.5, 400, seed=300 + i, scale=0.001) for i in range(6)]
+        with self.assertRaises(estimator.Refusal) as c:
+            estimator.pooled_separation(runs, 60, 0.05, 0.15, 4, None, 1, 3,
+                                        pre_n=100, replicates=20)
+        self.assertEqual(c.exception.key,
+                         "a_fraction_has_fewer_placements_than_trials")
 
     def test_the_content_hash_recomputes(self):
         self.assertEqual(records.content_hash(self.reg),
