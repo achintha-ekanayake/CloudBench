@@ -204,8 +204,28 @@ development_status:
   # merged and AC-4 is still unmet, so the story is not complete and must not
   # be marked as though it were. It closes when the sweep has run and rung
   # separation is decidable.
-  # O1.1: RESOLVED FOR `go` AND NOT FOR `python`, as of 2026-12-27 (PR #64,
-  # cb2c56f). THIS SUPERSEDES WHAT PR #63 CONCLUDED, and the superseded text
+  # O1.1: NOT RESOLVED, for either runtime, as of 2026-12-27. TWO successive
+  # results have been withdrawn, each for a different defect.
+  # THE SECOND rested on a DERIVATION/EVALUATION LEAK: the separation phase
+  # took its block length from tau over all 29 runs and its drift sample from
+  # every run, then formed its pairs from those same runs -- and that leak sat
+  # directly under the criterion that declared `go` validated. With it closed
+  # (derivation and evaluation now share no run, asserted in both the
+  # separation and pooling phases), 19 graded runs leave 9 disjoint pairs
+  # against a declared floor of 10, so NO separation rate can be bounded and
+  # NO runtime validates. That is a statement about the CORPUS, not about the
+  # estimator or the runtimes. `rungs`'s registry is EMPTY AGAIN and ADMITTED
+  # is unreachable, so the estimator is once more the binding gap.
+  # The four criteria, the declared confidence convention (two-sided
+  # Clopper-Pearson at 95%, one end read) and the campaign budget are drafted
+  # in a13-amendment-draft-2026-12-27.md. NOTHING IS REGISTERED and A13 stands
+  # as written. The FALSE-SEPARATION CEILING BINDS at every level pair
+  # considered; an earlier sizing of 11 groups came from the power floor alone
+  # and leaves that ceiling at 0.2849 against 0.25. Confirmation needs 20
+  # groups per runtime (tolerating one adverse outcome) and the 29 existing
+  # runs CANNOT count as confirmation of a design selected using them.
+  # THE FIRST withdrawn result is kept below because its defect recurs (PR #64,
+  # cb2c56f). It superseded what PR #63 concluded, and that superseded text
   # is not preserved here because it was wrong rather than dated: that
   # campaign walked overlapping windows of the two instability controls and
   # counted each window as a trial, so at a 140-sample during segment -- where

@@ -214,6 +214,7 @@ check-calibration: ## Test the calibration tools (which runs are measurements, a
 	python3 test_rungs.py && \
 	python3 test_estimator.py && \
 	python3 test_loadpath.py && \
+	python3 test_analyse_loadpath.py && \
 	python3 records.py && \
 	python3 validation_plan.py && \
 	python3 witness.py && \

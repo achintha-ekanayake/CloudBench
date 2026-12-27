@@ -689,6 +689,171 @@ def pooled_separation(series, during_n, shift_a, shift_b, b, drift, seed, k,
             "median_width": statistics.median(widths)}
 
 
+# THE CONFIDENCE CONVENTION, declared because the report and the code
+# disagreed about it once. `clopper_pearson` returns a TWO-SIDED interval at
+# `CONFIDENCE`, and every criterion reads ONE end of it. Reading one end of a
+# two-sided 95% interval is a one-sided statement at 97.5%, so every bound
+# here is CONSERVATIVE as a one-sided claim -- never the reverse. The error
+# that forced this note was a sample size derived from the power floor alone:
+# 11 groups clears `detection power >= 0.70` and does NOT clear
+# `false separation <= 0.25`, whose upper bound at 0/11 is 0.2849. A sample
+# size must be derived against EVERY criterion at once and the binding one
+# reported, which is what `campaign_budget` does.
+CONFIDENCE_CONVENTION = (
+    "two-sided Clopper-Pearson at %.2f, one end read per criterion, which is "
+    "a one-sided statement at %.3f and therefore conservative"
+    % (CONFIDENCE, 1.0 - (1.0 - CONFIDENCE) / 2.0))
+
+# Adverse outcomes a campaign should be sized to absorb. Sizing for a perfect
+# result is sizing for the best case: one false separation in a campaign
+# planned around zero leaves the ceiling unmet and the runs spent.
+ADVERSE_OUTCOMES_TO_ABSORB = (0, 1, 2)
+
+
+def required_groups(kind, level, events=0, confidence=CONFIDENCE, cap=1000):
+    """Smallest group count whose bound still passes with `events` adverse
+    outcomes.
+
+    `kind` is "false_separation" (an upper bound against a ceiling) or
+    "detection_power" (a lower bound against a floor). Returns None when the
+    requirement is unreachable inside `cap`, which is an answer and not a
+    failure: `false separation <= 0.05` needs 72 perfect groups, and saying
+    so is the point.
+    """
+    if kind not in ("false_separation", "detection_power"):
+        raise Refusal("a_bound_was_asked_for_more_events_than_trials",
+                      "unknown criterion kind %r" % kind)
+    for n in range(1, cap + 1):
+        if n <= events:
+            continue
+        k = events if kind == "false_separation" else n - events
+        ci = clopper_pearson(k, n, confidence)
+        if kind == "false_separation":
+            if ci["upper"] <= level:
+                return n
+        elif ci["lower"] >= level:
+            return n
+    return None
+
+
+def campaign_budget(false_separation_ceiling, detection_power_floor,
+                    runs_per_rung, events=0, confidence=CONFIDENCE):
+    """Group and run counts required to meet BOTH rate criteria at once.
+
+    The binding criterion is named, because which one binds is not obvious
+    and was got wrong: at every ceiling and floor pair considered for this
+    benchmark the false-separation ceiling binds, not the power floor.
+    """
+    fs = required_groups("false_separation", false_separation_ceiling,
+                         events, confidence)
+    pw = required_groups("detection_power", detection_power_floor,
+                         events, confidence)
+    if fs is None or pw is None:
+        return {"feasible": False,
+                "false_separation_groups": fs,
+                "detection_power_groups": pw,
+                "why": "at least one criterion is unreachable within 1000 "
+                       "groups at this confidence"}
+    groups = max(fs, pw)
+    return {
+        "feasible": True,
+        "false_separation_ceiling": false_separation_ceiling,
+        "detection_power_floor": detection_power_floor,
+        "adverse_outcomes_absorbed": events,
+        "false_separation_groups": fs,
+        "detection_power_groups": pw,
+        "binding_criterion": ("false separation" if fs >= pw
+                              else "detection power"),
+        "groups_required": groups,
+        "runs_per_rung": runs_per_rung,
+        "runs_per_group": 2 * runs_per_rung,
+        "evaluation_runs_required": groups * 2 * runs_per_rung,
+    }
+
+
+def exact_difference_is_resolved(k1, n1, k2, n2, confidence=CONFIDENCE):
+    """Whether two observed rates differ by more than sampling noise.
+
+    Fisher's exact test, computed from hypergeometric tail probabilities, so
+    no approximation is involved at these counts. Used on `go`'s
+    0/14 against 1/7 -- the apparent pooling regression -- to decide whether
+    it is a finding or a coincidence. It is the latter, and saying so needs
+    an exact test rather than a glance at two fractions.
+    """
+    def comb(n, r):
+        return math.comb(n, r)
+    total = n1 + n2
+    successes = k1 + k2
+    observed = comb(n1, k1) * comb(n2, k2) / comb(total, successes)
+    p = 0.0
+    lo = max(0, successes - n2)
+    hi = min(n1, successes)
+    for i in range(lo, hi + 1):
+        prob = comb(n1, i) * comb(n2, successes - i) / comb(total, successes)
+        if prob <= observed * (1 + 1e-12):
+            p += prob
+    return {"rate_a": k1 / n1 if n1 else float("nan"),
+            "rate_b": k2 / n2 if n2 else float("nan"),
+            "p_value": min(1.0, p),
+            "resolved_at_confidence": min(1.0, p) < (1.0 - confidence),
+            "test": "Fisher exact, two-sided, computed from exact "
+                    "hypergeometric tails"}
+
+
+# THE REPEAT-SELECTION RULE. One rule, applied per runtime, yielding a count
+# that may differ between them -- because nothing says the runtimes need the
+# same number of repeats, and `go` already meets every criterion at k = 1
+# while `python` does not. Assuming a shared k would either waste `go`'s runs
+# or under-run `python`.
+#
+# The rule: the SMALLEST k at which that runtime meets all four criteria on
+# the pooled estimator's own evidence. Smallest, because a repeat is a run
+# and runs are the budget; all four, because three of four is not validated;
+# and the pooled estimator's own evidence, because averaging k draws makes a
+# different estimator whose coverage does not come from the single-run one.
+#
+# A k that merely raises a POINT ESTIMATE does not satisfy it. `python` at
+# k = 2 reaches a perfect 7/7 on the leaky phase and its exact lower bound is
+# still 0.590, under the floor; the rule reads the bound.
+REPEAT_SELECTION_RULE = (
+    "the smallest number of runs per rung at which that runtime meets all "
+    "four criteria on the pooled estimator's own measured evidence, with the "
+    "bound read rather than the point estimate")
+
+
+def repeats_required(runtime, record=None):
+    """Apply the rule to one runtime's committed pooled evidence."""
+    rec = record if record is not None else validated_record(runtime)
+    rows = rec.get("pooled_repeats") or []
+    by_k = {}
+    for row in rows:
+        by_k.setdefault(row["runs_per_rung"], []).append(row)
+    for k in sorted(by_k):
+        rows_k = by_k[k]
+        if any(r.get("refused") for r in rows_k):
+            continue
+        cov_ok = all(r.get("contains_nominal") for r in rows_k
+                     if r["question"].startswith("coverage"))
+        fs = [r for r in rows_k if r["question"].startswith("false sep")]
+        pw = [r for r in rows_k if r["question"].startswith("detection power")]
+        wid = [r["median_width_in_mme"] for r in rows_k
+               if r.get("median_width_in_mme") is not None]
+        if not (cov_ok and fs and pw and wid):
+            continue
+        if (all(r["rate_upper"] <= FALSE_SEPARATION_CEILING for r in fs)
+                and all(r["rate_lower"] >= DETECTION_POWER_FLOOR for r in pw)
+                and max(wid) < RUNG_GAP_IN_MME):
+            return {"runtime": runtime, "repeats": k, "met": True,
+                    "rule": REPEAT_SELECTION_RULE}
+    return {"runtime": runtime, "repeats": None, "met": False,
+            "rule": REPEAT_SELECTION_RULE,
+            "why": "no k on the measured ladder meets all four criteria on "
+                   "the pooled estimator's own evidence. With an independent "
+                   "derivation split the graded set is small enough that "
+                   "every bound is loose, so this is a statement about the "
+                   "CORPUS and not about the runtime"}
+
+
 def _binom_cdf(k, n, p):
     """P(X <= k) for X ~ Binomial(n, p), summed exactly."""
     return sum(math.comb(n, i) * p ** i * (1.0 - p) ** (n - i)
@@ -1209,6 +1374,37 @@ def build():
                 "records, and nothing here amends A13 or any other "
                 "requirement. That is the researcher's decision",
         },
+        "confidence_convention": CONFIDENCE_CONVENTION,
+        "campaign_budget": {
+            "why_it_is_here":
+                "a sample size derived from ONE criterion is not a sample "
+                "size. 11 groups clears the power floor and leaves the "
+                "false-separation ceiling unmet at 0.2849, and an earlier "
+                "draft of this report quoted 11 for exactly that reason",
+            "sized_against": "every rate criterion at once, with the binding "
+                             "one named",
+            "adverse_outcomes_absorbed": list(ADVERSE_OUTCOMES_TO_ABSORB),
+            "candidate_levels": [
+                dict(label=lbl, **campaign_budget(ceil, floor, 2, e))
+                for lbl, ceil, floor in (
+                    ("as proposed", FALSE_SEPARATION_CEILING,
+                     DETECTION_POWER_FLOOR),
+                    ("moderate", 0.20, 0.80),
+                    ("strict", 0.10, 0.80),
+                    ("conventional alpha", 0.05, 0.80))
+                for e in ADVERSE_OUTCOMES_TO_ABSORB],
+            "what_binds":
+                "the false-separation ceiling, at every level pair "
+                "considered. The power floor never binds",
+        },
+        "repeat_selection_rule": REPEAT_SELECTION_RULE,
+        "repeats_required": {rt: repeats_required(rt) for rt in RUNTIMES},
+        "the_apparent_go_regression": dict(
+            question="go moves from 0/14 false separations at k=1 to 1/7 at "
+                     "k=2. Is that a regression?",
+            answer="no, it is sampling noise, and an exact test is needed to "
+                   "say so rather than a glance at two fractions",
+            **exact_difference_is_resolved(0, 14, 1, 7)),
         "how_many_runs_per_rung": {
             "why_it_was_measured":
                 "the width and power criteria fail for `python`, and "
@@ -1286,12 +1482,51 @@ def _worst(runtime, during_n, field):
     """
     rec = validated_record(runtime)
     crit = _criteria_at(rec, during_n)
+    if not crit.get("decidable"):
+        return None
     if field == "power":
         rates = [d["rate"] for d in rec["separation_decisions"]
                  if d.get("refused") is None and d["during_n"] == during_n
                  and d["question"].startswith("detection power, 1 vs 3")]
         return min(rates) if rates else float("nan")
     return crit[field]
+
+
+def _a13_sentence():
+    """The one figure-bearing sentence about A13, derived or withdrawn.
+
+    It used to quote hardcoded widths. Then it quoted derived ones. Now it
+    must also survive the separation phase refusing outright, which is what
+    enforcing derivation/evaluation independence did to it: a sentence that
+    cannot be computed must say so rather than crash or quietly keep an old
+    number.
+    """
+    pieces = {}
+    for n in (60, 140):
+        pieces[n] = (_worst("python", n, "max_width_in_mme"),
+                     _worst("python", n, "power"))
+    if all(v is not None for pair in pieces.values() for v in pair):
+        return ("lengthening the during segment to reach the requirement "
+                "makes the inference WORSE, not better. For `python` the "
+                "interval's width grows from %.2f to %.2f MME between a 60- "
+                "and a 140-sample during segment and detection power at one "
+                "rung gap falls from %.2f to %.2f, because a longer "
+                "pre-against-during contrast spans more of the run's own "
+                "slow drift. Both figures are from the separation phase, "
+                "the decision they constrain. A segment long enough to "
+                "satisfy n_eff >= %d would be longer still"
+                % (pieces[60][0], pieces[140][0], pieces[60][1],
+                   pieces[140][1], N_EFF_REQUIRED))
+    return ("the separation phase refuses at every segment length once "
+            "derivation and evaluation are kept independent, so the "
+            "width-and-power comparison that bore on A13 CANNOT BE "
+            "RECOMPUTED from this corpus and is withdrawn rather than "
+            "carried forward from the leaky measurement that produced it. "
+            "What survives is the coverage phase, which is unaffected: the "
+            "interval covers at every magnitude including zero. The "
+            "requirement's cost is therefore reported from tau alone, and "
+            "the evidence that lengthening the segment harms the inference "
+            "awaits a corpus large enough to bound a rate independently")
 
 
 def a13_status(recs):
@@ -1325,21 +1560,7 @@ def a13_status(recs):
         # showed different numbers, because the sentence quoted one phase and
         # the table the other. A figure that cannot move when the records
         # move is a figure that will eventually contradict them.
-        "the_measurement_that_bears_on_it":
-            "lengthening the during segment to reach the requirement makes "
-            "the inference WORSE, not better. For `python` the interval's "
-            "width grows from %.2f to %.2f MME between a %d- and a "
-            "%d-sample during segment and detection power at one rung gap "
-            "falls from %.2f to %.2f, because a longer pre-against-during "
-            "contrast spans more of the run's own slow drift. Both figures "
-            "are from the separation phase, the decision they constrain. A "
-            "segment long enough to satisfy n_eff >= %d would be longer "
-            "still" % (_worst("python", 60, "max_width_in_mme"),
-                       _worst("python", 140, "max_width_in_mme"),
-                       60, 140,
-                       _worst("python", 60, "power"),
-                       _worst("python", 140, "power"),
-                       N_EFF_REQUIRED),
+        "the_measurement_that_bears_on_it": _a13_sentence(),
         "what_this_does_not_do":
             "amend the requirement. A13 stands as registered; this is the "
             "evidence a decision about it would rest on, and the decision "
@@ -1527,6 +1748,18 @@ def render(reg):
             if p.get("refused"):
                 w("| %d | %s | — | *refused:* `%s` | — | — | — |"
                   % (p["runs_per_rung"], p["question"], p["refused"]))
+                continue
+            # Coverage rows carry `covered` and a containment verdict;
+            # separation rows carry `separated` and a width verdict. One
+            # table, two shapes, because they answer the same question about
+            # the same pooled estimator and splitting them would hide that.
+            if p["question"].startswith("coverage"):
+                w("| %d | %s | %d | %d/%d | %.3f – %.3f | %.2f | %s |"
+                  % (p["runs_per_rung"], p["question"], p["groups"],
+                     p["covered"], p["groups"], p["coverage_lower"],
+                     p["coverage_upper"], p["median_width_in_mme"],
+                     "contains 0.95" if p["contains_nominal"]
+                     else "**excludes 0.95**"))
                 continue
             w("| %d | %s | %d | %d/%d | %.3f – %.3f | %.2f | %s |"
               % (p["runs_per_rung"], p["question"], p["groups"],
@@ -2187,18 +2420,40 @@ def campaign(runtime, seed=20261227):
     _save_validated(runtime, rec)
 
     # --- false separation and detection power ----------------------------
-    b_all = max(1, math.ceil(max(taus.values())))
+    #
+    # INDEPENDENCE, enforced here too. This phase derived its block length
+    # from tau over ALL runs and its drift sample from every run, then formed
+    # its pairs from those same runs -- the identical leak found in the
+    # pooling phase, and it sat under the criterion that decided `go` was
+    # validated. The block length is one integer off a max over 29 runs and
+    # the drift sample is pooled, so the leak is mild; mild is not absent,
+    # and a validation claim is exactly where it must not be tolerated.
+    #
+    # The cost is severe and is the story of this campaign: 19 graded runs
+    # leave NINE disjoint pairs, whose best possible false-separation upper
+    # bound at zero events is 0.336. The 0.25 ceiling is unreachable at this
+    # corpus size however the estimator behaves, so what follows is a
+    # statement about the CORPUS and not about either runtime.
+    sep_derive, sep_graded = validation_split(ids, 0)
+    sep_taus = {}
+    for r in sep_derive:
+        try:
+            sep_taus[r] = integrated_time(series[r])["tau"]
+        except (Refusal, witness.Refusal):
+            pass
+    b_all = max(1, math.ceil(max(sep_taus.values()))) if sep_taus else max(
+        1, math.ceil(max(taus.values())))
     decisions = []
     for during_n in DURING_LADDER:
         drift = []
-        for r in ids:
+        for r in sep_derive:
             try:
                 drift.extend(drift_sample(series[r], during_n))
             except witness.Refusal:
                 pass
-        half = len(ids) // 2
-        a_runs = [series[r] for r in ids[:half]]
-        b_runs = [series[r] for r in ids[half:2 * half]]
+        half = len(sep_graded) // 2
+        a_runs = [series[r] for r in sep_graded[:half]]
+        b_runs = [series[r] for r in sep_graded[half:2 * half]]
         for label, a_mag, b_mag in (
                 ("false separation at 0 MME", 0.0, 0.0),
                 ("false separation at 1 MME", 1.0, 1.0),
@@ -2223,6 +2478,24 @@ def campaign(runtime, seed=20261227):
                 row.update({"refused": exc.key, "refusal_detail": exc.detail})
             decisions.append(row)
     rec["separation_decisions"] = decisions
+    rec["separation_independence"] = {
+        "block_length_and_drift_from": sorted(sep_derive),
+        "pairs_formed_from": sorted(sep_graded),
+        "they_share_no_run": not (set(sep_derive) & set(sep_graded)),
+        "what_was_wrong_before":
+            "this phase derived its block length from tau over ALL runs and "
+            "its drift sample from every run, then formed its pairs from "
+            "those same runs. That leak sat under the criterion that decided "
+            "`go` was validated, so the earlier verdict rested on it",
+        "what_it_costs":
+            "%d graded runs leave %d disjoint pairs, whose best possible "
+            "false-separation upper bound at zero events is %.3f against a "
+            "%.2f ceiling. The ceiling is unreachable at this corpus size "
+            "however the estimator behaves"
+            % (len(sep_graded), len(sep_graded) // 2,
+               clopper_pearson(0, len(sep_graded) // 2, CONFIDENCE)["upper"],
+               FALSE_SEPARATION_CEILING),
+    }
     _save_partial_validated(rec, runtime)
 
     # --- how many runs per rung ------------------------------------------
@@ -2234,24 +2507,81 @@ def campaign(runtime, seed=20261227):
                                     "separation_decisions": decisions,
                                     "rung_gap_in_mme": RUNG_GAP_IN_MME},
                                    n).get("decidable")), DURING_LADDER[-1])
+    # INDEPENDENCE, enforced rather than assumed. The first version of this
+    # phase derived the block length from the whole corpus and the drift
+    # sample from every run, then formed its groups from those same runs. A
+    # run therefore helped choose the procedure it was later used to grade,
+    # which is the leak the single-run phase above exists to avoid and which
+    # this phase reintroduced. Derivation and evaluation are now split the
+    # same way, and the cost is visible: 19 graded runs leave four disjoint
+    # groups at k = 2, so this phase bounds a rate far more loosely than the
+    # leaky version appeared to.
+    pool_derive, pool_graded = validation_split(ids, 0)
+    pool_taus = {}
+    for r in pool_derive:
+        try:
+            pool_taus[r] = integrated_time(series[r])["tau"]
+        except (Refusal, witness.Refusal):
+            pass
+    b_pool = (max(1, math.ceil(max(pool_taus.values()))) if pool_taus
+              else b_all)
     pool_drift = []
-    for r in ids:
+    for r in pool_derive:
         try:
             pool_drift.extend(drift_sample(series[r], pool_n))
         except witness.Refusal:
             pass
-    ordered = [series[r] for r in ids]
+    ordered = [series[r] for r in pool_graded]
     pooled = []
     for k in POOLING_LADDER:
+        # The pooled estimator's OWN coverage. It is a different estimator
+        # from the single-run one -- it averages k draws -- so the coverage
+        # measured above does not transfer to it and is not borrowed.
+        for mag in MAGNITUDE_GRID:
+            row = {"question": "coverage at %g MME" % mag,
+                   "runs_per_rung": k, "during_n": pool_n,
+                   "magnitude_in_mme": mag, "block_length": b_pool,
+                   "derivation_runs": len(pool_derive),
+                   "graded_runs": len(pool_graded)}
+            try:
+                groups = len(ordered) // k
+                if groups < 4:
+                    raise Refusal(
+                        "a_fraction_has_fewer_placements_than_trials",
+                        "pooling %d run(s) leaves %d group(s) from %d graded "
+                        "runs. Fewer than four is an observation, not a rate"
+                        % (k, groups, len(ordered)))
+                covered = 0
+                widths = []
+                for g in range(groups):
+                    grp = ordered[k * g:k * (g + 1)]
+                    iv = pooled_interval(grp, pool_n, mag * unit, b_pool,
+                                         seed + 101 * k + g, pool_drift or None)
+                    if iv["lower"] <= mag * unit <= iv["upper"]:
+                        covered += 1
+                    widths.append((iv["upper"] - iv["lower"]) / unit)
+                ci = clopper_pearson(covered, groups, CONFIDENCE)
+                row.update({"refused": None, "groups": groups,
+                            "covered": covered, "coverage": ci["point"],
+                            "coverage_lower": ci["lower"],
+                            "coverage_upper": ci["upper"],
+                            "contains_nominal":
+                                ci["lower"] <= CONFIDENCE <= ci["upper"],
+                            "median_width_in_mme": statistics.median(widths)})
+            except (Refusal, witness.Refusal) as exc:
+                row.update({"refused": exc.key, "refusal_detail": exc.detail})
+            pooled.append(row)
         for label, a_mag, b_mag in (
                 ("false separation at 1 MME", 1.0, 1.0),
                 ("detection power, 1 vs 3 MME", 1.0, 3.0)):
             row = {"question": label, "runs_per_rung": k,
-                   "during_n": pool_n,
+                   "during_n": pool_n, "block_length": b_pool,
+                   "derivation_runs": len(pool_derive),
+                   "graded_runs": len(pool_graded),
                    "magnitude_a_in_mme": a_mag, "magnitude_b_in_mme": b_mag}
             try:
                 got = pooled_separation(
-                    ordered, pool_n, a_mag * unit, b_mag * unit, b_all,
+                    ordered, pool_n, a_mag * unit, b_mag * unit, b_pool,
                     pool_drift or None, seed + 31 * k + int(b_mag), k)
                 row.update({"refused": None, "groups": got["groups"],
                             "separated": got["separated"],
@@ -2267,6 +2597,25 @@ def campaign(runtime, seed=20261227):
                 row.update({"refused": exc.key, "refusal_detail": exc.detail})
             pooled.append(row)
     rec["pooled_repeats"] = pooled
+    rec["pooling_independence"] = {
+        "block_length_and_drift_from": sorted(pool_derive),
+        "groups_formed_from": sorted(pool_graded),
+        "they_share_no_run": not (set(pool_derive) & set(pool_graded)),
+        "what_was_wrong_before":
+            "the first version derived the block length from the whole "
+            "corpus and the drift sample from every run, then formed its "
+            "groups from those same runs, so a run helped choose the "
+            "procedure it was later used to grade",
+        "what_it_costs":
+            "%d graded runs leave %d disjoint group(s) at k = 2, so every "
+            "rate here is bounded far more loosely than the leaky version "
+            "appeared to bound it"
+            % (len(pool_graded), len(pool_graded) // 4),
+        "coverage_is_measured_not_inherited":
+            "the pooled estimator averages k draws and is therefore a "
+            "DIFFERENT estimator from the single-run one. Its coverage is "
+            "measured here rather than carried over",
+    }
     rec["pooling_note"] = (
         "the corpus is cut into disjoint groups of 2k runs, so the group "
         "count falls as k rises and every bound widens with it. With %d runs "

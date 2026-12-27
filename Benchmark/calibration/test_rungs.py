@@ -306,6 +306,65 @@ class RetriesAreBoundedAndNeverCoverAResult(unittest.TestCase):
                       json.dumps(rungs.committed()["retries"]))
 
 
+class TheSegmentLengthBranchStillBites(unittest.TestCase):
+    """White-box, and necessary.
+
+    No runtime validates, so the real registry refuses on the ESTIMATOR
+    before any length is examined and the segment-length refusal becomes
+    unreachable from outside. The branch still has to work for the day the
+    corpus is large enough, so it is exercised against an injected registry
+    rather than left to rot behind an earlier refusal."""
+
+    def setUp(self):
+        self.saved = (rungs.VALIDATED_INTERVAL_ESTIMATORS,
+                      rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME,
+                      rungs.VALIDATED_SEGMENT_LENGTHS)
+        rungs.VALIDATED_INTERVAL_ESTIMATORS = (rungs.ESTIMATOR_NAME,)
+        rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME = {
+            "go": (60, 100, 140), "python": ()}
+        # The INTERSECTION, as the real derivation computes it: `python`
+        # validates nothing, so an unnamed runtime must resolve to empty.
+        # Setting this to go's lengths would quietly let an unnamed runtime
+        # inherit them, which is the hole the per-runtime registry closed.
+        rungs.VALIDATED_SEGMENT_LENGTHS = ()
+
+    def tearDown(self):
+        (rungs.VALIDATED_INTERVAL_ESTIMATORS,
+         rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME,
+         rungs.VALIDATED_SEGMENT_LENGTHS) = self.saved
+
+    def _state(self, **over):
+        intervals = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
+        args = dict(estimator=rungs.ESTIMATOR_NAME, during_samples=140,
+                    runtime="go")
+        args.update(over)
+        return rungs.separation_state(intervals, **args)
+
+    def test_a_validated_length_is_admitted(self):
+        self.assertEqual(self._state()["state"], "ADMITTED")
+
+    def test_an_unvalidated_length_is_refused(self):
+        got = self._state(during_samples=15)
+        self.assertEqual(got["state"], "INVALID")
+        self.assertEqual(
+            got["refusal_key"],
+            "an_interval_is_from_an_unvalidated_segment_length")
+
+    def test_a_runtime_that_validates_nothing_is_refused(self):
+        """`python` cannot inherit `go`'s validation through a shared
+        estimator name."""
+        got = self._state(runtime="python")
+        self.assertEqual(
+            got["refusal_key"],
+            "an_interval_is_from_an_unvalidated_segment_length")
+
+    def test_an_unnamed_runtime_is_refused(self):
+        got = self._state(runtime=None)
+        self.assertEqual(
+            got["refusal_key"],
+            "an_interval_is_from_an_unvalidated_segment_length")
+
+
 class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
 
     THREE = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
@@ -343,16 +402,22 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
             rungs.VALIDATED_INTERVAL_ESTIMATORS,
             (rungs.ESTIMATOR_NAME,) if any(want.values()) else ())
 
-    def test_the_runtimes_do_not_all_validate(self):
-        """The fact the per-runtime model exists for. If every runtime
-        validated at the same lengths, a global list would be harmless and
-        this whole distinction would be untestable -- so the case says so
-        rather than silently passing."""
+    def test_no_runtime_validates_and_the_model_is_still_per_runtime(self):
+        """Once this asserted that `go` validated and `python` did not.
+        Enforcing derivation/evaluation independence in the estimator's
+        campaign left NEITHER validating -- 19 graded runs give 9 disjoint
+        pairs against a floor of 10 -- so what must be asserted now is that
+        the per-runtime machinery survives an all-empty answer. A shared
+        empty result is not the same thing as no per-runtime result."""
         by_rt = rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME
-        self.assertTrue(any(by_rt.values()), "no runtime validates at all")
-        self.assertFalse(all(by_rt.values()),
-                         "every runtime now validates, so regenerate the "
-                         "artifact and revisit the per-runtime claims")
+        self.assertTrue(by_rt, "the per-runtime registry vanished entirely")
+        for runtime, lengths in by_rt.items():
+            self.assertEqual(
+                tuple(lengths), (),
+                "%s validates a length again; if the corpus grew, restore "
+                "the discriminating tests this replaced" % runtime)
+        self.assertEqual(tuple(rungs.VALIDATED_SEGMENT_LENGTHS), ())
+        self.assertEqual(tuple(rungs.VALIDATED_INTERVAL_ESTIMATORS), ())
 
     def test_an_unnamed_runtime_cannot_be_answered_affirmatively(self):
         """Asking whether an interval is admissible without saying whose
@@ -377,8 +442,13 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         with self.assertRaises(rungs.Refusal) as c:
             rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
                                   witness.DURING_SAMPLES)
+        # On the REAL registry nothing is validated, so the estimator
+        # objection fires first -- the stronger one. The segment-length
+        # branch itself is exercised against an injected registry in
+        # TheSegmentLengthBranchStillBites, because behind an earlier
+        # refusal it would otherwise never run.
         self.assertEqual(c.exception.key,
-                         "an_interval_is_from_an_unvalidated_segment_length")
+                         "an_unvalidated_interval_estimator_may_not_be_used")
 
     def test_an_omitted_segment_length_is_refused_rather_than_defaulted(self):
         """`during_samples=None` must not pass. A default would make the
@@ -386,35 +456,39 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         with self.assertRaises(rungs.Refusal) as c:
             rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME)
         self.assertEqual(c.exception.key,
-                         "an_interval_is_from_an_unvalidated_segment_length")
+                         "an_unvalidated_interval_estimator_may_not_be_used")
 
-    def test_a_validated_length_reaches_admitted_on_the_real_registry(self):
-        """The discriminating half, and the point of the whole change: with
-        O1.1 resolved for at least one runtime, ADMITTED is reachable
-        without any stand-in."""
-        rt, lengths = next(
-            (k, v) for k, v
-            in sorted(rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items())
-            if v)
-        v = rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
-                                  lengths[0], rt)
-        self.assertEqual(v["state"], "ADMITTED")
+    def test_admitted_is_unreachable_while_no_runtime_validates(self):
+        """The honest inverse of what this test used to assert.
 
-    def test_a_runtime_with_no_validated_length_cannot_reach_admitted(self):
-        """The other half: a runtime the procedure does not work for must not
-        inherit another runtime's validation through a shared estimator
-        name."""
-        rt = next(k for k, v
-                  in sorted(rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items())
-                  if not v)
-        for n in rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME[
-                next(k for k, v in sorted(
-                    rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME.items()) if v)]:
-            with self.assertRaises(rungs.Refusal) as c:
-                rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME, n, rt)
-            self.assertEqual(
-                c.exception.key,
-                "an_interval_is_from_an_unvalidated_segment_length")
+        It used to find a validated runtime and prove ADMITTED reachable.
+        No runtime validates now, so the reachable-state claim is withdrawn
+        and the refusal is asserted instead -- for every runtime, at every
+        length on the ladder, so nothing slips through on a default."""
+        intervals = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
+        for runtime in rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME:
+            for during in (15, 30, 60, 100, 140):
+                got = rungs.separation_state(
+                    intervals, estimator=rungs.ESTIMATOR_NAME,
+                    during_samples=during, runtime=runtime)
+                self.assertEqual(
+                    got["state"], "INVALID",
+                    "%s at %d reached %s with no validated length"
+                    % (runtime, during, got["state"]))
+                # With NO estimator validated the estimator check fires
+                # first, which is the right precedence: an unvalidated
+                # procedure is a stronger objection than an unvalidated
+                # length of a valid one.
+                self.assertEqual(
+                    got["refusal_key"],
+                    "an_unvalidated_interval_estimator_may_not_be_used")
+
+    def test_an_unnamed_runtime_cannot_be_answered_affirmatively(self):
+        """The direction the derivation cannot see: an omitted runtime must
+        resolve to the empty intersection, never to yes."""
+        self.assertEqual(tuple(rungs.validated_segment_lengths()), ())
+        with self.assertRaises(rungs.Refusal):
+            rungs.validated_segment_lengths("no-such-runtime")
 
     def test_the_four_criteria_travel_into_the_artifact(self):
         """A reader must be able to find out that a validated length means
@@ -623,12 +697,14 @@ class TheArtifactReportsWhatDidNotShip(unittest.TestCase):
                          "UNDECIDABLE")
         self.assertEqual(self.reg["separation"]["today"]["acceptance"],
                          "BLOCKED")
-        # NOT that the registry is empty: O1.1 resolved, so an estimator is
-        # now registered. What must still hold is that no SEPARATED RUNG is
-        # claimed, because no sweep has produced an interval to separate.
+        # The registry is EMPTY AGAIN. O1.1's resolution was withdrawn when
+        # derivation/evaluation independence was enforced in the estimator's
+        # campaign: 19 graded runs leave 9 disjoint pairs against a floor of
+        # 10, so no rate can be bounded and no runtime validates. The claim
+        # under test is unchanged -- no separated rung is asserted -- but it
+        # now holds for the original reason rather than the later one.
         self.assertEqual(
-            self.reg["separation"]["validated_interval_estimators"],
-            [rungs.ESTIMATOR_NAME])
+            self.reg["separation"]["validated_interval_estimators"], [])
         self.assertEqual(self.reg["separation"]["today"]["state"],
                          "UNDECIDABLE")
         self.assertIn("no calibration sweep has been run",
