@@ -9,9 +9,10 @@
       "O2 -- the 6-minute protocol against the 4-minute admissibility requirement. P2's 130 s injection needs about 6 m of recording, and all 58 clean runs, all 32 counted instability runs and both frozen thresholds were established at 4 m -- where 58 counts the two COMPLETED clean arms (29 go + 29 python) and is NOT the 60 that validation-plan.json's `superseded_registrations` counts for the same corpus, which is all four runtimes and therefore includes the node and java arms that stopped at their first joint-gate failure. Two populations, one corpus, stated here because the two numbers sit in the same artifact pair"
     ],
     "status": "UNMET",
+    "the_per_type_half_of_the_wording": "AC-4 says 'per runtime AND per intervention type'. The runtime half was keyed from the start; the intervention half was NOT, and a pooled A/B verdict was representable until DW-143 was implemented. The dimension now exists and is enforced, which does NOT make AC-4 met: the evidence it keys is still absent",
     "this_story_does_not_close_10_4d": "AC-4 is unmet, so Story 10.4d stays open. A green `make verify` says the declarations are consistent and enforced; it says nothing about a sweep that was never run",
-    "what_did_not": "the sweep itself. No calibration run exists, no actuator setting has been calibrated to any rung target, no delivered-effect interval has been measured, no response curve has been published and no detection floor has a value",
-    "what_shipped": "the declarations and their enforcement: the magnitude axis as a called function, the three rung targets carrying MME's provisionality, assignment by calibrated nominal target with assignment by measured effect refused, the retry vocabulary, and the adjacent-overlap refusal with its UNDECIDABLE state. All of it graded on a checkout with no cluster"
+    "what_did_not": "the sweep itself. No calibration run exists, no actuator setting has been calibrated to any rung target FOR EITHER INTERVENTION TYPE, no delivered-effect interval has been measured, no response curve has been published and no detection floor has a value. Keying the evidence by intervention type does not produce any",
+    "what_shipped": "the declarations and their enforcement: the magnitude axis as a called function, the three rung targets carrying MME's provisionality, assignment by calibrated nominal target with assignment by measured effect refused, the retry vocabulary, the adjacent-overlap refusal with its UNDECIDABLE state, and -- added 2027-01-01 for ledger entry DW-143 -- the PER INTERVENTION TYPE dimension the criterion's own wording requires, with a missing intervention identity, an undeclared one and evidence pooled across two all refused. All of it graded on a checkout with no cluster"
   },
   "assignment": {
     "an_undeclared_multiple_is_refused": "`a_rung_target_is_not_a_declared_nominal_multiple`. A rung outside the declared ladder is not a rung of this ladder",
@@ -99,11 +100,83 @@
       "key": "an_interval_is_from_an_unvalidated_segment_length",
       "refuses": "the estimator's coverage was validated PER during-segment length, so a name alone does not license an interval. This refuses one measured at a length no fold checked -- which is what the twelve withdrawn historical intervals were",
       "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "a_rung_verdict_needs_an_intervention_type",
+      "refuses": "AC-4 asks for separation evidence per runtime AND per intervention type. A verdict that does not say which intervention delivered the effects describes neither type, and cannot be shown not to have pooled them",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_intervention_type_is_not_declared",
+      "refuses": "an intervention outside the declared arm is not an intervention of this campaign, so evidence from it is graded by no rule here",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "rung_evidence_may_not_be_pooled_across_intervention_types",
+      "refuses": "an offered-rate step and a co-scheduled CPU competitor are different actuators with different response curves. Pooling their intervals averages two ladders into one that neither type was calibrated against, and can separate rungs that neither type separates on its own",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "a_rung_verdict_needs_a_runtime",
+      "refuses": "a rung target is a multiple of the RUNTIME's own MME, so a verdict that does not name the runtime is a verdict in no units",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "a_runtime_is_not_declared",
+      "refuses": "a runtime outside the validation plan's own list is graded by no rule here and has no MME to place a rung on",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_carries_no_intervention_type",
+      "refuses": "a bare numeric pair is not authoritative evidence. An interval that does not say which actuator produced it was taken as whatever the caller named, which is the pooling hole one level below the verdict",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_carries_no_runtime",
+      "refuses": "the same, for the runtime. An interval that does not say whose MME axis it is on cannot be checked against the runtime being graded",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "rung_evidence_may_not_be_pooled_across_runtimes",
+      "refuses": "`go` and `python` have different MMEs, so a magnitude in one runtime's units is a different effect in the other's. Grading one runtime's ladder on another's intervals compares nothing",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_is_malformed",
+      "refuses": "an interval must carry two finite numeric bounds. Missing bounds raised an unhandled KeyError, and non-numeric ones ordered under string comparison and produced a GRADED overlap verdict from garbage -- worse than a crash, because it looked like a result",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_contradicts_itself",
+      "refuses": "an interval that states its bounds twice, differently, does not state one pair of bounds. It was graded on whichever spelling was read first, so a ladder that overlaps under `lower`/`upper` was ADMITTED under `interval`",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_bound_is_not_representable",
+      "refuses": "a bound outside the range of a float cannot be compared, rendered or registered. An exact integer of 10**400 is finite and is still not a magnitude this axis can carry",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "rung_evidence_is_not_a_sequence_of_intervals",
+      "refuses": "a scalar, a string, or one interval mapping passed alone, is not a ladder. A scalar crashed the walk and a string walked character by character, refusing the character rather than the mistake",
+      "separation_state": "INVALID"
     }
   ],
   "regenerate_when": "MME moves. The rung targets are multiples of a MEASURED MME, so a change to the clean or instability corpus moves this artifact's content hash and `check-calibration` fails until it is regenerated. That coupling is deliberate: a rung target that outlived the MME it was derived from is a target in no units",
   "registration": {
-    "content_sha256": "a6e111dcefaaa35aff60df03442d1e4511bba1191d46c101f83cf61318688f7a",
+    "content_sha256": "dc72c1afd27a26a4aff7dc5f3d0941ae09fce65f68c4637adb76d3f7250d543e",
     "fixed_before": "any calibration sweep -- which is the whole of what was fixed in advance here, and it is less than `records.json`'s default sentence claims. The assignment rule, the retry limit, the overlap refusal and the state precedence all predate every sweep run, because no sweep run exists. The TARGETS do not: they are multiples of an MME measured by Story 10.4c from runs already taken, and they move when it moves (see `regenerate_when`). The nominal multiples 1x/3x/9x predate the measurement; the millisecond figures they resolve to do not",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the magnitude axis and the rungs measured on it register together. A rung target means nothing without the axis its multiple is taken on, and the axis means nothing without the ladder it grades, so no consumer can pair one version of the axis with another version of the ladder. The separation rule joins them because it is the only thing that says whether the ladder those targets describe is gradeable at all"
@@ -135,6 +208,25 @@
   },
   "rungs": {
     "go": {
+      "evidence_is_per_intervention_type": "AC-4 requires separation evidence per runtime AND per intervention type. A verdict for one type makes no claim about the other, and `rung_separation` refuses both a missing type and intervals pooled across two",
+      "per_intervention_type": {
+        "A": {
+          "calibrated_setting": null,
+          "calibrated_setting_is_absent_because": "no calibration sweep has been run, so no actuator setting has been calibrated to any rung target for this intervention",
+          "delivered_effect_intervals": null,
+          "intervention": "an offered-rate step inside the selected window, 200 -> 200+delta -> 200 req/s, through the existing ladder mechanism",
+          "separation_is_undecidable_because": "this intervention has no delivered-effect intervals, so its adjacent rungs cannot be compared. The verdict is per type and is NOT inherited from the other one",
+          "separation_state": "UNDECIDABLE"
+        },
+        "B": {
+          "calibrated_setting": null,
+          "calibrated_setting_is_absent_because": "no calibration sweep has been run, so no actuator setting has been calibrated to any rung target for this intervention",
+          "delivered_effect_intervals": null,
+          "intervention": "CPU competition on the measured pod's node, from a co-scheduled competitor Deployment scaled up for the declared window and back to zero after",
+          "separation_is_undecidable_because": "this intervention has no delivered-effect intervals, so its adjacent rungs cannot be compared. The verdict is per type and is NOT inherited from the other one",
+          "separation_state": "UNDECIDABLE"
+        }
+      },
       "targets": [
         {
           "MME_ms": 0.001930112134476747,
@@ -181,6 +273,25 @@
       "why_no_ladder": "a ladder cannot be declared on an axis that does not exist. Whatever refused the MME refuses the rungs with it, and the refusal above is the one that fired"
     },
     "python": {
+      "evidence_is_per_intervention_type": "AC-4 requires separation evidence per runtime AND per intervention type. A verdict for one type makes no claim about the other, and `rung_separation` refuses both a missing type and intervals pooled across two",
+      "per_intervention_type": {
+        "A": {
+          "calibrated_setting": null,
+          "calibrated_setting_is_absent_because": "no calibration sweep has been run, so no actuator setting has been calibrated to any rung target for this intervention",
+          "delivered_effect_intervals": null,
+          "intervention": "an offered-rate step inside the selected window, 200 -> 200+delta -> 200 req/s, through the existing ladder mechanism",
+          "separation_is_undecidable_because": "this intervention has no delivered-effect intervals, so its adjacent rungs cannot be compared. The verdict is per type and is NOT inherited from the other one",
+          "separation_state": "UNDECIDABLE"
+        },
+        "B": {
+          "calibrated_setting": null,
+          "calibrated_setting_is_absent_because": "no calibration sweep has been run, so no actuator setting has been calibrated to any rung target for this intervention",
+          "delivered_effect_intervals": null,
+          "intervention": "CPU competition on the measured pod's node, from a co-scheduled competitor Deployment scaled up for the declared window and back to zero after",
+          "separation_is_undecidable_because": "this intervention has no delivered-effect intervals, so its adjacent rungs cannot be compared. The verdict is per type and is NOT inherited from the other one",
+          "separation_state": "UNDECIDABLE"
+        }
+      },
       "targets": [
         {
           "MME_ms": 0.01752523807087747,
@@ -216,16 +327,34 @@
     }
   },
   "separation": {
+    "evidence_is_keyed_by_runtime_and_intervention_type": "AC-4's wording is 'per runtime and per intervention type', and both halves are now enforced. `rung_separation`, `adjacent_overlaps` and `assign_rung` all REQUIRE an intervention identity and refuse a missing one (`a_rung_verdict_needs_an_intervention_type`) or an undeclared one (`an_intervention_type_is_not_declared`); `identified_evidence` requires BOTH identities on EVERY evidence interval and refuses one tagged with a type other than the one being graded (`rung_evidence_may_not_be_pooled_across_intervention_types`) or measured on another runtime's MME axis (`rung_evidence_may_not_be_pooled_across_runtimes`). Before this the module keyed on runtime alone and a pooled A/B verdict was representable -- ledger entry DW-143",
+    "intervention_types": [
+      "A",
+      "B"
+    ],
+    "intervention_types_are_derived": "from `validation_plan.instability_arm()['interventions']`, the same arm `calibration_sweep()` sizes per type, and checked on import against the plan's declared count. A list typed here by hand could disagree with the one the sweep is sized from and the disagreement would not show: the count would still multiply",
     "non_overlap_primitive": "`regime.separates`, called per adjacent pair. It is this repository's only numeric range non-overlap test and it already distinguishes a contained range from a merely overlapping one -- the distinction a set-disjointness test got wrong once, and reported two fully overlapping regimes as separated",
     "overlap_refusal_key": "adjacent_rungs_deliver_overlapping_effects",
     "refusal_states": {
+      "a_rung_verdict_needs_a_runtime": "INVALID",
+      "a_rung_verdict_needs_an_intervention_type": "INVALID",
+      "a_runtime_is_not_declared": "INVALID",
       "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
       "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+      "an_evidence_interval_bound_is_not_representable": "INVALID",
+      "an_evidence_interval_carries_no_intervention_type": "INVALID",
+      "an_evidence_interval_carries_no_runtime": "INVALID",
+      "an_evidence_interval_contradicts_itself": "INVALID",
+      "an_evidence_interval_is_malformed": "INVALID",
       "an_interval_is_from_an_unvalidated_segment_length": "INVALID",
       "an_interval_is_not_ordered": "INVALID",
-      "an_unvalidated_interval_estimator_may_not_be_used": "INVALID"
+      "an_intervention_type_is_not_declared": "INVALID",
+      "an_unvalidated_interval_estimator_may_not_be_used": "INVALID",
+      "rung_evidence_is_not_a_sequence_of_intervals": "INVALID",
+      "rung_evidence_may_not_be_pooled_across_intervention_types": "INVALID",
+      "rung_evidence_may_not_be_pooled_across_runtimes": "INVALID"
     },
-    "rule": "adjacent rungs' delivered-effect intervals must be disjoint. If any adjacent pair overlaps the ladder is REFUSED AS UNGRADED and re-calibrated before any detection run",
+    "rule": "adjacent rungs' delivered-effect intervals must be disjoint, PER RUNTIME AND PER INTERVENTION TYPE. If any adjacent pair overlaps the ladder is REFUSED AS UNGRADED and re-calibrated before any detection run",
     "runs_are_not_re_binned": "if delivered effects still overlap during validation the ladder is reported as RUNGS NOT SEPARATED, the floor is NOT ESTABLISHED BY RUNG, and the response curve is published on measured effect as an EXPLORATORY result. The runs are not re-binned",
     "separation_rests_on_four_measured_criteria": "a validated length is one where coverage is CALIBRATED at every magnitude including zero, the false-separation rate's exact upper bound is within the declared ceiling, detection power at one rung gap clears its floor, and the interval is NARROWER THAN THE RUNG GAP. The fourth is the one coverage cannot see and the one that fails first: for `python` the interval is wider than the gap between adjacent rungs at every length on the ladder, so coverage is beside the point. O1.2's equivalence procedure is still unserved, because placing an effect wholly inside a bound needs a width this does not guarantee",
     "state_precedence": [
@@ -235,14 +364,15 @@
       "ADMITTED"
     ],
     "superseded_what_resolves_it": "O1. A justified estimator for the prospective segments, its block length derived from the measured decorrelation of that runtime's own controls, AND a coverage check: a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95%. No estimator is adopted whose dependence assumptions have not been validated",
+    "the_plain_bootstrap_stays_rejected": "the plain moving-block bootstrap under-covered at every length (0.000 to 0.780 against a nominal 0.95) and is rejected on evidence rather than pending. The drift-aware variant is the one under test, and it is under test rather than adopted",
     "the_registry_is_derived": "both lists above are read from `estimator.json`, the artifact that measured the coverage, and are not typed here. A name written in by hand would be a claim about coverage made in a file that measures none",
     "today": {
       "acceptance": "BLOCKED",
-      "admitted_is_reachable_but_unreached": "O1.1 is resolved, so a validated estimator now exists and ADMITTED is reachable -- it is reached in the suite against real intervals rather than a stand-in registry. It is NOT reached by anything on disk, because no calibration sweep has run and therefore no delivered-effect interval exists. The verdict below is UNDECIDABLE for that reason now, and no longer for the absence of an estimator",
-      "never_admitted_by_default": "the absence of an estimator is undecided, not separated. Reading it as ADMITTED would publish a graded ladder on the strength of having no way to grade it",
+      "admitted_is_unreachable": "CORRECTED 2027-01-01, ledger entry DW-143. This field used to assert that O1.1 had been settled, that a validated estimator therefore existed and that ADMITTED was reachable. The withdrawn wording is deliberately NOT reproduced, so a search for it over the artifact and the document finds nothing. That was PR #63's conclusion and commit 620a935 WITHDREW it: the campaign rested on a derivation/evaluation leak, and with the leak closed 19 graded runs leave 9 disjoint pairs against a declared floor of 10, so no separation rate can be bounded and NO runtime validates. `estimator.json` carries empty validated lists for both runtimes, so `VALIDATED_INTERVAL_ESTIMATORS` is EMPTY and ADMITTED is UNREACHABLE on the real registry. The suite reaches it only against an INJECTED stand-in registry",
+      "never_admitted_by_default": "the absence of evidence is undecided, not separated. Reading it as ADMITTED would publish a graded ladder on the strength of having nothing to grade",
       "state": "UNDECIDABLE",
-      "why": "no validated interval estimator exists, so the ladder's delivered-effect intervals do not exist either and adjacent-rung separation cannot be evaluated. O1 requires a justified estimator with a coverage check -- a simulation on control data with a known injected shift, confirming the nominal 95% interval covers at about 95% -- before any claim rests on one. An interval whose coverage is unverified is not evidence",
-      "why_it_is_still_undecidable": "no calibration sweep has been run, so the ladder has no delivered-effect intervals to compare. An estimator without measurements grades nothing, exactly as measurements without an estimator did"
+      "why": "no delivered-effect evidence exists for runtime 'go' under intervention 'A', because no calibration sweep has been run. Adjacent-rung separation cannot be evaluated from no measurements",
+      "why_it_is_still_undecidable": "two independent reasons, and closing either alone changes nothing. (1) No validated interval estimator exists, so the estimator branch refuses before any arithmetic. (2) Even with one, no calibration sweep has been run, so no delivered-effect interval exists for any intervention type to compare under any estimator. An estimator without measurements grades nothing, exactly as measurements without an estimator did"
     },
     "validated_interval_estimators": [],
     "validated_segment_lengths": [],
@@ -250,13 +380,15 @@
       "go": [],
       "python": []
     },
-    "what_resolved_the_estimator_half": "O1.1, by measurement. `estimator.py` derives the block length from the measured decorrelation of each runtime's own controls and checks coverage against a known injected shift of one MME, leave-one-control-out so no fold's block length or drift sample comes from the series it is graded on. The plain within-placement bootstrap under-covered at every length (0.000 to 0.780 against a nominal 0.95); the drift-aware variant covers at least nominally at during-segment lengths [] for both runtimes, and is calibrated at none of them",
-    "what_resolves_the_remaining_half": "a calibration sweep. Until one runs there are no delivered-effect intervals, and AC-4 stays UNMET"
+    "what_resolves_the_remaining_half": "a calibration sweep. Until one runs there are no delivered-effect intervals, and AC-4 stays UNMET",
+    "what_the_estimator_half_still_needs": "O1.1 is NOT RESOLVED, for either runtime. This field used to assert the opposite -- that measurement had settled it and the drift-aware variant covered at least nominally -- which RUNGS.md then published beside a list of validated lengths that was EMPTY, a claim of validation at no lengths at all. The withdrawn wording is deliberately NOT reproduced here, so that a search for it over the artifact and the document finds nothing. Commit 620a935 withdrew the result it rested on: the campaign's separation phase took its block length and its drift sample from the same runs it formed its pairs from, and with that leak closed 19 graded runs leave 9 disjoint pairs against a declared floor of 10, so no separation rate can be bounded and no runtime validates. What it needs is a corpus large enough to carry the four criteria at once -- calibrated coverage at every magnitude including zero, a false-separation rate whose exact upper bound is within its ceiling, detection power above its lower-bound floor, and an interval narrower than the rung gap. That is a statement about the CORPUS, not about the estimator or the runtimes",
+    "why_pooling_is_refused_rather_than_averaged": "an offered-rate step and a co-scheduled CPU competitor are different actuators with different response curves. Pooling their intervals grades a ladder neither type was calibrated against, and can separate rungs that neither separates alone"
   },
   "story": "Story 10.4d -- calibration sweep and rung separation evidence (I4, P1), spec-calibration-records",
   "the_sweep_is_not_run": "nothing in this artifact was measured by a calibration sweep. What is registered here is what a sweep would be graded by",
   "what_is_not_claimed": [
-    "no rung is separated. Separation is UNDECIDABLE for every ladder, because no validated interval estimator exists",
+    "no rung is separated. Separation is UNDECIDABLE for every ladder AND for every intervention type, because no validated interval estimator exists and no sweep has produced an interval to compare",
+    "no intervention type has been calibrated, graded or compared. The per-type dimension is declared and enforced; every cell of it is empty, and a verdict for one type would make no claim about the other even if one existed",
     "no detection floor has a value, by rung or otherwise",
     "no response curve is published",
     "no calibration run exists. `calibration-run` is a declared class with no member on disk, and the class routes to a corpus barred from the clean arm, the band fit and every published baseline",

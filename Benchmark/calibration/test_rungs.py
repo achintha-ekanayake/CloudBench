@@ -90,6 +90,20 @@ def _mme(value, provisional=True, reason="because"):
             "provisional": provisional, "provisional_reason": reason}
 
 
+def ident(bounds, runtime="go", intervention_type="A"):
+    """Fully identified evidence: every interval names its own runtime and
+    its own intervention type.
+
+    Since DW-143's second pass a bare `(lo, hi)` pair is NOT authoritative
+    evidence -- `rungs.identified_evidence` refuses it -- so every case that
+    wants to reach a LATER check has to hand over identified intervals. The
+    cases that assert the identity refusals themselves deliberately do not
+    use this helper.
+    """
+    return [{"runtime": runtime, "intervention_type": intervention_type,
+             "interval": tuple(iv)} for iv in bounds]
+
+
 class TheMagnitudeAxisIsAFunctionAndNotADeclaration(unittest.TestCase):
     """WITNESS.md recorded the axis as implemented at Story 10.4c while
     nothing divided the witness by the MME. These cases grade the arithmetic,
@@ -217,16 +231,16 @@ class ARungTargetCarriesItsProvisionality(unittest.TestCase):
 class ARungIsAssignedByItsNominalTarget(unittest.TestCase):
 
     def test_a_declared_multiple_maps_to_its_rung(self):
-        self.assertEqual(rungs.assign_rung(1.0), 1)
-        self.assertEqual(rungs.assign_rung(3.0), 2)
-        self.assertEqual(rungs.assign_rung(9.0), 3)
+        self.assertEqual(rungs.assign_rung(1.0, "A"), 1)
+        self.assertEqual(rungs.assign_rung(3.0, "A"), 2)
+        self.assertEqual(rungs.assign_rung(9.0, "A"), 3)
 
     def test_a_measured_effect_is_refused_outright(self):
         """Re-binning by delivered effect converts a non-monotone response
         into a monotone one by moving the bins. Refusing the argument makes
         that unrepresentable rather than merely documented."""
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.assign_rung(measured_effect=2.384)
+            rungs.assign_rung(intervention_type="A", measured_effect=2.384)
         self.assertEqual(c.exception.key,
                          "a_rung_may_not_be_assigned_by_its_measured_effect")
 
@@ -235,14 +249,15 @@ class ARungIsAssignedByItsNominalTarget(unittest.TestCase):
         the nominal target quietly win, because then the refusal never fires
         on the call that actually re-bins."""
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.assign_rung(nominal_multiple=1.0, measured_effect=9.0)
+            rungs.assign_rung(nominal_multiple=1.0, intervention_type="A",
+                              measured_effect=9.0)
         self.assertEqual(c.exception.key,
                          "a_rung_may_not_be_assigned_by_its_measured_effect")
 
     def test_an_undeclared_multiple_is_refused(self):
         for bad in (2.0, 0.0, None, 27.0):
             with self.assertRaises(rungs.Refusal) as c:
-                rungs.assign_rung(bad)
+                rungs.assign_rung(bad, "A")
             self.assertEqual(
                 c.exception.key,
                 "a_rung_target_is_not_a_declared_nominal_multiple", bad)
@@ -334,10 +349,15 @@ class TheSegmentLengthBranchStillBites(unittest.TestCase):
          rungs.VALIDATED_SEGMENT_LENGTHS) = self.saved
 
     def _state(self, **over):
-        intervals = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
         args = dict(estimator=rungs.ESTIMATOR_NAME, during_samples=140,
-                    runtime="go")
+                    runtime="go", intervention_type="A")
         args.update(over)
+        # Identified to the runtime ACTUALLY being graded, so the evidence
+        # never disagrees with the call and the segment-length branch is
+        # what answers.
+        intervals = ident([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)],
+                          runtime=args["runtime"] or "go",
+                          intervention_type=args["intervention_type"])
         return rungs.separation_state(intervals, **args)
 
     def test_a_validated_length_is_admitted(self):
@@ -359,18 +379,24 @@ class TheSegmentLengthBranchStillBites(unittest.TestCase):
             "an_interval_is_from_an_unvalidated_segment_length")
 
     def test_an_unnamed_runtime_is_refused(self):
+        """Refused OUTRIGHT since DW-143's second pass, rather than via an
+        empty length intersection. A rung target is a multiple of the
+        runtime's own MME, so an unnamed runtime is a verdict in no units --
+        a stronger answer to the same question, and one that does not rest
+        on the intersection happening to come out empty."""
         got = self._state(runtime=None)
-        self.assertEqual(
-            got["refusal_key"],
-            "an_interval_is_from_an_unvalidated_segment_length")
+        self.assertEqual(got["refusal_key"], "a_rung_verdict_needs_a_runtime")
+        self.assertEqual(got["state"], "INVALID")
 
 
 class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
 
-    THREE = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
+    BOUNDS = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
+    THREE = property(lambda self: ident(self.BOUNDS))
 
     def test_no_estimator_is_undecidable_and_blocks_acceptance(self):
-        v = rungs.rung_separation(self.THREE)
+        v = rungs.rung_separation(self.THREE, runtime="go",
+                                  intervention_type="A")
         self.assertEqual(v["state"], "UNDECIDABLE")
         self.assertTrue(v["acceptance_blocked"])
         self.assertEqual(rungs.acceptance(v)["acceptance"], "BLOCKED")
@@ -380,9 +406,10 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         absent estimator must fail. Disjoint intervals are supplied on
         purpose -- the rungs may well be separated, and that is exactly when
         a default-to-ADMITTED implementation would look right."""
-        v = rungs.rung_separation(self.THREE)
+        v = rungs.rung_separation(self.THREE, runtime="go",
+                                  intervention_type="A")
         self.assertNotEqual(v["state"], "ADMITTED")
-        pairs = rungs.adjacent_overlaps(self.THREE)
+        pairs = rungs.adjacent_overlaps(self.THREE, "A", "go")
         self.assertTrue(all(p["separates"] for p in pairs),
                         "the fixture must be separable, or this case does "
                         "not discriminate")
@@ -441,7 +468,9 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
                          rungs.VALIDATED_SEGMENT_LENGTHS)
         with self.assertRaises(rungs.Refusal) as c:
             rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
-                                  witness.DURING_SAMPLES)
+                                  witness.DURING_SAMPLES,
+                                  runtime="go",
+                                  intervention_type="A")
         # On the REAL registry nothing is validated, so the estimator
         # objection fires first -- the stronger one. The segment-length
         # branch itself is exercised against an injected registry in
@@ -454,7 +483,9 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         """`during_samples=None` must not pass. A default would make the
         condition advisory."""
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME)
+            rungs.rung_separation(self.THREE, rungs.ESTIMATOR_NAME,
+                                  runtime="go",
+                                  intervention_type="A")
         self.assertEqual(c.exception.key,
                          "an_unvalidated_interval_estimator_may_not_be_used")
 
@@ -465,12 +496,14 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         No runtime validates now, so the reachable-state claim is withdrawn
         and the refusal is asserted instead -- for every runtime, at every
         length on the ladder, so nothing slips through on a default."""
-        intervals = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
         for runtime in rungs.VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME:
+            intervals = ident([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)],
+                              runtime=runtime)
             for during in (15, 30, 60, 100, 140):
                 got = rungs.separation_state(
                     intervals, estimator=rungs.ESTIMATOR_NAME,
-                    during_samples=during, runtime=runtime)
+                    during_samples=during, runtime=runtime,
+                    intervention_type="A")
                 self.assertEqual(
                     got["state"], "INVALID",
                     "%s at %d reached %s with no validated length"
@@ -520,23 +553,28 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         verdict must not be able to infer the estimator behind it was
         acceptable. Proved with intervals that would REFUSE on overlap -- if
         the overlap test ran first the key would be the overlap one."""
-        overlapping = [(1.0, 5.0), (2.0, 6.0), (3.0, 7.0)]
+        overlapping = ident([(1.0, 5.0), (2.0, 6.0), (3.0, 7.0)])
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.rung_separation(overlapping, estimator="moving-block-2W")
+            rungs.rung_separation(overlapping, estimator="moving-block-2W",
+                                  runtime="go",
+                                  intervention_type="A")
         self.assertEqual(
             c.exception.key,
             "an_unvalidated_interval_estimator_may_not_be_used")
 
     def test_a_partial_ladder_is_refused(self):
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.rung_separation([(1.0, 1.2), (2.9, 3.1)])
+            rungs.rung_separation(ident([(1.0, 1.2), (2.9, 3.1)]),
+                                  runtime="go",
+                                  intervention_type="A")
         self.assertEqual(
             c.exception.key,
             "a_separation_verdict_needs_one_interval_per_rung")
 
     def test_an_unordered_interval_is_refused(self):
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.adjacent_overlaps([(1.2, 1.0), (2.9, 3.1), (8.8, 9.2)])
+            rungs.adjacent_overlaps(
+                ident([(1.2, 1.0), (2.9, 3.1), (8.8, 9.2)]), "A", "go")
         self.assertEqual(c.exception.key, "an_interval_is_not_ordered")
 
     def test_an_unordered_interval_outranks_the_no_estimator_verdict(self):
@@ -548,18 +586,23 @@ class SeparationIsUndecidableWithNoEstimator(unittest.TestCase):
         estimator in the repository, `estimator=None` is the only path a
         caller can take, so the precedence held on no reachable path at all.
         """
-        bad = [(5.0, 1.0), (2.9, 3.1), (8.8, 9.2)]
+        bad = ident([(5.0, 1.0), (2.9, 3.1), (8.8, 9.2)])
         with self.assertRaises(rungs.Refusal) as c:
-            rungs.rung_separation(bad)
+            rungs.rung_separation(bad, runtime="go",
+                                  intervention_type="A")
         self.assertEqual(c.exception.key, "an_interval_is_not_ordered")
-        state = rungs.separation_state(bad)
+        state = rungs.separation_state(bad, runtime="go",
+                                       intervention_type="A")
         self.assertEqual(state["state"], "INVALID")
         self.assertTrue(state["acceptance_blocked"])
         # The discriminating half: the SAME call with ordered intervals and
         # the same absent estimator is UNDECIDABLE, so this is the order
         # check biting and not a blanket refusal.
         self.assertEqual(
-            rungs.separation_state([(0.9, 1.1), (2.9, 3.1), (8.8, 9.2)])
+            rungs.separation_state(
+                ident([(0.9, 1.1), (2.9, 3.1), (8.8, 9.2)]),
+                                   runtime="go",
+                                   intervention_type="A")
             ["state"], "UNDECIDABLE")
 
     def test_an_undeclared_state_is_refused_by_its_own_key(self):
@@ -597,10 +640,15 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
 
     def test_disjoint_rungs_under_a_validated_estimator_are_admitted(self):
         with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
-                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
-            v = rungs.rung_separation([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)],
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
+            v = rungs.rung_separation(
+                ident([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]),
                                       estimator="synthetic-validated",
-                                      during_samples=60)
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="A")
         self.assertEqual(v["state"], "ADMITTED")
         self.assertFalse(v["acceptance_blocked"])
         self.assertEqual(rungs.acceptance(v)["acceptance"], "NOT BLOCKED")
@@ -610,11 +658,16 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
         intervals sharing an endpoint overlap -- which is the conservative
         side for a ladder whose rungs must be told apart."""
         with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
-                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
             with self.assertRaises(rungs.Refusal) as c:
-                rungs.rung_separation([(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)],
+                rungs.rung_separation(
+                    ident([(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)]),
                                       estimator="synthetic-validated",
-                                      during_samples=60)
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="A")
         self.assertEqual(c.exception.key,
                          "adjacent_rungs_deliver_overlapping_effects")
         self.assertIn("1/2", c.exception.detail)
@@ -622,18 +675,24 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
     def test_a_contained_pair_is_an_overlap_too(self):
         """The distinction a set-disjointness test got wrong: one range
         strictly inside another shares no endpoint and is not separated."""
-        pairs = rungs.adjacent_overlaps([(1.0, 9.0), (3.0, 4.0), (20.0, 21.0)])
+        pairs = rungs.adjacent_overlaps(
+            ident([(1.0, 9.0), (3.0, 4.0), (20.0, 21.0)]), "A", "go")
         self.assertFalse(pairs[0]["separates"])
         self.assertEqual(pairs[0]["why"], "contained")
         self.assertTrue(pairs[1]["separates"])
 
     def test_the_refusal_names_which_pair_overlapped(self):
         with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
-                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
             with self.assertRaises(rungs.Refusal) as c:
-                rungs.rung_separation([(1.0, 1.2), (2.9, 3.1), (3.0, 9.2)],
+                rungs.rung_separation(
+                    ident([(1.0, 1.2), (2.9, 3.1), (3.0, 9.2)]),
                                       estimator="synthetic-validated",
-                                      during_samples=60)
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="A")
         self.assertIn("2/3", c.exception.detail)
         self.assertNotIn("1/2", c.exception.detail)
 
@@ -644,8 +703,8 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
         regime.separates = lambda groups, field: {
             "field": field, "separates": False, "why": "stand-in"}
         try:
-            pairs = rungs.adjacent_overlaps([(1.0, 1.2), (2.9, 3.1),
-                                             (8.8, 9.2)])
+            pairs = rungs.adjacent_overlaps(
+                ident([(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]), "A", "go")
         finally:
             regime.separates = real
         self.assertTrue(all(p["why"] == "stand-in" for p in pairs),
@@ -653,14 +712,18 @@ class AnOverlappingLadderIsRefusedAsUngraded(unittest.TestCase):
 
     def test_the_state_surface_maps_the_refusals_onto_the_precedence(self):
         with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
-                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,))):
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
             refused = rungs.separation_state(
-                [(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)],
-                estimator="synthetic-validated",
-                                      during_samples=60)
+                ident([(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)]),
+                estimator="synthetic-validated", during_samples=60,
+                runtime="go",
+                intervention_type="A")
         self.assertEqual(refused["state"], "REFUSED")
         self.assertTrue(refused["acceptance_blocked"])
-        invalid = rungs.separation_state([(1.0, 1.2)])
+        invalid = rungs.separation_state(ident([(1.0, 1.2)]), runtime="go",
+                                         intervention_type="A")
         self.assertEqual(invalid["state"], "INVALID")
         self.assertTrue(invalid["acceptance_blocked"])
         self.assertEqual(
@@ -879,6 +942,964 @@ class TheArtifactReportsWhatDidNotShip(unittest.TestCase):
             rungs.committed = real
         self.assertEqual(rc, 1)
         self.assertIn("regenerate it", err.getvalue())
+
+
+class EvidenceIsKeyedByInterventionType(unittest.TestCase):
+    """Ledger entry DW-143: AC-4 asks for separation evidence "per runtime
+    AND per intervention type", and this module keyed on runtime alone.
+
+    These cases grade the dimension itself -- that an intervention identity
+    is REQUIRED, that an undeclared one is refused, and that evidence cannot
+    cross types. The pooling cases matter most: before DW-143 a caller could
+    hand rung 1's interval from intervention A and rung 2's from B and get a
+    separation verdict attributed to A alone.
+    """
+
+    THREE = [(1.0, 1.2), (2.9, 3.1), (8.8, 9.2)]
+    STANDIN = ("synthetic-validated",)
+
+    def _tagged(self, *types):
+        """Intervals tagged with their own intervention type, one per rung."""
+        return [{"runtime": "go", "intervention_type": t, "interval": iv}
+                for t, iv in zip(types, self.THREE)]
+
+    # --- the identity is required ------------------------------------------
+
+    def test_rung_separation_refuses_a_missing_intervention_type(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self.THREE)
+        self.assertEqual(c.exception.key,
+                         "a_rung_verdict_needs_an_intervention_type")
+
+    def test_adjacent_overlaps_refuses_a_missing_intervention_type(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.adjacent_overlaps(self.THREE)
+        self.assertEqual(c.exception.key,
+                         "a_rung_verdict_needs_an_intervention_type")
+
+    def test_assign_rung_refuses_a_missing_intervention_type(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.assign_rung(3.0)
+        self.assertEqual(c.exception.key,
+                         "a_rung_verdict_needs_an_intervention_type")
+
+    def test_an_undeclared_intervention_type_is_refused(self):
+        for bad in ("Z", "a", "", 0, "AB"):
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.rung_separation(self.THREE, runtime="go",
+                                                  intervention_type=bad)
+            self.assertEqual(c.exception.key,
+                             "an_intervention_type_is_not_declared")
+
+    def test_missing_and_undeclared_are_different_refusals(self):
+        """They have different remedies: one caller forgot to say which
+        actuator, the other named one this campaign does not grade. Reporting
+        both under one key would hide which mistake was made."""
+        with self.assertRaises(rungs.Refusal) as missing:
+            rungs.assign_rung(3.0, None)
+        with self.assertRaises(rungs.Refusal) as undeclared:
+            rungs.assign_rung(3.0, "Z")
+        self.assertNotEqual(missing.exception.key, undeclared.exception.key)
+
+    def test_the_identity_is_checked_before_the_interval_count(self):
+        """Ordering, asserted by the case that discriminates it: a caller
+        with the WRONG NUMBER of intervals and no named intervention must
+        hear about the intervention. If the count ran first, a typeless
+        verdict could still be produced for a correctly-sized ladder."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation([(1.0, 1.2)])
+        self.assertEqual(c.exception.key,
+                         "a_rung_verdict_needs_an_intervention_type")
+
+    def test_the_identity_is_checked_before_the_estimator(self):
+        """The other ordering that matters. On the real registry the
+        estimator refusal is the one that normally fires, so a type check
+        placed after it would never be reached in practice."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self.THREE,
+                                  estimator=rungs.ESTIMATOR_NAME,
+                                  during_samples=140, runtime="go")
+        self.assertEqual(c.exception.key,
+                         "a_rung_verdict_needs_an_intervention_type")
+
+    def test_assign_rung_refuses_a_measured_effect_before_the_type(self):
+        """The post hoc re-binning is the worse mistake and keeps its key
+        even when the intervention is also missing."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.assign_rung(measured_effect=2.384)
+        self.assertEqual(c.exception.key,
+                         "a_rung_may_not_be_assigned_by_its_measured_effect")
+
+    # --- evidence cannot cross types ---------------------------------------
+
+    def test_pooled_evidence_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self._tagged("A", "B", "A"),
+                                  runtime="go",
+                                  intervention_type="A")
+        self.assertEqual(
+            c.exception.key,
+            "rung_evidence_may_not_be_pooled_across_intervention_types")
+        self.assertIn("rung 2", c.exception.detail)
+
+    def test_the_refusal_names_every_foreign_rung_not_only_the_first(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self._tagged("A", "B", "B"),
+                                  runtime="go",
+                                  intervention_type="A")
+        self.assertIn("rung 2", c.exception.detail)
+        self.assertIn("rung 3", c.exception.detail)
+
+    def test_pooling_is_refused_in_both_directions(self):
+        """Not just 'B leaking into A'. A verdict for B handed A's intervals
+        is the same defect, and a guard that compared against a hardcoded
+        first type would pass one direction and fail the other."""
+        for grading, foreign in (("A", "B"), ("B", "A")):
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.rung_separation(self._tagged(grading, foreign, grading),
+                                      runtime="go",
+                                      intervention_type=grading)
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_may_not_be_pooled_across_intervention_types")
+
+    def test_uniformly_tagged_evidence_for_the_named_type_is_accepted(self):
+        """The direction that proves the guard is not simply refusing every
+        tagged interval: all three tagged with the type being graded must get
+        through to the ordinary verdict."""
+        v = rungs.rung_separation(self._tagged("A", "A", "A"),
+                                  runtime="go",
+                                  intervention_type="A")
+        self.assertEqual(v["state"], "UNDECIDABLE")
+        self.assertEqual(v["intervention_type"], "A")
+
+    def test_an_untagged_interval_is_refused_not_adopted(self):
+        """INVERTED by DW-143's second pass. This case used to assert that a
+        bare pair is "taken as the named type, because the caller has just
+        named it" -- which is precisely the hole Codex's review reproduced:
+        under an injected validated estimator an untagged ladder reached
+        ADMITTED, attributed to whichever type the caller happened to pass.
+        A bare pair carries no claim of its own, and that is now the reason
+        it is REFUSED rather than the reason it is adopted."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self.THREE, runtime="go",
+                                  intervention_type="B")
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_carries_no_intervention_type")
+
+    def test_an_interval_tagged_with_an_undeclared_type_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.rung_separation(self._tagged("A", "Z", "A"),
+                                  runtime="go",
+                                  intervention_type="A")
+        self.assertEqual(c.exception.key,
+                         "an_intervention_type_is_not_declared")
+
+    def test_adjacent_overlaps_refuses_pooled_evidence_too(self):
+        """The arithmetic surface, not only the verdict wrapper: a caller
+        reaching past `rung_separation` must not get a pooled overlap table."""
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.adjacent_overlaps(self._tagged("A", "B", "A"), "A", "go")
+        self.assertEqual(
+            c.exception.key,
+            "rung_evidence_may_not_be_pooled_across_intervention_types")
+
+    def test_separation_state_maps_the_pooling_refusal_onto_the_precedence(self):
+        got = rungs.separation_state(self._tagged("A", "B", "A"),
+                                     runtime="go",
+                                     intervention_type="A")
+        self.assertEqual(
+            got["refusal_key"],
+            "rung_evidence_may_not_be_pooled_across_intervention_types")
+        self.assertIn(got["state"], rungs.STATE_PRECEDENCE)
+        self.assertTrue(got["acceptance_blocked"])
+        self.assertEqual(rungs.acceptance(got)["acceptance"], "BLOCKED")
+
+    # --- with an INJECTED validated estimator -------------------------------
+
+    def test_pooled_evidence_is_refused_even_under_a_validated_estimator(self):
+        """The case that matters most, and the one the real registry cannot
+        reach: with a validated estimator injected, a pooled ladder whose
+        rungs ARE disjoint would otherwise be ADMITTED. The pooling refusal
+        must fire before the arithmetic that would admit it."""
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.rung_separation(self._tagged("A", "B", "A"),
+                                      estimator="synthetic-validated",
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="A")
+        self.assertEqual(
+            c.exception.key,
+            "rung_evidence_may_not_be_pooled_across_intervention_types")
+
+    def test_the_same_ladder_uniformly_tagged_is_admitted(self):
+        """The control for the case above. Same intervals, same estimator,
+        same length -- only the foreign tag replaced by the graded one. It is
+        ADMITTED, which proves the refusal above came from the POOLING and
+        not from the injection being wrong.
+
+        Renamed by DW-143's second pass: the control used to be described as
+        the ladder "untagged", but an untagged ladder is now refused, and
+        uniformly tagged is what it actually passes."""
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
+            v = rungs.rung_separation(self._tagged("A", "A", "A"),
+                                      estimator="synthetic-validated",
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="A")
+        self.assertEqual(v["state"], "ADMITTED")
+        self.assertEqual(v["intervention_type"], "A")
+
+    def test_an_admitted_verdict_claims_only_its_own_intervention(self):
+        """An ADMITTED verdict must say which intervention it is about, or a
+        reader takes it for the ladder as a whole."""
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
+            v = rungs.rung_separation(self._tagged("B", "B", "B"),
+                                      estimator="synthetic-validated",
+                                      during_samples=60,
+                                      runtime="go",
+                                      intervention_type="B")
+        self.assertEqual(v["intervention_type"], "B")
+        self.assertIn("B", v["why"])
+        self.assertTrue(all(p["intervention_type"] == "B" for p in v["pairs"]),
+                        "every pair must carry the type it was graded under")
+
+    def test_a_verdict_for_one_type_is_not_inherited_by_the_other(self):
+        """Admitting A must leave B undecided. A registry-level pass that
+        admitted both would be the pooling defect one level up."""
+        with _patched((rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+                      (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+                       {"go": (60,), "python": (60,)})):
+            admitted = rungs.rung_separation(
+                self._tagged("A", "A", "A"), estimator="synthetic-validated",
+                during_samples=60, runtime="go",
+                                   intervention_type="A")
+            overlapping_for_b = rungs.separation_state(
+                [{"runtime": "go", "intervention_type": "B",
+                  "interval": iv}
+                 for iv in [(1.0, 3.0), (3.0, 5.0), (8.8, 9.2)]],
+                estimator="synthetic-validated", during_samples=60,
+                runtime="go",
+                intervention_type="B")
+        self.assertEqual(admitted["state"], "ADMITTED")
+        self.assertEqual(overlapping_for_b["state"], "REFUSED")
+        self.assertEqual(overlapping_for_b["intervention_type"], "B")
+
+
+class TheInterventionVocabularyIsDerived(unittest.TestCase):
+    """Derived from the validation plan's own arm, not restated here."""
+
+    def test_the_ids_are_the_plans_own(self):
+        declared = tuple(i["id"] for i
+                         in validation_plan.instability_arm()["interventions"])
+        self.assertEqual(rungs.INTERVENTION_TYPES, declared)
+
+    def test_there_are_as_many_as_the_plan_sizes_the_sweep_for(self):
+        """The guard that runs at import, asserted here too: the sweep is
+        sized `LADDER_MAGNITUDES * INTERVENTION_TYPES`, so a type added to
+        the arm without resizing would mis-size the sweep silently."""
+        self.assertEqual(len(rungs.INTERVENTION_TYPES),
+                         validation_plan.INTERVENTION_TYPES)
+
+    def test_the_sweep_is_sized_per_intervention_type(self):
+        sweep = validation_plan.calibration_sweep()
+        self.assertEqual(
+            sweep["runs_per_runtime"],
+            sweep["rungs_per_runtime_per_type"]
+            * len(rungs.INTERVENTION_TYPES))
+
+    def test_every_declared_type_has_a_published_description(self):
+        for t in rungs.INTERVENTION_TYPES:
+            self.assertIn(t, rungs.INTERVENTION_WHAT)
+            self.assertTrue(rungs.INTERVENTION_WHAT[t].strip())
+
+
+class TheArtifactCarriesThePerTypeDimension(unittest.TestCase):
+    """Read out of the COMMITTED artifact and the RENDERED document, not from
+    a function only this suite calls -- this repository's third recorded
+    pitfall is that computing a value is not publishing it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reg = rungs.committed()
+        with open(rungs.DOCUMENT, encoding="utf-8") as fh:
+            cls.doc = fh.read()
+
+    def test_every_runtime_with_an_axis_carries_every_type(self):
+        seen = False
+        for runtime, block in self.reg["rungs"].items():
+            if block["targets"] is None:
+                self.assertNotIn("per_intervention_type", block)
+                continue
+            seen = True
+            per = block["per_intervention_type"]
+            self.assertEqual(sorted(per), sorted(rungs.INTERVENTION_TYPES))
+        self.assertTrue(seen, "no runtime declares targets at all")
+
+    def test_every_per_type_cell_is_empty_and_says_why(self):
+        """The dimension ships; the evidence does not. A cell carrying a
+        setting or an interval would be a measurement nothing took."""
+        for block in self.reg["rungs"].values():
+            for row in (block.get("per_intervention_type") or {}).values():
+                self.assertIsNone(row["calibrated_setting"])
+                self.assertIsNone(row["delivered_effect_intervals"])
+                self.assertEqual(row["separation_state"], "UNDECIDABLE")
+                self.assertTrue(
+                    row["separation_is_undecidable_because"].strip())
+
+    def test_the_document_renders_the_per_type_table(self):
+        self.assertIn("Per intervention type", self.doc)
+        for t in rungs.INTERVENTION_TYPES:
+            self.assertRegex(
+                self.doc, r"\|\s*(go|python|java|node)\s*\|\s*%s\s*\|" % t)
+
+    def test_the_pooling_refusal_is_published_in_the_document(self):
+        self.assertIn(
+            "rung_evidence_may_not_be_pooled_across_intervention_types",
+            self.doc)
+
+    def test_the_artifact_states_the_per_type_half_of_ac_4(self):
+        ac = self.reg["ac_4"]
+        self.assertEqual(ac["status"], "UNMET")
+        self.assertIn("per_type", " ".join(ac))
+        self.assertIn("does NOT make AC-4 met",
+                      ac["the_per_type_half_of_the_wording"])
+
+    def test_the_withdrawn_pr_63_conclusion_is_gone(self):
+        """Commit 620a935 withdrew PR #63's 'ADMITTED is reachable'. The
+        artifact must not still carry it, and must name the withdrawal."""
+        today = self.reg["separation"]["today"]
+        self.assertNotIn("admitted_is_reachable_but_unreached", today)
+        self.assertIn("admitted_is_unreachable", today)
+        self.assertIn("620a935", today["admitted_is_unreachable"])
+        self.assertIn("620a935", self.doc)
+
+    def test_the_registry_is_still_empty_on_disk(self):
+        """Nothing in this change may grant a validated estimator."""
+        self.assertEqual(tuple(rungs.VALIDATED_INTERVAL_ESTIMATORS), ())
+        self.assertEqual(
+            self.reg["separation"]["validated_interval_estimators"], [])
+
+
+class EvidenceMustBeFullyIdentified(unittest.TestCase):
+    """Codex's independent review of e56f4fc, reproduced and fixed here.
+
+    DW-143's first implementation keyed the VERDICT by intervention type but
+    let the EVIDENCE go unidentified: a bare `(lo, hi)` pair, a `None` tag or
+    an absent tag were all taken as "the type the caller just named", and the
+    runtime was never checked against the evidence at all. Under an injected
+    validated estimator every one of these reached `ADMITTED`:
+
+      bare untagged pairs            -> ADMITTED
+      explicit None tag              -> ADMITTED
+      tag key absent                 -> ADMITTED
+      python-tagged, grading go      -> ADMITTED   (and no runtime in the verdict)
+      malformed mapping              -> KeyError: 'lower'   (unhandled)
+      non-numeric bounds ("a","b")   -> a GRADED overlap refusal from garbage
+      inf bound                      -> a GRADED overlap refusal
+
+    Authoritative evidence now has to say what produced it, and every one of
+    the above is a declared refusal.
+    """
+
+    STANDIN = ("synthetic-validated",)
+    BOUNDS = ((1.0, 1.2), (2.9, 3.1), (8.8, 9.2))
+
+    def setUp(self):
+        self._p = _patched(
+            (rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+             {"go": (60,), "python": (60,)}))
+        self._p.__enter__()
+        self.addCleanup(self._p.__exit__, None, None, None)
+
+    def ev(self, runtime="go", intervention_type="A", bounds=None):
+        """Fully identified evidence: every interval names both identities."""
+        return [{"runtime": runtime, "intervention_type": intervention_type,
+                 "interval": iv}
+                for iv in (bounds if bounds is not None else self.BOUNDS)]
+
+    def grade(self, intervals, **over):
+        args = dict(estimator="synthetic-validated", during_samples=60,
+                    runtime="go", intervention_type="A")
+        args.update(over)
+        return rungs.rung_separation(intervals, **args)
+
+    # --- positive controls, kept deliberately ------------------------------
+
+    def test_fully_identified_evidence_is_admitted(self):
+        """The control for every refusal below. Same bounds, same estimator,
+        same length -- identified, and therefore graded."""
+        v = self.grade(self.ev())
+        self.assertEqual(v["state"], "ADMITTED")
+        self.assertEqual(v["runtime"], "go")
+        self.assertEqual(v["intervention_type"], "A")
+
+    def test_an_admitted_verdict_preserves_both_identities(self):
+        v = self.grade(self.ev(runtime="python", intervention_type="B"),
+                       runtime="python", intervention_type="B")
+        self.assertEqual(v["state"], "ADMITTED")
+        self.assertEqual(v["runtime"], "python")
+        self.assertEqual(v["intervention_type"], "B")
+        self.assertTrue(all(p["runtime"] == "python"
+                            and p["intervention_type"] == "B"
+                            for p in v["pairs"]),
+                        "every pair must carry both identities")
+
+    def test_identified_evidence_still_refuses_a_real_overlap(self):
+        """Identification must not become a way past the overlap test."""
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(self.ev(bounds=((1.0, 3.0), (3.0, 5.0), (8.8, 9.2))))
+        self.assertEqual(c.exception.key,
+                         "adjacent_rungs_deliver_overlapping_effects")
+
+    # --- D1: a bare pair is not authoritative evidence ----------------------
+
+    def test_a_bare_numeric_pair_is_not_authoritative_evidence(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(list(self.BOUNDS))
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_carries_no_intervention_type")
+
+    def test_an_explicit_none_intervention_tag_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade([{"runtime": "go", "intervention_type": None,
+                         "interval": iv} for iv in self.BOUNDS])
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_carries_no_intervention_type")
+
+    def test_an_absent_intervention_tag_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade([{"runtime": "go", "interval": iv}
+                        for iv in self.BOUNDS])
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_carries_no_intervention_type")
+
+    def test_the_refusal_names_the_rung_that_is_unidentified(self):
+        bad = self.ev()
+        bad[1] = {"runtime": "go", "interval": self.BOUNDS[1]}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertIn("rung 2", c.exception.detail)
+
+    # --- D2: runtime identity -----------------------------------------------
+
+    def test_python_tagged_evidence_is_refused_when_grading_go(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(self.ev(runtime="python"), runtime="go")
+        self.assertEqual(c.exception.key,
+                         "rung_evidence_may_not_be_pooled_across_runtimes")
+
+    def test_runtime_pooling_is_refused_in_both_directions(self):
+        for grading, foreign in (("go", "python"), ("python", "go")):
+            bad = self.ev(runtime=grading)
+            bad[1] = dict(bad[1], runtime=foreign)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad, runtime=grading)
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_may_not_be_pooled_across_runtimes")
+
+    def test_an_absent_runtime_tag_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade([{"intervention_type": "A", "interval": iv}
+                        for iv in self.BOUNDS])
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_carries_no_runtime")
+
+    def test_an_undeclared_runtime_tag_is_refused(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(self.ev(runtime="rust"), runtime="rust")
+        self.assertEqual(c.exception.key, "a_runtime_is_not_declared")
+
+    def test_a_verdict_needs_a_runtime(self):
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(self.ev(), runtime=None)
+        self.assertEqual(c.exception.key, "a_rung_verdict_needs_a_runtime")
+
+    def test_runtime_and_intervention_pooling_are_different_refusals(self):
+        """Different remedies, so different keys: one mixed runtimes, the
+        other mixed actuators."""
+        rt = self.ev()
+        rt[1] = dict(rt[1], runtime="python")
+        iv = self.ev()
+        iv[1] = dict(iv[1], intervention_type="B")
+        with self.assertRaises(rungs.Refusal) as a:
+            self.grade(rt)
+        with self.assertRaises(rungs.Refusal) as b:
+            self.grade(iv)
+        self.assertNotEqual(a.exception.key, b.exception.key)
+
+    # --- D3: malformed bounds ------------------------------------------------
+
+    def test_a_mapping_with_no_bounds_is_a_declared_refusal(self):
+        """It raised an unhandled `KeyError: 'lower'`."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A"}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key, "an_evidence_interval_is_malformed")
+
+    def test_no_malformed_shape_raises_anything_but_a_refusal(self):
+        """The general form: whatever the shape, the answer is a declared
+        refusal and never a `KeyError`, `TypeError` or `ValueError`."""
+        shapes = [
+            {}, {"interval": None}, {"interval": ()}, {"interval": (1.0,)},
+            {"interval": (1.0, 2.0, 3.0)}, {"lower": 1.0},
+            {"upper": 2.0}, {"interval": "1,2"}, {"interval": {"a": 1}},
+        ]
+        for shape in shapes:
+            bad = self.ev()
+            bad[0] = dict({"runtime": "go", "intervention_type": "A"}, **shape)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertIn(c.exception.key, rungs.REFUSAL_KEYS,
+                          "shape %r raised an undeclared key" % (shape,))
+
+    def test_non_numeric_bounds_are_refused_not_graded(self):
+        """The worst of the three: `("a", "b")` ordered fine under string
+        comparison and came back as a GRADED overlap refusal -- a verdict
+        computed from garbage, which is worse than a crash."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": ("a", "b")}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key, "an_evidence_interval_is_malformed")
+
+    def test_non_finite_bounds_are_refused(self):
+        for bound in ((float("nan"), 1.2), (1.0, float("inf")),
+                      (float("-inf"), 1.2), (float("inf"), float("inf"))):
+            bad = self.ev()
+            bad[0] = {"runtime": "go", "intervention_type": "A",
+                      "interval": bound}
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertEqual(c.exception.key,
+                             "an_evidence_interval_is_malformed",
+                             "bound %r was not refused as malformed" % (bound,))
+
+    def test_a_boolean_is_not_a_number_here(self):
+        """`True` is an `int` in Python. A bound of `True` is a typing
+        accident, not a magnitude of 1.0."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (True, 1.2)}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key, "an_evidence_interval_is_malformed")
+
+    def test_the_lower_upper_spelling_is_accepted(self):
+        """Both spellings are supported, so the refusal above is about
+        MISSING bounds and not about which key names them."""
+        v = self.grade([{"runtime": "go", "intervention_type": "A",
+                         "lower": lo, "upper": hi}
+                        for lo, hi in self.BOUNDS])
+        self.assertEqual(v["state"], "ADMITTED")
+
+    def test_malformed_is_checked_before_the_ordering(self):
+        """A malformed bound must not be reported as an unordered one: nan
+        came back `an_interval_is_not_ordered`, which says the bounds are the
+        wrong way round when in fact one of them is not a number."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (float("nan"), 1.2)}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertNotEqual(c.exception.key, "an_interval_is_not_ordered")
+
+    # --- the no-evidence path still works -----------------------------------
+
+    def test_no_evidence_at_all_is_undecidable_not_invalid(self):
+        """`None` means no sweep has produced an interval, which is the state
+        on disk. It is UNDECIDABLE, and it is NOT a malformed question."""
+        v = rungs.rung_separation(None, runtime="go", intervention_type="A")
+        self.assertEqual(v["state"], "UNDECIDABLE")
+        self.assertTrue(v["acceptance_blocked"])
+        self.assertEqual(v["runtime"], "go")
+        self.assertEqual(v["intervention_type"], "A")
+
+    def test_an_empty_list_is_a_partial_ladder_not_no_evidence(self):
+        """The distinction `None` exists to make: zero intervals is a ladder
+        with missing rungs, which is INVALID."""
+        got = rungs.separation_state([], runtime="go", intervention_type="A")
+        self.assertEqual(got["state"], "INVALID")
+
+
+class EvidenceMustBeWellFormedAndRepresentable(unittest.TestCase):
+    """Codex's second independent review, of d312aad, reproduced and fixed.
+
+    The identity half held. Three shapes still got past the well-formedness
+    half, and each reached a different kind of wrong answer:
+
+      interval and lower/upper disagreeing -> ADMITTED on one of the two
+      a bound of 10**400                   -> OverflowError   (unhandled)
+      evidence that is a scalar (True, 1)  -> TypeError        (unhandled)
+
+    The first is the one that matters most: an interval stating its bounds
+    twice, differently, was graded on whichever spelling `_bounds_of` looked
+    at first, so a ladder whose `lower`/`upper` pair overlaps its neighbour
+    was ADMITTED on the strength of its `interval` pair. The other two are
+    the same defect class as the malformed-mapping `KeyError` the first
+    review found: a declared refusal exists for evidence that is not
+    evidence, and these did not reach it.
+    """
+
+    STANDIN = ("synthetic-validated",)
+    BOUNDS = ((1.0, 1.2), (2.9, 3.1), (8.8, 9.2))
+
+    def setUp(self):
+        self._p = _patched(
+            (rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+             {"go": (60,), "python": (60,)}))
+        self._p.__enter__()
+        self.addCleanup(self._p.__exit__, None, None, None)
+
+    def ev(self, bounds=None, **extra):
+        return [dict({"runtime": "go", "intervention_type": "A",
+                      "interval": iv}, **extra)
+                for iv in (bounds if bounds is not None else self.BOUNDS)]
+
+    def grade(self, intervals, **over):
+        args = dict(estimator="synthetic-validated", during_samples=60,
+                    runtime="go", intervention_type="A")
+        args.update(over)
+        return rungs.rung_separation(intervals, **args)
+
+    # --- positive controls ---------------------------------------------------
+
+    def test_identified_well_formed_evidence_is_still_admitted(self):
+        """The control. Nothing below may be bought by refusing valid
+        evidence."""
+        self.assertEqual(self.grade(self.ev())["state"], "ADMITTED")
+
+    def test_both_spellings_agreeing_are_accepted(self):
+        """Redundant is not contradictory. When the two spellings say the
+        same thing it does not matter which one is read, which is exactly
+        why agreement is safe and disagreement is not."""
+        same = [{"runtime": "go", "intervention_type": "A", "interval": iv,
+                 "lower": iv[0], "upper": iv[1]} for iv in self.BOUNDS]
+        self.assertEqual(self.grade(same)["state"], "ADMITTED")
+
+    def test_ordinary_integer_bounds_are_still_numbers(self):
+        """The representability refusal is about the float range, not about
+        integers: a bound of `1` is a magnitude of 1.0."""
+        self.assertEqual(
+            self.grade(self.ev(bounds=((1, 2), (4, 5), (8, 9))))["state"],
+            "ADMITTED")
+
+    def test_a_very_large_but_representable_bound_is_accepted(self):
+        """1e+300 is finite and representable. The boundary is the float
+        range, and a value inside it is graded like any other."""
+        v = self.grade(self.ev(bounds=((1.0, 1.2), (2.9, 3.1),
+                                       (1e+300, 1e+301))))
+        self.assertEqual(v["state"], "ADMITTED")
+
+    # --- D5: an interval that states its bounds twice, differently ----------
+
+    def test_contradictory_spellings_are_refused(self):
+        bad = [{"runtime": "go", "intervention_type": "A", "interval": iv,
+                "lower": 500.0, "upper": 600.0} for iv in self.BOUNDS]
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+
+    def test_a_contradiction_is_refused_rather_than_resolved_either_way(self):
+        """The discriminating case. The `interval` spelling separates and
+        the `lower`/`upper` spelling overlaps its neighbour, so a tool
+        reading the first ADMITS and a tool reading the second reports an
+        overlap. Both are a choice between two stated bounds, and the
+        answer is that the evidence does not state one pair of bounds."""
+        bad = [{"runtime": "go", "intervention_type": "A",
+                "interval": (1.0, 1.2), "lower": 1.0, "upper": 9.0},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (2.9, 3.1), "lower": 2.9, "upper": 3.1},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (8.8, 9.2), "lower": 8.8, "upper": 9.2}]
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+        self.assertNotEqual(c.exception.key,
+                            "adjacent_rungs_deliver_overlapping_effects")
+
+    def test_the_contradiction_refusal_names_the_rung_and_both_pairs(self):
+        bad = self.ev()
+        bad[1] = dict(bad[1], lower=77.0, upper=78.0)
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertIn("rung 2", c.exception.detail)
+        self.assertIn("77.0", c.exception.detail)
+
+    def test_half_a_second_spelling_is_malformed_not_contradictory(self):
+        """`interval` plus a bare `lower` states the bounds once and a half.
+        That is a construction error in the record, not two claims that
+        disagree, so it is malformed rather than contradictory."""
+        for half in ({"lower": 1.0}, {"upper": 9.0}):
+            bad = self.ev()
+            bad[0] = dict(bad[0], **half)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertEqual(c.exception.key,
+                             "an_evidence_interval_is_malformed",
+                             "half-spelling %r" % (half,))
+
+    def test_a_contradiction_is_refused_on_the_arithmetic_surface_too(self):
+        """`adjacent_overlaps` validates identified evidence itself, so the
+        hole has to close there as well as in `rung_separation`."""
+        bad = [{"runtime": "go", "intervention_type": "A",
+                "interval": (1.0, 1.2), "lower": 5.0, "upper": 6.0},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (2.9, 3.1)}]
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.adjacent_overlaps(bad, "A", "go")
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+
+    # --- D6: a bound outside the float range --------------------------------
+
+    def test_an_unrepresentable_integer_bound_is_a_declared_refusal(self):
+        """It raised `OverflowError: int too large to convert to float`."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1, 10 ** 400)}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_bound_is_not_representable")
+
+    def test_unrepresentable_bounds_are_refused_in_both_spellings(self):
+        for iv in ({"interval": (-(10 ** 400), 1)},
+                   {"lower": -(10 ** 400), "upper": 1},
+                   {"lower": 1, "upper": 10 ** 400},
+                   {"interval": (10 ** 400, 10 ** 401)}):
+            bad = self.ev()
+            bad[0] = dict({"runtime": "go", "intervention_type": "A"}, **iv)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertEqual(
+                c.exception.key,
+                "an_evidence_interval_bound_is_not_representable",
+                "shape %r was not refused as unrepresentable" % (iv,))
+
+    def test_unrepresentable_is_distinct_from_non_finite(self):
+        """`inf` is a float that says "unbounded"; `10**400` is an exact
+        integer the float range cannot hold. Different mistakes in the
+        producing tool, so different keys."""
+        big = self.ev()
+        big[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1, 10 ** 400)}
+        inf = self.ev()
+        inf[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1.0, float("inf"))}
+        with self.assertRaises(rungs.Refusal) as a:
+            self.grade(big)
+        with self.assertRaises(rungs.Refusal) as b:
+            self.grade(inf)
+        self.assertNotEqual(a.exception.key, b.exception.key)
+
+    # --- D7: evidence that is not a sequence of intervals -------------------
+
+    def test_a_scalar_is_not_a_ladder(self):
+        """`True` and `1` raised `TypeError: object is not iterable` from
+        inside the dict-detection walk."""
+        for scalar in (True, False, 1, 0, 1.5, -2):
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(scalar)
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_is_not_a_sequence_of_intervals",
+                "scalar %r was not refused" % (scalar,))
+
+    def test_a_scalar_is_refused_on_the_arithmetic_surface_too(self):
+        for scalar in (True, 1, 2.5):
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.adjacent_overlaps(scalar, "A", "go")
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_one_interval_mapping_passed_alone_is_refused(self):
+        """A single mapping iterates as its KEY STRINGS, which reached the
+        identity refusal by accident and named rung 1 as the string
+        `intervention_type`. One interval is not a ladder."""
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade({"runtime": "go", "intervention_type": "A",
+                        "interval": (1.0, 1.2)})
+        self.assertEqual(c.exception.key,
+                         "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_a_string_is_not_a_sequence_of_intervals(self):
+        """A string IS iterable, so it did not crash -- it walked character
+        by character and refused rung 1 for carrying no intervention type,
+        which describes the character `a` and not the mistake."""
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade("ab")
+        self.assertEqual(c.exception.key,
+                         "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_a_scalar_is_not_read_as_no_evidence(self):
+        """The distinction `None` exists to make, in the third direction:
+        `None` is UNDECIDABLE, `[]` is a partial ladder, and a scalar is
+        not evidence at all. None of the three may be read as another."""
+        got = rungs.separation_state(1, runtime="go", intervention_type="A")
+        self.assertEqual(got["state"], "INVALID")
+        self.assertEqual(
+            rungs.rung_separation(None, runtime="go",
+                                  intervention_type="A")["state"],
+            "UNDECIDABLE")
+
+    def test_a_tuple_of_intervals_is_accepted(self):
+        """The guard refuses non-sequences, not non-lists."""
+        self.assertEqual(self.grade(tuple(self.ev()))["state"], "ADMITTED")
+
+    def test_a_generator_of_intervals_is_accepted(self):
+        """Materialised rather than refused: an iterator is a sequence of
+        intervals that has not been spelled out yet, and refusing it would
+        be a type rule rather than an evidence rule."""
+        self.assertEqual(self.grade(iter(self.ev()))["state"], "ADMITTED")
+
+    # --- every new key is declared, and nothing is graded from garbage ------
+
+    def test_the_three_new_keys_are_declared_and_invalid(self):
+        for key in ("an_evidence_interval_contradicts_itself",
+                    "an_evidence_interval_bound_is_not_representable",
+                    "rung_evidence_is_not_a_sequence_of_intervals"):
+            self.assertIn(key, rungs.REFUSAL_KEYS)
+            self.assertEqual(rungs.REFUSAL_STATES.get(key), "INVALID",
+                             "%s must be INVALID: it says the evidence was "
+                             "not evidence" % key)
+            self.assertIn(key, rungs.REFUSAL_GLOSSES)
+
+    def test_no_shape_in_this_class_escapes_as_a_python_exception(self):
+        """The general form of all three defects: whatever the shape, the
+        answer is a declared `Refusal` and never an `OverflowError`, a
+        `TypeError` or a graded verdict computed from it."""
+        shapes = [
+            True, 1, 0.5, "ab", b"ab", object(),
+            {"runtime": "go", "intervention_type": "A"},
+            [{"runtime": "go", "intervention_type": "A",
+              "interval": (1, 10 ** 400)}],
+            [{"runtime": "go", "intervention_type": "A",
+              "interval": (1.0, 1.2), "lower": 9.0, "upper": 9.1}],
+        ]
+        for shape in shapes:
+            try:
+                self.grade(shape)
+            except rungs.Refusal as exc:
+                self.assertIn(exc.key, rungs.REFUSAL_KEYS,
+                              "shape %r raised an undeclared key" % (shape,))
+            except Exception as exc:  # noqa: BLE001 -- that is the defect
+                self.fail("shape %r raised %s: %s"
+                          % (shape, type(exc).__name__, exc))
+            else:
+                self.fail("shape %r was graded rather than refused" % (shape,))
+
+
+class NoStaleNameSurvivesTheRewrite(unittest.TestCase):
+    """`check_not_pooled` was deleted in d312aad and replaced by
+    `identified_evidence`, but the module's own docstrings, the registered
+    artifact and the rendered document all still told a reader to look for
+    it. A named enforcement surface that does not exist is worse than no
+    name at all: a reader greps for it, finds nothing, and cannot tell
+    whether the check was removed or merely renamed."""
+
+    GONE = ("check_not_pooled",)
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(rungs.HERE, "rungs.py"), encoding="utf-8") as fh:
+            cls.source = fh.read()
+        with open(rungs.DOCUMENT, encoding="utf-8") as fh:
+            cls.doc = fh.read()
+        cls.reg = rungs.committed()
+
+    def test_the_function_really_is_gone(self):
+        self.assertFalse(hasattr(rungs, "check_not_pooled"))
+
+    def test_no_stale_name_survives_in_the_source(self):
+        for name in self.GONE:
+            self.assertNotIn(name, self.source,
+                             "%s is still named in rungs.py" % name)
+
+    def test_no_stale_name_survives_in_the_artifact_or_the_document(self):
+        for blob, where in ((json.dumps(self.reg), "rungs.json"),
+                            (self.doc, "RUNGS.md")):
+            for name in self.GONE:
+                self.assertNotIn(name, blob,
+                                 "%s is still named in %s" % (name, where))
+
+    def test_the_replacement_is_named_where_the_stale_name_was(self):
+        """Not merely deleted: the document must still say WHICH surface
+        refuses pooled evidence, or the rewrite removes the claim instead
+        of correcting it."""
+        self.assertIn("identified_evidence", self.doc)
+
+
+class NoClaimSurvivesTheWithdrawnValidation(unittest.TestCase):
+    """Commit 620a935 withdrew O1.1's result. Every claim that O1.1 resolved
+    must be gone from the module, the artifact and the document -- the first
+    DW-143 pass corrected one field and left `what_resolved_the_estimator_half`
+    asserting the opposite, which RUNGS.md then published."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reg = rungs.committed()
+        with open(rungs.DOCUMENT, encoding="utf-8") as fh:
+            cls.doc = fh.read()
+
+    def test_the_artifact_does_not_claim_o1_1_resolved(self):
+        sep = self.reg["separation"]
+        self.assertNotIn("what_resolved_the_estimator_half", sep)
+
+    def test_no_published_sentence_says_o1_1_is_resolved(self):
+        for blob, where in ((json.dumps(self.reg), "rungs.json"),
+                            (self.doc, "RUNGS.md")):
+            # The strong form: the withdrawn wording appears NOWHERE, not
+            # even quoted inside its own correction notice. A correction that
+            # reproduces the claim it withdraws still puts the sentence in
+            # the document, where a search or a later copy-paste finds it.
+            for claim in ("O1.1, by measurement", "O1.1 is resolved",
+                          "ADMITTED is reachable"):
+                self.assertNotIn(
+                    claim, blob,
+                    "%s still claims O1.1 resolved: %r" % (where, claim))
+
+    def test_the_document_states_the_withdrawal(self):
+        self.assertIn("620a935", self.doc)
+        self.assertRegex(self.doc, r"(?i)withdr")
+
+    def test_no_sentence_claims_validation_at_an_empty_list_of_lengths(self):
+        """The self-contradiction the stale field published: 'covers at least
+        nominally at during-segment lengths []'. A claim of validation at no
+        lengths at all is not a weaker claim, it is an incoherent one."""
+        self.assertNotIn("during-segment lengths [] ", self.doc)
+        self.assertNotIn("lengths [] for both runtimes", self.doc)
+
+    def test_the_estimator_half_is_reported_unresolved(self):
+        sep = self.reg["separation"]
+        self.assertIn("what_the_estimator_half_still_needs", sep)
+        self.assertRegex(sep["what_the_estimator_half_still_needs"],
+                         r"(?i)not resolved|unresolved|withdrew|withdrawn")
+
+    def test_the_registry_is_empty_and_ac_4_unmet(self):
+        self.assertEqual(tuple(rungs.VALIDATED_INTERVAL_ESTIMATORS), ())
+        self.assertEqual(self.reg["ac_4"]["status"], "UNMET")
 
 
 if __name__ == "__main__":
