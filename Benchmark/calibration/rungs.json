@@ -154,11 +154,29 @@
       "key": "an_evidence_interval_is_malformed",
       "refuses": "an interval must carry two finite numeric bounds. Missing bounds raised an unhandled KeyError, and non-numeric ones ordered under string comparison and produced a GRADED overlap verdict from garbage -- worse than a crash, because it looked like a result",
       "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_contradicts_itself",
+      "refuses": "an interval that states its bounds twice, differently, does not state one pair of bounds. It was graded on whichever spelling was read first, so a ladder that overlaps under `lower`/`upper` was ADMITTED under `interval`",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "an_evidence_interval_bound_is_not_representable",
+      "refuses": "a bound outside the range of a float cannot be compared, rendered or registered. An exact integer of 10**400 is finite and is still not a magnitude this axis can carry",
+      "separation_state": "INVALID"
+    },
+    {
+      "about_separation": true,
+      "key": "rung_evidence_is_not_a_sequence_of_intervals",
+      "refuses": "a scalar, a string, or one interval mapping passed alone, is not a ladder. A scalar crashed the walk and a string walked character by character, refusing the character rather than the mistake",
+      "separation_state": "INVALID"
     }
   ],
   "regenerate_when": "MME moves. The rung targets are multiples of a MEASURED MME, so a change to the clean or instability corpus moves this artifact's content hash and `check-calibration` fails until it is regenerated. That coupling is deliberate: a rung target that outlived the MME it was derived from is a target in no units",
   "registration": {
-    "content_sha256": "5291faacaae1be3f229e21e0110743724662b9d6727b3dd15b70c4bb81d503e8",
+    "content_sha256": "dc72c1afd27a26a4aff7dc5f3d0941ae09fce65f68c4637adb76d3f7250d543e",
     "fixed_before": "any calibration sweep -- which is the whole of what was fixed in advance here, and it is less than `records.json`'s default sentence claims. The assignment rule, the retry limit, the overlap refusal and the state precedence all predate every sweep run, because no sweep run exists. The TARGETS do not: they are multiples of an MME measured by Story 10.4c from runs already taken, and they move when it moves (see `regenerate_when`). The nominal multiples 1x/3x/9x predate the measurement; the millisecond figures they resolve to do not",
     "hashed_over": "this artifact with the `registration` block removed, serialized with sorted keys and no insignificant whitespace, so the hash is a function of content rather than of serialization and any reader can recompute it",
     "why_one_hash": "the magnitude axis and the rungs measured on it register together. A rung target means nothing without the axis its multiple is taken on, and the axis means nothing without the ladder it grades, so no consumer can pair one version of the axis with another version of the ladder. The separation rule joins them because it is the only thing that says whether the ladder those targets describe is gradeable at all"
@@ -309,7 +327,7 @@
     }
   },
   "separation": {
-    "evidence_is_keyed_by_runtime_and_intervention_type": "AC-4's wording is 'per runtime and per intervention type', and both halves are now enforced. `rung_separation`, `adjacent_overlaps` and `assign_rung` all REQUIRE an intervention identity and refuse a missing one (`a_rung_verdict_needs_an_intervention_type`) or an undeclared one (`an_intervention_type_is_not_declared`); `check_not_pooled` refuses intervals tagged with a type other than the one being graded (`rung_evidence_may_not_be_pooled_across_intervention_types`). Before this the module keyed on runtime alone and a pooled A/B verdict was representable -- ledger entry DW-143",
+    "evidence_is_keyed_by_runtime_and_intervention_type": "AC-4's wording is 'per runtime and per intervention type', and both halves are now enforced. `rung_separation`, `adjacent_overlaps` and `assign_rung` all REQUIRE an intervention identity and refuse a missing one (`a_rung_verdict_needs_an_intervention_type`) or an undeclared one (`an_intervention_type_is_not_declared`); `identified_evidence` requires BOTH identities on EVERY evidence interval and refuses one tagged with a type other than the one being graded (`rung_evidence_may_not_be_pooled_across_intervention_types`) or measured on another runtime's MME axis (`rung_evidence_may_not_be_pooled_across_runtimes`). Before this the module keyed on runtime alone and a pooled A/B verdict was representable -- ledger entry DW-143",
     "intervention_types": [
       "A",
       "B"
@@ -323,13 +341,16 @@
       "a_runtime_is_not_declared": "INVALID",
       "a_separation_verdict_needs_one_interval_per_rung": "INVALID",
       "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+      "an_evidence_interval_bound_is_not_representable": "INVALID",
       "an_evidence_interval_carries_no_intervention_type": "INVALID",
       "an_evidence_interval_carries_no_runtime": "INVALID",
+      "an_evidence_interval_contradicts_itself": "INVALID",
       "an_evidence_interval_is_malformed": "INVALID",
       "an_interval_is_from_an_unvalidated_segment_length": "INVALID",
       "an_interval_is_not_ordered": "INVALID",
       "an_intervention_type_is_not_declared": "INVALID",
       "an_unvalidated_interval_estimator_may_not_be_used": "INVALID",
+      "rung_evidence_is_not_a_sequence_of_intervals": "INVALID",
       "rung_evidence_may_not_be_pooled_across_intervention_types": "INVALID",
       "rung_evidence_may_not_be_pooled_across_runtimes": "INVALID"
     },

@@ -87,6 +87,9 @@ REFUSAL_KEYS = (
     "an_evidence_interval_carries_no_runtime",
     "rung_evidence_may_not_be_pooled_across_runtimes",
     "an_evidence_interval_is_malformed",
+    "an_evidence_interval_contradicts_itself",
+    "an_evidence_interval_bound_is_not_representable",
+    "rung_evidence_is_not_a_sequence_of_intervals",
 )
 
 # What each declared refusal refuses, in one clause. This exists because the
@@ -169,6 +172,19 @@ REFUSAL_GLOSSES = {
         "raised an unhandled KeyError, and non-numeric ones ordered under "
         "string comparison and produced a GRADED overlap verdict from "
         "garbage -- worse than a crash, because it looked like a result",
+    "an_evidence_interval_contradicts_itself":
+        "an interval that states its bounds twice, differently, does not "
+        "state one pair of bounds. It was graded on whichever spelling was "
+        "read first, so a ladder that overlaps under `lower`/`upper` was "
+        "ADMITTED under `interval`",
+    "an_evidence_interval_bound_is_not_representable":
+        "a bound outside the range of a float cannot be compared, rendered "
+        "or registered. An exact integer of 10**400 is finite and is still "
+        "not a magnitude this axis can carry",
+    "rung_evidence_is_not_a_sequence_of_intervals":
+        "a scalar, a string, or one interval mapping passed alone, is not a "
+        "ladder. A scalar crashed the walk and a string walked character by "
+        "character, refusing the character rather than the mistake",
 }
 
 if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
@@ -266,7 +282,7 @@ def check_runtime(runtime):
 
 
 def _bounds_of(rung, iv):
-    """The two bounds of one evidence interval, or a malformed refusal.
+    """The two bounds of one evidence interval, or a declared refusal.
 
     Both spellings are accepted -- `interval: (lo, hi)` and `lower`/`upper`
     -- so the refusal is about MISSING bounds and not about which key names
@@ -274,7 +290,18 @@ def _bounds_of(rung, iv):
     raised an unhandled `KeyError`, and a pair of strings ordered fine under
     string comparison and reached the overlap arithmetic, which produced a
     GRADED verdict from garbage.
+
+    An interval that carries BOTH spellings must carry the same bounds in
+    each. Codex's review of d312aad found that it did not have to: the
+    `interval` pair was read and the `lower`/`upper` pair ignored, so a rung
+    whose `lower`/`upper` bounds overlap its neighbour's was ADMITTED on the
+    strength of its `interval` bounds. Agreement is accepted, because when
+    the two say the same thing it does not matter which is read; only
+    disagreement is refused, and it is refused rather than resolved in
+    either direction, because choosing one of two stated pairs is the
+    caller's arithmetic and not this module's.
     """
+    stated = {}
     if "interval" in iv:
         pair = iv["interval"]
         if (isinstance(pair, (str, bytes, dict))
@@ -283,31 +310,119 @@ def _bounds_of(rung, iv):
                 "an_evidence_interval_is_malformed",
                 "rung %d's `interval` is %r, which is not a two-element "
                 "sequence of bounds" % (rung, pair))
-        lo, hi = pair
-    elif "lower" in iv and "upper" in iv:
-        lo, hi = iv["lower"], iv["upper"]
-    else:
+        stated["interval"] = (pair[0], pair[1])
+    if "lower" in iv and "upper" in iv:
+        stated["lower/upper"] = (iv["lower"], iv["upper"])
+    elif ("lower" in iv or "upper" in iv) and "interval" in iv:
+        # Half a second statement of the bounds. Not a contradiction -- there
+        # is no second pair to disagree with -- but a construction error in
+        # whatever produced the record, and one that would otherwise be
+        # silently dropped in favour of `interval`.
+        raise Refusal(
+            "an_evidence_interval_is_malformed",
+            "rung %d carries `interval` and half of the `lower`/`upper` "
+            "spelling (%s). Half a second statement of the bounds is not a "
+            "second statement of them"
+            % (rung, ", ".join(sorted(k for k in ("lower", "upper")
+                                      if k in iv))))
+    if not stated:
         raise Refusal(
             "an_evidence_interval_is_malformed",
             "rung %d carries no bounds: it has neither `interval` nor both "
             "of `lower` and `upper`. Its keys are %s" % (rung, sorted(iv)))
-    for name, value in (("lower", lo), ("upper", hi)):
-        # `bool` is an `int` in Python, and a bound of `True` is a typing
-        # accident rather than a magnitude of 1.0.
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise Refusal(
-                "an_evidence_interval_is_malformed",
-                "rung %d's %s bound is %r, which is not a number. A "
-                "non-numeric bound ordered under string comparison and "
-                "reached the overlap arithmetic, producing a graded verdict "
-                "from garbage" % (rung, name, value))
-        if not math.isfinite(value):
-            raise Refusal(
-                "an_evidence_interval_is_malformed",
-                "rung %d's %s bound is %r, which is not finite. An infinite "
-                "or nan bound cannot be compared against another interval"
-                % (rung, name, value))
-    return (float(lo), float(hi))
+    read = {}
+    for spelling in sorted(stated):
+        lo, hi = stated[spelling]
+        read[spelling] = tuple(
+            _bound(rung, spelling, name, value)
+            for name, value in (("lower", lo), ("upper", hi)))
+    if len(read) == 2 and read["interval"] != read["lower/upper"]:
+        raise Refusal(
+            "an_evidence_interval_contradicts_itself",
+            "rung %d states its bounds twice and differently: `interval` "
+            "says %r and `lower`/`upper` says %r. An interval that states "
+            "two different pairs of bounds states neither, and grading it "
+            "on whichever spelling is read first is a choice this module "
+            "may not make for the caller"
+            % (rung, read["interval"], read["lower/upper"]))
+    return read[sorted(read)[0]]
+
+
+def _bound(rung, spelling, name, value):
+    """One bound as a float, or a declared refusal naming what is wrong.
+
+    Three refusals, in order, because they are three different mistakes in
+    whatever produced the record: not a number at all, a number outside the
+    float range, and a float that is not finite. `bool` is an `int` in
+    Python, and a bound of `True` is a typing accident rather than a
+    magnitude of 1.0. `10**400` is an exact, finite integer that `float()`
+    cannot hold -- it raised an unhandled `OverflowError` -- and it is a
+    separate key from `inf`, which is a float that says "unbounded".
+    """
+    where = "rung %d's %s bound" % (rung, name)
+    if spelling == "lower/upper":
+        where = "rung %d's `%s` bound" % (rung, name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise Refusal(
+            "an_evidence_interval_is_malformed",
+            "%s is %r, which is not a number. A non-numeric bound ordered "
+            "under string comparison and reached the overlap arithmetic, "
+            "producing a graded verdict from garbage" % (where, value))
+    try:
+        number = float(value)
+    except OverflowError:
+        raise Refusal(
+            "an_evidence_interval_bound_is_not_representable",
+            "%s is an integer of %d digits, which is outside the range of a "
+            "float. It cannot be compared against another interval, "
+            "rendered into the document or registered in the artifact"
+            % (where, len(str(abs(value))))) from None
+    if not math.isfinite(number):
+        raise Refusal(
+            "an_evidence_interval_is_malformed",
+            "%s is %r, which is not finite. An infinite or nan bound cannot "
+            "be compared against another interval" % (where, value))
+    return number
+
+
+def check_evidence_sequence(intervals):
+    """Refuse evidence that is not a sequence of intervals at all.
+
+    `rung_separation(True)` and `rung_separation(1)` raised an unhandled
+    `TypeError` from inside the dict-detection walk, and `"ab"` -- which IS
+    iterable -- walked character by character and refused rung 1 for
+    carrying no intervention type, which describes the character and not the
+    mistake. One interval mapping passed alone iterated as its KEY STRINGS
+    and did the same.
+
+    An iterator is materialised rather than refused: a generator of intervals
+    is a sequence that has not been spelled out yet, and refusing it would be
+    a rule about types rather than about evidence. Materialising it also
+    fixes a real bug -- the dict-detection walk consumed it, so the ladder
+    that followed was empty.
+    """
+    if isinstance(intervals, dict):
+        raise Refusal(
+            "rung_evidence_is_not_a_sequence_of_intervals",
+            "one interval mapping was passed where a ladder was expected. "
+            "Iterating it walks its KEY STRINGS, which refused the key and "
+            "not the mistake. Its keys are %s" % (sorted(intervals),))
+    if isinstance(intervals, (str, bytes)):
+        raise Refusal(
+            "rung_evidence_is_not_a_sequence_of_intervals",
+            "%r is a string, which iterates character by character. Each "
+            "character then refuses for carrying no intervention type, "
+            "which describes the character and not the mistake"
+            % (intervals,))
+    try:
+        return tuple(intervals)
+    except TypeError:
+        raise Refusal(
+            "rung_evidence_is_not_a_sequence_of_intervals",
+            "%r is a %s, which is not iterable. A scalar is not a ladder, "
+            "and it is not `None` either: `None` means no sweep has produced "
+            "an interval, and is UNDECIDABLE"
+            % (intervals, type(intervals).__name__)) from None
 
 
 def identified_evidence(intervals, runtime, intervention_type):
@@ -561,6 +676,12 @@ REFUSAL_STATES = {
     "an_evidence_interval_carries_no_runtime": "INVALID",
     "rung_evidence_may_not_be_pooled_across_runtimes": "INVALID",
     "an_evidence_interval_is_malformed": "INVALID",
+    # Codex's second review, of d312aad. The same reason again: a
+    # contradiction states no bounds, an unrepresentable bound is no
+    # magnitude, and a scalar is no ladder.
+    "an_evidence_interval_contradicts_itself": "INVALID",
+    "an_evidence_interval_bound_is_not_representable": "INVALID",
+    "rung_evidence_is_not_a_sequence_of_intervals": "INVALID",
 }
 
 
@@ -728,7 +849,7 @@ def adjacent_overlaps(intervals, intervention_type=None, runtime=None):
 
     `intervention_type` is REQUIRED: the pairs compared here are a single
     ladder's, and a ladder belongs to one actuator. Passing tagged intervals
-    from two types is refused by `check_not_pooled` before any arithmetic
+    from two types is refused by `identified_evidence` before any arithmetic
     runs, so a pooled overlap verdict cannot be produced at all.
 
     The non-overlap test is `regime.separates`, CALLED rather than
@@ -744,6 +865,7 @@ def adjacent_overlaps(intervals, intervention_type=None, runtime=None):
     # surface -- `test_estimator`'s cross-check of the two disjointness
     # constructions) are validated for well-formedness only. Either way
     # garbage cannot reach `regime.separates`.
+    intervals = check_evidence_sequence(intervals)
     if any(isinstance(iv, dict) for iv in intervals):
         intervals = identified_evidence(intervals, runtime, intervention_type)
     else:
@@ -778,7 +900,7 @@ def rung_separation(intervals=None, estimator=None, during_samples=None,
     FIRST -- before the interval count, before the estimator, before any
     arithmetic -- so a caller that never named the actuator is told that
     rather than receiving a verdict attributed to no intervention. Tagged
-    intervals from a second type are refused by `check_not_pooled`.
+    intervals from a second type are refused by `identified_evidence`.
 
     `intervals` are per-rung delivered-effect intervals on the magnitude
     axis, in rung order. `estimator` names the interval estimator they came
@@ -828,6 +950,7 @@ def rung_separation(intervals=None, estimator=None, during_samples=None,
                 "Reading it as ADMITTED would publish a graded ladder on the "
                 "strength of having nothing to grade",
         }
+    intervals = check_evidence_sequence(intervals)
     intervals = identified_evidence(intervals, runtime, intervention_type)
     if len(intervals) != len(NOMINAL_MULTIPLES):
         raise Refusal(
@@ -1143,10 +1266,13 @@ def separation_rule():
             "intervention identity and refuse a missing one "
             "(`a_rung_verdict_needs_an_intervention_type`) or an undeclared "
             "one (`an_intervention_type_is_not_declared`); "
-            "`check_not_pooled` refuses intervals tagged with a type other "
+            "`identified_evidence` requires BOTH identities on EVERY "
+            "evidence interval and refuses one tagged with a type other "
             "than the one being graded "
-            "(`rung_evidence_may_not_be_pooled_across_intervention_types`). "
-            "Before this the module keyed on runtime alone and a pooled A/B "
+            "(`rung_evidence_may_not_be_pooled_across_intervention_types`) "
+            "or measured on another runtime's MME axis "
+            "(`rung_evidence_may_not_be_pooled_across_runtimes`). Before "
+            "this the module keyed on runtime alone and a pooled A/B "
             "verdict was representable -- ledger entry DW-143",
         "intervention_types": list(INTERVENTION_TYPES),
         "intervention_types_are_derived":

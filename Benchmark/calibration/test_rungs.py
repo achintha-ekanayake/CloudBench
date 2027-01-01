@@ -1538,6 +1538,319 @@ class EvidenceMustBeFullyIdentified(unittest.TestCase):
         self.assertEqual(got["state"], "INVALID")
 
 
+class EvidenceMustBeWellFormedAndRepresentable(unittest.TestCase):
+    """Codex's second independent review, of d312aad, reproduced and fixed.
+
+    The identity half held. Three shapes still got past the well-formedness
+    half, and each reached a different kind of wrong answer:
+
+      interval and lower/upper disagreeing -> ADMITTED on one of the two
+      a bound of 10**400                   -> OverflowError   (unhandled)
+      evidence that is a scalar (True, 1)  -> TypeError        (unhandled)
+
+    The first is the one that matters most: an interval stating its bounds
+    twice, differently, was graded on whichever spelling `_bounds_of` looked
+    at first, so a ladder whose `lower`/`upper` pair overlaps its neighbour
+    was ADMITTED on the strength of its `interval` pair. The other two are
+    the same defect class as the malformed-mapping `KeyError` the first
+    review found: a declared refusal exists for evidence that is not
+    evidence, and these did not reach it.
+    """
+
+    STANDIN = ("synthetic-validated",)
+    BOUNDS = ((1.0, 1.2), (2.9, 3.1), (8.8, 9.2))
+
+    def setUp(self):
+        self._p = _patched(
+            (rungs, "VALIDATED_INTERVAL_ESTIMATORS", self.STANDIN),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS", (60,)),
+            (rungs, "VALIDATED_SEGMENT_LENGTHS_BY_RUNTIME",
+             {"go": (60,), "python": (60,)}))
+        self._p.__enter__()
+        self.addCleanup(self._p.__exit__, None, None, None)
+
+    def ev(self, bounds=None, **extra):
+        return [dict({"runtime": "go", "intervention_type": "A",
+                      "interval": iv}, **extra)
+                for iv in (bounds if bounds is not None else self.BOUNDS)]
+
+    def grade(self, intervals, **over):
+        args = dict(estimator="synthetic-validated", during_samples=60,
+                    runtime="go", intervention_type="A")
+        args.update(over)
+        return rungs.rung_separation(intervals, **args)
+
+    # --- positive controls ---------------------------------------------------
+
+    def test_identified_well_formed_evidence_is_still_admitted(self):
+        """The control. Nothing below may be bought by refusing valid
+        evidence."""
+        self.assertEqual(self.grade(self.ev())["state"], "ADMITTED")
+
+    def test_both_spellings_agreeing_are_accepted(self):
+        """Redundant is not contradictory. When the two spellings say the
+        same thing it does not matter which one is read, which is exactly
+        why agreement is safe and disagreement is not."""
+        same = [{"runtime": "go", "intervention_type": "A", "interval": iv,
+                 "lower": iv[0], "upper": iv[1]} for iv in self.BOUNDS]
+        self.assertEqual(self.grade(same)["state"], "ADMITTED")
+
+    def test_ordinary_integer_bounds_are_still_numbers(self):
+        """The representability refusal is about the float range, not about
+        integers: a bound of `1` is a magnitude of 1.0."""
+        self.assertEqual(
+            self.grade(self.ev(bounds=((1, 2), (4, 5), (8, 9))))["state"],
+            "ADMITTED")
+
+    def test_a_very_large_but_representable_bound_is_accepted(self):
+        """1e+300 is finite and representable. The boundary is the float
+        range, and a value inside it is graded like any other."""
+        v = self.grade(self.ev(bounds=((1.0, 1.2), (2.9, 3.1),
+                                       (1e+300, 1e+301))))
+        self.assertEqual(v["state"], "ADMITTED")
+
+    # --- D5: an interval that states its bounds twice, differently ----------
+
+    def test_contradictory_spellings_are_refused(self):
+        bad = [{"runtime": "go", "intervention_type": "A", "interval": iv,
+                "lower": 500.0, "upper": 600.0} for iv in self.BOUNDS]
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+
+    def test_a_contradiction_is_refused_rather_than_resolved_either_way(self):
+        """The discriminating case. The `interval` spelling separates and
+        the `lower`/`upper` spelling overlaps its neighbour, so a tool
+        reading the first ADMITS and a tool reading the second reports an
+        overlap. Both are a choice between two stated bounds, and the
+        answer is that the evidence does not state one pair of bounds."""
+        bad = [{"runtime": "go", "intervention_type": "A",
+                "interval": (1.0, 1.2), "lower": 1.0, "upper": 9.0},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (2.9, 3.1), "lower": 2.9, "upper": 3.1},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (8.8, 9.2), "lower": 8.8, "upper": 9.2}]
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+        self.assertNotEqual(c.exception.key,
+                            "adjacent_rungs_deliver_overlapping_effects")
+
+    def test_the_contradiction_refusal_names_the_rung_and_both_pairs(self):
+        bad = self.ev()
+        bad[1] = dict(bad[1], lower=77.0, upper=78.0)
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertIn("rung 2", c.exception.detail)
+        self.assertIn("77.0", c.exception.detail)
+
+    def test_half_a_second_spelling_is_malformed_not_contradictory(self):
+        """`interval` plus a bare `lower` states the bounds once and a half.
+        That is a construction error in the record, not two claims that
+        disagree, so it is malformed rather than contradictory."""
+        for half in ({"lower": 1.0}, {"upper": 9.0}):
+            bad = self.ev()
+            bad[0] = dict(bad[0], **half)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertEqual(c.exception.key,
+                             "an_evidence_interval_is_malformed",
+                             "half-spelling %r" % (half,))
+
+    def test_a_contradiction_is_refused_on_the_arithmetic_surface_too(self):
+        """`adjacent_overlaps` validates identified evidence itself, so the
+        hole has to close there as well as in `rung_separation`."""
+        bad = [{"runtime": "go", "intervention_type": "A",
+                "interval": (1.0, 1.2), "lower": 5.0, "upper": 6.0},
+               {"runtime": "go", "intervention_type": "A",
+                "interval": (2.9, 3.1)}]
+        with self.assertRaises(rungs.Refusal) as c:
+            rungs.adjacent_overlaps(bad, "A", "go")
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_contradicts_itself")
+
+    # --- D6: a bound outside the float range --------------------------------
+
+    def test_an_unrepresentable_integer_bound_is_a_declared_refusal(self):
+        """It raised `OverflowError: int too large to convert to float`."""
+        bad = self.ev()
+        bad[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1, 10 ** 400)}
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade(bad)
+        self.assertEqual(c.exception.key,
+                         "an_evidence_interval_bound_is_not_representable")
+
+    def test_unrepresentable_bounds_are_refused_in_both_spellings(self):
+        for iv in ({"interval": (-(10 ** 400), 1)},
+                   {"lower": -(10 ** 400), "upper": 1},
+                   {"lower": 1, "upper": 10 ** 400},
+                   {"interval": (10 ** 400, 10 ** 401)}):
+            bad = self.ev()
+            bad[0] = dict({"runtime": "go", "intervention_type": "A"}, **iv)
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(bad)
+            self.assertEqual(
+                c.exception.key,
+                "an_evidence_interval_bound_is_not_representable",
+                "shape %r was not refused as unrepresentable" % (iv,))
+
+    def test_unrepresentable_is_distinct_from_non_finite(self):
+        """`inf` is a float that says "unbounded"; `10**400` is an exact
+        integer the float range cannot hold. Different mistakes in the
+        producing tool, so different keys."""
+        big = self.ev()
+        big[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1, 10 ** 400)}
+        inf = self.ev()
+        inf[0] = {"runtime": "go", "intervention_type": "A",
+                  "interval": (1.0, float("inf"))}
+        with self.assertRaises(rungs.Refusal) as a:
+            self.grade(big)
+        with self.assertRaises(rungs.Refusal) as b:
+            self.grade(inf)
+        self.assertNotEqual(a.exception.key, b.exception.key)
+
+    # --- D7: evidence that is not a sequence of intervals -------------------
+
+    def test_a_scalar_is_not_a_ladder(self):
+        """`True` and `1` raised `TypeError: object is not iterable` from
+        inside the dict-detection walk."""
+        for scalar in (True, False, 1, 0, 1.5, -2):
+            with self.assertRaises(rungs.Refusal) as c:
+                self.grade(scalar)
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_is_not_a_sequence_of_intervals",
+                "scalar %r was not refused" % (scalar,))
+
+    def test_a_scalar_is_refused_on_the_arithmetic_surface_too(self):
+        for scalar in (True, 1, 2.5):
+            with self.assertRaises(rungs.Refusal) as c:
+                rungs.adjacent_overlaps(scalar, "A", "go")
+            self.assertEqual(
+                c.exception.key,
+                "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_one_interval_mapping_passed_alone_is_refused(self):
+        """A single mapping iterates as its KEY STRINGS, which reached the
+        identity refusal by accident and named rung 1 as the string
+        `intervention_type`. One interval is not a ladder."""
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade({"runtime": "go", "intervention_type": "A",
+                        "interval": (1.0, 1.2)})
+        self.assertEqual(c.exception.key,
+                         "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_a_string_is_not_a_sequence_of_intervals(self):
+        """A string IS iterable, so it did not crash -- it walked character
+        by character and refused rung 1 for carrying no intervention type,
+        which describes the character `a` and not the mistake."""
+        with self.assertRaises(rungs.Refusal) as c:
+            self.grade("ab")
+        self.assertEqual(c.exception.key,
+                         "rung_evidence_is_not_a_sequence_of_intervals")
+
+    def test_a_scalar_is_not_read_as_no_evidence(self):
+        """The distinction `None` exists to make, in the third direction:
+        `None` is UNDECIDABLE, `[]` is a partial ladder, and a scalar is
+        not evidence at all. None of the three may be read as another."""
+        got = rungs.separation_state(1, runtime="go", intervention_type="A")
+        self.assertEqual(got["state"], "INVALID")
+        self.assertEqual(
+            rungs.rung_separation(None, runtime="go",
+                                  intervention_type="A")["state"],
+            "UNDECIDABLE")
+
+    def test_a_tuple_of_intervals_is_accepted(self):
+        """The guard refuses non-sequences, not non-lists."""
+        self.assertEqual(self.grade(tuple(self.ev()))["state"], "ADMITTED")
+
+    def test_a_generator_of_intervals_is_accepted(self):
+        """Materialised rather than refused: an iterator is a sequence of
+        intervals that has not been spelled out yet, and refusing it would
+        be a type rule rather than an evidence rule."""
+        self.assertEqual(self.grade(iter(self.ev()))["state"], "ADMITTED")
+
+    # --- every new key is declared, and nothing is graded from garbage ------
+
+    def test_the_three_new_keys_are_declared_and_invalid(self):
+        for key in ("an_evidence_interval_contradicts_itself",
+                    "an_evidence_interval_bound_is_not_representable",
+                    "rung_evidence_is_not_a_sequence_of_intervals"):
+            self.assertIn(key, rungs.REFUSAL_KEYS)
+            self.assertEqual(rungs.REFUSAL_STATES.get(key), "INVALID",
+                             "%s must be INVALID: it says the evidence was "
+                             "not evidence" % key)
+            self.assertIn(key, rungs.REFUSAL_GLOSSES)
+
+    def test_no_shape_in_this_class_escapes_as_a_python_exception(self):
+        """The general form of all three defects: whatever the shape, the
+        answer is a declared `Refusal` and never an `OverflowError`, a
+        `TypeError` or a graded verdict computed from it."""
+        shapes = [
+            True, 1, 0.5, "ab", b"ab", object(),
+            {"runtime": "go", "intervention_type": "A"},
+            [{"runtime": "go", "intervention_type": "A",
+              "interval": (1, 10 ** 400)}],
+            [{"runtime": "go", "intervention_type": "A",
+              "interval": (1.0, 1.2), "lower": 9.0, "upper": 9.1}],
+        ]
+        for shape in shapes:
+            try:
+                self.grade(shape)
+            except rungs.Refusal as exc:
+                self.assertIn(exc.key, rungs.REFUSAL_KEYS,
+                              "shape %r raised an undeclared key" % (shape,))
+            except Exception as exc:  # noqa: BLE001 -- that is the defect
+                self.fail("shape %r raised %s: %s"
+                          % (shape, type(exc).__name__, exc))
+            else:
+                self.fail("shape %r was graded rather than refused" % (shape,))
+
+
+class NoStaleNameSurvivesTheRewrite(unittest.TestCase):
+    """`check_not_pooled` was deleted in d312aad and replaced by
+    `identified_evidence`, but the module's own docstrings, the registered
+    artifact and the rendered document all still told a reader to look for
+    it. A named enforcement surface that does not exist is worse than no
+    name at all: a reader greps for it, finds nothing, and cannot tell
+    whether the check was removed or merely renamed."""
+
+    GONE = ("check_not_pooled",)
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(rungs.HERE, "rungs.py"), encoding="utf-8") as fh:
+            cls.source = fh.read()
+        with open(rungs.DOCUMENT, encoding="utf-8") as fh:
+            cls.doc = fh.read()
+        cls.reg = rungs.committed()
+
+    def test_the_function_really_is_gone(self):
+        self.assertFalse(hasattr(rungs, "check_not_pooled"))
+
+    def test_no_stale_name_survives_in_the_source(self):
+        for name in self.GONE:
+            self.assertNotIn(name, self.source,
+                             "%s is still named in rungs.py" % name)
+
+    def test_no_stale_name_survives_in_the_artifact_or_the_document(self):
+        for blob, where in ((json.dumps(self.reg), "rungs.json"),
+                            (self.doc, "RUNGS.md")):
+            for name in self.GONE:
+                self.assertNotIn(name, blob,
+                                 "%s is still named in %s" % (name, where))
+
+    def test_the_replacement_is_named_where_the_stale_name_was(self):
+        """Not merely deleted: the document must still say WHICH surface
+        refuses pooled evidence, or the rewrite removes the claim instead
+        of correcting it."""
+        self.assertIn("identified_evidence", self.doc)
+
+
 class NoClaimSurvivesTheWithdrawnValidation(unittest.TestCase):
     """Commit 620a935 withdrew O1.1's result. Every claim that O1.1 resolved
     must be gone from the module, the artifact and the document -- the first
