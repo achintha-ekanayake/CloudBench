@@ -77,6 +77,9 @@ REFUSAL_KEYS = (
     "an_interval_is_not_ordered",
     "an_unvalidated_interval_estimator_may_not_be_used",
     "an_interval_is_from_an_unvalidated_segment_length",
+    "a_rung_verdict_needs_an_intervention_type",
+    "an_intervention_type_is_not_declared",
+    "rung_evidence_may_not_be_pooled_across_intervention_types",
 )
 
 # What each declared refusal refuses, in one clause. This exists because the
@@ -123,6 +126,20 @@ REFUSAL_GLOSSES = {
         "so a name alone does not license an interval. This refuses one "
         "measured at a length no fold checked -- which is what the twelve "
         "withdrawn historical intervals were",
+    "a_rung_verdict_needs_an_intervention_type":
+        "AC-4 asks for separation evidence per runtime AND per intervention "
+        "type. A verdict that does not say which intervention delivered the "
+        "effects describes neither type, and cannot be shown not to have "
+        "pooled them",
+    "an_intervention_type_is_not_declared":
+        "an intervention outside the declared arm is not an intervention of "
+        "this campaign, so evidence from it is graded by no rule here",
+    "rung_evidence_may_not_be_pooled_across_intervention_types":
+        "an offered-rate step and a co-scheduled CPU competitor are "
+        "different actuators with different response curves. Pooling their "
+        "intervals averages two ladders into one that neither type was "
+        "calibrated against, and can separate rungs that neither type "
+        "separates on its own",
 }
 
 if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
@@ -138,6 +155,103 @@ if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
 # ladder is the same ladder for every runtime on the axis the detector sees,
 # and a different actuator setting on every runtime.
 NOMINAL_MULTIPLES = (1.0, 3.0, 9.0)
+
+# The intervention types the ladder is calibrated and graded PER, DERIVED
+# from the validation plan's own arm rather than typed here. AC-4 asks for
+# separation evidence "per runtime AND per intervention type", and before
+# this the module keyed on runtime alone: `declared_rungs` returned one block
+# per runtime, `assign_rung`/`adjacent_overlaps`/`rung_separation` took no
+# intervention identifier at all, and nothing refused a verdict whose
+# intervals had been pooled across A and B. That is ledger entry DW-143.
+#
+# Derived, because `validation_plan.calibration_sweep()` already sizes the
+# arm per type (`LADDER_MAGNITUDES * INTERVENTION_TYPES`). A second list
+# written by hand here could disagree with the one the sweep is sized from,
+# and the disagreement would be invisible: the count would still multiply.
+INTERVENTION_TYPES = tuple(
+    i["id"] for i in validation_plan.instability_arm()["interventions"])
+
+# The count is the plan's, so a type added there without resizing the sweep
+# fails at IMPORT rather than shipping a ladder sized for fewer types than
+# exist. The same guard shape as `REFUSAL_GLOSSES` above.
+if len(INTERVENTION_TYPES) != validation_plan.INTERVENTION_TYPES:
+    raise AssertionError(
+        "the declared intervention ids %s do not match the plan's declared "
+        "count %d -- the sweep would be sized for a different number of "
+        "types than the ladder grades"
+        % (list(INTERVENTION_TYPES), validation_plan.INTERVENTION_TYPES))
+
+# What each intervention actuates, carried so RUNGS.md can say why pooling
+# them is refused rather than merely that it is. Derived with the ids.
+INTERVENTION_WHAT = {
+    i["id"]: i["what"]
+    for i in validation_plan.instability_arm()["interventions"]}
+
+
+def check_intervention_type(intervention_type):
+    """Refuse a missing or undeclared intervention identity.
+
+    Missing and undeclared are DIFFERENT refusals on purpose. `None` means
+    the caller never said which actuator produced the evidence, which is the
+    pooling hole this guard closes; an unknown id means it said something
+    this campaign does not grade. Reporting both as one key would hide which
+    mistake was made, and they have different remedies.
+    """
+    if intervention_type is None:
+        raise Refusal(
+            "a_rung_verdict_needs_an_intervention_type",
+            "no intervention type was named. AC-4 requires separation "
+            "evidence per runtime AND per intervention type, and the "
+            "declared types are %s. A verdict that does not name one "
+            "describes neither and cannot be shown not to have pooled them"
+            % (list(INTERVENTION_TYPES),))
+    if intervention_type not in INTERVENTION_TYPES:
+        raise Refusal(
+            "an_intervention_type_is_not_declared",
+            "%r is not one of the declared intervention types %s. An "
+            "intervention outside the declared arm is graded by no rule here"
+            % (intervention_type, list(INTERVENTION_TYPES)))
+    return intervention_type
+
+
+def check_not_pooled(intervals, intervention_type):
+    """Refuse intervals that did not all come from the named intervention.
+
+    An interval may be a bare `(lo, hi)` pair -- untagged, and therefore
+    taken to be the named type, since the caller has just named it -- or a
+    mapping carrying its own `intervention_type`. A mapping whose tag
+    disagrees with the named type is the pooled case, and it refuses naming
+    both sides. This is the check that makes the dimension load-bearing
+    rather than decorative: without it a caller could pass A's interval for
+    rung 1 and B's for rung 2 and get a separation verdict for "A".
+    """
+    check_intervention_type(intervention_type)
+    seen = []
+    for i, iv in enumerate(intervals, start=1):
+        if isinstance(iv, dict):
+            tag = iv.get("intervention_type")
+            if tag is not None and tag not in INTERVENTION_TYPES:
+                raise Refusal(
+                    "an_intervention_type_is_not_declared",
+                    "rung %d carries intervention type %r, which is not one "
+                    "of %s" % (i, tag, list(INTERVENTION_TYPES)))
+            if tag is not None and tag != intervention_type:
+                seen.append((i, tag))
+    if seen:
+        raise Refusal(
+            "rung_evidence_may_not_be_pooled_across_intervention_types",
+            "a verdict for intervention %r was handed interval(s) from "
+            "another intervention: %s. An offered-rate step and a "
+            "co-scheduled CPU competitor are different actuators with "
+            "different response curves, so pooling them grades a ladder "
+            "neither type was calibrated against"
+            % (intervention_type,
+               ", ".join("rung %d is type %r" % (i, t) for i, t in seen)))
+    return tuple(
+        (iv["interval"] if isinstance(iv, dict) and "interval" in iv
+         else (iv["lower"], iv["upper"]) if isinstance(iv, dict)
+         else iv)
+        for iv in intervals)
 
 # The frozen plan sizes the ladder by a COUNT (`LADDER_MAGNITUDES = 3`), and a
 # count agrees with any three numbers at all. Checked on import so the values
@@ -276,6 +390,15 @@ REFUSAL_STATES = {
     "an_unvalidated_interval_estimator_may_not_be_used": "INVALID",
     "an_interval_is_from_an_unvalidated_segment_length": "INVALID",
     "adjacent_rungs_deliver_overlapping_effects": "REFUSED",
+    # DW-143. All three are INVALID rather than REFUSED: they say the
+    # QUESTION was malformed -- no actuator named, an actuator this campaign
+    # does not grade, or evidence from two actuators at once -- not that a
+    # well-posed ladder failed to separate. `REFUSED` is reserved for the
+    # latter, and conflating them would report a caller's mistake as a
+    # property of the ladder.
+    "a_rung_verdict_needs_an_intervention_type": "INVALID",
+    "an_intervention_type_is_not_declared": "INVALID",
+    "rung_evidence_may_not_be_pooled_across_intervention_types": "INVALID",
 }
 
 
@@ -332,8 +455,15 @@ def rung_targets(runtime, measured=None):
     return out
 
 
-def assign_rung(nominal_multiple=None, measured_effect=None):
+def assign_rung(nominal_multiple=None, intervention_type=None,
+                measured_effect=None):
     """Which rung a run belongs to, from its CALIBRATED NOMINAL TARGET.
+
+    `intervention_type` is REQUIRED and refused when absent. A rung is a
+    calibrated actuator setting, and the setting that delivers 3x MME
+    through an offered-rate step is not the setting that delivers it through
+    a co-scheduled CPU competitor. A rung number without the actuator that
+    produced it names a slot in two different ladders at once.
 
     `measured_effect` exists only to be refused. Re-binning runs by the
     effect they turned out to deliver is retrospective selection: it is how a
@@ -351,6 +481,11 @@ def assign_rung(nominal_multiple=None, measured_effect=None):
             "(%r MME units here) is post hoc selection: it converts a "
             "non-monotone response into a monotone one by moving the bins"
             % (measured_effect,))
+    # AFTER the measured-effect refusal and BEFORE the multiple is read. The
+    # post hoc re-binning is the worse mistake and keeps its key whichever
+    # other argument is also wrong; a caller that supplies both gets told
+    # about the re-binning first.
+    check_intervention_type(intervention_type)
     if nominal_multiple is None or nominal_multiple not in NOMINAL_MULTIPLES:
         raise Refusal(
             "a_rung_target_is_not_a_declared_nominal_multiple",
@@ -426,8 +561,13 @@ def check_intervals_are_ordered(intervals):
                 "disjoint from everything" % (i, lo, hi))
 
 
-def adjacent_overlaps(intervals):
+def adjacent_overlaps(intervals, intervention_type=None):
     """Which adjacent rung pairs fail to separate, and why.
+
+    `intervention_type` is REQUIRED: the pairs compared here are a single
+    ladder's, and a ladder belongs to one actuator. Passing tagged intervals
+    from two types is refused by `check_not_pooled` before any arithmetic
+    runs, so a pooled overlap verdict cannot be produced at all.
 
     The non-overlap test is `regime.separates`, CALLED rather than
     reimplemented: it is this repository's only numeric range non-overlap
@@ -436,6 +576,7 @@ def adjacent_overlaps(intervals):
     and reported two fully overlapping regimes as separated. Each adjacent
     pair is handed to it as the two groups it compares.
     """
+    intervals = check_not_pooled(intervals, intervention_type)
     check_intervals_are_ordered(intervals)
     out = []
     for i in range(len(intervals) - 1):
@@ -447,6 +588,7 @@ def adjacent_overlaps(intervals):
         out.append({
             "lower_rung": i + 1,
             "upper_rung": i + 2,
+            "intervention_type": intervention_type,
             "lower_interval": [lo_a, hi_a],
             "upper_interval": [lo_b, hi_b],
             "separates": verdict["separates"],
@@ -456,8 +598,15 @@ def adjacent_overlaps(intervals):
 
 
 def rung_separation(intervals, estimator=None, during_samples=None,
-                    runtime=None):
+                    runtime=None, intervention_type=None):
     """Whether this ladder's rungs are separated in delivered effect.
+
+    `intervention_type` is REQUIRED and refused when absent, because AC-4
+    asks for evidence per runtime AND per intervention type. It is checked
+    FIRST -- before the interval count, before the estimator, before any
+    arithmetic -- so a caller that never named the actuator is told that
+    rather than receiving a verdict attributed to no intervention. Tagged
+    intervals from a second type are refused by `check_not_pooled`.
 
     `intervals` are per-rung delivered-effect intervals on the magnitude
     axis, in rung order. `estimator` names the interval estimator they came
@@ -477,12 +626,19 @@ def rung_separation(intervals, estimator=None, during_samples=None,
     acceptance. It is NOT `ADMITTED` by default and it is not an error
     either: the rungs may well be separated, and nothing can currently say.
     """
+    # FIRST, before the interval count and before the estimator. A verdict
+    # attributed to no intervention is the defect this guard exists for, and
+    # ordering it after the count would let a caller with three intervals
+    # and no named actuator get all the way to the estimator branch.
+    check_intervention_type(intervention_type)
+    intervals = check_not_pooled(intervals, intervention_type)
     if len(intervals) != len(NOMINAL_MULTIPLES):
         raise Refusal(
             "a_separation_verdict_needs_one_interval_per_rung",
-            "%d interval(s) for a %d-rung ladder. A separation verdict over "
-            "a partial ladder says nothing about the pairs it omits"
-            % (len(intervals), len(NOMINAL_MULTIPLES)))
+            "%d interval(s) for a %d-rung ladder under intervention %r. A "
+            "separation verdict over a partial ladder says nothing about "
+            "the pairs it omits"
+            % (len(intervals), len(NOMINAL_MULTIPLES), intervention_type))
     # BEFORE the estimator branch, deliberately. An unordered interval is
     # INVALID and the artifact publishes INVALID > REFUSED > UNDECIDABLE >
     # ADMITTED; this check used to run only inside `adjacent_overlaps`, which
@@ -496,6 +652,7 @@ def rung_separation(intervals, estimator=None, during_samples=None,
             "state": "UNDECIDABLE",
             "acceptance_blocked": True,
             "estimator": None,
+            "intervention_type": intervention_type,
             "pairs": [],
             "why":
                 "no validated interval estimator exists, so the ladder's "
@@ -537,29 +694,34 @@ def rung_separation(intervals, estimator=None, during_samples=None,
             "elsewhere rests on an interval nothing has checked, which is "
             "what the twelve historical intervals were"
             % (during_samples, list(admissible), estimator, runtime))
-    pairs = adjacent_overlaps(intervals)
+    pairs = adjacent_overlaps(intervals, intervention_type)
     bad = [p for p in pairs if not p["separates"]]
     if bad:
         raise Refusal(
             "adjacent_rungs_deliver_overlapping_effects",
             "rung pair(s) %s deliver overlapping effects, so the ladder is "
-            "UNGRADED: a run at the lower rung may have delivered more than "
-            "a run at the upper one. The ladder is re-calibrated before any "
-            "detection run; the runs are NOT re-binned by measured effect"
-            % ", ".join("%d/%d (%s)" % (p["lower_rung"], p["upper_rung"],
-                                        p["why"]) for p in bad))
+            "UNGRADED for intervention %r: a run at the lower rung may have "
+            "delivered more than a run at the upper one. The ladder is "
+            "re-calibrated before any detection run; the runs are NOT "
+            "re-binned by measured effect"
+            % (", ".join("%d/%d (%s)" % (p["lower_rung"], p["upper_rung"],
+                                         p["why"]) for p in bad),
+               intervention_type))
     return {
         "state": "ADMITTED",
         "acceptance_blocked": False,
         "estimator": estimator,
+        "intervention_type": intervention_type,
         "pairs": pairs,
         "why": "every adjacent rung pair's delivered-effect intervals are "
-               "disjoint under a validated estimator",
+               "disjoint under a validated estimator, for intervention "
+               "%s alone -- this verdict makes no claim about any other "
+               "intervention type" % (intervention_type,),
     }
 
 
 def separation_state(intervals, estimator=None, during_samples=None,
-                     runtime=None):
+                     runtime=None, intervention_type=None):
     """`rung_separation` with its refusals mapped onto the precedence order.
 
     One decision, two surfaces -- the refusal path is `rung_separation`'s, so
@@ -567,13 +729,14 @@ def separation_state(intervals, estimator=None, during_samples=None,
     """
     try:
         return rung_separation(intervals, estimator, during_samples,
-                               runtime)
+                               runtime, intervention_type)
     except Refusal as exc:
         state = REFUSAL_STATES.get(exc.key)
         if state is None:
             raise
         return {"state": state, "acceptance_blocked": True,
-                "estimator": estimator, "pairs": [],
+                "estimator": estimator,
+                "intervention_type": intervention_type, "pairs": [],
                 "refusal_key": exc.key, "why": exc.detail}
 
 
@@ -651,7 +814,40 @@ def declared_rungs():
     out = {}
     for runtime in validation_plan.RUNTIMES:
         try:
-            out[runtime] = {"targets": rung_targets(runtime)}
+            targets = rung_targets(runtime)
+            out[runtime] = {
+                "targets": targets,
+                # The TARGET is a magnitude on the runtime's MME axis and is
+                # therefore the same number for both interventions. The
+                # ACTUATOR SETTING that delivers it is not, and neither is
+                # the evidence that the rungs it produces are separated --
+                # which is what AC-4 asks for per type. So the targets are
+                # carried once and the per-type rows carry the setting and
+                # the separation evidence, both absent.
+                "per_intervention_type": {
+                    t: {
+                        "intervention": INTERVENTION_WHAT[t],
+                        "calibrated_setting": None,
+                        "calibrated_setting_is_absent_because":
+                            "no calibration sweep has been run, so no "
+                            "actuator setting has been calibrated to any "
+                            "rung target for this intervention",
+                        "delivered_effect_intervals": None,
+                        "separation_state": "UNDECIDABLE",
+                        "separation_is_undecidable_because":
+                            "this intervention has no delivered-effect "
+                            "intervals, so its adjacent rungs cannot be "
+                            "compared. The verdict is per type and is NOT "
+                            "inherited from the other one",
+                    }
+                    for t in INTERVENTION_TYPES
+                },
+                "evidence_is_per_intervention_type":
+                    "AC-4 requires separation evidence per runtime AND per "
+                    "intervention type. A verdict for one type makes no "
+                    "claim about the other, and `rung_separation` refuses "
+                    "both a missing type and intervals pooled across two",
+            }
         except (witness.Refusal, records.Refusal) as exc:
             # The REFUSAL'S OWN detail, not a stock sentence. A hardcoded
             # explanation about "no second admissible clean run" shipped here
@@ -723,11 +919,41 @@ def retry_rule():
 
 
 def separation_rule():
-    undecided = rung_separation([(0.0, 0.0)] * len(NOMINAL_MULTIPLES))
+    # Named, because `rung_separation` now refuses an unnamed intervention.
+    # The artifact's own "today" row therefore goes through the same guard
+    # every caller does, and a type removed from the plan breaks the build
+    # here rather than silently publishing a typeless verdict.
+    undecided = rung_separation([(0.0, 0.0)] * len(NOMINAL_MULTIPLES),
+                                intervention_type=INTERVENTION_TYPES[0])
     return {
-        "rule": "adjacent rungs' delivered-effect intervals must be disjoint. "
-                "If any adjacent pair overlaps the ladder is REFUSED AS "
-                "UNGRADED and re-calibrated before any detection run",
+        "rule": "adjacent rungs' delivered-effect intervals must be disjoint, "
+                "PER RUNTIME AND PER INTERVENTION TYPE. If any adjacent pair "
+                "overlaps the ladder is REFUSED AS UNGRADED and re-calibrated "
+                "before any detection run",
+        "evidence_is_keyed_by_runtime_and_intervention_type":
+            "AC-4's wording is 'per runtime and per intervention type', and "
+            "both halves are now enforced. `rung_separation`, "
+            "`adjacent_overlaps` and `assign_rung` all REQUIRE an "
+            "intervention identity and refuse a missing one "
+            "(`a_rung_verdict_needs_an_intervention_type`) or an undeclared "
+            "one (`an_intervention_type_is_not_declared`); "
+            "`check_not_pooled` refuses intervals tagged with a type other "
+            "than the one being graded "
+            "(`rung_evidence_may_not_be_pooled_across_intervention_types`). "
+            "Before this the module keyed on runtime alone and a pooled A/B "
+            "verdict was representable -- ledger entry DW-143",
+        "intervention_types": list(INTERVENTION_TYPES),
+        "intervention_types_are_derived":
+            "from `validation_plan.instability_arm()['interventions']`, the "
+            "same arm `calibration_sweep()` sizes per type, and checked on "
+            "import against the plan's declared count. A list typed here by "
+            "hand could disagree with the one the sweep is sized from and "
+            "the disagreement would not show: the count would still multiply",
+        "why_pooling_is_refused_rather_than_averaged":
+            "an offered-rate step and a co-scheduled CPU competitor are "
+            "different actuators with different response curves. Pooling "
+            "their intervals grades a ladder neither type was calibrated "
+            "against, and can separate rungs that neither separates alone",
         "non_overlap_primitive":
             "`regime.separates`, called per adjacent pair. It is this "
             "repository's only numeric range non-overlap test and it already "
@@ -760,19 +986,27 @@ def separation_rule():
             "why": undecided["why"],
             "never_admitted_by_default":
                 undecided["never_admitted_by_default"],
-            "admitted_is_reachable_but_unreached":
-                "O1.1 is resolved, so a validated estimator now exists and "
-                "ADMITTED is reachable -- it is reached in the suite against "
-                "real intervals rather than a stand-in registry. It is NOT "
-                "reached by anything on disk, because no calibration sweep "
-                "has run and therefore no delivered-effect interval exists. "
-                "The verdict below is UNDECIDABLE for that reason now, and "
-                "no longer for the absence of an estimator",
+            "admitted_is_unreachable":
+                "CORRECTED 2027-01-01, ledger entry DW-143. This field read "
+                "\"O1.1 is resolved, so a validated estimator now exists and "
+                "ADMITTED is reachable\". That was PR #63's conclusion and "
+                "commit 620a935 WITHDREW it: the campaign rested on a "
+                "derivation/evaluation leak, and with the leak closed 19 "
+                "graded runs leave 9 disjoint pairs against a declared floor "
+                "of 10, so no separation rate can be bounded and NO runtime "
+                "validates. `estimator.json` carries empty validated lists "
+                "for both runtimes, so `VALIDATED_INTERVAL_ESTIMATORS` is "
+                "EMPTY and ADMITTED is UNREACHABLE on the real registry. The "
+                "suite reaches it only against an INJECTED stand-in registry",
             "why_it_is_still_undecidable":
-                "no calibration sweep has been run, so the ladder has no "
-                "delivered-effect intervals to compare. An estimator without "
-                "measurements grades nothing, exactly as measurements "
-                "without an estimator did",
+                "two independent reasons, and closing either alone changes "
+                "nothing. (1) No validated interval estimator exists, so the "
+                "estimator branch refuses before any arithmetic. (2) Even "
+                "with one, no calibration sweep has been run, so no "
+                "delivered-effect "
+                "interval exists for any intervention type to compare under "
+                "any estimator. An estimator without measurements grades "
+                "nothing, exactly as measurements without an estimator did",
         },
         "what_resolved_the_estimator_half":
             "O1.1, by measurement. `estimator.py` derives the block length "
@@ -817,14 +1051,26 @@ def ac_4_status():
             "the declarations and their enforcement: the magnitude axis as a "
             "called function, the three rung targets carrying MME's "
             "provisionality, assignment by calibrated nominal target with "
-            "assignment by measured effect refused, the retry vocabulary, and "
-            "the adjacent-overlap refusal with its UNDECIDABLE state. All of "
-            "it graded on a checkout with no cluster",
+            "assignment by measured effect refused, the retry vocabulary, "
+            "the adjacent-overlap refusal with its UNDECIDABLE state, and -- "
+            "added 2027-01-01 for ledger entry DW-143 -- the PER "
+            "INTERVENTION TYPE dimension the criterion's own wording "
+            "requires, with a missing intervention identity, an undeclared "
+            "one and evidence pooled across two all refused. All of it "
+            "graded on a checkout with no cluster",
+        "the_per_type_half_of_the_wording":
+            "AC-4 says 'per runtime AND per intervention type'. The runtime "
+            "half was keyed from the start; the intervention half was NOT, "
+            "and a pooled A/B verdict was representable until DW-143 was "
+            "implemented. The dimension now exists and is enforced, which "
+            "does NOT make AC-4 met: the evidence it keys is still absent",
         "what_did_not":
             "the sweep itself. No calibration run exists, no actuator setting "
-            "has been calibrated to any rung target, no delivered-effect "
-            "interval has been measured, no response curve has been published "
-            "and no detection floor has a value",
+            "has been calibrated to any rung target FOR EITHER INTERVENTION "
+            "TYPE, no delivered-effect interval has been measured, no "
+            "response curve has been published and no detection floor has a "
+            "value. Keying the evidence by intervention type does not "
+            "produce any",
         "prerequisites_of_the_sweep": [
             "O1 -- a justified interval estimator with a verified coverage "
             "check. Rung separation is a statement about intervals, and "
@@ -862,8 +1108,13 @@ def ac_4_status():
 
 def what_is_not_claimed():
     return [
-        "no rung is separated. Separation is UNDECIDABLE for every ladder, "
-        "because no validated interval estimator exists",
+        "no rung is separated. Separation is UNDECIDABLE for every ladder "
+        "AND for every intervention type, because no validated interval "
+        "estimator exists and no sweep has produced an interval to compare",
+        "no intervention type has been calibrated, graded or compared. The "
+        "per-type dimension is declared and enforced; every cell of it is "
+        "empty, and a verdict for one type would make no claim about the "
+        "other even if one existed",
         "no detection floor has a value, by rung or otherwise",
         "no response curve is published",
         "no calibration run exists. `calibration-run` is a declared class "
@@ -990,6 +1241,38 @@ def render(reg):
               % (rt, block["refused"], block["detail"],
                  records.sentence(block["why_no_ladder"])))
 
+    # The per-intervention-type dimension AC-4 asks for, rendered so a
+    # reader of the document can see that the evidence is keyed by type and
+    # that every cell of it is empty. A dimension present only in the JSON
+    # is a dimension a reader cannot check.
+    w("### Per intervention type\n")
+    sep_pre = reg["separation"]
+    w("%s.\n"
+      % records.sentence(
+          sep_pre["evidence_is_keyed_by_runtime_and_intervention_type"]))
+    w("| runtime | intervention | what it actuates | calibrated setting "
+      "| delivered-effect intervals | separation |")
+    w("|---|---|---|---|---|---|")
+    for rt in sorted(reg["rungs"]):
+        block = reg["rungs"][rt]
+        per = block.get("per_intervention_type")
+        if not per:
+            w("| %s | — | *no magnitude axis: `%s`* | — | — | — |"
+              % (rt, block.get("refused", "")))
+            continue
+        for t in sorted(per):
+            row = per[t]
+            w("| %s | %s | %s | %s | %s | `%s` |"
+              % (rt, t, row["intervention"].split(",")[0],
+                 "**none**" if row["calibrated_setting"] is None
+                 else row["calibrated_setting"],
+                 "**none**" if row["delivered_effect_intervals"] is None
+                 else row["delivered_effect_intervals"],
+                 row["separation_state"]))
+    w("")
+    w("*Why pooling is refused rather than averaged:* %s.\n"
+      % records.sentence(sep_pre["why_pooling_is_refused_rather_than_averaged"]))
+
     asg = reg["assignment"]
     w("## Assignment\n")
     w("*Rule:* %s.\n" % records.sentence(asg["rule"]))
@@ -1028,7 +1311,7 @@ def render(reg):
     w("*Never admitted by default:* %s.\n"
       % records.sentence(today["never_admitted_by_default"]))
     w("*`ADMITTED` is unreachable:* %s.\n"
-      % records.sentence(today["admitted_is_reachable_but_unreached"]))
+      % records.sentence(today["admitted_is_unreachable"]))
     w("*Why it is still undecidable:* %s.\n"
       % records.sentence(today["why_it_is_still_undecidable"]))
     w("*Validated estimator:* %s, at during-segment lengths %s.\n"
