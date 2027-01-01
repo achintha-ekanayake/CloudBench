@@ -537,13 +537,14 @@ class TheSeparationDecisionIsTheShippedOne(unittest.TestCase):
                 {regime.REGIME_A: [a[0], a[1]],
                  regime.REGIME_B: [b[0], b[1]]},
                 "delivered effect, MME units")["separates"]
-            # An intervention type is REQUIRED since ledger entry DW-143:
-            # rung evidence is keyed per runtime AND per intervention type.
-            # Which type is immaterial here -- this case compares the two
-            # DISJOINTNESS constructions, and the type does not enter that
-            # arithmetic -- but it has to be a declared one.
+            # BOTH identities are REQUIRED since ledger entry DW-143: rung
+            # evidence is keyed per runtime AND per intervention type.
+            # Which ones are immaterial here -- this case compares the two
+            # DISJOINTNESS constructions, and neither identity enters that
+            # arithmetic -- but they have to be declared ones.
             theirs = rungs.adjacent_overlaps(
-                [a, b], rungs.INTERVENTION_TYPES[0])[0]["separates"]
+                [a, b], rungs.INTERVENTION_TYPES[0],
+                validation_plan.RUNTIMES[0])[0]["separates"]
             self.assertEqual(mine, theirs,
                              "the two constructions disagree on %r vs %r"
                              % (a, b))

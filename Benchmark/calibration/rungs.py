@@ -40,6 +40,7 @@ the whole point of carrying the state rather than a boolean.
 
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -80,6 +81,12 @@ REFUSAL_KEYS = (
     "a_rung_verdict_needs_an_intervention_type",
     "an_intervention_type_is_not_declared",
     "rung_evidence_may_not_be_pooled_across_intervention_types",
+    "a_rung_verdict_needs_a_runtime",
+    "a_runtime_is_not_declared",
+    "an_evidence_interval_carries_no_intervention_type",
+    "an_evidence_interval_carries_no_runtime",
+    "rung_evidence_may_not_be_pooled_across_runtimes",
+    "an_evidence_interval_is_malformed",
 )
 
 # What each declared refusal refuses, in one clause. This exists because the
@@ -140,6 +147,28 @@ REFUSAL_GLOSSES = {
         "intervals averages two ladders into one that neither type was "
         "calibrated against, and can separate rungs that neither type "
         "separates on its own",
+    "a_rung_verdict_needs_a_runtime":
+        "a rung target is a multiple of the RUNTIME's own MME, so a verdict "
+        "that does not name the runtime is a verdict in no units",
+    "a_runtime_is_not_declared":
+        "a runtime outside the validation plan's own list is graded by no "
+        "rule here and has no MME to place a rung on",
+    "an_evidence_interval_carries_no_intervention_type":
+        "a bare numeric pair is not authoritative evidence. An interval that "
+        "does not say which actuator produced it was taken as whatever the "
+        "caller named, which is the pooling hole one level below the verdict",
+    "an_evidence_interval_carries_no_runtime":
+        "the same, for the runtime. An interval that does not say whose MME "
+        "axis it is on cannot be checked against the runtime being graded",
+    "rung_evidence_may_not_be_pooled_across_runtimes":
+        "`go` and `python` have different MMEs, so a magnitude in one "
+        "runtime's units is a different effect in the other's. Grading one "
+        "runtime's ladder on another's intervals compares nothing",
+    "an_evidence_interval_is_malformed":
+        "an interval must carry two finite numeric bounds. Missing bounds "
+        "raised an unhandled KeyError, and non-numeric ones ordered under "
+        "string comparison and produced a GRADED overlap verdict from "
+        "garbage -- worse than a crash, because it looked like a result",
 }
 
 if tuple(sorted(REFUSAL_GLOSSES)) != tuple(sorted(REFUSAL_KEYS)):
@@ -214,30 +243,143 @@ def check_intervention_type(intervention_type):
     return intervention_type
 
 
-def check_not_pooled(intervals, intervention_type):
-    """Refuse intervals that did not all come from the named intervention.
+def check_runtime(runtime):
+    """Refuse a missing or undeclared runtime.
 
-    An interval may be a bare `(lo, hi)` pair -- untagged, and therefore
-    taken to be the named type, since the caller has just named it -- or a
-    mapping carrying its own `intervention_type`. A mapping whose tag
-    disagrees with the named type is the pooled case, and it refuses naming
-    both sides. This is the check that makes the dimension load-bearing
-    rather than decorative: without it a caller could pass A's interval for
-    rung 1 and B's for rung 2 and get a separation verdict for "A".
+    A rung target is a multiple of the runtime's OWN MME, so a verdict that
+    does not name the runtime is a verdict in no units. Missing and
+    undeclared are separate keys for the same reason the intervention pair
+    are: different mistakes, different remedies.
+    """
+    if runtime is None:
+        raise Refusal(
+            "a_rung_verdict_needs_a_runtime",
+            "no runtime was named. A rung target is a multiple of the "
+            "runtime's own MME, and the declared runtimes are %s"
+            % (list(validation_plan.RUNTIMES),))
+    if runtime not in validation_plan.RUNTIMES:
+        raise Refusal(
+            "a_runtime_is_not_declared",
+            "%r is not one of the declared runtimes %s"
+            % (runtime, list(validation_plan.RUNTIMES)))
+    return runtime
+
+
+def _bounds_of(rung, iv):
+    """The two bounds of one evidence interval, or a malformed refusal.
+
+    Both spellings are accepted -- `interval: (lo, hi)` and `lower`/`upper`
+    -- so the refusal is about MISSING bounds and not about which key names
+    them. Everything else is malformed: a mapping with no bounds at all
+    raised an unhandled `KeyError`, and a pair of strings ordered fine under
+    string comparison and reached the overlap arithmetic, which produced a
+    GRADED verdict from garbage.
+    """
+    if "interval" in iv:
+        pair = iv["interval"]
+        if (isinstance(pair, (str, bytes, dict))
+                or not isinstance(pair, (tuple, list)) or len(pair) != 2):
+            raise Refusal(
+                "an_evidence_interval_is_malformed",
+                "rung %d's `interval` is %r, which is not a two-element "
+                "sequence of bounds" % (rung, pair))
+        lo, hi = pair
+    elif "lower" in iv and "upper" in iv:
+        lo, hi = iv["lower"], iv["upper"]
+    else:
+        raise Refusal(
+            "an_evidence_interval_is_malformed",
+            "rung %d carries no bounds: it has neither `interval` nor both "
+            "of `lower` and `upper`. Its keys are %s" % (rung, sorted(iv)))
+    for name, value in (("lower", lo), ("upper", hi)):
+        # `bool` is an `int` in Python, and a bound of `True` is a typing
+        # accident rather than a magnitude of 1.0.
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise Refusal(
+                "an_evidence_interval_is_malformed",
+                "rung %d's %s bound is %r, which is not a number. A "
+                "non-numeric bound ordered under string comparison and "
+                "reached the overlap arithmetic, producing a graded verdict "
+                "from garbage" % (rung, name, value))
+        if not math.isfinite(value):
+            raise Refusal(
+                "an_evidence_interval_is_malformed",
+                "rung %d's %s bound is %r, which is not finite. An infinite "
+                "or nan bound cannot be compared against another interval"
+                % (rung, name, value))
+    return (float(lo), float(hi))
+
+
+def identified_evidence(intervals, runtime, intervention_type):
+    """Normalise authoritative evidence, refusing anything unidentified.
+
+    EVERY interval must say what produced it: its own `runtime` and its own
+    `intervention_type`, both declared and both matching the pair being
+    graded. A bare `(lo, hi)` pair is NOT authoritative evidence and is
+    refused -- it was previously taken as "whatever the caller just named",
+    which is the pooling hole one level below the verdict. Codex's review of
+    e56f4fc reproduced all of it under an injected validated estimator:
+    untagged pairs, `None` tags, absent tags and python-tagged evidence
+    graded as `go` every one reached ADMITTED.
+
+    Returns the bounds in rung order, validated.
     """
     check_intervention_type(intervention_type)
-    seen = []
-    for i, iv in enumerate(intervals, start=1):
-        if isinstance(iv, dict):
-            tag = iv.get("intervention_type")
-            if tag is not None and tag not in INTERVENTION_TYPES:
-                raise Refusal(
-                    "an_intervention_type_is_not_declared",
-                    "rung %d carries intervention type %r, which is not one "
-                    "of %s" % (i, tag, list(INTERVENTION_TYPES)))
-            if tag is not None and tag != intervention_type:
-                seen.append((i, tag))
-    if seen:
+    check_runtime(runtime)
+    out = []
+    foreign_types, foreign_runtimes = [], []
+    for rung, iv in enumerate(intervals, start=1):
+        if not isinstance(iv, dict):
+            raise Refusal(
+                "an_evidence_interval_carries_no_intervention_type",
+                "rung %d is %r -- a bare numeric pair, which is not "
+                "authoritative evidence. Every interval must carry its own "
+                "`runtime` and `intervention_type`, because an interval that "
+                "does not say what produced it was taken as whatever the "
+                "caller named" % (rung, iv))
+        tag = iv.get("intervention_type")
+        if tag is None:
+            raise Refusal(
+                "an_evidence_interval_carries_no_intervention_type",
+                "rung %d carries no intervention type (keys: %s). A missing "
+                "or null tag is not the graded type by default"
+                % (rung, sorted(iv)))
+        if tag not in INTERVENTION_TYPES:
+            raise Refusal(
+                "an_intervention_type_is_not_declared",
+                "rung %d carries intervention type %r, which is not one of "
+                "%s" % (rung, tag, list(INTERVENTION_TYPES)))
+        rt = iv.get("runtime")
+        if rt is None:
+            raise Refusal(
+                "an_evidence_interval_carries_no_runtime",
+                "rung %d carries no runtime (keys: %s). An interval that "
+                "does not say whose MME axis it is on cannot be checked "
+                "against the runtime being graded" % (rung, sorted(iv)))
+        if rt not in validation_plan.RUNTIMES:
+            raise Refusal(
+                "a_runtime_is_not_declared",
+                "rung %d carries runtime %r, which is not one of %s"
+                % (rung, rt, list(validation_plan.RUNTIMES)))
+        if tag != intervention_type:
+            foreign_types.append((rung, tag))
+        if rt != runtime:
+            foreign_runtimes.append((rung, rt))
+        out.append(_bounds_of(rung, iv))
+    # Runtime pooling is reported FIRST when both are wrong: a magnitude in
+    # another runtime's MME units is not the same quantity at all, while a
+    # pooled intervention is at least the same quantity from a different
+    # actuator.
+    if foreign_runtimes:
+        raise Refusal(
+            "rung_evidence_may_not_be_pooled_across_runtimes",
+            "a verdict for runtime %r was handed interval(s) measured on "
+            "another runtime's MME axis: %s. `go` and `python` have "
+            "different MMEs, so a magnitude in one runtime's units is a "
+            "different effect in the other's"
+            % (runtime, ", ".join("rung %d is %r" % (i, r)
+                                  for i, r in foreign_runtimes)))
+    if foreign_types:
         raise Refusal(
             "rung_evidence_may_not_be_pooled_across_intervention_types",
             "a verdict for intervention %r was handed interval(s) from "
@@ -246,12 +388,23 @@ def check_not_pooled(intervals, intervention_type):
             "different response curves, so pooling them grades a ladder "
             "neither type was calibrated against"
             % (intervention_type,
-               ", ".join("rung %d is type %r" % (i, t) for i, t in seen)))
+               ", ".join("rung %d is type %r" % (i, t)
+                         for i, t in foreign_types)))
+    return tuple(out)
+
+
+def check_bare_bounds(intervals):
+    """Validate plain `(lo, hi)` pairs for the ARITHMETIC surface.
+
+    `adjacent_overlaps` is the non-overlap arithmetic and is reachable with
+    already-identified bounds; this keeps garbage out of it without making it
+    re-do the identification `rung_separation` has already done.
+    """
     return tuple(
-        (iv["interval"] if isinstance(iv, dict) and "interval" in iv
-         else (iv["lower"], iv["upper"]) if isinstance(iv, dict)
-         else iv)
-        for iv in intervals)
+        _bounds_of(rung,
+                   iv if isinstance(iv, dict) else {"interval": tuple(iv)})
+        for rung, iv in enumerate(intervals, start=1))
+
 
 # The frozen plan sizes the ladder by a COUNT (`LADDER_MAGNITUDES = 3`), and a
 # count agrees with any three numbers at all. Checked on import so the values
@@ -399,6 +552,15 @@ REFUSAL_STATES = {
     "a_rung_verdict_needs_an_intervention_type": "INVALID",
     "an_intervention_type_is_not_declared": "INVALID",
     "rung_evidence_may_not_be_pooled_across_intervention_types": "INVALID",
+    # The identity and well-formedness refusals, all INVALID for the same
+    # reason: they say the EVIDENCE was not evidence, not that a well-posed
+    # ladder failed to separate.
+    "a_rung_verdict_needs_a_runtime": "INVALID",
+    "a_runtime_is_not_declared": "INVALID",
+    "an_evidence_interval_carries_no_intervention_type": "INVALID",
+    "an_evidence_interval_carries_no_runtime": "INVALID",
+    "rung_evidence_may_not_be_pooled_across_runtimes": "INVALID",
+    "an_evidence_interval_is_malformed": "INVALID",
 }
 
 
@@ -561,7 +723,7 @@ def check_intervals_are_ordered(intervals):
                 "disjoint from everything" % (i, lo, hi))
 
 
-def adjacent_overlaps(intervals, intervention_type=None):
+def adjacent_overlaps(intervals, intervention_type=None, runtime=None):
     """Which adjacent rung pairs fail to separate, and why.
 
     `intervention_type` is REQUIRED: the pairs compared here are a single
@@ -576,7 +738,16 @@ def adjacent_overlaps(intervals, intervention_type=None):
     and reported two fully overlapping regimes as separated. Each adjacent
     pair is handed to it as the two groups it compares.
     """
-    intervals = check_not_pooled(intervals, intervention_type)
+    check_intervention_type(intervention_type)
+    check_runtime(runtime)
+    # Identified evidence is re-checked here; plain bounds (the arithmetic
+    # surface -- `test_estimator`'s cross-check of the two disjointness
+    # constructions) are validated for well-formedness only. Either way
+    # garbage cannot reach `regime.separates`.
+    if any(isinstance(iv, dict) for iv in intervals):
+        intervals = identified_evidence(intervals, runtime, intervention_type)
+    else:
+        intervals = check_bare_bounds(intervals)
     check_intervals_are_ordered(intervals)
     out = []
     for i in range(len(intervals) - 1):
@@ -589,6 +760,7 @@ def adjacent_overlaps(intervals, intervention_type=None):
             "lower_rung": i + 1,
             "upper_rung": i + 2,
             "intervention_type": intervention_type,
+            "runtime": runtime,
             "lower_interval": [lo_a, hi_a],
             "upper_interval": [lo_b, hi_b],
             "separates": verdict["separates"],
@@ -597,7 +769,7 @@ def adjacent_overlaps(intervals, intervention_type=None):
     return out
 
 
-def rung_separation(intervals, estimator=None, during_samples=None,
+def rung_separation(intervals=None, estimator=None, during_samples=None,
                     runtime=None, intervention_type=None):
     """Whether this ladder's rungs are separated in delivered effect.
 
@@ -631,7 +803,32 @@ def rung_separation(intervals, estimator=None, during_samples=None,
     # ordering it after the count would let a caller with three intervals
     # and no named actuator get all the way to the estimator branch.
     check_intervention_type(intervention_type)
-    intervals = check_not_pooled(intervals, intervention_type)
+    check_runtime(runtime)
+    if intervals is None:
+        # NO EVIDENCE, which is the state on disk: no sweep has produced an
+        # interval for any runtime or any intervention type. Distinct from an
+        # EMPTY list, which is a ladder with missing rungs and therefore
+        # INVALID. The previous code expressed "no evidence" as three fake
+        # `(0.0, 0.0)` pairs, which is now refused as unidentified -- and was
+        # always a worse way to say it.
+        return {
+            "state": "UNDECIDABLE",
+            "acceptance_blocked": True,
+            "estimator": estimator,
+            "runtime": runtime,
+            "intervention_type": intervention_type,
+            "pairs": [],
+            "why":
+                "no delivered-effect evidence exists for runtime %r under "
+                "intervention %r, because no calibration sweep has been run. "
+                "Adjacent-rung separation cannot be evaluated from no "
+                "measurements" % (runtime, intervention_type),
+            "never_admitted_by_default":
+                "the absence of evidence is undecided, not separated. "
+                "Reading it as ADMITTED would publish a graded ladder on the "
+                "strength of having nothing to grade",
+        }
+    intervals = identified_evidence(intervals, runtime, intervention_type)
     if len(intervals) != len(NOMINAL_MULTIPLES):
         raise Refusal(
             "a_separation_verdict_needs_one_interval_per_rung",
@@ -652,6 +849,7 @@ def rung_separation(intervals, estimator=None, during_samples=None,
             "state": "UNDECIDABLE",
             "acceptance_blocked": True,
             "estimator": None,
+            "runtime": runtime,
             "intervention_type": intervention_type,
             "pairs": [],
             "why":
@@ -694,7 +892,7 @@ def rung_separation(intervals, estimator=None, during_samples=None,
             "elsewhere rests on an interval nothing has checked, which is "
             "what the twelve historical intervals were"
             % (during_samples, list(admissible), estimator, runtime))
-    pairs = adjacent_overlaps(intervals, intervention_type)
+    pairs = adjacent_overlaps(intervals, intervention_type, runtime)
     bad = [p for p in pairs if not p["separates"]]
     if bad:
         raise Refusal(
@@ -711,6 +909,7 @@ def rung_separation(intervals, estimator=None, during_samples=None,
         "state": "ADMITTED",
         "acceptance_blocked": False,
         "estimator": estimator,
+        "runtime": runtime,
         "intervention_type": intervention_type,
         "pairs": pairs,
         "why": "every adjacent rung pair's delivered-effect intervals are "
@@ -735,7 +934,7 @@ def separation_state(intervals, estimator=None, during_samples=None,
         if state is None:
             raise
         return {"state": state, "acceptance_blocked": True,
-                "estimator": estimator,
+                "estimator": estimator, "runtime": runtime,
                 "intervention_type": intervention_type, "pairs": [],
                 "refusal_key": exc.key, "why": exc.detail}
 
@@ -919,11 +1118,18 @@ def retry_rule():
 
 
 def separation_rule():
-    # Named, because `rung_separation` now refuses an unnamed intervention.
-    # The artifact's own "today" row therefore goes through the same guard
-    # every caller does, and a type removed from the plan breaks the build
-    # here rather than silently publishing a typeless verdict.
-    undecided = rung_separation([(0.0, 0.0)] * len(NOMINAL_MULTIPLES),
+    # Named, because `rung_separation` now refuses an unnamed intervention
+    # AND an unnamed runtime. The artifact's own "today" row therefore goes
+    # through the same guards every caller does, and a type or runtime
+    # removed from the plan breaks the build here rather than silently
+    # publishing an unidentified verdict.
+    #
+    # `intervals=None` -- NO EVIDENCE -- rather than three fake `(0.0, 0.0)`
+    # pairs. The probe now STATES the absence of evidence instead of
+    # fabricating some, which is both more honest and the only shape that
+    # survives the identification guard.
+    undecided = rung_separation(None,
+                                runtime=validation_plan.RUNTIMES[0],
                                 intervention_type=INTERVENTION_TYPES[0])
     return {
         "rule": "adjacent rungs' delivered-effect intervals must be disjoint, "
@@ -987,9 +1193,12 @@ def separation_rule():
             "never_admitted_by_default":
                 undecided["never_admitted_by_default"],
             "admitted_is_unreachable":
-                "CORRECTED 2027-01-01, ledger entry DW-143. This field read "
-                "\"O1.1 is resolved, so a validated estimator now exists and "
-                "ADMITTED is reachable\". That was PR #63's conclusion and "
+                "CORRECTED 2027-01-01, ledger entry DW-143. This field "
+                "used to assert that O1.1 had been settled, that a validated "
+                "estimator therefore existed and that ADMITTED was "
+                "reachable. The withdrawn wording is deliberately NOT "
+                "reproduced, so a search for it over the artifact and the "
+                "document finds nothing. That was PR #63's conclusion and "
                 "commit 620a935 WITHDREW it: the campaign rested on a "
                 "derivation/evaluation leak, and with the leak closed 19 "
                 "graded runs leave 9 disjoint pairs against a declared floor "
@@ -1008,17 +1217,31 @@ def separation_rule():
                 "any estimator. An estimator without measurements grades "
                 "nothing, exactly as measurements without an estimator did",
         },
-        "what_resolved_the_estimator_half":
-            "O1.1, by measurement. `estimator.py` derives the block length "
-            "from the measured decorrelation of each runtime's own controls "
-            "and checks coverage against a known injected shift of one MME, "
-            "leave-one-control-out so no fold's block length or drift sample "
-            "comes from the series it is graded on. The plain within-"
-            "placement bootstrap under-covered at every length (0.000 to "
-            "0.780 against a nominal 0.95); the drift-aware variant covers "
-            "at least nominally at during-segment lengths %s for both "
-            "runtimes, and is calibrated at none of them"
-            % (list(VALIDATED_SEGMENT_LENGTHS),),
+        "what_the_estimator_half_still_needs":
+            "O1.1 is NOT RESOLVED, for either runtime. This field used to "
+            "assert the opposite -- that measurement had settled it and the "
+            "drift-aware variant covered at least nominally -- which "
+            "RUNGS.md then published beside a list of validated lengths that "
+            "was EMPTY, a claim of validation at no lengths at all. The "
+            "withdrawn wording is deliberately NOT reproduced here, so that "
+            "a search for it over the artifact and the document finds "
+            "nothing. Commit 620a935 withdrew the "
+            "result it rested on: the campaign's separation phase took its "
+            "block length and its drift sample from the same runs it formed "
+            "its pairs from, and with that leak closed 19 graded runs leave "
+            "9 disjoint pairs against a declared floor of 10, so no "
+            "separation rate can be bounded and no runtime validates. What "
+            "it needs is a corpus large enough to carry the four criteria at "
+            "once -- calibrated coverage at every magnitude including zero, "
+            "a false-separation rate whose exact upper bound is within its "
+            "ceiling, detection power above its lower-bound floor, and an "
+            "interval narrower than the rung gap. That is a statement about "
+            "the CORPUS, not about the estimator or the runtimes",
+        "the_plain_bootstrap_stays_rejected":
+            "the plain moving-block bootstrap under-covered at every length "
+            "(0.000 to 0.780 against a nominal 0.95) and is rejected on "
+            "evidence rather than pending. The drift-aware variant is the "
+            "one under test, and it is under test rather than adopted",
         "what_resolves_the_remaining_half":
             "a calibration sweep. Until one runs there are no "
             "delivered-effect intervals, and AC-4 stays UNMET",
@@ -1326,8 +1549,10 @@ def render(reg):
                                   "length**")
                   for rt, ns in sorted(
                       sep["validated_segment_lengths_by_runtime"].items())))
-    w("*What resolved the estimator half:* %s.\n"
-      % records.sentence(sep["what_resolved_the_estimator_half"]))
+    w("*What the estimator half still needs:* %s.\n"
+      % records.sentence(sep["what_the_estimator_half_still_needs"]))
+    w("*The plain bootstrap stays rejected:* %s.\n"
+      % records.sentence(sep["the_plain_bootstrap_stays_rejected"]))
     w("*What resolves the remaining half:* %s.\n"
       % records.sentence(sep["what_resolves_the_remaining_half"]))
 
